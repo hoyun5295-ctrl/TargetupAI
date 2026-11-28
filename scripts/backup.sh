@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================================
-# 한줄로 암호화 백업 (PG + MySQL)
+# 한줄로 암호화 백업 (PG + MySQL) + Team 한줄로(teamhanjullo DB + shared/files · 맨 뒤 절)
 #   dump → gzip → GPG 공개키 암호화 → 로컬(62) + 오프사이트(59)
 #   복호화는 Harold 개인키(오프라인)로만 가능. 서버엔 공개키만 존재.
 #   → 서버/59/클라우드가 털려도 암호문뿐이라 아무도 못 엶.
@@ -14,7 +14,7 @@ set -euo pipefail
 
 ### ── 설정 ────────────────────────────────────────────────────────────────
 GPG_RECIPIENT="C37BE420302EB51FAD8CF6C0EBC163F87CFFBFF8"   # Hanjul Backup 2026-09 공개키 지문 (★0922 교체 · 옛 키 EFF068D1…BFA1 은 암호 분실 · 옛 암호문은 존치)
-BACKUP_DIR="/home/administrator/backups"
+BACKUP_DIR="${BACKUP_DIR:-/home/administrator/backups}"   # 시험만 env 로 덮는다(cron 은 env 를 주지 않는다 · scripts/tests/backup-team.test.sh)
 
 PG_CONTAINER="targetup-postgres"; PG_USER="targetup"; PG_DB="targetup"
 MYSQL_CONTAINER="targetup-mysql"; MYSQL_USER="smsuser"; MYSQL_DB="smsdb"
@@ -42,12 +42,15 @@ is_pgp_ciphertext() { file -b "$1" | grep -qiE 'PGP.*encrypted|GPG encrypted dat
 
 TS=$(date +%Y%m%d_%H%M%S)
 log(){ echo "[$(date '+%F %T')] $*"; }
-alert(){
-  log "!! 백업 실패: $1"
-  echo "$(date '+%F %T') FAILED: $1" > "${BACKUP_DIR}/LAST_FAILED"
-  if [[ -x "${OPS_ALERT}" ]]; then "${OPS_ALERT}" "한줄로 백업 실패" "$1" || true
-  else log "!! 공용 경보(${OPS_ALERT}) 없음 — 경보를 못 보냄"; fi
+# 실패 알림 한 곳(한줄로 · Team) — 로그 · 실패 표식을 못 써도(디스크 가득 등) 경보는 보낸다 · 끝나면 부른 쪽이 실패로 끝낸다
+#   $1 = 경보 제목 · $2 = 실패 표식 파일 이름 · $3 = 사유
+fail_alert(){
+  log "!! $1: $3" || true
+  { echo "$(date '+%F %T') FAILED: $3" > "${BACKUP_DIR}/$2"; } 2>/dev/null || log "!! 실패 표식(${2})을 쓰지 못함" || true
+  if [[ -x "${OPS_ALERT}" ]]; then "${OPS_ALERT}" "$1" "$3" || true
+  else log "!! 공용 경보(${OPS_ALERT}) 없음 — 경보를 못 보냄" || true; fi
 }
+alert(){ fail_alert "한줄로 백업 실패" LAST_FAILED "$1"; }
 trap 'alert "라인 ${LINENO} 중단(직전 명령 실패)"' ERR
 
 log "===== 백업 시작 (${TS}) ====="
@@ -93,3 +96,57 @@ log "로컬 정리 완료 (${LOCAL_RETENTION_DAYS}일 초과 삭제)"
 date '+%F %T' > "${BACKUP_DIR}/LAST_SUCCESS"
 rm -f "${BACKUP_DIR}/LAST_FAILED"
 log "===== 백업 성공 완료 ====="
+
+### ── Team 한줄로(teamhanjullo DB + shared/files · Team design.md §22-2) ──────────
+#   위 1 ~ 6(한줄로AI)이 다 끝난 뒤에만 돈다 · 여기서 실패해도 위 결과(LAST_SUCCESS)는 그대로 · 경보 · 표식은 Team 것만
+#   덤프 먼저 · 파일 묶음 나중 — Team 파일 몸은 한 번 쓰면 지우지 않아 덤프가 가리키는 몸은 묶을 때 늘 있다
+#   임시 이름(*.tmp-* · 올리기 = 임시 이름 → rename)은 묶지 않는다 · 고객 DB(shared/dbfiles)는 넣지 않는다(§16)
+#   Team 산출물 = 백업 폴더 안 team/ — 위 5)의 한줄로AI 정리(-maxdepth 1)가 닿지 않는다 · Team 쌍(덤프 · 파일 묶음)은 11)에서만 함께 정리
+TEAM_ROOT="${TEAM_ROOT:-/home/administrator/team-hanjullo}"; TEAM_DB="teamhanjullo"
+TEAM_OUT="${BACKUP_DIR}/team"
+MIN_TEAM_PG_BYTES=4000     # 실측 15,850B(1129 · gzip 뒤) · 빈/실패 덤프 = 수십 바이트
+team_alert(){ fail_alert "Team 백업 실패" LAST_FAILED_TEAM "$1"; }
+trap 'team_alert "라인 ${LINENO} 중단(직전 명령 실패)"' ERR
+mkdir -p "${TEAM_OUT}"
+
+# 7) Team DB: dump → gzip → gpg 암호화
+TEAM_PG_OUT="${TEAM_OUT}/pg_${TEAM_DB}_${TS}.sql.gz.gpg"
+log "Team DB 덤프+암호화..."
+docker exec "${PG_CONTAINER}" pg_dump -U "${PG_USER}" "${TEAM_DB}" \
+  | gzip \
+  | gpg --batch --yes --trust-model always --encrypt --recipient "${GPG_RECIPIENT}" -o "${TEAM_PG_OUT}"
+TEAM_PG_SZ=$(stat -c%s "${TEAM_PG_OUT}")
+(( TEAM_PG_SZ >= MIN_TEAM_PG_BYTES )) || { team_alert "Team DB 산출물 과소 ${TEAM_PG_SZ}B (<${MIN_TEAM_PG_BYTES})"; exit 1; }
+
+# 8) Team 파일(shared/files 만): tar → gpg 암호화
+TEAM_FILES_OUT="${TEAM_OUT}/team_files_${TS}.tar.gpg"
+log "Team 파일 묶음+암호화..."
+tar -C "${TEAM_ROOT}/shared" -cf - --exclude='*.tmp-*' files \
+  | gpg --batch --yes --trust-model always --encrypt --recipient "${GPG_RECIPIENT}" -o "${TEAM_FILES_OUT}"
+
+# 9) 형식 검증
+is_pgp_ciphertext "${TEAM_PG_OUT}" || { team_alert "Team DB 산출물이 PGP 암호문 아님(암호화 실패 의심)"; exit 1; }
+is_pgp_ciphertext "${TEAM_FILES_OUT}" || { team_alert "Team 파일 산출물이 PGP 암호문 아님(암호화 실패 의심)"; exit 1; }
+
+# 10) 오프사이트 전송
+log "Team 59 오프사이트 전송..."
+scp -P "${REMOTE_PORT}" -i "${SSH_KEY}" -o StrictHostKeyChecking=accept-new \
+  "${TEAM_PG_OUT}" "${TEAM_FILES_OUT}" "${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_PATH}/"
+
+# 11) Team 로컬 보관정책(team/ 만 · 성공한 날에만) — 쌍(같은 이름 시각의 덤프 · 묶음)마다 이름의 시각으로 한 번 판정한다
+#     파일마다 수정 시각으로 보면 앞서 쓴 덤프만 7일 경계를 넘어 쌍이 갈라진다(구현 2R #1) · 시각 글자는 고정 폭이라 글자 비교 = 시각 비교
+team_prune(){
+  local cutoff f ts
+  cutoff=$(date -d "-${LOCAL_RETENTION_DAYS} days" +%Y%m%d_%H%M%S)
+  for f in "${TEAM_OUT}/pg_${TEAM_DB}_"*.sql.gz.gpg "${TEAM_OUT}/team_files_"*.tar.gpg; do
+    [[ -e "$f" ]] || continue
+    ts=$(basename "$f" | grep -oE '[0-9]{8}_[0-9]{6}') || continue
+    if [[ "$ts" < "$cutoff" ]]; then rm -f "$f"; fi
+  done
+}
+team_prune
+
+# 12) Team 성공 마킹 (backup-monitor.sh 가 같은 기준으로 본다)
+date '+%F %T' > "${BACKUP_DIR}/LAST_SUCCESS_TEAM"
+rm -f "${BACKUP_DIR}/LAST_FAILED_TEAM"
+log "===== Team 백업 성공 완료 ====="
