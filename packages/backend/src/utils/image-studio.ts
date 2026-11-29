@@ -861,6 +861,35 @@ export function companyTempUsageBytes(companyId: string): number {
   return total;
 }
 
+/** ★ 2026-11-29 제품 사진 한 장 상한 — /upload-product 의 multer 상한과 Team 다리가 같은 값 */
+export const STUDIO_PRODUCT_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * ★ 2026-11-29 제품 사진 받기 한 곳(/upload-product 와 Team 다리 만들기가 같은 검사 · 설계서 team-hanjullo docs/design.md §23-3 입구 표).
+ *   이미지 꼴(image/*) · 상한(10MB) · 임시 상한(200MB) · 실제 내용 = JPG · PNG · WEBP → 원본 임시(kind source).
+ *   문장 = 지금 라우트 응답과 같다(multer 거름 · 상한 문장 = uploadErrorText 와 같은 식).
+ */
+export async function addStudioSource(
+  companyId: string,
+  file: { buffer: Buffer; mimetype: string },
+): Promise<{ ok: true; tempId: string } | { ok: false; status: number; body: Record<string, unknown> }> {
+  if (!String(file.mimetype || '').toLowerCase().startsWith('image/')) return { ok: false, status: 400, body: { success: false, error: '이미지 파일만 업로드할 수 있습니다.' } };
+  if (file.buffer.length > STUDIO_PRODUCT_MAX_BYTES) {
+    return { ok: false, status: 400, body: { success: false, error: `파일 하나는 ${Math.round((STUDIO_PRODUCT_MAX_BYTES / 1024 / 1024) * 10) / 10}MB 이하만 올릴 수 있어요.` } };
+  }
+  if (isStudioTempFull(companyId)) {
+    const e = new StudioError('TEMP_FULL', 409);
+    return { ok: false, status: e.httpStatus, body: { success: false, error: e.userMessage, code: e.code } };
+  }
+  // ★ 2026-10-26 S19 — 형식 = 실제 내용(브라우저가 적은 형식은 거짓일 수 있다 · SNS 저장과 같은 규칙). 그림이 아니면 저장하지 않는다.
+  let format = '';
+  try { format = String((await sharp(file.buffer).metadata()).format || ''); } catch { format = ''; }
+  const kind = format === 'png' ? 'png' : format === 'webp' ? 'webp' : format === 'jpeg' ? 'jpeg' : null;
+  if (!kind) return { ok: false, status: 400, body: { success: false, error: 'JPG · PNG · WEBP 사진만 올릴 수 있어요.' } };
+  const tempId = writeTempBuffer(companyId, file.buffer, { kind: 'source', ext: kind, mime: `image/${kind}`, width: null, height: null });
+  return { ok: true, tempId };
+}
+
 /** temp 이미지 저장(buffer) + 사이드카 메타. tempId 반환. */
 export function writeTempBuffer(companyId: string, buffer: Buffer, meta: Omit<TempMeta, 'companyId' | 'createdAt'>): string {
   const dir = ensureTempDir(companyId);

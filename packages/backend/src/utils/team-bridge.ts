@@ -55,6 +55,15 @@ export async function listTeamEnabledCompanies(): Promise<TeamBridgeCompany[]> {
   }));
 }
 
+/** ★ 2026-11-29 이 회사가 Team 으로 값이 가는 회사인가 — 다리 목록과 같은 판정(스위치 켬 · 해지 아님 · 다리 만들기 문이 엔진 앞에 본다 · 설계서 team-hanjullo §23-3) */
+export async function isTeamBridgeEnabled(companyId: string): Promise<boolean> {
+  const r = await query(
+    `SELECT 1 FROM team_bridge_companies t JOIN companies c ON c.id = t.company_id WHERE t.company_id = $1 AND t.enabled = true AND ${NOT_TERMINATED}`,
+    [companyId],
+  );
+  return r.rows.length > 0;
+}
+
 /** 슈퍼관리자 회사 목록에 「Team」 표를 달 회사 id — 다리 목록과 같은 판정(해지 회사는 표 없음) */
 export async function listTeamEnabledIds(): Promise<string[]> {
   const r = await query(

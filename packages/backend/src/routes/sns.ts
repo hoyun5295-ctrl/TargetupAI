@@ -57,6 +57,9 @@ import { restoreUploadFileName } from '../utils/mms-image-fit';
 import { parseQueryInt, QUERY_PAGE_MAX } from '../utils/normalize';   // ★ C105 H4(R59) 주소 · SQL 숫자 값 CT
 
 const router = Router();
+
+/** ★ 2026-11-29 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 라우트 자리 그대로) — Team 다리 만들기(utils/team-produce.ts)가 같은 함수를 부른다(utils/reply-capture.ts) */
+export const snsHandlers = {} as Record<'caption' | 'media', (req: any, res: any) => Promise<unknown>>;
 export const snsPublicRouter = Router();
 
 /** 복귀 창이 `postMessage` 를 보낼 대상 origin — `'*'` 금지(§3-10). */
@@ -291,7 +294,7 @@ function sendStorageFull(res: Response) {
  * 응답에 채널별 판정(`fits`)을 실어, 화면이 "이 사진은 어느 채널에서 손대지 않고 올라가는가"를 바로 말할 수 있게 한다.
  * ★ 2026-10-26 S6 — 업로드 오류(크기 · 개수)는 공용 번역(uploadErrorText) · 옛: 미들웨어 꼴이라 전역 처리기 500 「서버 오류」.
  */
-router.post('/media', uploadGuard(snsUpload.single('file'), SNS_UPLOAD_LIMITS), async (req: Request, res: Response) => {
+router.post('/media', uploadGuard(snsUpload.single('file'), SNS_UPLOAD_LIMITS), snsHandlers.media = async (req: Request, res: Response) => {
   const companyId = (req as any).user?.companyId as string;
   const userId = (req as any).user?.userId ?? null;
   const file = (req as any).file as { buffer: Buffer; originalname: string } | undefined;
@@ -665,7 +668,7 @@ router.post('/typo-check', async (req: Request, res: Response) => {
  * ⛔ 중간 입력을 묻지 않는다. 결과를 버렸으면 `changed:false` + 사유 한 줄(가짜 성공 0 · K9).
  * 요청 = {body, tags, mediaIds?, action('write'|'again'|'fit'), previous?, fitPlatform?}
  */
-router.post('/caption', async (req: Request, res: Response) => {
+router.post('/caption', snsHandlers.caption = async (req: Request, res: Response) => {
   const companyId = (req as any).user?.companyId as string;
   const userId = ((req as any).user?.userId as string) ?? null;
   const body = String(req.body?.body ?? '');

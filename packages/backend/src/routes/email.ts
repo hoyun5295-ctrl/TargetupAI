@@ -88,6 +88,9 @@ import { publicErrorText, respondUserError } from '../utils/http-error';
 import { parsePageParams, parseOffsetParam } from '../utils/normalize';   // ★ C105 H4(R59) 주소 · SQL 숫자 값 CT
 const router = Router();
 
+/** ★ 2026-11-29 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 라우트 자리 그대로) — Team 다리 만들기(utils/team-produce.ts)가 같은 함수를 부른다(utils/reply-capture.ts) */
+export const emailHandlers = {} as Record<'generateSections', (req: any, res: any) => Promise<unknown>>;
+
 // ════════════════════════════════════════════════════════════════════
 // DB ALTER 503 분기 공통 헬퍼 (db_alter_safety_net 룰)
 // ════════════════════════════════════════════════════════════════════
@@ -302,7 +305,8 @@ async function ensureEmailAdmin(req: Request, res: Response, opts: { plan: boole
 }
 
 // 캠페인 기능 접근 — 회사 구성원(담당자 포함) + 유료 플랜. ownerId = 담당자면 본인 id(격리), 관리자·슈퍼면 null(전체).
-async function ensureEmailAccess(req: Request, res: Response, opts: { plan: boolean } = { plan: true }): Promise<{ companyId: string; userId: string; ownerId: string | null } | null> {
+// ★ 2026-11-29 내보냄(몸 그대로) — Team 다리 만들기의 문(utils/team-produce.ts produceDoor)이 이메일 라우트와 같은 문을 지난다
+export async function ensureEmailAccess(req: Request, res: Response, opts: { plan: boolean } = { plan: true }): Promise<{ companyId: string; userId: string; ownerId: string | null } | null> {
   const companyId = req.user?.companyId;
   const userId = req.user?.userId;
   const userType = req.user?.userType;
@@ -1113,7 +1117,7 @@ router.post('/one-line/ask', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/ai/generate-sections', singleFlight('email-generate', async (req: Request, res: Response) => {
+router.post('/ai/generate-sections', singleFlight('email-generate', emailHandlers.generateSections = async (req: Request, res: Response) => {
   const auth = await ensureEmailAccess(req, res);
   if (!auth) return;
   try {

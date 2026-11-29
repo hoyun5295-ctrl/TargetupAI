@@ -38,7 +38,7 @@ import { aiZonePlanBlocked } from '../utils/plan-guard';
 // ★ 2026-11-15 C135 미가입 회사 무료체험 3회(판정 · 선점 · 되돌림 = CT 한 곳 · 설계서 docs/2026-11-15-v3-popup-trial-design.md §5)
 import { studioTrialGate, reserveStudioTrial, releaseStudioTrial, trialRefusal, studioTrialView, requestStudioTrialFor, trialErrorResponse } from '../utils/studio-trial';
 import { registerAsset, registerAssetConfirmed, getStorageUsage, isAssetsTableMissing, getAsset, getAssetByUrl, deleteAsset } from '../utils/assets';
-import { isStudioReady, StudioError, readProductTempIds, studioProductFingerprint, groupProductCutouts, CREDIT_SOURCE, resolvePreset, buildPosterPrompt, hasBenefitPattern, buildAssetDisplayName, generatePoster, editOrUpscale, buildEditInstruction, studioImageEngine, removeBackground, composeImage, writeTempBuffer, allocTempPath, writeTempMeta, readTempMeta, clearTempMeta, findTempFile, moveTempToPermanent, restorePermanentToTemp, findPermanentByTempId, companyTempUsageBytes, isValidTempId, newTempId, tryAcquireGenerateLock, releaseGenerateLock, findTemplateSample, discardTemp, tempDeleteVerdict, isStudioTempFull, STUDIO_TEMP_CAP_BYTES, STUDIO_TEMP_TTL_DAYS, type TempMeta } from '../utils/image-studio';
+import { addStudioSource, STUDIO_PRODUCT_MAX_BYTES, isStudioReady, StudioError, readProductTempIds, studioProductFingerprint, groupProductCutouts, CREDIT_SOURCE, resolvePreset, buildPosterPrompt, hasBenefitPattern, buildAssetDisplayName, generatePoster, editOrUpscale, buildEditInstruction, studioImageEngine, removeBackground, composeImage, writeTempBuffer, allocTempPath, writeTempMeta, readTempMeta, clearTempMeta, findTempFile, moveTempToPermanent, restorePermanentToTemp, findPermanentByTempId, companyTempUsageBytes, isValidTempId, newTempId, tryAcquireGenerateLock, releaseGenerateLock, findTemplateSample, discardTemp, tempDeleteVerdict, isStudioTempFull, STUDIO_TEMP_CAP_BYTES, STUDIO_TEMP_TTL_DAYS, type TempMeta } from '../utils/image-studio';
 import { getTemplate, listTemplatesPublic, findUnfilledTemplateText } from '../utils/image-studio-templates';
 // ★ 2026-11-08 C114 B 할인 포스터 = 혜택 검사 · 확인 줄 · 브랜드 강조색(CT 한 곳)
 import { readDiscountOffer, discountCheckLine, discountBrandColor, type DiscountOffer } from '../utils/studio-discount';
@@ -52,6 +52,12 @@ import { previewLogoStage, readLayerPreviewRequest, readHomepageLogo, useHomepag
 import { makeLineHeadlineImage, lineHeadlineImageSource, LineHeadlineInputError, resolveLineHeadlineLast, lineHeadlineCreditKey, readLineHeadlineByFp, markLineHeadlineRunning, markLineHeadlineDone, unmarkLineHeadlineDone, clearLineHeadlineRunning } from '../utils/line-headline-make';
 
 export const imageStudioRouter = Router();
+
+/**
+ * ★ 2026-11-29 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 아래 라우트 자리 그대로) — Team 다리 만들기(utils/team-produce.ts)가
+ *   같은 함수를 요청 · 응답 꼴(utils/reply-capture.ts)로 부른다 = 체험 문 · 요금제 문 · 시도 키 · 잠금 · 차감 · 저장 판정이 화면과 글자 그대로 같다.
+ */
+export const studioHandlers = {} as Record<'generate' | 'save' | 'removeBg', (req: any, res: any) => Promise<unknown>>;
 
 // ── GET /template-sample/:id — 템플릿 예시 실샘플 서빙 (★인증 미들웨어 앞 = 공개) ──
 //   갤러리 카드가 <img src>로 직접 로드(인증 헤더 없음). 은닉 정보 없음(완성 목업 이미지뿐).
@@ -124,7 +130,7 @@ imageStudioRouter.get('/templates', async (req: any, res: Response) => {
 });
 
 // ── POST /generate — 템플릿 + 누끼 + 지정 문구 → 완성 포스터 1장 (2크레딧 고정) ──
-imageStudioRouter.post('/generate', async (req: any, res: Response) => {
+imageStudioRouter.post('/generate', studioHandlers.generate = async (req: any, res: Response) => {
   const companyId = req.user?.companyId;
   const userId = req.user?.userId;
   if (!companyId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });
@@ -597,7 +603,7 @@ imageStudioRouter.post('/ingest-product', async (req: any, res: Response) => {
 });
 
 // ── POST /upload-product (multipart) ───────────────────────────
-const PRODUCT_UPLOAD_LIMITS = { fileSize: 10 * 1024 * 1024, files: 1 };
+const PRODUCT_UPLOAD_LIMITS = { fileSize: STUDIO_PRODUCT_MAX_BYTES, files: 1 };
 const productUpload = multer({
   storage: multer.memoryStorage(),
   limits: PRODUCT_UPLOAD_LIMITS,
@@ -614,18 +620,15 @@ imageStudioRouter.post('/upload-product', (req: any, res: Response) => {
     if (isStudioTempFull(companyId)) return respondStudioError(res, new StudioError('TEMP_FULL', 409));  // ★ 2026-09-27 R125
     const file = req.file as Express.Multer.File | undefined;
     if (!file) return res.status(400).json({ success: false, error: '이미지를 선택해주세요.' });
-    // ★ 2026-10-26 S19 — 형식 = 실제 내용(브라우저가 적은 형식은 거짓일 수 있다 · SNS 저장과 같은 규칙). 그림이 아니면 저장하지 않는다.
-    let format = '';
-    try { format = String((await sharp(file.buffer).metadata()).format || ''); } catch { format = ''; }
-    const kind = format === 'png' ? 'png' : format === 'webp' ? 'webp' : format === 'jpeg' ? 'jpeg' : null;
-    if (!kind) return res.status(400).json({ success: false, error: 'JPG · PNG · WEBP 사진만 올릴 수 있어요.' });
-    const tempId = writeTempBuffer(companyId, file.buffer, { kind: 'source', ext: kind, mime: `image/${kind}`, width: null, height: null });
-    return res.json({ success: true, source: { tempId, url: `/api/image-studio/temp/${tempId}` } });
+    // ★ 2026-11-29 형식 · 상한 · 임시 상한 판정 = CT 한 곳(addStudioSource · Team 다리 만들기가 같은 함수)
+    const r = await addStudioSource(companyId, { buffer: file.buffer, mimetype: file.mimetype });
+    if (!r.ok) return res.status(r.status).json(r.body);
+    return res.json({ success: true, source: { tempId: r.tempId, url: `/api/image-studio/temp/${r.tempId}` } });
   });
 });
 
 // ── POST /remove-bg (누끼 — 무료) ───────────────────────────────
-imageStudioRouter.post('/remove-bg', async (req: any, res: Response) => {
+imageStudioRouter.post('/remove-bg', studioHandlers.removeBg = async (req: any, res: Response) => {
   const companyId = req.user?.companyId;
   if (!companyId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });
   if (isStudioTempFull(companyId)) return respondStudioError(res, new StudioError('TEMP_FULL', 409));  // ★ 2026-09-27 R125
@@ -644,7 +647,7 @@ imageStudioRouter.post('/remove-bg', async (req: any, res: Response) => {
 });
 
 // ── POST /save (영구 저장 + cdp_assets 등재) ─────────────────────
-imageStudioRouter.post('/save', async (req: any, res: Response) => {
+imageStudioRouter.post('/save', studioHandlers.save = async (req: any, res: Response) => {
   const companyId = req.user?.companyId;
   const userId = req.user?.userId;
   if (!companyId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });

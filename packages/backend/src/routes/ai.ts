@@ -196,6 +196,9 @@ import { parsePageParams, parseQueryInt, QUERY_LIMIT_NO_CAP, QUERY_PAGE_MAX } fr
 
 const router = Router();
 
+/** ★ 2026-11-29 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 라우트 자리 그대로) — Team 다리 만들기(utils/team-produce.ts)가 같은 함수를 부른다(utils/reply-capture.ts) */
+export const aiHandlers = {} as Record<'generateMessage', (req: any, res: any) => Promise<unknown>>;
+
 router.use(authenticate);
 // ★ 2026-09-28 한줄로 V2 R290 — 아래 라우트에 authenticate 를 또 걸지 않는다(요청마다 세션 조회가 두 번 돌았다).
 
@@ -253,7 +256,7 @@ router.get('/style-gallery', async (req: Request, res: Response) => {
 });
 
 // ★ 2026-10-25 R2 — AI 문안 생성 = 같은 기능의 다듬기 · 대상 추천과 같은 문(ai_messaging) · 옛: 문 없음
-router.post('/generate-message', requirePlanFeature('ai_messaging'), async (req: Request, res: Response) => {
+router.post('/generate-message', requirePlanFeature('ai_messaging'), aiHandlers.generateMessage = async (req: Request, res: Response) => {
   try {
     const companyId = req.user?.companyId;
     const userId = req.user?.userId;

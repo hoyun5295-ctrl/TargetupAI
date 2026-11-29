@@ -8,6 +8,7 @@ import path from 'path';
 import * as XLSX from 'xlsx';
 import Anthropic from '@anthropic-ai/sdk';
 import { query, withTransaction } from '../config/database';
+import { tokenUserType } from '../utils/login-issue';   // ★ 2026-11-29 DB 계정 종류 → 토큰 역할값 한 곳
 import { redis, AI_MODELS, AI_MAX_TOKENS, CACHE_TTL, TIMEOUTS, BATCH_SIZES, claudeRequestShape, resolveMaxTokens } from '../config/defaults';
 import { normalizeByFieldKey, normalizeRegion, normalizeDate, normalizeCustomFieldValue, salvageBirthParts, isUnrecognizedSmsOptIn } from '../utils/normalize';
 import { foldMappedRowsByPhone, keptRowConsent } from '../utils/same-phone-consent';
@@ -905,7 +906,7 @@ async function processUploadInBackground(
     if (companyId && userId) {
       try {
         const userTypeResult = await query('SELECT user_type FROM users WHERE id = $1', [userId]);
-        const uploaderType = userTypeResult.rows[0]?.user_type === 'admin' ? 'company_admin' : 'company_user';
+        const uploaderType = tokenUserType(userTypeResult.rows[0]?.user_type);
 
         if (uploaderType === 'company_admin') {
           // ★ D88: admin 본인에게도 수신거부 등록 (admin도 발송 주체이므로 필수)

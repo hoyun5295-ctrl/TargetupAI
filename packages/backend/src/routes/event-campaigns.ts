@@ -35,6 +35,9 @@ import { tryAcquireInflight, releaseInflight, takeDailyQuota } from '../utils/in
 
 import { publicErrorText, respondUserError, uploadErrorText } from '../utils/http-error';
 export const eventCampaignRouter = Router();
+
+/** ★ 2026-11-29 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 라우트 자리 그대로) — Team 다리 만들기(utils/team-produce.ts)가 같은 함수를 부른다(utils/reply-capture.ts) */
+export const eventCampaignHandlers = {} as Record<'materialsQuote', (req: any, res: any) => Promise<unknown>>;
 eventCampaignRouter.use(authenticate);
 
 const CHANNEL_KEYS = new Set(['dm', 'email', 'inapp']);
@@ -125,7 +128,7 @@ eventCampaignRouter.post('/materials/read-url', async (req: any, res: Response) 
 
 // ★ 2026-09-14 T4 AI 자동제작 v1 견적 — POST(재료 본문 그대로 · attemptToken 은 화면이 이미 가진 값 · expectedTotal 0) · 정규화·이미지 실물·역할·최소 재료 게이트·견적을
 //   생성 경로와 같은 함수로(단일 출처) · 차감·AI·초안 0 · 게이트 미달은 결과(gate.missing = 버튼 잠금 사유) · 이메일이면 SMTP 상태(세그먼트 비활성 사유) · 요금제 잠금은 채널별.
-eventCampaignRouter.post('/materials/quote', async (req: any, res: Response) => {
+eventCampaignRouter.post('/materials/quote', eventCampaignHandlers.materialsQuote = async (req: any, res: Response) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });

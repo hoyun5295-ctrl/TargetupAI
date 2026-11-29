@@ -25,6 +25,14 @@ import { handleWatchEvent } from './watch-alert'; // ★ 2026-10-07 지정 계�
  * 한쪽에만 컬럼이 빠져 회사 상태 판정이 조용히 갈린다.
  * ⛔ `c.status`는 반드시 별칭 `company_status` — `u.*`의 계정 상태를 덮지 않게.
  */
+/**
+ * ★ 2026-11-29 DB 의 계정 종류(`users.user_type` = admin · user · system) → 로그인 토큰의 역할값(company_admin · company_user).
+ *   토큰 발급 두 자리와 Team 다리 만들기(같은 아이디 계정으로 엔진을 부를 때 · utils/team-produce.ts)가 같은 식을 쓴다.
+ */
+export function tokenUserType(dbUserType: unknown): 'company_admin' | 'company_user' {
+  return dbUserType === 'admin' ? 'company_admin' : 'company_user';
+}
+
 export async function loadLoginUser(userId: string): Promise<any | null> {
   const result = await query(
     `SELECT u.*, u.must_change_password, u.hidden_features, c.company_name as company_name, c.id as company_code, c.subscription_status, c.usage_type, c.status AS company_status
@@ -76,7 +84,7 @@ export async function issueUserLogin(params: {
       //   일반 계정은 user.mustChangePassword 로만 알린다 → 화면 applyLoginSuccess 가 /auth/change-password 창을 띄운다(로그인 · MFA · 본인인증 · 인계 공통).
       body: {
         token: null,
-        user: { id: user.id, loginId: user.login_id, name: user.name, userType: user.user_type === 'admin' ? 'company_admin' : 'company_user', mustChangePassword: true },
+        user: { id: user.id, loginId: user.login_id, name: user.name, userType: tokenUserType(user.user_type), mustChangePassword: true },
       },
     };
   }
@@ -85,7 +93,7 @@ export async function issueUserLogin(params: {
   const payload: JwtPayload = {
     userId: user.id,
     companyId: user.company_id,
-    userType: user.user_type === 'admin' ? 'company_admin' : 'company_user',
+    userType: tokenUserType(user.user_type),
     loginId: user.login_id,
     sessionId,
   };

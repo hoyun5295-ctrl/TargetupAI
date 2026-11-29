@@ -352,6 +352,9 @@ dmPublicRouter.post('/:code/track', async (req: Request, res: Response) => {
 // ============================================================
 
 export const dmRouter = Router();
+
+/** ★ 2026-11-29 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 라우트 자리 그대로) — Team 다리 만들기(utils/team-produce.ts)가 같은 함수를 부른다(utils/reply-capture.ts) */
+export const dmHandlers = {} as Record<'oneShotGenerate', (req: any, res: any) => Promise<unknown>>;
 dmRouter.use(authenticate);
 // ★ CT-17: mobile_dm 요금제 게이팅 (PRO+) — 인증 직후 전 라우트 적용
 // ★ 2026-10-24 ③ 끄기(중지 · 삭제 · A/B 멈춤 · 종료 · 단축 링크 끄기)는 연다 — 만료 뒤에도 발행한 행사를 멈출 수 있게
@@ -927,7 +930,7 @@ dmRouter.post('/one-line/ask', async (req: any, res: any) => {
   }
 });
 
-dmRouter.post('/ai/one-shot-generate', singleFlight('dm-generate', async (req: any, res: any) => {
+dmRouter.post('/ai/one-shot-generate', singleFlight('dm-generate', dmHandlers.oneShotGenerate = async (req: any, res: any) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });

@@ -14,6 +14,8 @@ export interface RequestContext {
   userType?: string;
   /** 이번 요청의 마지막 크레딧 차감(사후 토스트용). 응답 미들웨어가 _credit으로 첨부. */
   creditEvent?: { used: number; balance: number; source: string };
+  /** ★ 2026-11-29 이번 요청 안에서 실제로 걷힌 크레딧 합(차감 성공마다 더함 · Team 다리 만들기가 읽음 · 설계서 team-hanjullo §23-3 ④) */
+  creditUsed?: number;
 }
 
 export const requestContext = new AsyncLocalStorage<RequestContext>();
@@ -26,7 +28,14 @@ export function currentUserId(): string | undefined {
 /** 크레딧 차감 직후 기록(사후 토스트용). 요청 밖(worker)이면 no-op. */
 export function setCreditEvent(e: { used: number; balance: number; source: string }): void {
   const store = requestContext.getStore();
-  if (store) store.creditEvent = e;
+  if (!store) return;
+  store.creditEvent = e;
+  store.creditUsed = (store.creditUsed ?? 0) + e.used;
+}
+
+/** ★ 2026-11-29 이번 요청 안에서 실제로 걷힌 크레딧 합(요청 밖 = 0) */
+export function getCreditUsed(): number {
+  return requestContext.getStore()?.creditUsed ?? 0;
 }
 
 /** 이번 요청의 크레딧 차감 이벤트(응답 미들웨어가 읽어 _credit 첨부). */
