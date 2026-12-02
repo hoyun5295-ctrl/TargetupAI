@@ -62,29 +62,46 @@ export class ProduceRefusal extends Error {
 // ── 계정(23-4) ───────────────────────────────────────────────────────────
 
 /**
+ * 요청한 팀원 — Team 자체 팀원 = 그 아이디(`{ loginId }`) · ★ 2026-12-02 한줄로AI 계정으로 들어온 연결 팀원 = 그 계정 id(`{ userId }` · team-hanjullo §24-4 ①) · 모름 = null
+ */
+export type ProduceRequester = { loginId: string } | { userId: string } | null;
+
+/**
  * 만드는 계정 — 그 회사의 사용 중 사용자 중 로그인 아이디가 같은 사람(글자 그대로 = 한줄로AI 로그인과 같은 비교) · 없으면 그 회사 관리자(DB 'admin' · 가장 먼저 만든 것).
+ * 연결 팀원(`{ userId }`) = 그 회사 사용 중 사용자 중 계정 id 가 같은 사람 · 없으면 같은 관리자 규칙.
  * 사용 중 = 로그인 판정과 같은 술어(is_active · status 'active' · 시스템 계정 아님). 둘 다 없으면 null.
  */
-export async function produceUser(companyId: string, requesterLoginId: string | null): Promise<BridgeUser | null> {
-  const r = await query(
-    `SELECT id, login_id, user_type
+export async function produceUser(companyId: string, requester: ProduceRequester): Promise<BridgeUser | null> {
+  const r = requester && 'userId' in requester
+    ? await query(
+      `SELECT id, login_id, user_type
+         FROM users
+        WHERE company_id = $1
+          AND is_active = true AND status = 'active' AND COALESCE(is_system, false) = false AND user_type IN ('admin', 'user')
+          AND (id = $2 OR user_type = 'admin')
+        ORDER BY (id = $2) DESC, created_at ASC, id ASC
+        LIMIT 1`,
+      [companyId, requester.userId],
+    )
+    : await query(
+      `SELECT id, login_id, user_type
        FROM users
       WHERE company_id = $1
         AND is_active = true AND status = 'active' AND COALESCE(is_system, false) = false AND user_type IN ('admin', 'user')
         AND (COALESCE(login_id = $2, false) OR user_type = 'admin')
       ORDER BY COALESCE(login_id = $2, false) DESC, created_at ASC, id ASC
       LIMIT 1`,
-    [companyId, requesterLoginId],
-  );
+      [companyId, requester ? requester.loginId : null],
+    );
   const row = r.rows[0];
   if (!row) return null;
   return { companyId, userId: String(row.id), loginId: String(row.login_id), userType: tokenUserType(row.user_type) };
 }
 
 /** 다리 문 공통 앞단 — 회사 스위치 → 계정 */
-export async function produceAccount(companyId: string, requesterLoginId: string | null): Promise<BridgeUser> {
+export async function produceAccount(companyId: string, requester: ProduceRequester): Promise<BridgeUser> {
   if (!(await isTeamBridgeEnabled(companyId))) throw new ProduceRefusal(403, 'TEAM_BRIDGE_OFF', '이 업체는 Team 한줄로 연결이 꺼져 있어요.');
-  const user = await produceUser(companyId, requesterLoginId);
+  const user = await produceUser(companyId, requester);
   if (!user) throw new ProduceRefusal(404, 'NO_ACCOUNT', '한줄로AI 업체 계정이 없어요.');
   return user;
 }

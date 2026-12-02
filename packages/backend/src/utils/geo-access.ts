@@ -371,6 +371,48 @@ export async function evaluateLoginOrigin(params: {
 }
 
 /**
+ * ★ 2026-12-02 사람 로그인 출발지 관문 — 판정 + 국외 감사 줄 한 벌(`session-manager.ts` rotateUserSession 424 ~ 450줄을 글자 그대로 옮김).
+ *   세션을 만드는 함수(rotateUserSession)와 Team 다리 로그인의 「통과」 자리(`utils/team-login.ts` finishForTeam)가 같은 함수를 부른다
+ *   (team-hanjullo docs/design.md §24-2 의 10). 감사 줄 실패는 삼킨다(옛 자리 그대로).
+ */
+export async function checkLoginOrigin(params: {
+  ip: string | null | undefined;
+  userAgent: string;
+  userId: string;
+  companyId: string | null;
+  appSource: string;
+}): Promise<{ status: 'ok' } | { status: 'geo_blocked'; message: string }> {
+  const origin = await evaluateLoginOrigin({
+    ip: params.ip,
+    userId: params.userId,
+    companyId: params.companyId ?? null,
+  });
+  if (origin.country === 'foreign') {
+    await query(
+      `INSERT INTO audit_logs (id, user_id, action, target_type, target_id, details, ip_address, user_agent, created_at)
+       VALUES (gen_random_uuid(), $1, $2, 'user', $1, $3, $4, $5, NOW())`,
+      [
+        params.userId,
+        origin.decision === 'block' ? 'foreign_access_blocked' : 'foreign_access_detected',
+        JSON.stringify({
+          appSource: params.appSource,
+          exempted: origin.exempted,
+          exceptionUnknown: origin.exceptionUnknown,
+        }),
+        params.ip, params.userAgent,
+      ]
+    ).catch(() => {});
+    if (origin.decision === 'block') {
+      return {
+        status: 'geo_blocked',
+        message: GEO_BLOCK_NOTICE,
+      };
+    }
+  }
+  return { status: 'ok' };
+}
+
+/**
  * 기계 경로(SDK · 싱크에이전트) 출발지 판정.
  *
  * ⛔ 국가로 막지 않는다 — 해외에 본사를 둔 고객사의 연동 서버가 정상 업무다.

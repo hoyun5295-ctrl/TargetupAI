@@ -17,7 +17,7 @@ vi.mock('../sms-queue', () => ({
 vi.mock('../system-alimtalk', () => ({ trySendAuthCodeAlimtalk: vi.fn() }));
 vi.mock('../audit-log', () => ({ recordAuditLog: vi.fn(async () => undefined) }));
 
-import { query, mysqlQuery } from '../../config/database';
+import { query, mysqlQuery, pool } from '../../config/database';
 import { trySendAuthCodeAlimtalk } from '../system-alimtalk';
 import { issueMfaChallenge } from '../mfa';
 import { issueSenderAuthChallenge } from '../sender-auth';
@@ -34,6 +34,15 @@ beforeEach(() => {
     if (/^\s*SELECT/i.test(sql)) return { rows: [], rowCount: 0 };
     if (/INSERT INTO (mfa_challenges|sender_auth_challenges)/i.test(sql)) return { rows: [{ id: 'ch-new' }], rowCount: 1 };
     return { rows: [], rowCount: 1 };
+  });
+  // ★ 2026-12-02 인증번호 발급은 계정 행 잠금 트랜잭션 안에서 한다 — 트랜잭션 · 잠금 문장 말고는 q 의 답을 그대로 쓴다
+  (pool.connect as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+    release: vi.fn(),
+    query: async (sql: string, params?: any[]) => {
+      if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [] };
+      if (/^SELECT mfa_phone FROM users WHERE id = \$1 FOR UPDATE$/.test(sql)) return { rows: [{ mfa_phone: '01000000000' }] };
+      return q(sql, params);
+    },
   });
 });
 

@@ -36,7 +36,7 @@ import jwt from 'jsonwebtoken';
 import type { Request } from 'express';
 import { query, mysqlQuery, pool } from '../config/database';
 import { getTestSmsTables } from './sms-queue';
-import { restrictAccount } from './account-action';
+import { restrictAccount, type RequestOrigin } from './account-action';
 import { isEnforcedFrom, isPilotTarget } from './rollout-gate';
 import { trySendAuthCodeAlimtalk } from './system-alimtalk';
 
@@ -138,18 +138,34 @@ function ticketSecret(): string {
   return secret;
 }
 
-/** 인증 대기 티켓 — 로그인 토큰이 아니다. userId를 표준 클레임명으로 담지 않는다 */
-export function issueMfaTicket(userId: string, challengeId: string): string {
-  return jwt.sign({ purpose: MFA_PURPOSE, tuid: userId, chid: challengeId }, ticketSecret(), {
+/**
+ * 티켓을 낸 문 — hanjul.ai 로그인(`routes/auth.ts`) · Team 다리 로그인(`utils/team-login.ts`).
+ * ★ 2026-12-02 Team 승계 로그인(team-hanjullo docs/design.md §24-2 의 13) — 티켓은 「이 문의 비밀번호 앞 관문을 지났다」의 증명이다.
+ *   두 문의 앞 관문이 다르므로(hanjul.ai = (IP · 아이디) 막힘 · Team 문 = Team 셈) 문마다 자기 티켓만 받는다.
+ */
+export type MfaSite = 'hanjul' | 'team';
+
+/**
+ * 문마다 티켓 목적(purpose) — hanjul.ai = 지금 글자(mfa_pending) 그대로 · Team 문 = 따로.
+ * 목적으로 가르므로 이 판 이전의 검증기(목적 = mfa_pending 만 받음)도 Team 티켓을 거절한다(되돌리기 호환 · 구현 1R #1).
+ */
+function ticketPurpose(site: MfaSite): string {
+  return site === 'team' ? 'team_mfa_pending' : MFA_PURPOSE;
+}
+
+/** 인증 대기 티켓 — 로그인 토큰이 아니다. userId를 표준 클레임명으로 담지 않는다 · hanjul.ai 티켓 = 지금 글자 그대로 */
+export function issueMfaTicket(userId: string, challengeId: string, site: MfaSite = 'hanjul'): string {
+  return jwt.sign({ purpose: ticketPurpose(site), tuid: userId, chid: challengeId }, ticketSecret(), {
     expiresIn: MFA_TICKET_TTL_MINUTES * 60,
   });
 }
 
-export function verifyMfaTicket(ticket: any): { userId: string; challengeId: string } | null {
+/** 부른 문과 티켓의 문이 다르면 null(죽은 티켓과 같은 답) */
+export function verifyMfaTicket(ticket: any, site: MfaSite = 'hanjul'): { userId: string; challengeId: string } | null {
   if (!ticket || typeof ticket !== 'string') return null;
   try {
     const decoded = jwt.verify(ticket, ticketSecret()) as any;
-    if (decoded?.purpose !== MFA_PURPOSE || !decoded?.tuid || !decoded?.chid) return null;
+    if (decoded?.purpose !== ticketPurpose(site) || !decoded?.tuid || !decoded?.chid) return null;
     return { userId: String(decoded.tuid), challengeId: String(decoded.chid) };
   } catch {
     return null;
@@ -285,49 +301,68 @@ export type ChallengeIssue =
   /** 쿨다운 안이라 새로 보내지 않고 **살아있는 코드를 그대로 쓴다** — 사용자는 이미 받은 번호를 입력하면 된다 */
   | { status: 'reused'; challengeId: string; maskedPhone: string; retryAfterSeconds: number };
 
+/** 인증번호 발급 · 잠금이 읽는 요청의 두 칸(접속 IP · 브라우저) = 계정 조치 CT 와 같은 꼴(★2026-12-02) */
+export type MfaReq = RequestOrigin;
+
 /**
  * 6자리 코드를 만들어 인증 라인으로 보내고 챌린지를 남긴다.
  * 쿨다운 안이면 새로 보내지 않고 기존 챌린지를 재사용한다(문자 폭탄 방지 + 사용자는 막히지 않는다).
  * ⚠ 코드 평문은 저장하지 않는다 — 해시만 남긴다.
+ *
+ * ★ 2026-12-02 살아 있는 인증번호는 계정에 하나 — 조회 · 폐기 · 삽입을 계정 행 잠금(withLockedMfaPhone · 번호 변경과 같은 잠금) 안에서 한다.
+ *   겹친 두 발급(hanjul.ai 와 Team 다리가 함께 부름 · 같은 창 두 번)도 챌린지 하나 · 문자 하나 · 두 답이 같은 challengeId.
+ *   느린 일(코드 해시 · 문자 적재)은 잠금 밖 — 해시는 먼저 만들고(재사용이면 버림) 문자는 커밋 뒤에 보낸다.
+ *   문자 적재가 실패하면 그 챌린지만 폐기하고(아직 안 쓴 것만) 오류를 그대로 낸다 — 실패한 번호가 60초 동안 재사용되지 않는다
+ *   (team-hanjullo docs/design.md §24-2 의 13 · 24-4 ①).
  */
-export async function issueMfaChallenge(userId: string, phone: string, req: Request): Promise<ChallengeIssue> {
-  const recent = await query(
-    `SELECT id, created_at FROM mfa_challenges
-      WHERE user_id = $1 AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $2
-      ORDER BY created_at DESC LIMIT 1`,
-    [userId, MFA_MAX_ATTEMPTS]
-  );
-  if (recent.rows.length > 0) {
-    const elapsed = (Date.now() - new Date(recent.rows[0].created_at).getTime()) / 1000;
-    if (elapsed < MFA_RESEND_COOLDOWN_SECONDS) {
-      return {
-        status: 'reused',
-        challengeId: recent.rows[0].id,
-        maskedPhone: maskPhone(phone),
-        retryAfterSeconds: Math.ceil(MFA_RESEND_COOLDOWN_SECONDS - elapsed),
-      };
-    }
-  }
-
-  // 미소비 챌린지는 폐기 — 살아있는 코드가 둘 이상이면 안 된다
-  await query(
-    `UPDATE mfa_challenges SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL`,
-    [userId]
-  );
-
+export async function issueMfaChallenge(userId: string, phone: string, req: MfaReq): Promise<ChallengeIssue> {
   const code = generateMfaCode();
   const codeHash = await bcrypt.hash(code, 8);
-  const inserted = await query(
-    `INSERT INTO mfa_challenges
-       (id, user_id, code_hash, phone, attempts, expires_at, ip_address, user_agent, created_at)
-     VALUES (gen_random_uuid(), $1, $2, $3, 0, NOW() + INTERVAL '1 minute' * $4, $5, $6, NOW())
-     RETURNING id`,
-    [userId, codeHash, phone, MFA_CODE_TTL_MINUTES, req.ip || '', String(req.headers['user-agent'] || '')]
-  );
+  const issued = await withLockedMfaPhone(userId, async (client): Promise<ChallengeIssue> => {
+    const recent = await client.query(
+      `SELECT id, created_at FROM mfa_challenges
+        WHERE user_id = $1 AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $2
+        ORDER BY created_at DESC LIMIT 1`,
+      [userId, MFA_MAX_ATTEMPTS]
+    );
+    if (recent.rows.length > 0) {
+      const elapsed = (Date.now() - new Date(recent.rows[0].created_at).getTime()) / 1000;
+      if (elapsed < MFA_RESEND_COOLDOWN_SECONDS) {
+        return {
+          status: 'reused',
+          challengeId: recent.rows[0].id,
+          maskedPhone: maskPhone(phone),
+          retryAfterSeconds: Math.ceil(MFA_RESEND_COOLDOWN_SECONDS - elapsed),
+        };
+      }
+    }
 
-  await sendMfaCode(phone, code);
+    // 미소비 챌린지는 폐기 — 살아있는 코드가 둘 이상이면 안 된다
+    await client.query(
+      `UPDATE mfa_challenges SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL`,
+      [userId]
+    );
 
-  return { status: 'sent', challengeId: inserted.rows[0].id, maskedPhone: maskPhone(phone) };
+    const inserted = await client.query(
+      `INSERT INTO mfa_challenges
+         (id, user_id, code_hash, phone, attempts, expires_at, ip_address, user_agent, created_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, 0, NOW() + INTERVAL '1 minute' * $4, $5, $6, NOW())
+       RETURNING id`,
+      [userId, codeHash, phone, MFA_CODE_TTL_MINUTES, req.ip || '', String(req.headers['user-agent'] || '')]
+    );
+    return { status: 'sent', challengeId: inserted.rows[0].id, maskedPhone: maskPhone(phone) };
+  });
+  // 계정 행이 없음 = 넣을 계정이 없다(옛 판은 삽입이 외래 키로 실패했다 · 호출부 답 = 500 그대로)
+  if (!issued) throw new Error('MFA_USER_NOT_FOUND');
+  if (issued.status === 'reused') return issued;
+
+  try {
+    await sendMfaCode(phone, code);
+  } catch (err) {
+    await query(`UPDATE mfa_challenges SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL`, [issued.challengeId]);
+    throw err;
+  }
+  return issued;
 }
 
 /**
@@ -431,7 +466,7 @@ export async function verifyMfaChallenge(
  * ⚠ 잠금·세션·고지·이력은 조치 컨트롤타워(`account-action.ts`)가 한 벌로 처리한다 —
  *   여기서 직접 UPDATE하면 경로마다 고지가 빠지는 구멍이 다시 생긴다.
  */
-export async function lockAccountForMfaFailure(userId: string, req?: Request): Promise<void> {
+export async function lockAccountForMfaFailure(userId: string, req?: MfaReq): Promise<void> {
   await restrictAccount({ userId, status: 'locked', reason: 'mfa_failure', req });
   await revokeTakeoverPasses(userId);
 }

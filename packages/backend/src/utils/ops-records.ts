@@ -44,6 +44,8 @@ const LIMITS = { title: 120, content: 4000, reason: 1000, followUp: 2000, eviden
 /** 화면에 다시 보이는 월간 점검 자료의 기록 종류 — 4.3 점검 항목 */
 export const LOG_REVIEW_ACTIONS = [
   'login_success', 'login_fail', 'login_blocked', 'login_session_conflict', 'login_takeover',
+  // ★ 2026-12-02 Team 다리 로그인이 한줄로AI 관문을 다 지난 기록(한줄로AI 계정이 쓰인 기록 · team-hanjullo §24-1 ⑦)
+  'team_login_verified',
   'mfa_challenge', 'mfa_success', 'mfa_fail', 'mfa_locked',
   'sender_auth_challenge', 'sender_auth_success',
   'foreign_access_detected', 'foreign_access_blocked', 'machine_origin_detected', 'machine_origin_blocked',

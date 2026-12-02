@@ -32,7 +32,7 @@ import type { Request } from 'express';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { query } from '../config/database';
-import { evaluateLoginOrigin, GEO_BLOCK_NOTICE } from './geo-access';
+import { checkLoginOrigin } from './geo-access';
 
 /** 한 번에 허용되는 동시 로그인 세션 수 — 항상 1개 (D111 P0: D100의 5개 허용 폐기) */
 const MAX_SESSIONS_PER_APP = 1;
@@ -421,32 +421,16 @@ export async function rotateUserSession(
   //      ②그걸 고친 뒤에도 슈퍼관리자 **TOTP 최초 등록 확정** 경로가 또 남아 있었다(0819 Codex 1R·2R).
   //   세 번째를 만들지 않으려고 판정을 여기로 내렸다. 호출부는 3곳뿐이고,
   //   반환형의 `geo_blocked`를 안 다루면 tsc가 잡는다.
-  const origin = await evaluateLoginOrigin({
+  //   ★ 2026-12-02 판정 · 감사 줄 몸은 geo-access.ts checkLoginOrigin 으로 옮겼다(Team 다리 로그인의 통과 자리가 같은 함수를 부른다 · 글자 그대로).
+  const origin = await checkLoginOrigin({
     ip: params.req.ip,
+    userAgent: params.req.headers['user-agent'] || '',
     userId: params.userId,
     companyId: params.companyId ?? null,
+    appSource: params.appSource,
   });
-  if (origin.country === 'foreign') {
-    await query(
-      `INSERT INTO audit_logs (id, user_id, action, target_type, target_id, details, ip_address, user_agent, created_at)
-       VALUES (gen_random_uuid(), $1, $2, 'user', $1, $3, $4, $5, NOW())`,
-      [
-        params.userId,
-        origin.decision === 'block' ? 'foreign_access_blocked' : 'foreign_access_detected',
-        JSON.stringify({
-          appSource: params.appSource,
-          exempted: origin.exempted,
-          exceptionUnknown: origin.exceptionUnknown,
-        }),
-        params.req.ip, params.req.headers['user-agent'] || '',
-      ]
-    ).catch(() => {});
-    if (origin.decision === 'block') {
-      return {
-        status: 'geo_blocked',
-        message: GEO_BLOCK_NOTICE,
-      };
-    }
+  if (origin.status === 'geo_blocked') {
+    return { status: 'geo_blocked', message: origin.message };
   }
 
   // ★ 2026-08-27 초기 비밀번호 강제 변경(전송자격인증 3.2·3.3) — 국외 게이트와 **같은 자리**다.

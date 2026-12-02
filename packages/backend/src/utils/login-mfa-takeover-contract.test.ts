@@ -45,8 +45,11 @@ describe('서버 — 인증 통과 뒤 접속 중이면 신뢰 기기 토큰을 
   it('/auth/mfa/verify 409 응답에 mfaDeviceToken을 싣는다', () => {
     const verify = between(auth, "router.post('/mfa/verify'", "router.post('/mfa/resend'");
     expect(verify).toMatch(
-      /issue\.status === 'conflict'\)\s*\{\s*const mfaDeviceToken = await issueTakeoverPass\(user\.id, req, verdict\.phone\);\s*return res\.status\(409\)\.json\(\{\s*\.\.\.issue\.conflict,\s*mfaDeviceToken\s*\}\);/
+      // ★ 2026-12-02 인증번호 판정은 CT(customer-login.ts checkMfaCode)로 옮김 — 통과 답의 phone = 그 판정이 확인한 번호(verdict.phone 그대로)
+      /issue\.status === 'conflict'\)\s*\{\s*const mfaDeviceToken = await issueTakeoverPass\(user\.id, req, checked\.phone\);\s*return res\.status\(409\)\.json\(\{\s*\.\.\.issue\.conflict,\s*mfaDeviceToken\s*\}\);/
     );
+    const ct = stripComments(readFileSync(join(__dirname, 'customer-login.ts'), 'utf8'));
+    expect(ct).toMatch(/return \{ status: 'passed', user, phone: verdict\.phone \};/);
   });
 
   it('통과권은 409 분기 안에서만 발급한다 — 정상 로그인 응답에는 실리지 않는다', () => {

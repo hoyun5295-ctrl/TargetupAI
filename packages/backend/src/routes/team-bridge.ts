@@ -17,7 +17,11 @@ import {
   setTeamBridge,
   isTeamBridgeEnabled,
 } from '../utils/team-bridge';
-import { ProduceRefusal, PRODUCE_KINDS, priorAnswer, produceAccount, produceAsset, produceQuote, produceTemplates, runAttempt } from '../utils/team-produce';
+import { ProduceRefusal, PRODUCE_KINDS, priorAnswer, produceAccount, produceAsset, produceQuote, produceTemplates, runAttempt, type ProduceRequester } from '../utils/team-produce';
+import { normalizeIp } from '../utils/geo-access';
+import { isMfaSchemaMissing } from '../utils/mfa';
+import { LOGIN_RATE, type LoginOrigin } from '../utils/customer-login';
+import { verifyForTeam, mfaForTeam, resendForTeam, linkedAlive, enterTeamLogin, type TeamLoginAnswer } from '../utils/team-login';
 
 export const teamBridgeInternalRoutes = Router();
 
@@ -47,14 +51,24 @@ function bridgeDoorOk(req: Request, res: Response): boolean {
   return true;
 }
 
-/** 공통 몸 꼴 — 회사 id · 요청자 아이디(없으면 null) */
-function readParty(body: any): { companyId: string; requesterLoginId: string | null } | null {
+/**
+ * 공통 몸 꼴 — 회사 id · 요청자(없으면 null).
+ * 요청자 = Team 자체 팀원 아이디(requesterLoginId) 또는 ★ 2026-12-02 한줄로AI 계정으로 들어온 연결 팀원의 계정 id(requesterUserId · uuid) · 둘 다 = 꼴 밖
+ */
+function readParty(body: any): { companyId: string; requester: ProduceRequester } | null {
   const companyId = String(body?.companyId ?? '').toLowerCase();
   if (!UUID_RE.test(companyId)) return null;
-  const raw = body?.requesterLoginId;
-  if (raw === null || raw === undefined || raw === '') return { companyId, requesterLoginId: null };
-  if (typeof raw !== 'string' || !LOGIN_RE.test(raw)) return null;
-  return { companyId, requesterLoginId: raw };
+  const absent = (v: unknown) => v === null || v === undefined || v === '';
+  const rawLogin = body?.requesterLoginId;
+  const rawUser = body?.requesterUserId;
+  if (!absent(rawLogin) && !absent(rawUser)) return null;
+  if (!absent(rawUser)) {
+    if (typeof rawUser !== 'string' || !UUID_RE.test(rawUser.toLowerCase())) return null;
+    return { companyId, requester: { userId: rawUser.toLowerCase() } };
+  }
+  if (absent(rawLogin)) return { companyId, requester: null };
+  if (typeof rawLogin !== 'string' || !LOGIN_RE.test(rawLogin)) return null;
+  return { companyId, requester: { loginId: rawLogin } };
 }
 
 function produceError(err: unknown, res: Response, what: string): void {
@@ -70,7 +84,7 @@ teamBridgeInternalRoutes.post('/v1/produce/quote', async (req: Request, res: Res
   const kind = req.body?.kind;
   if (!party || !['dm', 'email', 'poster'].includes(kind)) return res.status(400).json({ error: 'BAD_INPUT', message: '요청 꼴이 맞지 않아요.' });
   try {
-    const user = await produceAccount(party.companyId, party.requesterLoginId);
+    const user = await produceAccount(party.companyId, party.requester);
     res.json(await produceQuote(user, kind, req.body));
   } catch (err) {
     produceError(err, res, '견적');
@@ -87,7 +101,7 @@ teamBridgeInternalRoutes.post('/v1/produce', async (req: Request, res: Response)
     // 같은 토큰 = 문보다 먼저 그 시도 줄로 답(이미 끝난 결과는 스위치 · 계정이 바뀌어도 돌려준다 · CT priorAnswer)
     const prior = await priorAnswer(party.companyId, kind, token);
     if (prior) return res.json(prior);
-    const user = await produceAccount(party.companyId, party.requesterLoginId);
+    const user = await produceAccount(party.companyId, party.requester);
     res.json(await runAttempt(user, kind, token, req.body?.input ?? {}));
   } catch (err) {
     produceError(err, res, '만들기');
@@ -117,12 +131,114 @@ teamBridgeInternalRoutes.post('/v1/produce/asset', async (req: Request, res: Res
   const buffer = Buffer.from(b64, 'base64');
   if (!buffer.length || buffer.length > ASSET_MAX_BYTES) return res.status(400).json({ error: 'BAD_INPUT', message: '사진 크기가 맞지 않아요.' });
   try {
-    const user = await produceAccount(party.companyId, party.requesterLoginId);
+    const user = await produceAccount(party.companyId, party.requester);
     const r = await produceAsset(user, kind, { buffer, filename, mime });
     if ('key' in r) return res.json({ key: r.key });
     res.status(r.status).json({ error: r.code, message: r.message });
   } catch (err) {
     produceError(err, res, '재료 사진');
+  }
+});
+
+// ── ★ 2026-12-02 다리 로그인 문(한줄로AI 계정으로 Team 로그인 · 설계서 team-hanjullo docs/design.md §24-3 · 24-4 ①) · 판정 = CT utils/team-login.ts ──
+//   답 = 언제나 200 { state: 'ok' | 'mfa' | 'refused', … } · 4xx · 5xx = 문 문제(문지기 · 꼴 · 서버)만.
+
+/** 로그인 문 셋의 앞단 — 문지기 → 접속 IP 칸(Team 이 넘긴 사람의 IP · 꼴 밖 400) → res.locals.teamOrigin */
+function teamLoginDoor(req: Request, res: Response, next: () => void): void {
+  if (!bridgeDoorOk(req, res)) return;
+  const ip = normalizeIp(typeof req.body?.clientIp === 'string' ? req.body.clientIp : null);
+  if (!ip) { res.status(400).json({ error: 'BAD_INPUT', message: '접속 IP 꼴이 맞지 않아요.' }); return; }
+  const ua = typeof req.body?.userAgent === 'string' ? req.body.userAgent.slice(0, 500) : '';
+  const origin: LoginOrigin = { ip, userAgent: ua };
+  res.locals.teamOrigin = origin;
+  next();
+}
+
+/**
+ * IP 실패 한도 — 판정 = CT enterTeamLogin(끝난 거절만 셈 · 처리 중 요청은 기다림) · 열쇠 = 사람의 접속 IP.
+ * 응답이 닫힐 때 한 번 나간다 · 실패 = 거절 답(res.locals 표시) · 답을 다 보내기 전에 끊긴 요청 = 실패로 셈(옛 제한기와 같이 보수적으로).
+ */
+async function teamLoginLimiter(_req: Request, res: Response, next: () => void): Promise<void> {
+  // 닫힘은 기다리기 전에 듣는다 — 기다리다 끊긴 요청이 받은 자리는 바로 돌려주고 처리하지 않는다 · 처리한 자리는 닫힐 때 한 번(구현 3R)
+  let closed = false;
+  let leave: ((refused: boolean) => void) | null = null;
+  res.once('close', () => {
+    closed = true;
+    leave?.(res.locals.teamLoginFailed === true || !res.writableFinished);
+  });
+  leave = await enterTeamLogin(String((res.locals.teamOrigin as LoginOrigin).ip));
+  if (closed) {
+    leave?.(false);
+    return;
+  }
+  if (!leave) {
+    res.json({ state: 'refused', status: 429, code: 'LOGIN_RATE_LIMITED', message: LOGIN_RATE.message.error });
+    return;
+  }
+  next();
+}
+
+/** 거절만 실패로 센다 — 맞는 비밀번호로 인증번호 단계에 들어선 답(mfa)은 실패가 아니다(한 사무실 IP 여럿의 정상 로그인이 한도를 쓰지 않게 · 구현 1R #3) */
+function sendLoginAnswer(res: Response, answer: TeamLoginAnswer): void {
+  if (answer.state === 'refused') res.locals.teamLoginFailed = true;
+  res.json(answer);
+}
+
+function loginDoorError(err: unknown, res: Response, what: string): void {
+  if (isMfaSchemaMissing(err)) {
+    res.status(503).json({ error: 'DB_MIGRATION_PENDING', code: 'DB_MIGRATION_PENDING', message: 'DB 마이그레이션 필요: users.mfa_phone · mfa_challenges · mfa_trusted_devices 생성 요청' });
+    return;
+  }
+  if (handleDbMigrationError(err, res, 'team_bridge_companies')) return;
+  console.error(`[team-bridge] ${what} 실패`, err);
+  res.status(500).json({ error: 'internal', message: '한줄로AI 에서 처리하지 못했어요.' });
+}
+
+const shortText = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null);
+
+teamBridgeInternalRoutes.post('/v1/auth/verify', teamLoginDoor, teamLoginLimiter, async (req: Request, res: Response) => {
+  const loginId = shortText(typeof req.body?.loginId === 'string' ? req.body.loginId.trim() : null, 100);
+  const password = shortText(req.body?.password, 200);
+  if (!loginId || !password) return res.status(400).json({ error: 'BAD_INPUT', message: '요청 꼴이 맞지 않아요.' });
+  try {
+    sendLoginAnswer(res, await verifyForTeam({ loginId, password, origin: res.locals.teamOrigin }));
+  } catch (err) {
+    loginDoorError(err, res, '로그인 확인');
+  }
+});
+
+teamBridgeInternalRoutes.post('/v1/auth/mfa', teamLoginDoor, teamLoginLimiter, async (req: Request, res: Response) => {
+  const ticket = shortText(req.body?.mfaTicket, 2000);
+  const code = shortText(req.body?.code, 20);
+  if (!ticket || !code) return res.status(400).json({ error: 'BAD_INPUT', message: '요청 꼴이 맞지 않아요.' });
+  try {
+    sendLoginAnswer(res, await mfaForTeam({ ticket, code, origin: res.locals.teamOrigin }));
+  } catch (err) {
+    loginDoorError(err, res, '인증번호 확인');
+  }
+});
+
+teamBridgeInternalRoutes.post('/v1/auth/mfa/resend', teamLoginDoor, teamLoginLimiter, async (req: Request, res: Response) => {
+  const ticket = shortText(req.body?.mfaTicket, 2000);
+  if (!ticket) return res.status(400).json({ error: 'BAD_INPUT', message: '요청 꼴이 맞지 않아요.' });
+  try {
+    sendLoginAnswer(res, await resendForTeam({ ticket, origin: res.locals.teamOrigin }));
+  } catch (err) {
+    loginDoorError(err, res, '인증번호 다시 받기');
+  }
+});
+
+/** 연결 팀원 대조(Team 일꾼) — 서비스 사이 문 = 문지기만(접속 IP 칸 · IP 제한기 없음) · 계정 id 1 ~ 500 · 보낸 id 마다 한 줄 */
+teamBridgeInternalRoutes.post('/v1/auth/linked', async (req: Request, res: Response) => {
+  if (!bridgeDoorOk(req, res)) return;
+  const ids = req.body?.userIds;
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 500 || !ids.every((x) => typeof x === 'string' && UUID_RE.test(x.toLowerCase()))) {
+    return res.status(400).json({ error: 'BAD_INPUT', message: '요청 꼴이 맞지 않아요.' });
+  }
+  try {
+    res.json({ users: await linkedAlive(ids.map((x: string) => x.toLowerCase())) });
+  } catch (err) {
+    loginDoorError(err, res, '연결 대조');
   }
 });
 

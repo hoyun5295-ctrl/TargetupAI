@@ -158,7 +158,7 @@ describe('문(utils/team-produce.ts produceDoor · 설계서 §23-11)', () => {
     const br = read('routes', 'team-bridge.ts');
     const at = (s: string) => br.indexOf(s, br.indexOf("teamBridgeInternalRoutes.post('/v1/produce', "));
     expect(at('const prior = await priorAnswer(party.companyId, kind, token);')).toBeGreaterThan(-1);
-    expect(at('const prior = await priorAnswer(party.companyId, kind, token);')).toBeLessThan(at('await produceAccount(party.companyId, party.requesterLoginId);'));
+    expect(at('const prior = await priorAnswer(party.companyId, kind, token);')).toBeLessThan(at('await produceAccount(party.companyId, party.requester);'));
   });
 });
 

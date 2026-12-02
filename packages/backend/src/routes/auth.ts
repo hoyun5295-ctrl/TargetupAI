@@ -8,11 +8,11 @@ import { authenticate, generateToken, JwtPayload } from '../middlewares/auth';
 import { rotateUserSession, normalizeAppSource, isRetiredAppSource, RETIRED_APP_SOURCE_MESSAGE, newSessionId, verifyPasswordChangeToken, endSessions } from '../utils/session-manager';
 import { resolveCompanyAccessDenial } from '../utils/company-access';
 import { issueUserLogin, loadLoginUser } from '../utils/login-issue';
+import { isMfaRequiredFor, isMfaSchemaMissing, consumeTakeoverPass, issueTakeoverPass } from '../utils/mfa';
+// ★ 2026-12-02 고객사 로그인 관문 CT(Team 다리 로그인 문과 같은 함수)
 import {
-  isMfaRequiredFor, isMfaSchemaMissing, consumeTakeoverPass, issueMfaChallenge, issueMfaTicket,
-  verifyMfaTicket, verifyMfaChallenge, issueTakeoverPass, lockAccountForMfaFailure,
-  MFA_CODE_TTL_MINUTES,
-} from '../utils/mfa';
+  LOGIN_RATE, loginOriginOf, checkCustomerPassword, startMfaChallenge, checkMfaCode, resendMfaCode,
+} from '../utils/customer-login';
 // ★ 2026-10-02 담당자 본인인증(전송자격인증 2.1 ①-1 · 3.4 ②) — 판정·저장은 전부 CT가 소유한다
 import {
   evaluateIdentityGate, verifyIdentityTicket, startIdentityVerification, completeIdentityVerification,
@@ -42,16 +42,17 @@ import {
 const router = Router();
 
 // 로그인 brute-force 방어: IP당 1분 최대 10회 실패. 성공 요청은 카운트 제외.
+//   ★ 2026-12-02 수치 = CT(utils/customer-login.ts LOGIN_RATE · Team 다리 로그인 문 제한기가 같은 수치를 읽는다)
 const loginLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 10,
+  windowMs: LOGIN_RATE.windowMs,
+  max: LOGIN_RATE.max,
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
   // ★ 2026-08-18: 409(이미 접속 중 안내)는 인증 실패가 아니다 — brute-force 카운트에서 제외.
   //   제외하지 않으면 모달을 몇 번 보는 것만으로 정상 사용자가 차단된다(사무실 공용 IP는 더 빨리).
   requestWasSuccessful: (_req: Request, res: Response) => res.statusCode < 400 || res.statusCode === 409,
-  message: { error: '로그인 시도가 너무 많습니다. 잠시 후 다시 시도해주세요.' },
+  message: LOGIN_RATE.message,
 });
 
 router.post('/login', loginLimiter, async (req: Request, res: Response) => {
@@ -268,88 +269,12 @@ router.post('/login', loginLimiter, async (req: Request, res: Response) => {
     }
 
     // ===== 고객사 사용자 로그인 =====
-    const result = await query(
-      // ★ 2026-08-18 c.status 추가 — 반드시 별칭 `company_status`.
-      //   `u.*`가 이미 `status`(계정 상태)를 싣고 있어 별칭 없이 넣으면 **계정 상태가 회사 상태로 덮인다**
-      //   (같은 컬럼명이 둘이면 뒤엣것이 이긴다) → 아래 계정 상태 게이트가 통째로 오작동한다.
-      `SELECT u.*, u.must_change_password, u.hidden_features, c.company_name as company_name, c.id as company_code, c.subscription_status, c.usage_type, c.status AS company_status
-       FROM users u
-       JOIN companies c ON u.company_id = c.id
-       WHERE u.login_id = $1`,
-      [loginId]
-    );
-
-    if (result.rows.length === 0) {
-      await query(
-        `INSERT INTO audit_logs (id, action, target_type, details, ip_address, user_agent, created_at)
-         VALUES (gen_random_uuid(), 'login_fail', 'user', $1, $2, $3, NOW())`,
-        [JSON.stringify({ loginId, reason: 'user_not_found' }), req.ip, req.headers['user-agent'] || '']
-      );
-      // ★0827 경고·차단 문구는 CT가 소유한다(전송자격인증 3.4). 임계값을 여기서 다시 쓰지 않는다.
-      const fail = await recordFailureAndMaybeBlock(ipForBlock, loginId);
-      return res.status(401).json({
-        error: fail.blockedMessage || ['아이디 또는 비밀번호가 일치하지 않습니다.', fail.warning].filter(Boolean).join(' '),
-      });
-    }
-
-    const user = result.rows[0];
-
-    // ===== SyncAgent v1.5.0: is_system 계정 로그인 차단 =====
-    // 시스템 가상 user (싱크에이전트 uploaded_by 기록용)는 로그인 불가.
-    if (user.is_system === true) {
-      await query(
-        `INSERT INTO audit_logs (id, user_id, action, target_type, details, ip_address, user_agent, created_at)
-         VALUES (gen_random_uuid(), $1, 'login_blocked', 'user', $2, $3, $4, NOW())`,
-        [user.id, JSON.stringify({ loginId, reason: 'system_account' }), req.ip, req.headers['user-agent'] || '']
-      );
-      return res.status(403).json({ error: '시스템 계정은 로그인할 수 없습니다.' });
-    }
-
-    // ===== ★ 2026-08-18 회사 상태 체크 — 계정 상태보다 먼저 =====
-    //   계약이 끝난 고객사는 계정 상태와 무관하게 못 들어온다.
-    //   [왜 계정 축이 아니라 회사 축인가] 해지 라우트가 소속 계정을 dormant로 바꾸긴 하지만 그 전파는
-    //   경로마다 달라 샌다(실측 0818 — 해지 14곳 중 1곳은 계정이 active, 정지 4곳은 전파 코드 자체가 없다).
-    //   전파에 기대지 않고 회사 상태 하나로 닫는다.
-    //   판정 소유 = utils/company-access.ts (NULL 취급·긍정 비교 근거는 그쪽 주석)
-    const companyDenial = resolveCompanyAccessDenial(user.company_status);
-    if (companyDenial) {
-      await query(
-        `INSERT INTO audit_logs (id, user_id, action, target_type, details, ip_address, user_agent, created_at)
-         VALUES (gen_random_uuid(), $1, 'login_blocked', 'user', $2, $3, $4, NOW())`,
-        [user.id, JSON.stringify({ loginId, reason: companyDenial.reason, companyName: user.company_name }), req.ip, req.headers['user-agent'] || '']
-      );
-      return res.status(403).json({ error: companyDenial.message });
-    }
-
-    // ===== 계정 상태 체크 =====
-    if (!user.is_active || user.status !== 'active') {
-      const statusReason = !user.is_active ? 'account_disabled' : `account_${user.status}`;
-      const statusMessages: Record<string, string> = {
-        'account_locked': '계정이 잠금 상태입니다. 관리자에게 문의해주세요.',
-        'account_dormant': '휴면 계정입니다. 관리자에게 문의해주세요.',
-        'account_disabled': '비활성화된 계정입니다. 관리자에게 문의해주세요.',
-      };
-      await query(
-        `INSERT INTO audit_logs (id, user_id, action, target_type, details, ip_address, user_agent, created_at)
-         VALUES (gen_random_uuid(), $1, 'login_blocked', 'user', $2, $3, $4, NOW())`,
-        [user.id, JSON.stringify({ loginId, reason: statusReason, status: user.status, companyName: user.company_name }), req.ip, req.headers['user-agent'] || '']
-      );
-      return res.status(403).json({ error: statusMessages[statusReason] || '로그인할 수 없는 계정입니다. 관리자에게 문의해주세요.' });
-    }
-    const validPassword = await bcrypt.compare(password, user.password_hash);
-
-    if (!validPassword) {
-      await query(
-        `INSERT INTO audit_logs (id, user_id, action, target_type, details, ip_address, user_agent, created_at)
-         VALUES (gen_random_uuid(), $1, 'login_fail', 'user', $2, $3, $4, NOW())`,
-        [user.id, JSON.stringify({ loginId, reason: 'invalid_password', companyName: user.company_name }), req.ip, req.headers['user-agent'] || '']
-      );
-      // ★0827 경고·차단 문구는 CT가 소유한다(전송자격인증 3.4). 임계값을 여기서 다시 쓰지 않는다.
-      const fail = await recordFailureAndMaybeBlock(ipForBlock, loginId);
-      return res.status(401).json({
-        error: fail.blockedMessage || ['아이디 또는 비밀번호가 일치하지 않습니다.', fail.warning].filter(Boolean).join(' '),
-      });
-    }
+    // ★ 2026-12-02 계정 찾기 ~ 비밀번호 관문 = CT(utils/customer-login.ts checkCustomerPassword · 글자 그대로 옮김)
+    //   Team 다리 로그인 문(utils/team-login.ts)이 같은 함수를 부른다 — 관문을 두 벌로 두지 않는다.
+    const origin = loginOriginOf(req);
+    const checked = await checkCustomerPassword({ loginId, password, origin });
+    if (checked.status === 'refused') return res.status(checked.http).json(checked.body);
+    const user = checked.user;
 
     // ===== 고객사 관리자 전용 접속 체크 =====
     const loginSource = req.body.loginSource;
@@ -399,20 +324,8 @@ router.post('/login', loginLimiter, async (req: Request, res: Response) => {
     if (isMfaRequiredFor(user)) {
       const passed = await consumeTakeoverPass(user.id, req.body.mfaDeviceToken, req);
       if (!passed) {
-        const issued = await issueMfaChallenge(user.id, user.mfa_phone, req);
-        await query(
-          `INSERT INTO audit_logs (id, user_id, action, target_type, details, ip_address, user_agent, created_at)
-           VALUES (gen_random_uuid(), $1, 'mfa_challenge', 'user', $2, $3, $4, NOW())`,
-          [user.id, JSON.stringify({ loginId, delivery: issued.status }), req.ip, req.headers['user-agent'] || '']
-        );
-        // 인증 통과 전에는 로그인 토큰을 주지 않는다 — 티켓만 나간다
-        return res.status(401).json({
-          mfaRequired: true,
-          mfaTicket: issueMfaTicket(user.id, issued.challengeId),
-          maskedPhone: issued.maskedPhone,
-          expiresInMinutes: MFA_CODE_TTL_MINUTES,
-          ...(issued.status === 'reused' ? { resent: false, retryAfterSeconds: issued.retryAfterSeconds } : {}),
-        });
+        // 인증 통과 전에는 로그인 토큰을 주지 않는다 — 티켓만 나간다(★ 2026-12-02 보내기 · 감사 · 티켓 = CT startMfaChallenge)
+        return res.status(401).json(await startMfaChallenge({ user, loginId, origin }));
       }
     }
 
@@ -532,67 +445,14 @@ router.post('/sender-auth/verify', authenticate, async (req: Request, res: Respo
 // ★ 2026-08-18 MFA — 인증번호 검증 / 재발송 (전송자격인증 3.4)
 // ============================================================
 
-/** 티켓 → 사용자 행. 티켓이 죽었으면 처음부터 다시 로그인시킨다 */
-async function loadMfaUser(ticket: any) {
-  const parsed = verifyMfaTicket(ticket);
-  if (!parsed) return null;
-  // ★ 2026-10-02 조회 문장을 CT로 옮겼다(본인인증 티켓 경로와 같은 것을 쓴다 · 문장 불변)
-  const user = await loadLoginUser(parsed.userId);
-  if (!user) return null;
-  return { user, challengeId: parsed.challengeId };
-}
-
 router.post('/mfa/verify', loginLimiter, async (req: Request, res: Response) => {
   try {
-    const loaded = await loadMfaUser(req.body.mfaTicket);
-    if (!loaded) {
-      return res.status(401).json({ error: '인증 시간이 만료되었습니다. 다시 로그인해주세요.', code: 'MFA_TICKET_INVALID' });
-    }
-    const { user, challengeId } = loaded;
-
-    // 티켓 발급 이후 회사·계정 상태가 바뀌었을 수 있다 — 통과 직전에 다시 본다
-    const denial = resolveCompanyAccessDenial(user.company_status);
-    if (denial) return res.status(403).json({ error: denial.message });
-    if (!user.is_active || user.status !== 'active') {
-      return res.status(403).json({ error: '로그인할 수 없는 계정입니다. 관리자에게 문의해주세요.' });
-    }
-
-    const verdict = await verifyMfaChallenge(challengeId, user.id, req.body.code);
-
-    if (verdict.status === 'locked') {
-      await lockAccountForMfaFailure(user.id, req);
-      await query(
-        `INSERT INTO audit_logs (id, user_id, action, target_type, details, ip_address, user_agent, created_at)
-         VALUES (gen_random_uuid(), $1, 'mfa_locked', 'user', $2, $3, $4, NOW())`,
-        [user.id, JSON.stringify({ loginId: user.login_id }), req.ip, req.headers['user-agent'] || '']
-      );
-      return res.status(423).json({
-        error: '인증번호를 여러 번 잘못 입력해 계정이 잠겼습니다. 담당자에게 문의해주세요.',
-        code: 'ACCOUNT_LOCKED',
-      });
-    }
-    if (verdict.status === 'expired') {
-      return res.status(401).json({ error: '인증번호가 만료되었습니다. 다시 받아주세요.', code: 'MFA_EXPIRED' });
-    }
-    if (verdict.status === 'wrong') {
-      await query(
-        `INSERT INTO audit_logs (id, user_id, action, target_type, details, ip_address, user_agent, created_at)
-         VALUES (gen_random_uuid(), $1, 'mfa_fail', 'user', $2, $3, $4, NOW())`,
-        [user.id, JSON.stringify({ loginId: user.login_id, remainingAttempts: verdict.remainingAttempts }), req.ip, req.headers['user-agent'] || '']
-      );
-      return res.status(401).json({
-        error: `인증번호가 일치하지 않습니다. (남은 횟수 ${verdict.remainingAttempts}회)`,
-        code: 'MFA_WRONG',
-        remainingAttempts: verdict.remainingAttempts,
-      });
-    }
+    // ★ 2026-12-02 티켓 ~ 인증번호 판정 · 감사(mfa_success 까지) = CT(utils/customer-login.ts checkMfaCode · 글자 그대로 옮김)
+    const checked = await checkMfaCode({ ticket: req.body.mfaTicket, code: req.body.code, origin: loginOriginOf(req) });
+    if (checked.status === 'refused') return res.status(checked.http).json(checked.body);
+    const { user } = checked;
 
     // 통과 — 로그인 세션을 발급한다(★2026-10-02 기기 신뢰 없음 · 다음 로그인 때 다시 묻는다)
-    await query(
-      `INSERT INTO audit_logs (id, user_id, action, target_type, details, ip_address, user_agent, created_at)
-       VALUES (gen_random_uuid(), $1, 'mfa_success', 'user', $2, $3, $4, NOW())`,
-      [user.id, JSON.stringify({ loginId: user.login_id }), req.ip, req.headers['user-agent'] || '']
-    );
 
     // ★ 2026-10-02 본인인증 관문 — 세션을 만드는 경로는 전부 지난다(티켓 발급 뒤 스위치가 켜졌을 수 있다)
     const identity = await evaluateIdentityGate(user);
@@ -619,7 +479,7 @@ router.post('/mfa/verify', loginLimiter, async (req: Request, res: Response) => 
     //   ★ 2026-10-02 통과권은 **이 경우에만** 발급한다(10분 · 1회용). 정상 로그인 응답에는 싣지 않는다.
     //   ★ 2026-10-02 (Codex 2R) 방금 통과한 번호가 지금도 계정의 인증번호일 때만 나온다(아니면 null).
     if (issue.status === 'conflict') {
-      const mfaDeviceToken = await issueTakeoverPass(user.id, req, verdict.phone);
+      const mfaDeviceToken = await issueTakeoverPass(user.id, req, checked.phone);
       return res.status(409).json({ ...issue.conflict, mfaDeviceToken });
     }
     if (issue.status === 'geo_blocked') return res.status(403).json({ error: issue.message });
@@ -638,35 +498,10 @@ router.post('/mfa/verify', loginLimiter, async (req: Request, res: Response) => 
 
 router.post('/mfa/resend', loginLimiter, async (req: Request, res: Response) => {
   try {
-    const loaded = await loadMfaUser(req.body.mfaTicket);
-    if (!loaded) {
-      return res.status(401).json({ error: '인증 시간이 만료되었습니다. 다시 로그인해주세요.', code: 'MFA_TICKET_INVALID' });
-    }
-    const { user } = loaded;
-    if (!user.mfa_phone) {
-      return res.status(400).json({ error: '등록된 인증번호가 없습니다. 담당자에게 문의해주세요.' });
-    }
-
-    const issued = await issueMfaChallenge(user.id, user.mfa_phone, req);
-    if (issued.status === 'reused') {
-      return res.status(429).json({
-        error: `${issued.retryAfterSeconds}초 후에 다시 받을 수 있습니다.`,
-        code: 'MFA_COOLDOWN',
-        retryAfterSeconds: issued.retryAfterSeconds,
-      });
-    }
-
-    await query(
-      `INSERT INTO audit_logs (id, user_id, action, target_type, details, ip_address, user_agent, created_at)
-       VALUES (gen_random_uuid(), $1, 'mfa_challenge', 'user', $2, $3, $4, NOW())`,
-      [user.id, JSON.stringify({ loginId: user.login_id, delivery: 'resend' }), req.ip, req.headers['user-agent'] || '']
-    );
-    // 챌린지가 새로 생겼으므로 티켓도 새로 발급한다(옛 티켓은 옛 챌린지를 가리킨다)
-    return res.json({
-      mfaTicket: issueMfaTicket(user.id, issued.challengeId),
-      maskedPhone: issued.maskedPhone,
-      expiresInMinutes: MFA_CODE_TTL_MINUTES,
-    });
+    // ★ 2026-12-02 티켓 ~ 다시 보내기 · 감사 · 새 티켓 = CT(utils/customer-login.ts resendMfaCode · 글자 그대로 옮김)
+    const sent = await resendMfaCode({ ticket: req.body.mfaTicket, origin: loginOriginOf(req) });
+    if (sent.status === 'refused') return res.status(sent.http).json(sent.body);
+    return res.json(sent.body);
   } catch (error) {
     if (isMfaSchemaMissing(error)) {
       return res.status(503).json({

@@ -54,7 +54,8 @@ describe('회사 상태로 로그인을 막는다', () => {
 });
 
 describe('로그인 쿼리 SQL 불변식', () => {
-  const authSrc = readFileSync(resolve(__dirname, '../routes/auth.ts'), 'utf8');
+  // ★ 2026-12-02 로그인 조회 SQL 은 고객사 로그인 CT(customer-login.ts)로 옮김 — 라우트와 CT 를 함께 본다
+  const authSrc = readFileSync(resolve(__dirname, '../routes/auth.ts'), 'utf8') + readFileSync(resolve(__dirname, 'customer-login.ts'), 'utf8');
 
   it('★ c.status는 반드시 company_status 별칭으로 가져온다', () => {
     // `SELECT u.*` 가 이미 status(계정 상태)를 싣고 있다. 별칭 없이 c.status를 넣으면

@@ -44,13 +44,18 @@ describe('Team 다리 만들기 — 실 PG', () => {
     await user(OTHER, CO2, 't-other', { user_type: 'user', is_active: true, status: 'active', created_at: '2026-03-03' });
 
     // 1. 스위치 꺼짐 = 403 · 켬 = 계정
-    await expect(produceAccount(CO, 't-member')).rejects.toMatchObject({ status: 403, code: 'TEAM_BRIDGE_OFF' });
+    await expect(produceAccount(CO, { loginId: 't-member' })).rejects.toMatchObject({ status: 403, code: 'TEAM_BRIDGE_OFF' });
     expect(await setTeamBridge(CO, true, null)).toBe(true);
     // 2. 같은 아이디 = 그 사용자(토큰 역할값 company_user)
-    expect(await produceUser(CO, 't-member')).toEqual({ companyId: CO, userId: MEMBER, loginId: 't-member', userType: 'company_user' });
+    expect(await produceUser(CO, { loginId: 't-member' })).toEqual({ companyId: CO, userId: MEMBER, loginId: 't-member', userType: 'company_user' });
     // 쉬는 사용자 · 시스템 계정 · 다른 회사 같은 아이디 · 아이디 없음 = 가장 먼저 만든 관리자(DB admin → company_admin)
     for (const login of ['t-resting', 't-system', 't-other', null, 'T-MEMBER']) {
-      expect(await produceUser(CO, login)).toEqual({ companyId: CO, userId: ADMIN_OLD, loginId: 't-admin-old', userType: 'company_admin' });
+      expect(await produceUser(CO, login === null ? null : { loginId: login })).toEqual({ companyId: CO, userId: ADMIN_OLD, loginId: 't-admin-old', userType: 'company_admin' });
+    }
+    // ★ 2026-12-02 연결 팀원(계정 id) = 그 사람 · 쉬는 · 시스템 · 다른 회사 계정 id = 같은 관리자 규칙(team-hanjullo §24-7)
+    expect(await produceUser(CO, { userId: MEMBER })).toEqual({ companyId: CO, userId: MEMBER, loginId: 't-member', userType: 'company_user' });
+    for (const id of [RESTING, SYSTEM, OTHER]) {
+      expect(await produceUser(CO, { userId: id })).toEqual({ companyId: CO, userId: ADMIN_OLD, loginId: 't-admin-old', userType: 'company_admin' });
     }
     // 관리자도 없는 회사 = null → 404
     expect(await setTeamBridge(CO2, true, null)).toBe(true);
@@ -58,9 +63,9 @@ describe('Team 다리 만들기 — 실 PG', () => {
     await expect(produceAccount(CO2, null)).rejects.toMatchObject({ status: 404, code: 'NO_ACCOUNT' });
     // 해지 회사 = 스위치가 켜져 있어도 403
     await query(`UPDATE companies SET status = 'terminated' WHERE id = $1`, [CO2]);
-    await expect(produceAccount(CO2, 't-other')).rejects.toBeInstanceOf(ProduceRefusal);
+    await expect(produceAccount(CO2, { loginId: 't-other' })).rejects.toBeInstanceOf(ProduceRefusal);
 
-    const u = await produceAccount(CO, 't-member');
+    const u = await produceAccount(CO, { loginId: 't-member' });
     // 이메일 문 = 이메일 라우트의 문 그대로(유료 요금제 아님 = 403 · 라우트 문장)
     expect(await produceDoor(u, 'email')).toEqual({ status: 403, code: 'PLAN_FEATURE_LOCKED', message: 'Email 캠페인은 유료 요금제 가입 후 이용 가능합니다.' });
     const okEngine = (calls: { n: number; seenUser?: string }) => async (): Promise<EngineOut> => {
@@ -117,7 +122,7 @@ describe('Team 다리 만들기 — 실 PG', () => {
 
     // 이미 있는 시도 = 스위치를 끈 뒤에도 그 줄로 답(끝난 결과 · 걷힌 크레딧) · 없는 토큰 = null(문 → 처음 시도) · 다른 회사 = 409
     expect(await setTeamBridge(CO, false, null)).toBe(false);   // 돌려주는 값 = 바뀐 뒤의 켬 여부
-    await expect(produceAccount(CO, 't-member')).rejects.toMatchObject({ status: 403 });
+    await expect(produceAccount(CO, { loginId: 't-member' })).rejects.toMatchObject({ status: 403 });
     expect(await priorAnswer(CO, 'message', tok(1))).toEqual(a1);
     expect(await priorAnswer(CO, 'dm', tok(2))).toEqual(f1);
     expect(await priorAnswer(CO, 'message', tok(97))).toBeNull();

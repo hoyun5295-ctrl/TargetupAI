@@ -41,6 +41,14 @@ import { processMessage } from '../agency-send-mail-worker';
 // 이미지 저장 = 운영 함수 그대로(접수 코어가 그 회사 저장소 경로만 받는다) · 시험 회사 폴더는 끝에 지운다
 import { MMS_IMAGE_BASE } from '../mms-image-util';
 
+/**
+ * 보낼 시각 = 실행일 7일 뒤 오전 10시 · 연도 없는 꼴(실물 양식 그대로).
+ * ★1202 고정 「12월 1일」은 그날이 지나자 올해 과거(내년 해석은 60일 안일 때만)로 읽혀 전부 반려됐다 → 실행 시각에서 만든다.
+ * 해석기와 같은 시계(프로세스 현지 시각)로 월 · 일을 뽑는다 · 연말에 넘어간 「1월 N일」은 60일 안이라 내년으로 읽힌다.
+ */
+const SEND_DAY = new Date(Date.now() + 7 * 86_400_000);
+const SEND_AT = `${SEND_DAY.getMonth() + 1}월 ${SEND_DAY.getDate()}일 오전 10시`;
+
 /** 시세이도 꼴 요청서 시트(A열 비움 · B열 라벨 · 오른쪽 테스트 명단 표 · 발신번호 빈칸) */
 function formSheet(grade: string, image: string): any[][] {
   const content = `(광고) [시세이도] HAPPY BIRTHDAY\n소중한 [고객명] 고객님 ${grade} 단독 혜택\n*장소: [소속매장명]\n*문의: [소속매장전화번호]\n*무료수신거부 : 080-000-0000`;
@@ -49,7 +57,7 @@ function formSheet(grade: string, image: string): any[][] {
     [null, '브랜드명 (과금부서)', 'SHISEIDO', null, null, null, '테스트 명단'],
     [null, '문자타입', null, null, null, null, '고객명', '휴대폰번호', '소속매장명', '매장전화번호'],
     // 시험 실행기 = TZ Etc/UTC · 해석기 = 서버 현지 시각(운영 KST) → 두 시간대 모두 발송 허용 시간 안인 오전 10시(UTC 10시 = KST 19시)
-    [null, '발송날짜 및 시간', '12월 1일 오전 10시', null, null, null, '가', '010-0000-0001', '강남', '02-0000-0000'],
+    [null, '발송날짜 및 시간', SEND_AT, null, null, null, '가', '010-0000-0001', '강남', '02-0000-0000'],
     [null, '테스트번호\n(여러 개 가능)', '(오른쪽 테스트 명단 참고) →', null, null, null, '나', '010-0000-0002', '강남', '02-0000-0000'],
     [null, '메시지 제목\n(LMS,MMS만 해당)', '(광고) HAPPY BIRTHDAY'],
     [null, '메시지 내용', content],

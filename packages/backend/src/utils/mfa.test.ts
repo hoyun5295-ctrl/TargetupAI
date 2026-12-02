@@ -57,6 +57,18 @@ function wireLockedClient(opts: { userExists?: boolean; currentPhone?: string | 
   });
 }
 const lockedSqls = () => client.query.mock.calls.map((c) => String(c[0]).trim());
+/** ★ 2026-12-02 인증번호 발급도 계정 행 잠금 트랜잭션 안에서 한다 — 트랜잭션 · 잠금 문장 말고는 q 의 답을 그대로 쓴다 */
+function wireIssueClient() {
+  client.query.mockReset();
+  client.release.mockReset();
+  connect.mockReset();
+  connect.mockResolvedValue(client);
+  client.query.mockImplementation(async (sql: string, params?: any[]) => {
+    if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [] };
+    if (/^SELECT mfa_phone FROM users WHERE id = \$1 FOR UPDATE$/.test(sql)) return { rows: [{ mfa_phone: '01052958517' }] };
+    return q(sql, params);
+  });
+}
 
 const USER = '11111111-1111-1111-1111-111111111111';
 const REQ: any = { ip: '211.234.56.78', headers: { 'user-agent': 'vitest-agent' } };
@@ -191,6 +203,17 @@ describe('인증 대기 티켓은 로그인 토큰이 아니다', () => {
     expect(verifyMfaTicket('not-a-jwt')).toBeNull();
     expect(verifyMfaTicket(null)).toBeNull();
   });
+
+  it('★(2026-12-02 구현 1R #1) 문마다 자기 티켓만 · hanjul.ai 티켓 글자 그대로 · Team 티켓은 옛 판 검증기(목적 mfa_pending 만)도 거절', () => {
+    const hanjul = issueMfaTicket(USER, 'ch-1');
+    const team = issueMfaTicket(USER, 'ch-2', 'team');
+    const claims = (t: string) => { const { iat, exp, ...rest } = jwt.decode(t) as any; return rest; };
+    expect(claims(hanjul)).toEqual({ purpose: 'mfa_pending', tuid: USER, chid: 'ch-1' });
+    expect(claims(team).purpose).not.toBe('mfa_pending');
+    expect(verifyMfaTicket(team, 'team')).toEqual({ userId: USER, challengeId: 'ch-2' });
+    expect(verifyMfaTicket(team)).toBeNull();
+    expect(verifyMfaTicket(hanjul, 'team')).toBeNull();
+  });
 });
 
 describe('인증번호 발급', () => {
@@ -198,6 +221,7 @@ describe('인증번호 발급', () => {
     q.mockReset();
     mq.mockReset();
     mq.mockResolvedValue(undefined);
+    wireIssueClient();
   });
 
   it('★ 코드 평문을 저장하지 않는다 — 해시만 남는다', async () => {
@@ -328,6 +352,7 @@ describe('인증번호 검증', () => {
       return { rows: [], rowCount: 1 };
     });
 
+    wireIssueClient();
     await issueMfaChallenge(USER, '01052958517', REQ);
     const code = String(mq.mock.calls[mq.mock.calls.length - 1][1][2]).match(/(\d{6})/)![1];
 

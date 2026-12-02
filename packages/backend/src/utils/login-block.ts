@@ -101,12 +101,15 @@ export async function recordFailureAndMaybeBlock(ipAddress: string, loginId: str
   if (existing) return buildOutcome(existing.fail_count || FAIL_THRESHOLD, true);
 
   // 최근 윈도우 내 동일 (ip, loginId) login_fail 카운트
+  // ★ 2026-12-02 Team 다리 로그인 문의 실패 줄(details.via = 'team')은 세지 않는다 — 막힘 셈은 문마다 따로(Team 문 = Team 셈 ·
+  //   Team 시도가 hanjul.ai 로그인을 막지 않는다 · team-hanjullo docs/design.md §24-1 ⑧ · 24-2 의 2)
   const countResult = await query(
     `SELECT COUNT(*)::int AS cnt
      FROM audit_logs
      WHERE ip_address = $1::inet
        AND action = 'login_fail'
        AND details->>'loginId' = $2
+       AND details->>'via' IS DISTINCT FROM 'team'
        AND created_at >= NOW() - ($3 || ' minutes')::interval`,
     [ipAddress, loginId, String(FAIL_WINDOW_MIN)]
   );

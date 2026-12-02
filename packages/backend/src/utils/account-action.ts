@@ -14,7 +14,6 @@
  *   문자가 안 나갔다고 정지를 취소하면 위험한 계정이 살아난다. 고지 실패는 이력에 남기고 조치는 유지한다.
  */
 
-import type { Request } from 'express';
 import { query, mysqlQuery } from '../config/database';
 import { invalidateUserSessions } from './session-manager';
 import { getAuthSmsTable } from './sms-queue';
@@ -36,6 +35,12 @@ export function restrictionReasonMessage(reason: string): string {
   return REASON_MESSAGE[reason] || REASON_MESSAGE.admin_action;
 }
 
+/**
+ * ★ 2026-12-02 감사 줄 · 인증번호가 읽는 요청의 두 칸(접속 IP · 브라우저) — Express 요청이 그대로 맞고,
+ *   Team 다리 로그인(`utils/customer-login.ts`)은 Team 이 넘긴 접속 IP · 브라우저로 같은 꼴을 만든다.
+ */
+export type RequestOrigin = { ip?: string; headers: { 'user-agent'?: string } };
+
 export interface RestrictionOutcome {
   status: RestrictedStatus;
   killedSessions: number;
@@ -54,7 +59,8 @@ export async function restrictAccount(params: {
   actorUserId?: string | null;
   /** 이력에 남길 자유 메모(사용자에게는 안 보인다) */
   note?: string;
-  req?: Request;
+  /** 감사 줄의 접속 IP · 브라우저만 읽는다(★2026-12-02 Team 다리 로그인의 인증번호 잠금도 같은 꼴로 넘긴다 · 타입만 좁힘) */
+  req?: RequestOrigin;
   /** ★ 2026-09-27 한줄로 V2 R353 — 호출부가 상태를 먼저 바꿨으면 바꾸기 전 값(감사 기록 before). 없으면 조회 값 */
   previousStatus?: string;
 }): Promise<RestrictionOutcome> {
