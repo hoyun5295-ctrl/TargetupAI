@@ -93,17 +93,50 @@ export interface DemoCustomerRow {
   recent_purchase_date?: string | null; recent_purchase_amount?: number | null; recent_purchase_store?: string | null;
   total_purchase_amount?: number; purchase_count?: number;
   points?: number;   // ★ 1110 v3 만 싣는다(v2 행에는 없다)
+  custom_fields?: Record<string, string>;   // ★ 1202 맞춤 칸이 있는 프로필만 싣는다(뷰티 행에는 없다)
 }
 export interface DemoPurchaseRow {
   customer_phone: string; purchase_date: string; product_code: string; product_name: string;
   quantity: number; unit_price: number; total_amount: number; store_code: string; store_name: string; source_row_key: string;
 }
 
+// ───── ★ 2026-12-02 업종 프로필(설계서 docs/2026-10-09-demo-company-design.md §9-2) ─────
+//   시연 회사를 업종마다 하나씩 둔다. 프로필 = 지점 · 상품 · 다시 받는 주기 · 성비 · 등급 기준 · 맞춤 칸 한 벌.
+//   고르는 곳 = 회사 코드 한 곳(demoProfileOfCompany · 시드 스크립트가 그 코드로 회사를 만든다).
+//   뷰티 = 기본값: 씨앗 앞머리가 비어 있어 축을 넣기 전과 같은 행이 나온다(hanjulai · 인비토 합성 회사 변화 0 · 지문 시험 demo-profile-1202).
+export interface DemoProfile {
+  id: 'beauty' | 'derma';
+  /** 시드 스크립트가 만드는 회사 코드 — 매일 워커가 이 코드로 프로필을 고른다 */
+  companyCode: string;
+  /** 난수 씨앗 앞머리(뷰티 = 빈 글자 = 옛 씨앗 그대로) */
+  seedNs: string;
+  femaleShare: number;
+  stores: ReadonlyArray<{ code: string; name: string; region: string }>;
+  products: ReadonlyArray<Product>;
+  /** 다시 받는 상품(가중치 = 고를 확률) · 주기 = 다시 받을 때까지 날 수 */
+  staples: ReadonlyArray<{ code: string; weight: number }>;
+  cycleDays: Readonly<Record<string, number>>;
+  /** 기준일 — 매일 묶음을 이 날부터 센다 */
+  firstDay: string;
+  /** 시드 고객 가입일 = 기준일에서 며칠 전 [가까운 쪽, 먼 쪽] */
+  seedSignupAgo: readonly [number, number];
+  /** 시드에 기준일 뒤 매일 묶음 고객도 넣는다(기준일보다 늦게 시드를 돌려도 그 사이 고객이 빠지지 않는다) */
+  seedCohorts?: boolean;
+  /** 누적 결제 금액 기준 등급(큰 금액부터 · 마지막 = 0) — 없으면 번호로 정한 등급 */
+  gradeBySpend?: ReadonlyArray<readonly [number, string]>;
+  /** 구매 줄의 지점이 그 고객 지점일 확률 — 없으면 줄마다 아무 지점 */
+  homeStoreShare?: number;
+  /** 맞춤 칸 이름 · 값(고객 번호 · 지점으로 정해진다) */
+  customFieldLabels?: ReadonlyArray<{ fieldKey: string; label: string }>;
+  customFields?: (index: number, storeCode: string) => Record<string, string>;
+}
+const gradeFor = (p: DemoProfile, base: string, total: number): string => p.gradeBySpend?.find(([min]) => total >= min)?.[1] ?? base;
+
 /** 고객 한 명의 고정 속성(번호로 결정) */
-export function demoIdentity(index: number): DemoCustomerRow {
-  const r = rng(`demo-id-${index}`);
-  const female = r() < 0.82;   // 뷰티 시연 회사 — 여성 비중이 높다
-  const store = pick(r, DEMO_STORES);
+export function demoIdentity(index: number, p: DemoProfile = DEMO_BEAUTY): DemoCustomerRow {
+  const r = rng(`${p.seedNs}demo-id-${index}`);
+  const female = r() < p.femaleShare;
+  const store = pick(r, p.stores);
   const year = intIn(r, 1975, 2004);
   const month = intIn(r, 1, 12);
   const day = intIn(r, 1, 28);
@@ -112,25 +145,28 @@ export function demoIdentity(index: number): DemoCustomerRow {
     name: pick(r, SURNAMES) + pick(r, female ? GIVEN_F : GIVEN_M),
     gender: female ? 'F' : 'M',
     birth_date: `${year}-${pad2(month)}-${pad2(day)}`,
-    grade: pick(r, GRADES),
+    grade: gradeFor(p, pick(r, GRADES), 0),
     sms_opt_in: true,
     store_code: store.code, store_name: store.name, registered_store: store.name, region: store.region,
+    ...(p.customFields ? { custom_fields: p.customFields(index, store.code) } : {}),
   };
 }
 
 function purchaseAt(r: () => number, ymd: string): string {
   return `${ymd} ${pad2(intIn(r, 10, 21))}:${pad2(intIn(r, 0, 59))}:${pad2(intIn(r, 0, 59))}`;
 }
-function applyAggregates(c: DemoCustomerRow, buys: DemoPurchaseRow[], prior: { total: number; count: number } = { total: 0, count: 0 }): DemoCustomerRow {
-  if (!buys.length) return { ...c, total_purchase_amount: prior.total, purchase_count: prior.count };
+function applyAggregates(c: DemoCustomerRow, buys: DemoPurchaseRow[], p: DemoProfile = DEMO_BEAUTY): DemoCustomerRow {
+  if (!buys.length) return { ...c, total_purchase_amount: 0, purchase_count: 0 };
   const last = buys.reduce((a, b) => (a.purchase_date > b.purchase_date ? a : b));
+  const total = buys.reduce((s, b) => s + b.total_amount, 0);
   return {
     ...c,
+    grade: gradeFor(p, c.grade, total),
     recent_purchase_date: last.purchase_date.slice(0, 10),
     recent_purchase_amount: last.total_amount,
     recent_purchase_store: last.store_name,
-    total_purchase_amount: prior.total + buys.reduce((s, b) => s + b.total_amount, 0),
-    purchase_count: prior.count + buys.length,
+    total_purchase_amount: total,
+    purchase_count: buys.length,
   };
 }
 
@@ -142,7 +178,6 @@ function applyAggregates(c: DemoCustomerRow, buys: DemoPurchaseRow[], prior: { t
 
 /** v2 기준일(시드를 돌린 날) — 매일 묶음 번호대를 이 날부터 센다. */
 export const DEMO_V2_FIRST_DAY = '2026-10-09';
-const SEED_ANCHOR_DAY = dayNumber(DEMO_V2_FIRST_DAY);
 const TIMELINE_HORIZON_DAYS = 800;
 /** 다시 채우는 상품(주력 후보 · 가중치 = 고를 확률) — 주기 = 다 써 갈 때. */
 const STAPLES: Array<{ code: string; weight: number }> = [
@@ -152,31 +187,96 @@ const STAPLES: Array<{ code: string; weight: number }> = [
 export const DEMO_CYCLE_DAYS: Record<string, number> = {
   'SK-101': 45, 'SN-201': 40, 'SK-105': 30, 'SK-108': 21, 'SK-102': 55, 'HR-501': 35, 'SK-103': 60,
 };
-const productByCode = new Map<string, (typeof DEMO_PRODUCTS)[number]>(DEMO_PRODUCTS.map((p) => [p.code, p]));
-const weighted = (r: () => number) => {
-  const total = STAPLES.reduce((s, x) => s + x.weight, 0);
+const weighted = (r: () => number, staples: DemoProfile['staples']) => {
+  const total = staples.reduce((s, x) => s + x.weight, 0);
   let t = r() * total;
-  for (const x of STAPLES) { t -= x.weight; if (t < 0) return x.code; }
-  return STAPLES[0].code;
+  for (const x of staples) { t -= x.weight; if (t < 0) return x.code; }
+  return staples[0].code;
 };
+
+/** 뷰티(기본) — hanjulai 시연 회사 · 인비토 합성 회사. 값 · 씨앗 = 프로필 축 전과 같다. */
+export const DEMO_BEAUTY: DemoProfile = {
+  id: 'beauty', companyCode: 'HANJULAIDEMO', seedNs: '', femaleShare: 0.82,
+  stores: DEMO_STORES, products: DEMO_PRODUCTS, staples: STAPLES, cycleDays: DEMO_CYCLE_DAYS,
+  firstDay: DEMO_V2_FIRST_DAY, seedSignupAgo: [30, 420],
+};
+
+/** 피부과 지점마다 실장(가상 이름) — 담당 실장 칸은 그 고객 지점의 실장 중 한 명. */
+const DERMA_MANAGERS: Readonly<Record<string, readonly string[]>> = {
+  DC01: ['김하늘 실장', '이서진 실장', '박다온 실장'],
+  DC02: ['최유나 실장', '정예솔 실장', '한지안 실장'],
+  DC03: ['윤채린 실장', '송가람 실장'],
+};
+const DERMA_INTERESTS = ['리프팅', '보톡스', '필러', '스킨부스터', '색소 · 토닝', '여드름 · 모공', '제모'] as const;
+
+/**
+ * 피부과(★ 2026-12-02) — 지점 3 · 시술 20종 · 다시 받는 주기(토닝 2 ~ 3주 · 관리 4 ~ 5주 · 보톡스 넉 달 안팎 · 값은 가정).
+ *   등급 = 누적 결제 금액 · 시술은 대부분 다니는 지점에서 · 맞춤 칸 = 관심 시술 · 담당 실장.
+ */
+export const DEMO_DERMA: DemoProfile = {
+  id: 'derma', companyCode: 'HANJULDERMADEMO', seedNs: 'derma-', femaleShare: 0.78,
+  stores: [
+    { code: 'DC01', name: '본원', region: '서울' },
+    { code: 'DC02', name: '강남점', region: '서울' },
+    { code: 'DC03', name: '잠실점', region: '서울' },
+  ],
+  products: [
+    { code: 'BT-101', name: '주름 보톡스', price: 49000 }, { code: 'BT-102', name: '사각턱 보톡스', price: 69000 },
+    { code: 'BT-103', name: '스킨 보톡스', price: 149000 }, { code: 'FL-201', name: '히알루론산 필러', price: 190000 },
+    { code: 'LF-301', name: '울쎄라 리프팅', price: 1290000 }, { code: 'LF-302', name: '써마지 리프팅', price: 1490000 },
+    { code: 'LF-303', name: '슈링크 유니버스', price: 99000 }, { code: 'LF-304', name: '인모드 리프팅', price: 89000 },
+    { code: 'SB-401', name: '리쥬란 힐러', price: 249000 }, { code: 'SB-402', name: '쥬베룩 스킨', price: 199000 },
+    { code: 'SB-403', name: '물광 스킨부스터', price: 129000 }, { code: 'LT-501', name: '피코토닝', price: 59000 },
+    { code: 'LT-502', name: '레이저토닝', price: 39000 }, { code: 'LT-503', name: 'IPL 광치료', price: 79000 },
+    { code: 'AC-601', name: '아쿠아필', price: 39000 }, { code: 'AC-602', name: '여드름 압출 관리', price: 55000 },
+    { code: 'AC-603', name: '모공 프락셀', price: 149000 }, { code: 'HR-701', name: '겨드랑이 제모', price: 30000 },
+    { code: 'HR-702', name: '종아리 제모', price: 79000 }, { code: 'CR-801', name: '진정 재생 관리', price: 69000 },
+  ],
+  staples: [
+    { code: 'LT-502', weight: 22 }, { code: 'LT-501', weight: 16 }, { code: 'AC-601', weight: 14 }, { code: 'BT-102', weight: 12 },
+    { code: 'BT-101', weight: 12 }, { code: 'SB-401', weight: 10 }, { code: 'HR-701', weight: 8 }, { code: 'LF-303', weight: 6 },
+  ],
+  cycleDays: { 'LT-502': 14, 'LT-501': 21, 'AC-601': 28, 'BT-102': 120, 'BT-101': 110, 'SB-401': 30, 'HR-701': 35, 'LF-303': 90 },
+  firstDay: '2026-12-02', seedSignupAgo: [1, 420], seedCohorts: true,
+  gradeBySpend: [[3_000_000, 'VIP'], [1_500_000, '골드'], [500_000, '실버'], [0, '일반']],   // 시드 실측 = VIP 2% · 골드 7% · 실버 15% 안팎
+  homeStoreShare: 0.9,
+  customFieldLabels: [{ fieldKey: 'custom_1', label: '관심 시술' }, { fieldKey: 'custom_2', label: '담당 실장' }],
+  customFields: (index, storeCode) => {
+    const r = rng(`derma-cf-${index}`);
+    return { custom_1: pick(r, DERMA_INTERESTS), custom_2: pick(r, DERMA_MANAGERS[storeCode]) };
+  },
+};
+
+export const DEMO_PROFILES: readonly DemoProfile[] = [DEMO_BEAUTY, DEMO_DERMA];
+
+/** 회사 → 프로필 — 회사 코드가 프로필 표에 있으면 그 업종 · 없으면 뷰티(축 전과 같다). */
+export async function demoProfileOfCompany(companyId: string): Promise<DemoProfile> {
+  const r = await query(`SELECT company_code FROM companies WHERE id = $1::uuid`, [companyId]);
+  const code = String(r.rows[0]?.company_code || '');
+  return DEMO_PROFILES.find((p) => p.companyCode === code) ?? DEMO_BEAUTY;
+}
 
 export interface TimelineBuy { day: number; seq: number; code: string }
 export interface DemoTimeline { signupDay: number; buys: TimelineBuy[] }
 
-const timelineCache = new Map<number, DemoTimeline>();
+/** 프로필마다 따로 기억한다(같은 번호라도 업종이 다르면 다른 타임라인). */
+const timelineCache = new Map<string, Map<number, DemoTimeline>>();
 
-/** 가입한 날(일련 일수) — 시드 고객 = 기준일 420~30일 전 · 매일 고객 = 그 묶음의 영업일. */
-export function demoSignupDay(index: number): number {
-  if (index < DEMO_SEED_CUSTOMERS) return SEED_ANCHOR_DAY - intIn(rng(`demo-v2-signup-${index}`), 30, 420);
+/** 가입한 날(일련 일수) — 시드 고객 = 기준일에서 며칠 전(뷰티 420~30일) · 매일 고객 = 그 묶음의 영업일. */
+export function demoSignupDay(index: number, p: DemoProfile = DEMO_BEAUTY): number {
+  if (index < DEMO_SEED_CUSTOMERS) return dayNumber(p.firstDay) - intIn(rng(`${p.seedNs}demo-v2-signup-${index}`), p.seedSignupAgo[0], p.seedSignupAgo[1]);
   return Math.floor((index - DEMO_SEED_CUSTOMERS) / 100) - 1;
 }
 
-/** 고객 한 명의 구매 타임라인(결정적 · 번호만으로 정해진다). */
-export function demoTimeline(index: number): DemoTimeline {
-  const hit = timelineCache.get(index);
+/** 고객 한 명의 구매 타임라인(결정적 · 번호와 프로필만으로 정해진다). */
+export function demoTimeline(index: number, p: DemoProfile = DEMO_BEAUTY): DemoTimeline {
+  let cache = timelineCache.get(p.id);
+  if (!cache) timelineCache.set(p.id, cache = new Map());
+  const hit = cache.get(index);
   if (hit) return hit;
-  const r = rng(`demo-v2-tl-${index}`);
-  const signupDay = demoSignupDay(index);
+  const r = rng(`${p.seedNs}demo-v2-tl-${index}`);
+  const signupDay = demoSignupDay(index, p);
+  const any = () => pick(r, p.products).code;
   const buys: TimelineBuy[] = [];
   const u = r();
   let first: number | null;
@@ -185,16 +285,16 @@ export function demoTimeline(index: number): DemoTimeline {
   else if (u < 0.65) first = intIn(r, 7, 20);
   else first = r() < 0.3 ? intIn(r, 60, 200) : null;
   if (first != null) {
-    const fav = weighted(r);
-    const second = r() < 0.4 ? weighted(r) : null;
+    const fav = weighted(r, p.staples);
+    const second = r() < 0.4 ? weighted(r, p.staples) : null;
     let day = signupDay + first;
     let seq = 0;
     const end = signupDay + TIMELINE_HORIZON_DAYS;
     while (day <= end) {
-      const pick = second && r() < 0.35 ? second : r() < 0.85 ? fav : pick0(r);
+      const pick = second && r() < 0.35 ? second : r() < 0.85 ? fav : any();
       buys.push({ day, seq: seq++, code: pick });
-      if (r() < 0.22) buys.push({ day, seq: seq++, code: pick0(r) });   // 함께 산 상품
-      const base = DEMO_CYCLE_DAYS[pick] ?? DEMO_CYCLE_DAYS[fav];
+      if (r() < 0.22) buys.push({ day, seq: seq++, code: any() });   // 함께 산 상품
+      const base = p.cycleDays[pick] ?? p.cycleDays[fav];
       let gap = Math.max(7, Math.round(base * (0.85 + r() * 0.3)));
       if (r() < 0.15) {                     // 이탈 — 일부만 오래 쉬었다 돌아온다
         if (r() < 0.3) gap = intIn(r, 120, 300);
@@ -204,32 +304,32 @@ export function demoTimeline(index: number): DemoTimeline {
     }
   }
   const tl = { signupDay, buys };
-  timelineCache.set(index, tl);
+  cache.set(index, tl);
   return tl;
 }
-function pick0(r: () => number): string { return pick(r, DEMO_PRODUCTS).code; }
 
-/** 타임라인 한 줄 → 원장 행(원장 고유 키 = 번호 · 날 · 순번). */
-export function timelinePurchaseRow(index: number, b: TimelineBuy): DemoPurchaseRow {
-  const r = rng(`demo-v2-row-${index}-${b.day}-${b.seq}`);
-  const p = productByCode.get(b.code) || DEMO_PRODUCTS[0];
+/** 타임라인 한 줄 → 원장 행(원장 고유 키 = 번호 · 날 · 순번 · 회사마다 따로라 프로필이 달라도 같은 꼴). */
+export function timelinePurchaseRow(index: number, b: TimelineBuy, p: DemoProfile = DEMO_BEAUTY): DemoPurchaseRow {
+  const r = rng(`${p.seedNs}demo-v2-row-${index}-${b.day}-${b.seq}`);
+  const item = p.products.find((x) => x.code === b.code) || p.products[0];
   const qty = r() < 0.88 ? 1 : 2;
-  const store = pick(r, DEMO_STORES);
+  const home = p.homeStoreShare != null && r() < p.homeStoreShare ? demoIdentity(index, p) : null;
+  const store = home ? { code: home.store_code, name: home.store_name } : pick(r, p.stores);
   return {
-    customer_phone: demoPhone(index), purchase_date: purchaseAt(r, dayToYmd(b.day)), product_code: p.code, product_name: p.name,
-    quantity: qty, unit_price: p.price, total_amount: p.price * qty, store_code: store.code, store_name: store.name,
+    customer_phone: demoPhone(index), purchase_date: purchaseAt(r, dayToYmd(b.day)), product_code: item.code, product_name: item.name,
+    quantity: qty, unit_price: item.price, total_amount: item.price * qty, store_code: store.code, store_name: store.name,
     source_row_key: `demo-v2-${index}-${b.day}-${b.seq}`,
   };
 }
 export function dayToYmd(day: number): string { return addDays('2026-01-01', day); }
 
 /** 그 날(일련 일수)까지의 구매 행. */
-export function purchasesThrough(index: number, lastDay: number): DemoPurchaseRow[] {
-  return demoTimeline(index).buys.filter((b) => b.day <= lastDay).map((b) => timelinePurchaseRow(index, b));
+export function purchasesThrough(index: number, lastDay: number, p: DemoProfile = DEMO_BEAUTY): DemoPurchaseRow[] {
+  return demoTimeline(index, p).buys.filter((b) => b.day <= lastDay).map((b) => timelinePurchaseRow(index, b, p));
 }
 /** 그 날 하루의 구매 행. */
-export function purchasesOn(index: number, day: number): DemoPurchaseRow[] {
-  return demoTimeline(index).buys.filter((b) => b.day === day).map((b) => timelinePurchaseRow(index, b));
+export function purchasesOn(index: number, day: number, p: DemoProfile = DEMO_BEAUTY): DemoPurchaseRow[] {
+  return demoTimeline(index, p).buys.filter((b) => b.day === day).map((b) => timelinePurchaseRow(index, b, p));
 }
 
 /** 그날 새 고객 수(결정적 · 주말 1.3배). */
@@ -241,9 +341,9 @@ export function dailyNewCount(today: string): number {
 }
 
 /** 지금까지 생긴 매일 고객 번호(v2 첫날 묶음부터 today 묶음 전까지). */
-export function dailyIndexesBefore(today: string): number[] {
+export function dailyIndexesBefore(today: string, p: DemoProfile = DEMO_BEAUTY): number[] {
   const out: number[] = [];
-  for (let t = DEMO_V2_FIRST_DAY; t < today; t = addDays(t, 1)) {
+  for (let t = p.firstDay; t < today; t = addDays(t, 1)) {
     const base = dailyIndexBase(t);
     const n = dailyNewCount(t);
     for (let k = 0; k < n; k++) out.push(base + k);
@@ -255,14 +355,17 @@ export function dailyIndexesBefore(today: string): number[] {
  * 시드(1회) — 기존 고객 3,000명 + 어제까지의 구매 이력(입력 데이터만 · 발송 결과 소급 0).
  * 끝 = 어제: 매일 워커는 어제분만 넣으므로 끝을 더 당기면 그 사이 날이 빈다(회의론자 E6). 같은 키라 겹쳐도 이중 적재 0.
  */
-export function buildSeedData(today: string): { customers: DemoCustomerRow[]; purchases: DemoPurchaseRow[] } {
+export function buildSeedData(today: string, p: DemoProfile = DEMO_BEAUTY): { customers: DemoCustomerRow[]; purchases: DemoPurchaseRow[] } {
   const lastDay = dayNumber(today) - 1;
   const customers: DemoCustomerRow[] = [];
   const purchases: DemoPurchaseRow[] = [];
-  for (let i = 0; i < DEMO_SEED_CUSTOMERS; i++) {
-    const buys = purchasesThrough(i, lastDay);
+  // 매일 묶음 고객까지 넣는 프로필 = 기준일 ~ 오늘 묶음. 오늘 묶음까지 넣어야 워커가 내일 처음 돌아도(재기동이 자정을 넘김) 빠지는 고객이 없다(Codex 1R).
+  //   워커가 오늘 돌면 같은 번호 · 같은 원장 키를 같은 값으로 다시 보낼 뿐이다(이중 적재 0).
+  const indexes = [...Array.from({ length: DEMO_SEED_CUSTOMERS }, (_, i) => i), ...(p.seedCohorts ? dailyIndexesBefore(addDays(today, 1), p) : [])];
+  for (const i of indexes) {
+    const buys = purchasesThrough(i, lastDay, p);
     purchases.push(...buys);
-    customers.push(applyAggregates(demoIdentity(i), buys));
+    customers.push(applyAggregates(demoIdentity(i, p), buys, p));
   }
   return { customers, purchases };
 }
@@ -270,7 +373,7 @@ export function buildSeedData(today: string): { customers: DemoCustomerRow[]; pu
 /**
  * 하루치(결정적) — 어제 영업분: 새 고객(어제 가입 · 같은 날 산 분은 누적값을 실어 온다) + 그날 타임라인에 구매가 있는 기존 고객.
  */
-export function buildDailyBatch(today: string): { newCustomers: DemoCustomerRow[]; newPurchases: DemoPurchaseRow[]; buyerIndexes: number[]; buyerPurchases: DemoPurchaseRow[]; salesDay: string } {
+export function buildDailyBatch(today: string, p: DemoProfile = DEMO_BEAUTY): { newCustomers: DemoCustomerRow[]; newPurchases: DemoPurchaseRow[]; buyerIndexes: number[]; buyerPurchases: DemoPurchaseRow[]; salesDay: string } {
   const salesDay = addDays(today, -1);
   const sd = dayNumber(salesDay);
   const base = dailyIndexBase(today);
@@ -279,15 +382,15 @@ export function buildDailyBatch(today: string): { newCustomers: DemoCustomerRow[
   const newPurchases: DemoPurchaseRow[] = [];
   for (let k = 0; k < nNew; k++) {
     const idx = base + k;
-    const buys = purchasesOn(idx, sd);
+    const buys = purchasesOn(idx, sd, p);
     newPurchases.push(...buys);
-    newCustomers.push(applyAggregates(demoIdentity(idx), buys));
+    newCustomers.push(applyAggregates(demoIdentity(idx, p), buys, p));
   }
   const buyerIndexes: number[] = [];
   const buyerPurchases: DemoPurchaseRow[] = [];
-  const pool = [...Array.from({ length: DEMO_SEED_CUSTOMERS }, (_, i) => i), ...dailyIndexesBefore(today)];
+  const pool = [...Array.from({ length: DEMO_SEED_CUSTOMERS }, (_, i) => i), ...dailyIndexesBefore(today, p)];
   for (const idx of pool) {
-    const buys = purchasesOn(idx, sd);
+    const buys = purchasesOn(idx, sd, p);
     if (buys.length === 0) continue;
     buyerIndexes.push(idx);
     buyerPurchases.push(...buys);
@@ -299,12 +402,12 @@ export function buildDailyBatch(today: string): { newCustomers: DemoCustomerRow[
  * 구매 고객 행 = 구매 원장에서 다시 계산한 누적값(Codex 1R medium) — 현재 누적값에 더하지 않는다.
  * 같은 날 다시 돌려도(부분 실패 · 재기동) 원장이 같으면 같은 값이 나간다.
  */
-export function customersFromLedger(indexes: readonly number[], ledger: ReadonlyMap<string, { total: number; count: number; recent: string | null; recentAmount: number | null; recentStore: string | null }>): DemoCustomerRow[] {
+export function customersFromLedger(indexes: readonly number[], ledger: ReadonlyMap<string, { total: number; count: number; recent: string | null; recentAmount: number | null; recentStore: string | null }>, p: DemoProfile = DEMO_BEAUTY): DemoCustomerRow[] {
   return indexes.map((idx) => {
-    const c = demoIdentity(idx);
+    const c = demoIdentity(idx, p);
     const l = ledger.get(c.phone);
     if (!l) return c;
-    return { ...c, total_purchase_amount: l.total, purchase_count: l.count, recent_purchase_date: l.recent, recent_purchase_amount: l.recentAmount, recent_purchase_store: l.recentStore };
+    return { ...c, grade: gradeFor(p, c.grade, l.total), total_purchase_amount: l.total, purchase_count: l.count, recent_purchase_date: l.recent, recent_purchase_amount: l.recentAmount, recent_purchase_store: l.recentStore };
   });
 }
 
@@ -382,8 +485,8 @@ export function parseSyntheticSyncKeys(env: EnvLike = process.env): DemoSyncKey[
 }
 
 /** 시드 구매 건수(결정적 · 그날 기준 어제까지) — 시드 스크립트가 적재 완료를 이 수로 판정한다(Codex 2R). 같은 today 로 부른다. */
-export function expectedSeedPurchaseCount(today: string): number {
-  return buildSeedData(today).purchases.length;
+export function expectedSeedPurchaseCount(today: string, p: DemoProfile = DEMO_BEAUTY): number {
+  return buildSeedData(today, p).purchases.length;
 }
 
 /**
@@ -399,7 +502,7 @@ export async function isV1DemoCompany(companyId: string): Promise<boolean> {
 export async function pushDemoSeed(key: DemoSyncKey, now: Date = new Date()): Promise<{ customers: number; purchases: number }> {
   const companyId = await syntheticTargetCompanyIdOfKey(key.apiKey);
   if (await isV1DemoCompany(companyId)) throw new Error('옛 방식으로 만든 시연 회사입니다. 새 시연 회사(--rebuild)로 다시 만드세요.');
-  const seed = buildSeedData(kstDate(now));
+  const seed = buildSeedData(kstDate(now), await demoProfileOfCompany(companyId));
   const customers = await postSync('customers', seed.customers, key);
   const purchases = await postSync('purchases', seed.purchases, key);
   return { customers, purchases };
@@ -414,7 +517,8 @@ export async function pushDemoDaily(key: DemoSyncKey, now: Date = new Date()): P
   if (await isV1DemoCompany(companyId)) return { newCustomers: 0, repeat: 0, purchases: 0, skipped: '옛 방식 시연 회사라 넣지 않았어요(.env 키를 새 시연 회사로 바꾸면 이어집니다)' };
   if (await isRealismCompany(companyId)) return pushRealismDaily(companyId, key, now);   // ★ 1110 v3(허용 목록 ∧ 시연 아님) · 시연 회사는 아래 v2 그대로
   const today = kstDate(now);
-  const day = buildDailyBatch(today);
+  const profile = await demoProfileOfCompany(companyId);   // ★ 1202 시연 회사마다 그 업종 줄(코드가 표에 없으면 뷰티 = 옛 그대로)
+  const day = buildDailyBatch(today, profile);
   const repeatPurchases = day.buyerPurchases;
   const phones = day.buyerIndexes.map(demoPhone);
   type Ledger = Map<string, { total: number; count: number; recent: string | null; recentAmount: number | null; recentStore: string | null }>;
@@ -442,10 +546,10 @@ export async function pushDemoDaily(key: DemoSyncKey, now: Date = new Date()): P
   // ★ Codex 2R medium — 재구매 대상 번호가 아직 고객이 아닐 수 있다(번호대에서 고른다). 구매보다 **먼저** 고객 행을 세워야 구매가 고객과 이어진다(customer_id).
   //   이때 싣는 누적값 = 그 시각 원장 값(이미 있으면 그대로 · 없으면 0) → 구매 → 원장에서 다시 계산한 값으로 한 번 더(어느 단계에서 끊겨도 다시 돌리면 같은 값).
   if (day.newCustomers.length) await postSync('customers', day.newCustomers, key);
-  if (phones.length) await postSync('customers', customersFromLedger(day.buyerIndexes, await readLedger()), key);
+  if (phones.length) await postSync('customers', customersFromLedger(day.buyerIndexes, await readLedger(), profile), key);
   const purchases = [...day.newPurchases, ...repeatPurchases];
   if (purchases.length) await postSync('purchases', purchases, key);
-  const repeatCustomers = customersFromLedger(day.buyerIndexes, await readLedger());
+  const repeatCustomers = customersFromLedger(day.buyerIndexes, await readLedger(), profile);
   if (repeatCustomers.length) await postSync('customers', repeatCustomers, key);
   return { newCustomers: day.newCustomers.length, repeat: repeatCustomers.length, purchases: purchases.length };
 }
