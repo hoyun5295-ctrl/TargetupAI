@@ -56,6 +56,28 @@
 
 ## 6. 남은 것
 
+- ★1202 임시 공개 페이지 = 배포 뒤 대표가 주소를 한 번 열어 문자 도착 확인(§7 실측 1건).
 - 감시 알림 첫 실발송 확인(psy5868 사무실 밖 로그인 시 · 대표 휴대폰).
 - 무료 체험 일수 7일 = TRIAL 요금제 `trial_days` 값 확인 · 변경(아직 안 함 · 값 확인 SQL 먼저).
 - `/about` 영상 파일 · 소개 문장은 이미 바깥에 받아 간 사본이 있을 수 있다(회수 불가).
+
+## 7. 임시 공개 페이지 열람 감시 (★1202 Harold 「페이지를 별도로 만들어서 열어줬다가 · 접속감시 · 임시로 올려서」 · 「가 안으로 진행해」)
+
+경위: 대표가 못 가는 미팅(12-03 신사에그의원)에 영업 자료(스크롤 발표 HTML)를 들려 보낸다. 파일을 건네면 누가 어디서 여는지 알 수 없고 거둘 수 없다 → 서버의 긴 주소 하나로만 열게 한다.
+
+| 무엇 | 값 |
+|---|---|
+| 주소 | `https://hanjul.ai/api/pitch/<소문자 16진수 32자>` (무인증 · IP당 10분 30번) |
+| 페이지 파일 | 서버 폴더 `~/pitch-pages/<32자>.html` (저장소 밖 · ENV `PITCH_DIR` 로 바꿀 수 있음 · 없으면 홈 폴더) · 글꼴 · 그림을 안에 넣은 파일 하나 |
+| 열기 · 닫기 | 파일을 두면 열림 · 지우면 그 즉시 닫힘(재시작 0 · DB 0) · 올린 지 48시간 뒤 스스로 닫힘(더 열려면 파일 시각을 새로 찍음) |
+| 열릴 때 | 대표 번호로만 문자(`WATCH_ALERT_PHONES` · 시각 · IP · 사무실 여부 · IP 주인 · 기기 · 같은 IP 는 30분에 한 번) + `audit_logs` `pitch_open`(target_type `pitch_page` · user_id NULL · details `{ page(주소 앞 8자), ip, owner, device, office, offHours, smsSent }` · 열릴 때마다) · 열람 = 본문을 내준 GET 만(머리말만 묻는 HEAD 는 문자 · 기록 0) · 같은 IP 가 같은 순간에 여러 번 열면 문자가 그 수만큼 올 수 있다(경보 CT 의 쿨다운이 적재 뒤에 찍힘 · 빠지는 쪽은 없음) |
+| 기기 한 줄 | 메신저 · 게시판에 주소를 붙이면 그 서비스의 미리보기 로봇이 먼저 연다 → 「로봇(…) kakaotalk-scrap…」 = 주소가 바깥에 붙었다는 신호 |
+| 응답 정책 | 저장 안 함 · 검색 로봇 금지 · 주소가 다른 사이트로 새지 않음 · 다른 사이트에 끼워 넣지 못함 · 페이지가 밖으로 통신하지 못함(`PITCH_RESPONSE_HEADERS`) |
+| 코드 | `backend/src/utils/watch-alert.ts` 맨 아래 절(`readPitchPage` · `handlePitchOpen` · `describeDevice`) · `routes/pitch-public.ts`(배선만) · `app.ts` helmet 앞 마운트 · 시험 `utils/__tests__/pitch-page-1202.test.ts` |
+| 발표 파일 만들기 | 원본 `marketing/proposals/2026-11-hanjul-proposal/proposal-sinsa-egg.html`(화면 = 스크롤 발표 · 인쇄 = PDF) → 글꼴 · 포스터를 넣어 파일 하나로 묶음 |
+
+- ⛔ 화면 캡처 · 녹화 · 페이지 저장은 막지 못한다. 잡는 것은 「그 주소가 언제 어느 회선 · 어떤 기기에서 열렸는가」까지. 같은 와이파이의 여러 기기는 한 IP.
+- 주소 32자는 서버에서 만든다(`openssl rand -hex 16`) · 문자 · 기록에는 앞 8자만 남는다.
+- 열람 기록 보기(서버 셸): `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT created_at AT TIME ZONE 'Asia/Seoul' AS at, host(ip_address) AS ip, details->>'owner' AS owner, details->>'device' AS device, details->>'smsSent' AS sms FROM audit_logs WHERE action = 'pitch_open' ORDER BY created_at DESC LIMIT 50"`
+- 시연 계정 감시 = `.env` `WATCH_LOGIN_IDS` 에 그 아이디를 덧붙임(코드 0 · 사무실 밖 로그인 · 두 곳 동시 접속 문자 · 연 화면은 「감시 기록」) · 미팅 뒤 비밀번호 변경으로 회수.
+- 실측 1건(배포 뒤): 대표가 주소를 한 번 열어 ① 페이지가 넘어가는가 ② 문자가 오는가 ③ 위 SQL 에 한 줄이 생기는가.

@@ -10,11 +10,18 @@
  * 알림 ① 사무실 밖 IP 로그인(같은 IP 는 하루 1번) ② 두 곳 동시 접속(인계 · 충돌 · 양쪽 IP).
  * 기록 = audit_logs `watch_alert`(새 칸 · 새 표 0). 화면 = 슈퍼관리자 「감시 기록」(WATCH_VIEWER_IDS 기본 ceo).
  * ⛔ 로그인을 절대 막지 않는다 — 모든 실패는 여기서 삼킨다(본인은 감시 대상인지 알 수 없다).
+ *
+ * ★ 2026-12-02 임시 공개 페이지 열람 감시(Harold 「페이지를 별도로 만들어서 열어줬다가 · 접속감시 · 임시로 올려서」) = 맨 아래 절.
+ *   영업 자료를 긴 주소 하나(/api/pitch/<32자>)로 잠깐 연다 · 열릴 때마다 대표 번호로만 문자 + audit_logs `pitch_open`.
  */
 import net from 'net';
+import os from 'os';
+import path from 'path';
+import { promises as fsp } from 'fs';
 import { query } from '../config/database';
 import { sendSystemAlert } from './system-alert';
 import { recordAuditLog } from './audit-log';
+import { isIntroBot } from './intro-leads'; // ★ 1202 로봇 판정 낱말 한 곳(소개 방문 CT)
 
 export const WATCH_ALERT_ACTION = 'watch_alert';
 const WHOIS_TIMEOUT_MS = 4000;
@@ -277,5 +284,113 @@ export async function handleWatchEvent(e: WatchEventInput): Promise<void> {
     });
   } catch (err: any) {
     console.error('[watch-alert] 처리 실패(로그인 영향 없음):', err?.message || err);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ★ 2026-12-02 임시 공개 페이지 열람 감시 (Harold 「페이지를 별도로 만들어서 열어줬다가 · 접속감시 · 임시로 올려서」 · 설계 승인 「가 안으로 진행해」)
+//
+// 경위: 대표가 못 가는 미팅에 영업 자료(스크롤 발표 HTML)를 들려 보낸다. 파일을 건네면 누가 어디서 여는지 알 수 없고 거둘 수도 없다
+//   → 서버의 긴 주소 하나로만 열게 하고, 열릴 때마다 대표에게 문자 + 기록을 남긴다.
+// 페이지 = 저장소 밖 서버 폴더(pitchDir)의 `<32자>.html`. 파일을 두면 열리고 지우면 그 즉시 닫힌다(재시작 0 · DB 0).
+//   올린 지 48시간이 지나면 스스로 닫힌다(잊어도 닫힌다 · 더 열어 두려면 파일 시각을 새로 찍는다).
+// 문자 = 대표 번호만(watchAlertPhones) · 같은 IP 는 30분에 한 번 · 기록(audit_logs `pitch_open`)은 열릴 때마다.
+// ⛔ 화면 캡처 · 저장은 막지 못한다. 잡는 것은 「그 주소가 언제 어느 회선 · 어떤 기기에서 열렸는가」까지다.
+// ─────────────────────────────────────────────────────────────────────────────
+export const PITCH_OPEN_ACTION = 'pitch_open';
+export const PITCH_TARGET = 'pitch_page';
+export const PITCH_TTL_MS = 48 * 3600 * 1000;
+export const PITCH_ALERT_COOLDOWN_MS = 30 * 60 * 1000;
+/** 공개 경로 호출 상한(IP당) — 사람이 발표 자료를 여는 속도 */
+export const PITCH_RATE = { windowMs: 10 * 60 * 1000, max: 30 } as const;
+/**
+ * 응답 정책 — 이 경로는 helmet 앞에 마운트돼(페이지가 인라인 스크립트를 쓴다) 정책을 직접 건다.
+ * 저장 안 함 · 검색 로봇 금지 · 주소가 다른 사이트로 새지 않음 · 다른 사이트에 끼워 넣지 못함 · 페이지가 밖으로 통신하지 못함(글꼴 · 그림은 파일 안에 넣은 것만).
+ */
+export const PITCH_RESPONSE_HEADERS: Record<string, string> = {
+  'Cache-Control': 'no-store',
+  'X-Robots-Tag': 'noindex, nofollow, noarchive',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+};
+
+/** 페이지 파일을 두는 서버 폴더 — 저장소 밖(깃에 안 들어간다 · nginx 가 정적으로 내주는 자리가 아니다) */
+export function pitchDir(): string {
+  return process.env.PITCH_DIR || path.join(os.homedir(), 'pitch-pages');
+}
+
+/**
+ * 주소의 32자 → 열어도 되는 페이지 내용. 꼴이 다르거나 · 그 이름의 파일이 없거나 · 올린 지 48시간이 지났으면 null.
+ * 셋을 가르지 않는다(주소를 추측하는 쪽에 단서를 주지 않는다). 꼴 검사가 폴더 밖 경로를 막는다(소문자 16진수 32자만).
+ */
+export async function readPitchPage(token: unknown, now: number = Date.now()): Promise<Buffer | null> {
+  if (typeof token !== 'string' || !/^[a-f0-9]{32}$/.test(token)) return null;
+  const file = path.join(pitchDir(), `${token}.html`);
+  try {
+    const st = await fsp.stat(file);
+    if (!st.isFile() || now - st.mtimeMs > PITCH_TTL_MS) return null;
+    return await fsp.readFile(file);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 브라우저 원문 → 문자에 실을 기기 한 줄. 메신저 · 게시판에 주소를 붙이면 그 서비스의 미리보기 로봇이 먼저 연다
+ * (예: kakaotalk-scrap) — 주소가 바깥에 붙었다는 가장 빠른 신호라 원문 앞머리를 그대로 싣는다.
+ * 로봇 판정 낱말 = 소개 방문 CT 와 같은 것(isIntroBot) + 미리보기 로봇이 스스로 밝히는 이름(scrap · preview · externalhit).
+ * 앱 안 표시(카카오톡 · 네이버웍스)는 슈퍼관리자 「소개 방문」 화면(IntroLeadsTab uaShort)과 같은 낱말로 가른다.
+ */
+export function describeDevice(userAgent: string | null | undefined): string {
+  const ua = String(userAgent || '').trim();
+  if (!ua) return '알 수 없음';
+  if (isIntroBot(ua) || /scrap|preview|externalhit/i.test(ua)) return `로봇(메신저 · 게시판에 붙은 주소를 따라옴) ${ua.slice(0, 50)}`;
+  const device = /iPhone/.test(ua) ? '아이폰' : /iPad/.test(ua) ? '아이패드' : /Android/.test(ua) ? '안드로이드'
+    : /Windows/.test(ua) ? '윈도우 PC' : /Macintosh/.test(ua) ? '맥' : '';
+  const app = /KAKAOTALK/i.test(ua) ? '카카오톡 안' : /NaverWorks|WorksMobile/i.test(ua) ? '네이버웍스 안' : '';
+  if (!device) return app || ua.slice(0, 50);
+  return app ? `${device} · ${app}` : device;
+}
+
+export interface PitchOpenInput {
+  /** 주소의 32자 — 문자 · 기록에는 앞 8자만 남긴다(통째로 남기면 기록을 본 사람이 페이지를 열 수 있다) */
+  token: string;
+  ip: string;
+  userAgent?: string;
+  req?: any;
+}
+
+/**
+ * 임시 공개 페이지가 열렸다 — 문자 · 기록. 호출부는 await 하지 않는다(`void handlePitchOpen(...)`).
+ * 페이지 응답을 늦추거나 막지 않는다. 모든 오류를 삼킨다.
+ * ponytail: 문자는 IP 마다 한 통(30분) — 여러 회선에서 한꺼번에 열리면 그만큼 온다(그게 알아야 할 일이다). 넘치면 페이지 단위 상한을 둔다.
+ */
+export async function handlePitchOpen(e: PitchOpenInput): Promise<void> {
+  try {
+    const ip = normalizeIp(e.ip);
+    const at = new Date();
+    const offHours = isOffHours(at);
+    const office = isOfficeIp(ip);
+    const owner = await describeIpOwner(ip);
+    const device = describeDevice(e.userAgent);
+    const page = String(e.token).slice(0, 8);
+    const sent = await sendSystemAlert({
+      companyId: null,
+      dedupKey: `watch:pitch:${page}:${ip}`,
+      title: `${offHours ? '[시간 외] ' : ''}임시 공개 페이지가 열렸습니다.`,
+      details: [`시각: ${kstText(at)}`, `IP: ${ip || '-'}${office ? ' (사무실)' : ''}`, `주인: ${owner}`, `기기: ${device}`],
+      action: '낯선 곳이면 서버 폴더에서 그 페이지 파일을 지우면 바로 닫힙니다.',
+      cooldownMs: PITCH_ALERT_COOLDOWN_MS,
+      phones: watchAlertPhones(),
+    });
+    await recordAuditLog({
+      action: PITCH_OPEN_ACTION,
+      targetType: PITCH_TARGET,
+      details: { page, ip, owner, device, office, offHours, smsSent: sent > 0 },
+      req: e.req,
+    });
+  } catch (err: any) {
+    console.error('[watch-alert] 페이지 열람 처리 실패(응답 영향 없음):', err?.message || err);
   }
 }

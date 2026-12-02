@@ -1438,7 +1438,7 @@ const OUT_OF_AXIS_ROUTERS: Record<string, string> = {
   ...OUT_OF_AXIS('고객 DB · 쇼핑몰 연동', ['customers.ts', 'upload.ts', 'address-books.ts', 'sync.ts', 'sync-consent.ts', 'cafe24.ts', 'imweb.ts', 'woocommerce.ts', 'naver-commerce.ts', 'makeshop.ts', 'godo.ts', 'analysis.ts', 'insight.ts']),
   ...OUT_OF_AXIS('계정 · 회사 · 관리 · 도움말', ['auth.ts', 'companies.ts', 'manage-users.ts', 'manage-stats.ts', 'identity-return.ts', 'onboarding.ts', 'help.ts', 'internal-alert.ts', 'design-templates.ts', 'ai-memory.ts', 'ai-usage.ts']),
   ...OUT_OF_AXIS('비토 서버 전용 입구(전용 토큰 + 출발지 IP · 사용자 화면 0)', ['bito-sync.ts']),   // ★ 2026-11-24 C161 B-1124-3 비토 허용번호 거울 = 비토가 V 회사 등록 번호를 읽고 결과를 적는다 · 발송 0
-  ...OUT_OF_AXIS('공개 소개 · 진단 · 영업 표본', ['intro-public.ts', 'outreach-public.ts', 'marketing-diagnosis-public.ts', 'marketing-diagnosis.ts', 'proposal.ts', 'jbn-public.ts', 'public-visits.ts']),   // ★ 2026-11-16 C136 proposal.ts = 메일로 보낸 제안 페이지 · 제작 대행 체험(영업 체험 + 직원 확인 화면) · ★ 2026-11-18 C144 jbn-public.ts = JBN 전용 페이지 요금 · 신청(무인증 · 발송 0) · ★ 2026-11-19 C145 public-visits.ts = 공개 페이지 방문 기록(무인증 · 등록 페이지만 · 발송 0)
+  ...OUT_OF_AXIS('공개 소개 · 진단 · 영업 표본', ['intro-public.ts', 'outreach-public.ts', 'marketing-diagnosis-public.ts', 'marketing-diagnosis.ts', 'proposal.ts', 'jbn-public.ts', 'public-visits.ts', 'pitch-public.ts']),   // ★ 2026-11-16 C136 proposal.ts = 메일로 보낸 제안 페이지 · 제작 대행 체험(영업 체험 + 직원 확인 화면) · ★ 2026-11-18 C144 jbn-public.ts = JBN 전용 페이지 요금 · 신청(무인증 · 발송 0) · ★ 2026-11-19 C145 public-visits.ts = 공개 페이지 방문 기록(무인증 · 등록 페이지만 · 발송 0) · ★ 2026-12-02 pitch-public.ts = 영업 자료 임시 공개 페이지(무인증 · 서버 폴더의 파일 하나를 읽어 내줌 · 열람 감시 · 발송 0)
 };
 describe('라우터 분류 전수(1025) — 12기능 라우터 · 축 밖 라우터(이유) 둘 중 하나', () => {
   it('모든 라우터 파일이 분류에 있고 · 겹치지 않고 · 없는 파일이 분류에 없다', () => {
@@ -3345,6 +3345,7 @@ describe('R25 넓힘(1028 Codex R1) 회사 null = 이유 있는 목록 — 회�
     'utils/spam-probe.ts `spam-probe-device:${carrier}:${phone}`': '스팸 검사 단말 = 우리 장비(여러 회사 검사가 같은 단말 · 회사 무관)',
     'utils/spam-probe.ts `spam-verdict-after-decided:${w.day}`': '스팸 판정 하루 측정 = 여러 회사 검사 집계(회사 무관 · ★C150 날짜 키 = 창의 날짜)',
     'utils/watch-alert.ts concurrent ? `watch:${e.loginId}:${e.kind}:${ip}:${otherIp}` : `watch:${e.loginId}:login:${ip}:${day}`': '보안 감시(동시 · 새 위치 로그인) = 늘 보낸다',
+    'utils/watch-alert.ts `watch:pitch:${page}:${ip}`': '보안 감시(임시 공개 페이지 열람 · ★1202) = 무인증 열람이라 회사 없음 · 늘 보낸다',
     "utils/journey-pretest-notifier.ts 'journey-pretest-snapshot-ddl'": '검사 기록 판 칸(DDL-3) 없음 = 스키마 · 회사 무관(★1102 엔진 재설계)',
     "utils/journey-pause-notice.ts 'journey-pause-notice-ddl'": '여정 멈춤 안내 원장 칸(DDL-1) 없음 = 스키마 · 회사 무관(★1102 핵심 처방 3-5)',
     "utils/journey-anchor-scheduler.ts 'journey-one-shot-legacy-undispatched'": '배포 전환 사이 옛 코드로 켜진 한 번 보내기 수 = 회사 여럿을 센 원인 하나(★1102 E1-2)',

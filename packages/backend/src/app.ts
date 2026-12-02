@@ -81,6 +81,7 @@ import testContactsRoutes from './routes/test-contacts';
 import billingRoutes from './routes/billing';
 // ★ 2026-07-28 거래내역서 공개 확인 페이지 (토큰 인증 — 컨펌·이의신청)
 import invoicePublicRoutes from './routes/invoice-public';
+import pitchPublicRoutes from './routes/pitch-public'; // ★ 2026-12-02 임시 공개 페이지(영업 자료 · 열람 감시 · 무인증)
 import adminSyncRoutes from './routes/admin-sync';
 import adminRoutes from './routes/admin';
 import smsTemplatesRoutes from './routes/sms-templates';
@@ -260,6 +261,10 @@ app.use('/api/dm/v', dmPublicRouter);
 //   (Codex 1R HIGH 수용: helmet 뒤에 두면 CSP script-src가 페이지 인라인 스크립트를 막아
 //    컨펌·이의신청 버튼이 동작하지 않는다.) 전역 json 파서보다도 앞이라 라우터가 자체 파서를 쓴다.
 app.use('/api/invoice-view', invoicePublicRoutes);
+
+// ★ 2026-12-02 임시 공개 페이지(영업 자료 · 열람 감시) — 위와 같은 이유로 helmet 전에 마운트.
+//   발표 페이지가 인라인 스크립트(넘기기)와 파일 안에 넣은 글꼴 · 그림을 쓴다. 응답 정책은 라우터가 직접 건다(utils/watch-alert.ts PITCH_RESPONSE_HEADERS).
+app.use('/api/pitch', pitchPublicRoutes);
 
 // ★ 2026-09-20 SNS 승인 복귀·권한 회수 콜백 — 위 둘과 같은 이유로 helmet 전에 마운트.
 //   복귀 HTML 이 인라인 스크립트로 부모 창에 신호를 보내므로 CSP 뒤에 두면 창이 안 닫힌다.
