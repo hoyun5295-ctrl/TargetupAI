@@ -88,6 +88,14 @@ export function formFromJourney(j: any): OptionForm {
     f.days_before = numOrNull(tf.days_before) ?? 14;
   }
   if (j?.entry_ends_ready === true) f.entryEndsOn = j.entry_ends_on || '';
+  // ★ 2026-12-01 C170 A4 — 날짜축 일정 · 단발 예약(서버 옵션 저장 키 이름 그대로 · 기준일 = 서버 글자 anchor_date::text)
+  if (j?.start_kind === 'date_anchor') {
+    f.anchorDate = j.anchor_date || '';
+    f.anchorHourKst = numOrNull(j.anchor_hour_kst) ?? 10;
+    f.anchorRecurrence = j.anchor_recurrence || 'none';
+    f.anchorRecurrenceDay = numOrNull(j.anchor_recurrence_day);
+  }
+  if (j?.start_kind === 'one_shot') f.oneShotScheduledAt = j.one_shot_scheduled_at || '';
   return f;
 }
 

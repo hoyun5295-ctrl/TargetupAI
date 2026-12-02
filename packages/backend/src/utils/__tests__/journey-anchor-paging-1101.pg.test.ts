@@ -90,19 +90,24 @@ describe('R40 날짜 기준 · 한 번 보내기 = 대상 전원 한 번(실 PG)
 
 // ★ 2026-11-02 설계서 docs/2026-11-02-journey-automarketing-core-fix-design.md 3-17 · §7 — (여정 · 칸 · 날) 뽑기 = 잠금 안 한 번 · 상한 멈춤도 잠금 안
 describe('3-17 날짜 기준 뽑기 한 번 · 상한 멈춤 = 잠금 안(실 PG)', () => {
+  // ★ 2026-12-01 C170 §3-A3 — 넣기 판정이 잠금 안 DB 새 값(칸 D-N · 보낼 시)을 읽는다 → 시험 칸 값도 DB 에 적는다.
+  //   2칸 = D-1(11/2) · D-0(11/3) · 기준일 11/3(옛 시험은 칸 D-N 을 함수 인자로만 넘겨 DB 와 달랐다 · 설계 6R #2).
   const anchorJourney = async (o: { threshold?: number | null; steps?: number } = {}) => {
     const j = randomUUID();
-    const steps = Array.from({ length: o.steps ?? 1 }, () => randomUUID());
+    const n = o.steps ?? 1;
+    const steps = Array.from({ length: n }, () => randomUUID());
+    const anchorDay = n === 1 ? '2026-11-02' : '2026-11-03';
+    const offsets = steps.map((_, i) => n - 1 - i);
     await insertMinimalRow(pool, 'journeys', {
       id: j, company_id: CO, created_by: OWNER, status: 'active', trigger_event: 'custom', trigger_filters: {}, callback_number: '0212345678',
-      name: '날짜 기준 3-17', start_kind: 'date_anchor', anchor_date: '2026-11-02', threshold_recipients_per_step: o.threshold ?? null,
+      name: '날짜 기준 3-17', start_kind: 'date_anchor', anchor_date: anchorDay, threshold_recipients_per_step: o.threshold ?? null,
     });
     for (const [i, s2] of steps.entries()) {
-      await insertMinimalRow(pool, 'journey_steps', { id: s2, journey_id: j, step_order: i + 1, step_type: 'message', channel: 'sms', message_template: '안내', delay_mode: 'relative', delay_hours: 0 });
+      await insertMinimalRow(pool, 'journey_steps', { id: s2, journey_id: j, step_order: i + 1, step_type: 'message', channel: 'sms', message_template: '안내', delay_mode: 'relative', delay_hours: 0, anchor_offset_days: offsets[i], target_hour_kst: 10 });
     }
     return {
-      j: { id: j, company_id: CO, anchor_day: '2026-11-02', anchor_recurrence: null, anchor_recurrence_day: null, anchor_hour_kst: 10, trigger_filters: {}, threshold_recipients_per_step: o.threshold ?? null },
-      steps: steps.map((id, i) => ({ id, step_order: i + 1, anchor_offset_days: i, target_hour_kst: 10 })),
+      j: { id: j, company_id: CO, anchor_day: anchorDay, anchor_recurrence: null, anchor_recurrence_day: null, anchor_hour_kst: 10, trigger_filters: {}, threshold_recipients_per_step: o.threshold ?? null },
+      steps: steps.map((id, i) => ({ id, step_order: i + 1, anchor_offset_days: offsets[i], target_hour_kst: 10 })),
     };
   };
   const status = async (j: string) => (await pool.query(`SELECT status FROM journeys WHERE id = $1::uuid`, [j])).rows[0].status;
@@ -130,7 +135,8 @@ describe('3-17 날짜 기준 뽑기 한 번 · 상한 멈춤 = 잠금 안(실 PG
   it('2칸 여정 · 1칸 실행이 아직 진행 중인데 2칸 날이 옴 = 2칸 실행도 생김(같은 고객 진행 중 실행이 여럿 = 정상)', async () => {
     const { j, steps } = await anchorJourney({ steps: 2 });
     expect((await dispatchAnchorStep(j, steps[0], AT, '2026-11-02', AT)).enqueued).toBe(7);
-    expect((await dispatchAnchorStep(j, steps[1], AT, '2026-11-03', AT)).enqueued).toBe(7);
+    const AT2 = new Date('2026-11-03T01:00:00Z');   // 11/3 10시(KST) = D-0 칸 보낼 때
+    expect((await dispatchAnchorStep(j, steps[1], AT2, '2026-11-03', AT2)).enqueued).toBe(7);
     expect(await execCount(j.id)).toBe(14);
   });
 });

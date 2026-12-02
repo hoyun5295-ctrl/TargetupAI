@@ -168,7 +168,9 @@ describe('T1 R87 넓힘 — 진입을 막는 판정은 미완료 조각을 지�
     // [파일 | 감싼 함수 선언 · 최상위 상수] → 진입 판정이 아닌 까닭. 새 자리가 생기면 이 시험이 실패한다:
     //   진입을 막는 판정이면 여기 올리지 말고 openExecutionSql 을 쓴다(멈춘 실행 = 미완료) · 아니면 까닭을 적어 올린다.
     const NOT_ENTRY: Record<string, string> = {
-      'utils/journey-anchor-scheduler.ts | processAnchorJourney': '날짜 기준 여정의 자동 정지 판정(그 회차 실행이 남았는가) · 여정 행 상태',
+      // ★ 2026-12-01 C170 A — 회차 처리가 settleAnchorCycle 로 옮겨 감(판정 = journey-schedule.ts anchorCycleVerdict · 사실 = loadScheduleFacts)
+      'utils/journey-anchor-scheduler.ts | settleAnchorCycle': '날짜 기준 여정의 회차 처리(넘김 · 멈춤 = 그 회차 실행이 남았는가) · 여정 행 상태',
+      'utils/journey-schedule.ts | loadScheduleFacts': '일정 사실(칸별 잡힌 실행 수 · 가장 이른 시각 · 회차 판정 · 화면 일정)',
       'utils/journey-anchor-scheduler.ts | recoverPendingOneShots': '여정 행 상태(journeys.status)',
       'utils/journey-builder.ts | countInProgressExecutions': '칸 편집 정책(진행 중 + 멈춤을 센다)',
       'utils/journey-entry-replace.ts | CLOSE_ACTIVE_FOR_REPLACEMENT_SQL': '닫기(진입 교체 · 진행 중 → 목표 달성)',

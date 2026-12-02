@@ -132,17 +132,20 @@ describe('AI 존 표면 불변식', () => {
   });
 
   // ★ Codex R1: 여정 행 카드(overflow-hidden) 안에서 ⋯ 메뉴가 잘려 발송 대상 확인·끝내기·삭제에 닿지 못했다 → 메뉴는 포털 + 버튼 좌표.
+  // ★ 2026-12-01 C170 D — 포털 · 자리 · 닫기 규칙은 공용 FloatingMenu 로 옮김(R114) · ZoneMoreMenu 는 그것을 쓴다(닫기 = 기본값)
   it('⋯ 메뉴는 포털로 그린다(부모 overflow 에 잘리지 않는다)', () => {
     const src = code('components/zone/ZoneHeader.tsx');
     const menu = src.slice(src.indexOf('export function ZoneMoreMenu'));
-    expect(menu).toContain('createPortal(');
-    expect(menu).toMatch(/className="fixed z-\[1500\]/);
+    expect(menu).toContain('<FloatingMenu');
+    expect(menu).not.toContain('closeOnScroll={false}');
     expect(menu).not.toMatch(/className=\{`absolute/);
-    // ★ Codex R2: 위아래 모두 모자라도 항목이 화면 밖으로 나가지 않는다(높이 제한 + 안쪽 스크롤) · 창 크기 변경은 무조건 닫는다(Window 는 Node 가 아니다)
-    expect(menu).toContain('maxHeight');
-    expect(menu).toMatch(/fixed z-\[1500\][^"]*overflow-y-auto/);
-    expect(menu).toMatch(/const onResize = \(\) => setOpen\(false\);/);
-    expect(menu).toMatch(/t instanceof Node/);
+    const fm = code('components/common/FloatingMenu.tsx');
+    expect(fm).toContain('createPortal(');
+    expect(fm).toContain("position: 'fixed', zIndex: 1500, overflowY: 'auto'");
+    // ★ Codex R2: 위아래 모두 모자라도 항목이 화면 밖으로 나가지 않는다(높이 제한 + 안쪽 스크롤) · 창 크기 변경은 닫는다(Window 는 Node 가 아니다)
+    expect(fm).toContain('maxHeight: pos.maxHeight');
+    expect(fm).toContain('const onResize = () => { if (closeOnScroll) close(); else place(); };');
+    expect(fm).toMatch(/t instanceof Node/);
   });
 
   // ★ Codex R1: 이메일 [라이브러리에서 시작]이 접힌 "다른 방법" 패널 안의 창을 열려다 아무 일도 없었다.

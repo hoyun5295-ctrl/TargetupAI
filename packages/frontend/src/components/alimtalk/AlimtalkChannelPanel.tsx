@@ -22,7 +22,8 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { isApprovedAlimtalkSender } from '../../lib/alimtalk-catalog';
+import { isApprovedAlimtalkSender, sortByKakaoState, type KakaoStateView } from '../../lib/alimtalk-catalog';
+import KakaoStateChip from './KakaoStateChip';
 import AlimtalkPreview from './AlimtalkPreview';
 
 export interface AlimtalkSenderProfile {
@@ -50,6 +51,8 @@ export interface AlimtalkTemplate {
   emphasize_subtitle?: string | null;
   buttons?: any[];
   security_flag?: boolean;
+  /** ★ 2026-12-01 C170 B — 카카오 쪽 상태(서버가 판정 · 칩만 그린다) */
+  state_view?: KakaoStateView | null;
 }
 
 export type AlimtalkNextType = 'N' | 'S' | 'L' | 'A' | 'B';
@@ -169,13 +172,14 @@ export function useAlimtalkChannel({
   }, [approvedSenders, value, onChange]);
 
   // 해당 프로필 + 승인 상태 템플릿만
+  // ★ 2026-12-01 C170 B — 카카오 쪽 정상 먼저(대기 다음 · 휴면 · 차단 · 중지 뒤)
   const visibleTemplates = useMemo(
     () =>
-      templates.filter(
+      sortByKakaoState(templates.filter(
         (t) =>
           (!value.profileId || t.profile_id === value.profileId) &&
           APPROVED_TEMPLATE_STATUSES.has((t.status || '').toUpperCase()),
-      ),
+      )),
     [templates, value.profileId],
   );
 
@@ -536,8 +540,11 @@ export default function AlimtalkChannelPanel({
                     <span className="text-sm font-medium text-gray-800">
                       {t.template_name}
                     </span>
-                    <span className="text-[10px] text-green-700 bg-green-100 px-1.5 py-0.5 rounded">
-                      승인
+                    <span className="flex shrink-0 items-center gap-1">
+                      <KakaoStateChip view={t.state_view} />
+                      <span className="text-[10px] text-green-700 bg-green-100 px-1.5 py-0.5 rounded">
+                        승인
+                      </span>
                     </span>
                   </div>
                   <p className="text-[11px] text-gray-500 mt-0.5 line-clamp-2">

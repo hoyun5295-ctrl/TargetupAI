@@ -38,6 +38,7 @@ import { operationCredits30dByRoot } from './journey-credit-forecast';
 import { lineageColumnsReady } from './journey-lineage';
 // ★ 2026-10-09 고객 관계 지도 — 칸 편집 정책(PATCH 게이트와 같은 함수) · 구매 문(가입 안내문이 문마다 다르다)
 import { stepEditPolicy, type StepEditPolicy } from './journey-step-edit-policy';
+import { loadScheduleViews, type JourneyScheduleView } from './journey-schedule';   // ★ 2026-12-01 C170 A 일정 표시
 import { purchasedSinceEntrySql } from './journey-goal-purchase';
 // ★ 2026-10-20 여정 V.3 §18 — 기존 여정 뒤에 붙이기(붙인 여정 = 앞 여정 열 · 바로 아래 · 선)
 import { readAfterConfig, AFTER_OUTCOME_LABEL, type AfterOutcome } from './journey-after-config';
@@ -169,6 +170,8 @@ export interface MapJourney {
   activationCost: number;
   /** ★ V.3 §6-6 — 멈춘 이유 사람 말(멈춤일 때만 · 원문 노출 0). */
   pause: PauseReasonView | null;
+  /** ★ 2026-12-01 C170 A — 날짜축 · 단발 일정(서버 글자 · 화면 날짜 산수 0) · 그 밖 여정 = null */
+  schedule: JourneyScheduleView | null;
   /** ★ V.3 §10-3 — 상태 한 줄(서버 판정). */
   health: JourneyHealth;
   /** ★ V.3 — 이 계보의 지난 30일 실제 운영 크레딧(원장) · 못 세면 null. */
@@ -594,7 +597,8 @@ export async function buildLifecycleMap(companyId: string, viewerUserId?: string
   const ownerOnly = await ownsOnlyOwnJourneys(viewerUserId);
   const jr = await query(
     `SELECT id, name, status, trigger_event, trigger_filters, start_kind, goal_exit_enabled, goal_kind, pause_reason,
-            allow_reentry, auto_reentry_enabled, threshold_recipients_per_step, updated_at${lineageReady ? ', lineage_id, entry_closed_at' : ''}
+            allow_reentry, auto_reentry_enabled, threshold_recipients_per_step, updated_at${lineageReady ? ', lineage_id, entry_closed_at' : ''},
+            anchor_date::text AS anchor_day, anchor_recurrence, anchor_recurrence_day, anchor_hour_kst, one_shot_scheduled_at
        FROM journeys
       WHERE company_id = $1::uuid AND archived_at IS NULL${ownerOnly ? ' AND created_by::text = $2::text' : ''}
       ORDER BY created_at ASC`,
@@ -619,7 +623,7 @@ export async function buildLifecycleMap(companyId: string, viewerUserId?: string
   if (ids.length > 0) {
     const sr = await query(
       `SELECT id, journey_id, step_order, step_type, delay_hours, delay_mode, target_hour_kst, channel, is_ad,
-              LEFT(COALESCE(message_template, ''), 60) AS preview, not_met_goto, wait_event_name, wait_timeout_hours, anchor_offset_days
+              LEFT(COALESCE(message_template, ''), 60) AS preview, not_met_goto, wait_event_name, wait_timeout_hours, anchor_offset_days, alimtalk_next_type
          FROM journey_steps
         WHERE journey_id = ANY($1::uuid[])
         ORDER BY journey_id, step_order`,
@@ -726,6 +730,9 @@ export async function buildLifecycleMap(companyId: string, viewerUserId?: string
       && getTriggerContract(String(r.trigger_event || ''))?.exit !== 'product_repurchase')
     .map((r) => String(r.id));
   const pending = await loadPendingGoalExits(companyId, goalJourneyIds, scopeSql).catch(() => null);
+  // ★ 2026-12-01 C170 A — 날짜축 · 단발 일정(실행기와 같은 함수 · 여정 하나에 예약 하나 = 보는 사람 범위 없이 · 읽기 실패 = 일정 칸만 빠짐)
+  const scheduleViews = await loadScheduleViews((t, p) => query(t, p), rows.map((r) => ({ row: r, steps: stepsByJourney.get(String(r.id)) || [] })))
+    .catch((e) => { console.error('[lifecycle-map] 일정 읽기 실패:', e?.message); return new Map<string, JourneyScheduleView | null>(); });
 
   const allJourneys: MapJourney[] = rows.map((r) => {
     const id = String(r.id);
@@ -798,6 +805,7 @@ export async function buildLifecycleMap(companyId: string, viewerUserId?: string
       olderVersions: [],
       activationCost: activationCostOf({ id, status: String(r.status || ''), lineage_id: lineageReady ? (r.lineage_id ?? null) : undefined }),
       pause: String(r.status || '') === 'paused' ? pauseReasonView(r.pause_reason) : null,
+      schedule: scheduleViews.get(id) ?? null,
       health: { tone: 'good', text: '', fix: null },   // 선 · 겹침이 정해진 뒤 아래에서 채운다(journeyHealth)
       operationCredits30d: null,
       attachedAfter: null,   // 계보 접기 뒤 대표 판을 보고 아래에서 채운다(placeAttached)

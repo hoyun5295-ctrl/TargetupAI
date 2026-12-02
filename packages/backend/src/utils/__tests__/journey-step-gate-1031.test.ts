@@ -253,7 +253,11 @@ describe('소스 계약', () => {
   it('날짜 기준 = 판정 함수 · 앞보기 창 상수 · 옛 「now < runAt」 0', () => {
     const a = read('journey-anchor-scheduler.ts');
     expect(a).toContain('if (!anchorDispatchDue(runAt, now)) continue;');
-    expect(a).toContain("import { PRETEST_LEAD_HOURS } from './journey-pretest-notifier';");
+    // ★ 2026-12-01 C170 A — 판정 함수 · 앞보기 창 상수 = 일정 CT(journey-schedule.ts) · 알림기는 다시 내보내기만
+    const sc = read('journey-schedule.ts');
+    expect(sc).toContain('export const PRETEST_LEAD_HOURS = 2;');
+    expect(sc).toContain('return now.getTime() >= runAt.getTime() - PRETEST_LEAD_HOURS * 60 * 60 * 1000;');
+    expect(read('journey-pretest-notifier.ts')).toContain("import { PRETEST_LEAD_HOURS } from './journey-schedule';");
     expect(a).not.toContain('if (now.getTime() < runAt.getTime()) continue;');
   });
   it('결과 안내 = 동기화 워커는 CT 만 부른다 · 실행 완료 후보 0', () => {

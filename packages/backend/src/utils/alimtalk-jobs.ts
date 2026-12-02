@@ -18,7 +18,7 @@ import * as imc from './alimtalk-api';
 import { insertNoticeSms } from './sms-notice';   // ★ 2026-11-06 C109 D6 안내 적재 CT
 // ★ 2026-06-13: 검수 진입 시 발급되는 IMC 템플릿코드를 상태 동기화 때 함께 반영 (반려 템플릿 코드 미반영 구멍 fix)
 import { syncSingleTemplateCode } from './kakao-template-sync';
-import { isImcStatusColumnKnownMissing, isImcStatusColumnMissingError, markImcStatusColumnMissing } from './kakao-template-guard';
+import { imcTemplateStateOf, imcTemplateStateSet, withImcStateColumns } from './kakao-template-state';
 import { buildTemplateInspectionNotifyMessage } from './auto-notify-message';
 // ★ 2026-10-15 (박성용 접수 · 에스디몰 스마일패스): IMC 가 삭제(D)한 발신프로필은 「사용 중지」 CT 로 활성까지 내린다(같은 판정 · 같은 감사 기록)
 import { disableSenderProfile } from './kakao-sender-profile-admin';
@@ -317,7 +317,8 @@ async function pollInProgressTemplates(): Promise<void> {
 
       const rejectReason = (res.data as any).rejectReason ?? null;
       // ★ 2026-06-10: IMC 템플릿 활성상태(A/R/S/D)도 함께 기록 — 검수 APR + 활성 R(발송 불가 7300) 식별용
-      const imcTemplateStatus = (res.data as any).status ? String((res.data as any).status) : null;
+      // ★ 2026-12-01 C170 B — 휴면 · 차단도 같은 CT 로(세 칸 한 곳)
+      const imcState = imcTemplateStateOf(res.data);
 
       // ★ 2026-06-13: 검수 종결(승인/반려) 도착 시 reviewed_at 기록 — 변경 이력에는 남는데
       //   본 컬럼이 영구 NULL이던 구멍(인비토 반려 건 실측). 최초 도착 시각만 보존(COALESCE).
@@ -326,41 +327,36 @@ async function pollInProgressTemplates(): Promise<void> {
       //   비교용 param을 분리 + 명시 캐스트 (0701 ensureSystemSyncUser와 동일 처방).
       const reviewedAtExprFor = (p: string) => `CASE WHEN ${p}::text IN ('APPROVED','REJECTED','KREJ','HREJ')
                                    THEN COALESCE(reviewed_at, now()) ELSE reviewed_at END`;
-      // ★2026-10-21 S5 — 최근 실제 실패로 컬럼 부재를 알면 그 컬럼을 넣은 UPDATE 를 보내지 않는다(실패 기반 기억 · CT = kakao-template-guard).
-      let wroteImcStatus = false;
-      if (!isImcStatusColumnKnownMissing()) {
-        try {
+      // 칸 없음 처리 = CT 한 곳(실패 기반 기억 · 칸 없으면 기존 컬럼만 = 기능 저하 없이 동작 유지)
+      await withImcStateColumns(
+        async () => {
+          const params: any[] = [latestStatus, rejectReason, row.id, latestStatus];
+          const st = imcTemplateStateSet(params, null, imcState);
           await query(
             `UPDATE kakao_templates
                 SET status              = $1,
                     reject_reason       = $2,
-                    imc_template_status = $3,
-                    reviewed_at         = ${reviewedAtExprFor('$5')},
+                    ${st.sql},
+                    reviewed_at         = ${reviewedAtExprFor('$4')},
                     last_synced_at      = now(),
                     updated_at          = now()
-              WHERE id = $4`,
-            [latestStatus, rejectReason, imcTemplateStatus, row.id, latestStatus],
+              WHERE id = $3`,
+            params,
           );
-          wroteImcStatus = true;
-        } catch (colErr: any) {
-          const msg = colErr?.message || '';
-          if (!(msg.includes('column') && msg.includes('does not exist'))) throw colErr;
-          if (isImcStatusColumnMissingError(colErr)) markImcStatusColumnMissing();
-        }
-      }
-      if (!wroteImcStatus) {
-        // imc_template_status ALTER 전 — 기존 컬럼만 갱신 (기능 저하 없이 동작 유지)
-        await query(
-          `UPDATE kakao_templates
-              SET status          = $1,
-                  reject_reason   = $2,
-                  reviewed_at     = ${reviewedAtExprFor('$4')},
-                  last_synced_at  = now(),
-                  updated_at      = now()
-            WHERE id = $3`,
-          [latestStatus, rejectReason, row.id, latestStatus],
-        );
-      }
+        },
+        async () => {
+          await query(
+            `UPDATE kakao_templates
+                SET status          = $1,
+                    reject_reason   = $2,
+                    reviewed_at     = ${reviewedAtExprFor('$4')},
+                    last_synced_at  = now(),
+                    updated_at      = now()
+              WHERE id = $3`,
+            [latestStatus, rejectReason, row.id, latestStatus],
+          );
+        },
+      );
       updated++;
 
       // ★ 2026-06-13: 카카오 검수 진입 시 IMC가 발급한 진짜 템플릿코드(B_XX_...)를 상태 동기화 때 함께 반영.

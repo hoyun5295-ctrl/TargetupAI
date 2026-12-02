@@ -8,8 +8,9 @@
  *   추출해 journey_anchor_dispatch(멱등)로 잠그고, 그 step 1건짜리 execution을 만들어 executor가 보낸다.
  *
  * 라이프사이클
- *   - D-0(최소 offset) 발송일이 지나면: recurrence='none' → 자동 정지(재지정 시 재가동) /
- *     recurrence≠none → 다음 앵커로 자동 갱신(computeNextAnchor). 순수 함수 isAnchorCycleComplete로 판정.
+ *   - 회차 마지막 발송일(야간 보정 뒤)이 지나면: recurrence='none' → 자동 정지(재지정 시 재가동) /
+ *     recurrence≠none → 다음 앵커로 자동 갱신. 판정 = 일정 CT journey-schedule.ts:anchorCycleVerdict(★ 2026-12-01 C170).
+ *   - 그날 보낼 칸 = 일정 CT anchorStepsOn(겹치는 회차 전부) · 회차 처리 먼저 → 그날 칸 적재(설계서 docs/2026-12-01-c170-groupware-four-tickets-design.md §3-A3).
  *
  * 영구 원칙
  *   - 회사 격리: 모든 SQL company_id.
@@ -23,35 +24,38 @@ import { query, pool } from '../config/database';
 import { pausedSetSql, pausedCaseSetSql, ANCHOR_COMPLETED_PAUSE_REASON } from './journey-pause-reason';   // ★ 2026-11-02 여정 멈춤 CT(설계서 3-0 CT-J2)
 import { createScanCursor } from './scan-cursor';
 // ★ 2026-09-30 여정 V2 5차 — 진입이 닫힌 옛 판은 새 날짜 사이클을 받지 않는다.
-import { entryOpenClause, lockEntryIfActive, lineageColumnsReady, oneShotColumnsReady, withJourneySessionLock } from './journey-lineage';
+import { entryOpenClause, lockEntryIfActive, lockLineage, lineageColumnsReady, oneShotColumnsReady, withJourneySessionLock } from './journey-lineage';
 import { selectAnchorAudienceIds, anchorAudienceSql } from './journey-target-extractor';
 // ★ 2026-09-27 한줄로 V2 S5-04 — 여정 작성자 분류코드 범위
 import { getJourneyOwnerScopeSql } from './store-scope';
 import { journeyOwnerConsent } from './mall-consent';
 import { entryCapExceeded } from './journey-step-limits';
 import { getJourneyHoldoutPct } from './journey-entry-ledger';
+import { sendableAt, isNightExemptStep } from './send-time-util';
+// ★ 2026-12-01 C170 — 회차 판정 · 그날 칸 · 적재 창(앞보기 창 = 발송 전 스캔과 같은 상수) = 일정 CT 한 곳(화면 · 고치기 판정과 같은 함수)
 import {
-  computeAnchorStepRunAt,
-  computeNextAnchor,
-  isAnchorCycleComplete,
-  sendableAt,
-  isNightExemptStep,
-} from './send-time-util';
-// ★ 2026-10-31 앞보기 창 = 발송 전 스캔과 같은 상수(설계서 docs/2026-10-31-journey-step-gate-notice-design.md §2-3)
-import { PRETEST_LEAD_HOURS } from './journey-pretest-notifier';
+  anchorDispatchDue, anchorStepsOn, anchorCycleVerdict, effectiveCycle, anchorCycleColumnReady, loadScheduleFacts, kstDateStr,
+  EMPTY_FACTS, type AnchorSchedule, type ScheduleStep,
+} from './journey-schedule';
 import { deductCreditOutcome, isChargedByKey, InsufficientCreditError, type DeductOutcome } from './ai-credit';
 import { getCreditCost } from './ai-credit-calc';
 import { sendSystemAlert, alertPassFailures, type PassFailure } from './system-alert';
 import { interleaveByCompany } from './concurrency';
 
-const DEFAULT_ANCHOR_HOUR_KST = 10;
+export { anchorDispatchDue } from './journey-schedule';
 
-/** ★ 2026-10-31 칸 하나 뽑아 넣기의 결과 종류(「그날 처리함」 기억은 결과에서 · 대상 0 만 메모리) */
-export type AnchorDispatchKind = 'dispatched' | 'no_target' | 'capped' | 'not_active';
+/**
+ * ★ 2026-10-31 칸 하나 뽑아 넣기의 결과 종류(「그날 처리함」 기억은 결과에서 · 대상 0 만 메모리)
+ *   ★ 2026-12-01 C170 stale = 잠금 안 새 값에서 그 칸이 그 발송일에 보낼 칸이 아님(고치기와 엇갈림 · 기억 0 · 고친 쪽 바로 판정 · 다음 회차가 새 값으로)
+ */
+export type AnchorDispatchKind = 'dispatched' | 'no_target' | 'capped' | 'not_active' | 'stale';
 
 interface AnchorJourneyRow {
   id: string;
   company_id: string;
+  /** 잠금 안 새로 읽기만 채운다(readAnchorScheduleLocked) */
+  status?: string;
+  start_kind?: string;
   /** ★ 2026-10-25 #7 — 기준일 글자('YYYY-MM-DD' · `anchor_date::text`). 드라이버 Date 는 서버 로컬 자정이라 하루 당겨진다(R16). */
   anchor_day: string | null;
   anchor_recurrence: string | null;
@@ -70,11 +74,6 @@ interface AnchorStepRow {
   alimtalk_next_type: string | null;
 }
 
-/** KST 기준 날짜 문자열(YYYY-MM-DD). */
-function kstDateStr(d: Date): string {
-  return new Date(d.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
-}
-
 let workerRunning = false;
 
 // ★ 2026-09-28 한줄로 V2 R261 — (여정 · 스텝 · 발송일) 처리 완료 표식. 발송 시각이 지나면 그날 남은 30분 틱마다
@@ -84,12 +83,58 @@ let workerRunning = false;
 //   뽑아 넣음 = journey_anchor_dispatch 에 (여정 · 칸 · 발송일) 행이 있음(DB · 재시작해도 다시 안 뽑음) ·
 //   대상 0 = 이 메모리에만 그날 기억(행이 없다 · 재시작하면 한 번 더 뽑는다) · 상한 초과 · 꺼짐 = 아무것도 기억하지 않는다(같은 날 다시 켜면 다시 뽑음).
 //   옛: 결과와 상관없이 메모리에 찍어 재시작 뒤 다시 뽑아 상한 초과로 잡아 둔 발송까지 멈췄고, 상한 초과 날 다시 켜도 안 뽑았다.
-const _anchorNoTarget = new Map<string, string>(); // `${journeyId}:${stepId}` → 대상 0 이던 발송일(KST)
+// ★ 2026-12-01 C170 §3-A3(3R #2) — 기억 값 = 그 셈에 쓴 값(발송일 · 대상 조건 · 상한) · 옵션 저장이 조건 · 상한을 바꾸면 값이 달라 다시 센다.
+const _anchorNoTarget = new Map<string, string>(); // `${journeyId}:${stepId}` → noTargetMemo(발송일 · 조건 · 상한)
 
-/** ★ 2026-10-31 칸 발송 판정 — 발송 예정일이 오늘(KST)이고 보낼 시각 2시간 전(스캔 앞보기 창)이 됐는가. 앞서 만든 실행은 next_run_at = runAt. */
-export function anchorDispatchDue(runAt: Date, now: Date): boolean {
-  if (kstDateStr(runAt) !== kstDateStr(now)) return false;
-  return now.getTime() >= runAt.getTime() - PRETEST_LEAD_HOURS * 60 * 60 * 1000;
+/** 대상 0 기억 값 = 그 셈에 쓴 발송일 · 대상 조건 · 상한(앞 = 발송일 · 날이 바뀌면 지움) */
+function noTargetMemo(sendDate: string, j: Pick<AnchorJourneyRow, 'trigger_filters' | 'threshold_recipients_per_step'>): string {
+  return `${sendDate}|${JSON.stringify(j.trigger_filters || {})}|${j.threshold_recipients_per_step ?? ''}`;
+}
+
+/** 행 → 일정 CT 입력(보낼 때 = 칸 시각 ?? 여정 시각 ?? 10 · D-N 없음 = 0 · 옛 실행기 식과 같음) */
+function scheduleOf(j: AnchorJourneyRow): AnchorSchedule {
+  return {
+    anchorDay: j.anchor_day,
+    recurrence: String(j.anchor_recurrence || 'none'),
+    recurrenceDay: j.anchor_recurrence_day != null ? Number(j.anchor_recurrence_day) : null,
+    hourKst: j.anchor_hour_kst != null ? Number(j.anchor_hour_kst) : null,
+  };
+}
+function stepInputs(steps: AnchorStepRow[]): (ScheduleStep & { row: AnchorStepRow })[] {
+  return steps.map((st) => ({
+    id: st.id, stepOrder: st.step_order, offsetDays: st.anchor_offset_days, hourKst: st.target_hour_kst,
+    channel: st.channel, alimtalkNextType: st.alimtalk_next_type, row: st,
+  }));
+}
+
+type TxRun = { query: (text: string, params?: any[]) => Promise<any> };
+
+/**
+ * ★ 2026-12-01 C170 §3-A3(뿌리 R12 「잠금 밖에서 읽은 판정으로 쓰기」) — 쓰기 판정용 새로 읽기 한 곳.
+ *   여정 행(mode 행 잠금 = 옵션 저장 · 칸 저장 · 켜기의 FOR UPDATE 와 줄 섬) + 메시지 칸 · 켜짐 · 날짜축이 아니면 null.
+ *   key share = 적재(실행 통계 UPDATE 와 안 부딪힘) · update = 회차 넘김 · 멈춤.
+ */
+export async function readAnchorScheduleLocked(
+  run: TxRun, journeyId: string, mode: 'key share' | 'update',
+): Promise<{ j: AnchorJourneyRow; steps: AnchorStepRow[] } | null> {
+  const r = await run.query(
+    `SELECT id, company_id, status, start_kind, anchor_date::text AS anchor_day, anchor_recurrence, anchor_recurrence_day, anchor_hour_kst,
+            trigger_filters, threshold_recipients_per_step
+       FROM journeys
+      WHERE id = $1::uuid
+        FOR ${mode === 'update' ? 'UPDATE' : 'KEY SHARE'}`,
+    [journeyId],
+  );
+  const row = r.rows[0];
+  if (!row || row.status !== 'active' || row.start_kind !== 'date_anchor') return null;
+  const st = await run.query(
+    `SELECT id, step_order, anchor_offset_days, target_hour_kst, channel, alimtalk_next_type
+       FROM journey_steps
+      WHERE journey_id = $1::uuid AND COALESCE(step_type, 'message') = 'message'
+      ORDER BY step_order ASC`,
+    [journeyId],
+  );
+  return { j: row as AnchorJourneyRow, steps: st.rows as AnchorStepRow[] };
 }
 
 /**
@@ -125,7 +170,7 @@ export async function runJourneyAnchorScheduler(now: Date = new Date()): Promise
     for (const j of ordered) {
       summary.journeys++;
       try {
-        const r = await processAnchorJourney(j, now);
+        const r = await processAnchorJourney(j.id, now);
         summary.dispatched += r.dispatched;
         summary.enqueued += r.enqueued;
       } catch (err: any) {
@@ -147,72 +192,106 @@ export async function runJourneyAnchorScheduler(now: Date = new Date()): Promise
   return summary;
 }
 
-async function processAnchorJourney(j: AnchorJourneyRow, now: Date): Promise<{ dispatched: number; enqueued: number }> {
-  if (!j.anchor_day) return { dispatched: 0, enqueued: 0 };
-  const anchorDate = String(j.anchor_day);
-  const hourKst = j.anchor_hour_kst != null ? Number(j.anchor_hour_kst) : DEFAULT_ANCHOR_HOUR_KST;
-  const todayKst = kstDateStr(now);
-
-  const stepsRes = await query(
-    `SELECT id, step_order, anchor_offset_days, target_hour_kst, channel, alimtalk_next_type
-     FROM journey_steps
-     WHERE journey_id = $1::uuid AND COALESCE(step_type, 'message') = 'message'
-     ORDER BY step_order ASC`,
-    [j.id],
-  );
-  const steps = stepsRes.rows as AnchorStepRow[];
-  if (steps.length === 0) return { dispatched: 0, enqueued: 0 };
-
-  let dispatched = 0;
-  let enqueued = 0;
-
-  for (const step of steps) {
-    const offset = step.anchor_offset_days != null ? Number(step.anchor_offset_days) : 0;
-    const stepHour = step.target_hour_kst != null ? Number(step.target_hour_kst) : hourKst;
-    const runAt = computeAnchorStepRunAt(anchorDate, offset, stepHour);
-    // ★ 2026-10-31 발송 예정일이 오늘(KST)이고 보낼 시각 2시간 전이 됐는가(앞서 만든 실행 = 2시간 전 검사 · 담당자 안내 · 정지 링크가 그대로 걸린다).
-    if (!anchorDispatchDue(runAt, now)) continue;
-
-    const sendDate = kstDateStr(runAt); // = todayKst
-    const doneKey = `${j.id}:${step.id}`;
-    for (const [k, d] of _anchorNoTarget) if (d !== todayKst) _anchorNoTarget.delete(k);
-    if (_anchorNoTarget.get(doneKey) === sendDate) continue;              // 오늘 대상 0 이던 칸(메모리)
-    if (await anchorStepDispatched(j.id, step.id, sendDate)) continue;   // 오늘 이미 뽑아 넣은 칸(DB)
-    const res = await dispatchAnchorStep(j, step, runAt, sendDate, now);
-    if (res.kind === 'no_target') _anchorNoTarget.set(doneKey, sendDate); // 상한 초과 · 꺼짐 = 기억 0(같은 날 다시 켜면 다시 뽑음)
-    dispatched++;
-    enqueued += res.enqueued;
-  }
-
-  // 라이프사이클 — D-0(최소 offset) 발송일이 지났으면 정지/다음 앵커 갱신.
-  const minOffset = steps.reduce((m, s) => Math.min(m, s.anchor_offset_days != null ? Number(s.anchor_offset_days) : 0), Number.MAX_SAFE_INTEGER);
-  if (isAnchorCycleComplete(Number.isFinite(minOffset) ? minOffset : 0, anchorDate, now)) {
-    const recurrence = String(j.anchor_recurrence || 'none');
-    if (recurrence !== 'none') {
-      const next = computeNextAnchor(recurrence, j.anchor_recurrence_day != null ? Number(j.anchor_recurrence_day) : null, anchorDate);
-      if (next) {
-        await query(
-          `UPDATE journeys SET anchor_date = $2::date, updated_at = NOW()
-           WHERE id = $1::uuid AND status = 'active' AND start_kind = 'date_anchor'`,
-          [j.id, next],
-        );
-        console.log(`[JourneyAnchor] 여정=${j.id} 다음 앵커로 갱신 → ${next} (${recurrence})`);
-      }
-    } else {
-      // ★ 2026-10-25 #8 — 그 회차 실행이 아직 남아 있으면 멈추지 않는다(밤 경계로 다음 날 아침에 밀린 D-0 이 자정 멈춤에 걸려 안 나가던 것).
-      //   실행기는 여정이 켜져 있어야 보낸다 → 남은 회차가 다 나간 다음 30분 회차에 멈춘다.
-      const pp: any[] = [j.id];
-      const r = await query(
+/**
+ * ★ 2026-12-01 C170 §3-A3 7판 — 회차 처리(적재 앞) · 계보 잠금 + 행 잠금 안 새 값 · anchorCycleVerdict 로 넘김(되풀이 = effectiveCycle · 쓰기 한 번) · 멈춤 · 그대로.
+ *   돌려줌 = 넘긴 뒤 값(그날 칸 재료) · 꺼짐 · 날짜축 아님 · 멈춤 = null.
+ */
+async function settleAnchorCycle(journeyId: string, now: Date): Promise<{ j: AnchorJourneyRow; steps: AnchorStepRow[]; overlap: boolean } | null> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await lockLineage(client, journeyId);
+    const cur = await readAnchorScheduleLocked(client, journeyId, 'update');
+    if (!cur || !cur.j.anchor_day || cur.steps.length === 0) {
+      await client.query('COMMIT');
+      return cur ? { ...cur, overlap: false } : null;
+    }
+    const schedule = scheduleOf(cur.j);
+    const steps = stepInputs(cur.steps);
+    const run = (t: string, p?: any[]) => client.query(t, p);
+    const facts = (await loadScheduleFacts(run, [{ id: journeyId, startKind: 'date_anchor', schedule, steps }], now)).get(journeyId) ?? EMPTY_FACTS;
+    const ec = effectiveCycle(schedule, steps, facts.activeCount, now);
+    const day = ec.anchorDay;
+    const cycleCols = facts.cycleColumnsReady === true;
+    if (day && day !== schedule.anchorDay) {
+      // 넘김 = 회차 번호를 넘긴 회차 수만큼 올린다(칸이 있을 때만 · §3-A2 · 구현 1R #1 · 사람의 기준일 고치기는 번호를 안 바꾼다)
+      await client.query(
+        `UPDATE journeys SET anchor_date = $2::date${cycleCols ? ', anchor_cycle_seq = anchor_cycle_seq + $3::int' : ''}, updated_at = NOW()
+         WHERE id = $1::uuid AND status = 'active' AND start_kind = 'date_anchor'`,
+        cycleCols ? [journeyId, day, ec.rolls] : [journeyId, day],
+      );
+      console.log(`[JourneyAnchor] 여정=${journeyId} 다음 앵커로 갱신 → ${day} (${schedule.recurrence})`);
+      cur.j.anchor_day = day;
+    }
+    if (anchorCycleVerdict({ ...schedule, anchorDay: day }, steps, facts.activeCount, now).kind === 'done') {
+      // ★ 2026-10-25 #8 — 그 회차 실행이 아직 남아 있으면 멈추지 않는다(판정 = wait · 남은 회차가 다 나간 다음 회차에 멈춘다).
+      const pp: any[] = [journeyId];
+      const r = await client.query(
         `UPDATE journeys SET ${pausedSetSql(pp, ANCHOR_COMPLETED_PAUSE_REASON)}, updated_at = NOW()
          WHERE id = $1::uuid AND status = 'active' AND start_kind = 'date_anchor'
            AND NOT EXISTS (SELECT 1 FROM journey_executions e WHERE e.journey_id = $1::uuid AND e.status = 'active')`,
         pp,
       );
-      if ((r?.rowCount || 0) > 0) console.log(`[JourneyAnchor] 여정=${j.id} D-0 완료 → 자동 정지(none)`);
+      await client.query('COMMIT');
+      if ((r?.rowCount || 0) > 0) console.log(`[JourneyAnchor] 여정=${journeyId} 회차 끝 → 자동 정지(none)`);
+      return null;
     }
+    await client.query('COMMIT');
+    return { ...cur, overlap: cycleCols };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+async function processAnchorJourney(journeyId: string, now: Date): Promise<{ dispatched: number; enqueued: number }> {
+  // ★ 2026-12-01 C170 §3-A3 — 회차 처리 먼저(6R) · 넘긴 뒤 값으로 그날 칸(겹치는 회차 전부 · 8R) · 칸 적재는 잠금 안 새 값으로 다시 판정.
+  const cur = await settleAnchorCycle(journeyId, now);
+  if (!cur || !cur.j.anchor_day || cur.steps.length === 0) return { dispatched: 0, enqueued: 0 };
+  const j = cur.j;
+  const todayKst = kstDateStr(now);
+
+  let dispatched = 0;
+  let enqueued = 0;
+
+  for (const c of anchorStepsOn(scheduleOf(j), stepInputs(cur.steps), todayKst, cur.overlap)) {
+    const step = c.step.row;
+    const runAt = c.runAt;
+    // ★ 2026-10-31 발송 예정일이 오늘(KST)이고 보낼 시각 2시간 전이 됐는가(앞서 만든 실행 = 2시간 전 검사 · 담당자 안내 · 정지 링크가 그대로 걸린다).
+    if (!anchorDispatchDue(runAt, now)) continue;
+
+    const sendDate = kstDateStr(runAt); // = todayKst
+    const doneKey = `${j.id}:${step.id}`;
+    for (const [k, d] of _anchorNoTarget) if (!d.startsWith(`${todayKst}|`)) _anchorNoTarget.delete(k);
+    if (_anchorNoTarget.get(doneKey) === noTargetMemo(sendDate, j)) continue;   // 오늘 같은 조건 · 상한으로 대상 0 이던 칸(메모리)
+    if (await anchorStepDispatched(j.id, step.id, sendDate)) continue;   // 오늘 이미 뽑아 넣은 칸(DB)
+    const res = await dispatchAnchorStep(j, step, runAt, sendDate, now);
+    if (res.kind === 'no_target') _anchorNoTarget.set(doneKey, res.memo ?? noTargetMemo(sendDate, j)); // 상한 초과 · 꺼짐 · stale = 기억 0
+    dispatched++;
+    enqueued += res.enqueued;
   }
 
   return { dispatched, enqueued };
+}
+
+/**
+ * ★ 2026-12-01 C170 §3-A3 바로 판정 — 켜기 · 옵션 저장(커밋 뒤)이 기다리지 않고 부른다 = 그날 마지막 판정이 늘 마지막 고치기 뒤에 있다.
+ *   실행기 회차와 같은 한 여정 처리(겹쳐도 적재 = 잠금 안 표식 재확인 · 넘김 · 멈춤 = 잠금 안 판정으로 한 번만) · 실패 = 로그(다음 30분 회차가 다시).
+ */
+export function runAnchorJourneyNow(journeyId: string, now: Date = new Date()): Promise<{ dispatched: number; enqueued: number }> {
+  return (async () => {
+    const r = await query(
+      `SELECT 1 FROM journeys WHERE id = $1::uuid AND status = 'active' AND start_kind = 'date_anchor'${await entryOpenClause()}`,
+      [journeyId],
+    );
+    if (r.rows.length === 0) return { dispatched: 0, enqueued: 0 };
+    return processAnchorJourney(journeyId, now);
+  })().catch((err: any) => {
+    console.error(`[JourneyAnchor] 바로 판정 실패 여정=${journeyId}(다음 30분 회차가 다시):`, err?.message || err);
+    return { dispatched: 0, enqueued: 0 };
+  });
 }
 
 /**
@@ -233,16 +312,15 @@ export async function dispatchAnchorStep(
   runAt: Date,
   sendDate: string,
   now: Date,
-): Promise<{ kind: AnchorDispatchKind; enqueued: number }> {
+): Promise<{ kind: AnchorDispatchKind; enqueued: number; memo?: string }> {
   // 대상 추출 — 안전필터 + 대상 조건(audience). 대량 차단(threshold) 적용.
-  const cap = j.threshold_recipients_per_step;
+  // 보는 사람 범위 · 수신 동의 기준 = 만든 사람(옵션 저장이 안 바꾸는 값) = 잠금 앞 그대로.
   const scopeSql = await getJourneyOwnerScopeSql(j.company_id, j.id);
   const consent = await journeyOwnerConsent(j.company_id, j.id);
   // ★ 2026-11-02 설계서 3-17 · Codex 설계 4R #1 — 잠금 앞 셈 = 「대상 0 이면 잠금도 잡지 않는다」 빠른 길만(상한 셈 · 멈춤은 잠금 안 · 이미 뽑았나 뒤).
-  if ((await selectAnchorAudienceIds(j.company_id, j.trigger_filters || {}, 1, scopeSql, consent)).length === 0) return { kind: 'no_target', enqueued: 0 };
+  if ((await selectAnchorAudienceIds(j.company_id, j.trigger_filters || {}, 1, scopeSql, consent)).length === 0) return { kind: 'no_target', enqueued: 0, memo: noTargetMemo(sendDate, j) };
 
   // 멱등 dispatch + 단발 execution 생성을 한 트랜잭션 — ON CONFLICT로 (journey,step,customer,날짜) 1회.
-  const nextRunAt = now.getTime() >= runAt.getTime() ? sendableAt(now, isNightExemptStep(step)) : runAt;   // ★ 2026-11-02 정보성 알림톡 = 밤 예외(CT-J7)
   let enqueued = 0;
   const client = await pool.connect();
   try {
@@ -252,6 +330,20 @@ export async function dispatchAnchorStep(
       await client.query('ROLLBACK');
       return { kind: 'not_active', enqueued: 0 };
     }
+    // ★ 2026-12-01 C170 §3-A3(뿌리 R12 · 5R #4) — 쓰기 판정 = 잠금 안 새 값 · 후보와 같은 함수(anchorStepsOn)로 그 칸이 그 발송일에 아직 보낼 칸인가.
+    //   아니면 stale(기억 0) · 맞으면 대상 조건 · 상한 · 칸 · 보낼 때 · 회차 기준일 모두 새 값으로 넣는다.
+    const fresh = await readAnchorScheduleLocked(client, j.id, 'key share');
+    // 칸 준비 = 겹친 다음 회차를 볼지 · 표식에 기준일을 적을지 같은 값(한 번 참이면 계속 참 = 후보 쪽보다 좁아지지 않음 · 10R)
+    const cycleCols = await anchorCycleColumnReady((t, p) => client.query(t, p));
+    const hit = fresh ? anchorStepsOn(scheduleOf(fresh.j), stepInputs(fresh.steps), sendDate, cycleCols).find((x) => x.step.id === step.id) : undefined;
+    if (!fresh || !hit || !anchorDispatchDue(hit.runAt, now)) {
+      await client.query('ROLLBACK');
+      return { kind: 'stale', enqueued: 0 };
+    }
+    const fj = fresh.j;
+    const fstep = hit.step.row;
+    const cap = fj.threshold_recipients_per_step;
+    const filters = fj.trigger_filters || {};
     // ★ 2026-11-02 설계서 3-17 · Codex 설계 3R — 「이 칸 · 이날 이미 뽑았나」를 잠금 안에서 다시 본다(잠금 밖 확인을 두 회차가 함께 지나면 뒤 회차가
     //   잠금을 얻은 뒤 표식 없는 줄을 또 뽑았다) → (여정 · 칸 · 날) 뽑기 = 정확히 한 번 · 상한 멈춤도 이 뒤(이미 넣은 정상 발송을 멈추지 않는다 · 4R #1).
     if (await anchorStepDispatched(j.id, step.id, sendDate, (t, p) => client.query(t, p))) {
@@ -261,10 +353,10 @@ export async function dispatchAnchorStep(
     // 상한 정함 = 잠금 안에서 상한 + 1 까지 세어 넘으면 멈춤(같은 트랜잭션 · CT-J2 조각) · 넣기 대상 = 센 그 id · 안 정함 = 넣기 한 문장이 전원.
     let ids: string[] | null = null;
     if (cap != null) {
-      ids = await selectAnchorAudienceIds(j.company_id, j.trigger_filters || {}, Number(cap) + 1, scopeSql, consent);
+      ids = await selectAnchorAudienceIds(j.company_id, filters, Number(cap) + 1, scopeSql, consent);
       if (ids.length === 0) {
         await client.query('ROLLBACK');
-        return { kind: 'no_target', enqueued: 0 };
+        return { kind: 'no_target', enqueued: 0, memo: noTargetMemo(sendDate, fj) };
       }
       if (entryCapExceeded(cap, null, ids.length)) {   // 날짜축 = 하루 몫 없음(정한 날 한 번에)
         const pp: any[] = [j.id];
@@ -274,19 +366,26 @@ export async function dispatchAnchorStep(
           pp,
         );
         await client.query('COMMIT');
-        console.warn(`[JourneyAnchor] 대량 차단 — journey=${j.id} step=${step.step_order} 후보=${ids.length} 상한=${cap} → 정지`);
+        console.warn(`[JourneyAnchor] 대량 차단 — journey=${j.id} step=${fstep.step_order} 후보=${ids.length} 상한=${cap} → 정지`);
         return { kind: 'capped', enqueued: 0 };
       }
     }
     const holdoutPct = await getJourneyHoldoutPct(j.id);  // ★ 2026-07-11 홀드아웃 — 최초 진입에서만 배정
+    // ★ 2026-11-02 정보성 알림톡 = 밤 예외(CT-J7) · ★ C170 = 새 칸 · 새 보낼 때로(옛 식 그대로)
+    const nextRunAt = now.getTime() >= hit.runAt.getTime() ? sendableAt(now, isNightExemptStep(fstep)) : hit.runAt;
+    // ★ C170 §3-A2(구현 1R #1) — 표식에 회차 번호(잠금 안 저장 번호 + 그 칸 회차가 저장 회차에서 몇 회차 뒤인가) = 재발송 확인의 「이번 회차」
+    //   = 적을 때 정해진 사실 · 사람이 기준일을 고쳐도 안 바뀜(칸이 있을 때만).
+    const cycleNo = cycleCols
+      ? Number((await client.query(`SELECT anchor_cycle_seq FROM journeys WHERE id = $1::uuid`, [j.id])).rows[0]?.anchor_cycle_seq ?? 0) + hit.ahead
+      : null;
     // ★ 2026-11-01 B-1101-7 ① — 표식(여정 · 칸 · 고객 · 날) + 실행을 한 문장에(대상 = 한 시점 전원 · 이미 표식 있는 분 = 넣지 않음).
-    const src = await audienceSource(j.company_id, j.id, j.trigger_filters || {}, ids);
+    const src = await audienceSource(j.company_id, j.id, filters, ids);
     const n = src.params.length;
     const ins = await client.query(
       `WITH aud AS (${src.sql}),
        claimed AS (
-         INSERT INTO journey_anchor_dispatch (journey_id, step_id, customer_id, send_date)
-         SELECT $${n + 1}::uuid, $${n + 2}::uuid, aud.customer_id, $${n + 3}::date FROM aud
+         INSERT INTO journey_anchor_dispatch (journey_id, step_id, customer_id, send_date${cycleNo != null ? ', anchor_cycle' : ''})
+         SELECT $${n + 1}::uuid, $${n + 2}::uuid, aud.customer_id, $${n + 3}::date${cycleNo != null ? `, $${n + 7}::int` : ''} FROM aud
          ON CONFLICT (journey_id, step_id, customer_id, send_date) DO NOTHING
          RETURNING customer_id
        )
@@ -301,7 +400,7 @@ export async function dispatchAnchorStep(
               END,
               NOW(), $${n + 5}, NOW()
          FROM claimed cl`,
-      [...src.params, j.id, step.id, sendDate, step.step_order - 1, nextRunAt, holdoutPct],
+      [...src.params, j.id, step.id, sendDate, fstep.step_order - 1, nextRunAt, holdoutPct, ...(cycleNo != null ? [cycleNo] : [])],
     );
     enqueued = ins.rowCount || 0;
     if (enqueued > 0) {

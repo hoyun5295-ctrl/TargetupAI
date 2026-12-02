@@ -11,7 +11,7 @@ export type PauseKind =
   | 'credit' | 'balance' | 'plan' | 'line' | 'callback' | 'template' | 'subject' | 'cost' | 'budget'
   | 'carrier' | 'condition' | 'cap' | 'identity' | 'pretest' | 'dispatch' | 'manual' | 'completed' | 'unknown';
 
-export type PauseFixAction = 'plan_upgrade' | 'charge' | 'edit_callback' | 'edit_step' | 'edit_options' | 'resume' | 'contact';
+export type PauseFixAction = 'plan_upgrade' | 'charge' | 'edit_callback' | 'edit_anchor' | 'edit_step' | 'edit_options' | 'resume' | 'contact';
 
 export interface PauseReasonView {
   kind: PauseKind;
@@ -47,7 +47,7 @@ const RULES: Array<{ test: RegExp; view: PauseReasonView }> = [
 
 const MANUAL: PauseReasonView = { kind: 'manual', text: '멈춰 둔 여정이에요.', fix: { action: 'resume', label: '다시 켜기' } };
 /** ★ 2026-11-02 날짜 기준 여정이 정한 날 보내기를 마친 멈춤(시스템 고장이 아니다 · 담당자 안내 0 · 설계서 3-5) */
-const COMPLETED: PauseReasonView = { kind: 'completed', text: '정한 날 보내기를 마쳤어요. 다음 기준 날짜를 정하면 다시 켤 수 있어요.', fix: { action: 'edit_options', label: '기준 날짜 정하기' } };
+const COMPLETED: PauseReasonView = { kind: 'completed', text: '정한 날 보내기를 마쳤어요. 다음 기준 날짜를 정하면 다시 켤 수 있어요.', fix: { action: 'edit_anchor', label: '기준 날짜 정하기' } };   // ★ 2026-12-01 C170 A2 — 시작 칸 기준 날짜 자리(data-fix-target="anchor")로
 
 /**
  * ★ 2026-11-02 사람 멈춤 사유 = 서버 상수 하나(설계서 docs/2026-11-02-journey-automarketing-core-fix-design.md 3-5 · 3-0 CT-J2).

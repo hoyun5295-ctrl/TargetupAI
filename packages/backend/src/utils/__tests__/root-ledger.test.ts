@@ -1032,7 +1032,8 @@ describe('R1 여정 — 실행 넣는 곳마다 같은 진입 규칙 · 같은 �
       if (!/\bentryCapExceeded\(/.test(src)) bad.push(`${f} 상한 판정 없음`);
       if (!/\bgetJourneyOwnerScopeSql\(/.test(src)) bad.push(`${f} 작성자 범위 없음`);
       // ★ 2026-11-02 첫 칸 시각 = firstRunAtFor(갈래 · calculateNextRunAt 을 감싼 CT · 설계서 docs/2026-11-02-journey-batch-send-design.md 3-2)
-      if (!/\b(calculateNextRunAt|computeAnchorStepRunAt|firstRunAtFor)\(/.test(src)) bad.push(`${f} 보낼 시각 없음`);
+      // ★ 2026-12-01 C170 A — 날짜 기준 = 그날 칸 CT anchorStepsOn(computeAnchorStepRunAt 을 감쌈 · journey-schedule.ts)
+      if (!/\b(calculateNextRunAt|computeAnchorStepRunAt|firstRunAtFor|anchorStepsOn)\(/.test(src)) bad.push(`${f} 보낼 시각 없음`);
     }
     expect(bad).toEqual([]);
     // ★ Codex 1R — 넣기는 같은 계보 잠금 안에서 「지금도 켜짐」을 다시 본 뒤에만(관문 lockEntryIfActive · 감시 = 잠금 + startStillSame) ·
@@ -5319,5 +5320,107 @@ describe('R113 사람이 낸 글을 시스템이 바꿔 승인을 받을 때 바
   it('3 화면 두 곳(링크 · 로그인)이 같은 표시 함수(agencyChoiceView)를 쓴다', () => {
     expect(read(join(FE, 'pages/AgencyApprovePage.tsx'))).toContain('agencyChoiceView(r.status, r.choice, r.content)');
     expect(read(join(FE, 'components/agency/AgencySendDetail.tsx'))).toContain('agencyChoiceView(req.status, req.spamOverride, req.currentContent)');
+  });
+});
+
+// ★ 2026-12-01 C170(그룹웨어 오류접수 넷 · 설계서 docs/2026-12-01-c170-groupware-four-tickets-design.md) — 기능 계약 = floating-menu-1201 · studio-scene-hint-1201 · journey-schedule-1201 · kakao-template-state-1201
+describe('R114 떠 있는 메뉴는 줄 · 스크롤 칸 안에 그리지 않는다 — role="menu" = 공용 FloatingMenu(포털) 또는 실측 근거 줄(C170-D)', () => {
+  const code = (f: string) => stripComments(read(join(FE, f)));
+  const files = sourceFiles(FE, /\.(ts|tsx)$/).filter((f) => /role="menu"/.test(code(f))).sort();
+  /** FloatingMenu 를 쓰지 않고 role="menu" 를 그리는 파일(늘리면 이유 · 근거는 2 가 다시 본다) */
+  const ALLOW: Record<string, string> = {
+    'components/direct-send/SendBar.tsx': 'D2 실측 정상(회신번호 메뉴 · 잘림 · 덮임 없음)',
+    'components/DirectSendPanel.tsx': 'D2 실측 정상(변수 메뉴 · 잘림 · 덮임 없음)',
+    'pages/DmBuilderPage.tsx': 'DmListRow = 부르는 곳 0(죽은 코드)',
+  };
+  it('1 role="menu" 를 그리는 파일 = FloatingMenu 를 부르거나 허용 줄', () => {
+    expect(files.filter((f) => f !== 'components/common/FloatingMenu.tsx' && !(f in ALLOW) && !/<FloatingMenu\b/.test(code(f)))).toEqual([]);
+  });
+  it('2 허용 근거 = 지금도 맞다(근거가 사라지면 빨간불)', () => {
+    for (const f of Object.keys(ALLOW)) expect(files, `${f} 에 role="menu" 가 없으면 목록에서 뺀다`).toContain(f);
+    const all = sourceFiles(FE, /\.(ts|tsx)$/).map(code).join('\n');
+    expect(all.match(/\bDmListRow\b/g)?.length).toBe(1);
+    expect(code('components/direct-send/SendBar.tsx')).toContain('<div className="ds-callback-menu" role="menu">');
+    expect(code('components/DirectSendPanel.tsx')).toContain('<div className="ds-var-menu" role="menu">');
+  });
+  it('3 같은 요소에 absolute 와 role="menu" = 죽은 코드 밖 0', () => {
+    const bad: string[] = [];
+    for (const f of files) {
+      if (f === 'pages/DmBuilderPage.tsx') continue;
+      for (const tag of code(f).match(/<[a-zA-Z][^<>]*role="menu"[^<>]*>/g) || []) if (/absolute/.test(tag)) bad.push(`${f}: ${tag.slice(0, 80)}`);
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('R115 입력칸의 보임 · 열림을 그 칸 값에 묶지 않는다 — <details> 의 open = 이름 하나(C170-C)', () => {
+  it('1 프론트 전수 = open 값에 값 식 · !! 0', () => {
+    const bad: string[] = [];
+    for (const f of sourceFiles(FE, /\.tsx$/)) {
+      for (const m of stripComments(read(join(FE, f))).matchAll(/<details\b[^>]*\bopen=\{([^}]*)\}/g)) {
+        if (!/^\s*[A-Za-z_$][\w$]*\s*$/.test(m[1])) bad.push(`${f}: open={${m[1]}}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('R116 칸 시점은 실행기와 같은 시간 축으로만 그리고 고친다 — 기준일 = 글자 · 화면 날짜 산수 0 · 날짜축 · 단발 칸 간격 편집기 0(C170-A)', () => {
+  it('1 백엔드 anchor_date 읽기 = 전부 ::text 글자(쓰기 · 응답 덮어쓰기만 예외)', () => {
+    const bad: string[] = [];
+    for (const f of sourceFiles(BE, /\.ts$/)) {
+      const s = stripComments(be(f));
+      for (const m of s.matchAll(/\banchor_date\b/g)) {
+        const i = m.index!;
+        const before = s.slice(Math.max(0, i - 40), i);
+        const lastTick = s.lastIndexOf('`', i);
+        const sqlHead = lastTick >= 0 ? s.slice(lastTick, i) : '';
+        const ok = s.startsWith('anchor_date::text', i)
+          || /SET\s+$/.test(before)                                   // UPDATE ... SET anchor_date =
+          || /\['$/.test(before)                                      // sets.push(['anchor_date', …])
+          || s.startsWith('anchor_date: anchorDay', i)                // 응답 = 글자 덮어쓰기
+          || (/INSERT INTO journeys\s*\(/.test(sqlHead) && !/SELECT/.test(sqlHead));
+        if (!ok) bad.push(`${f}:${s.slice(0, i).split('\n').length} ${s.slice(i - 20, i + 30).replace(/\s+/g, ' ')}`);
+      }
+    }
+    expect(bad).toEqual([]);
+    // 여정 행 통째(*) 읽기 두 곳 = 기준일을 글자로 덮어써 돌려준다
+    expect(be('utils/journey-builder.ts').split('anchor_date: anchorDay ?? null').length - 1).toBe(2);
+  });
+  it('2 프론트 = 기준일 · 칸 D-N 을 다루는 파일에 날짜 계산 식 0(서버 글자만 그린다)', () => {
+    const bad = sourceFiles(FE, /\.(ts|tsx)$/).filter((f) => {
+      const s = stripComments(read(join(FE, f)));
+      return /anchorDate|anchor_date|anchorOffsetDays|anchor_offset_days/.test(s) && /new Date\(|\.setDate\(|\.getDate\(\)|Date\.UTC|toISOString/.test(s);
+    });
+    expect(bad).toEqual([]);
+  });
+  it('3 편집 창 = 날짜축 · 단발이면 간격 편집기를 그리지 않는다', () => {
+    const s = stripComments(read(join(FE, 'components/journey/JourneyStepStudio.tsx')));
+    const row = s.slice(s.indexOf('<Row name="보내는 때">'));
+    const shot = row.indexOf("scheduleKind === 'one_shot' ? (");
+    const anchor = row.indexOf("scheduleKind === 'date_anchor' ? (");
+    const other = row.indexOf(') : (<>');
+    expect(shot).toBeGreaterThanOrEqual(0);
+    expect(anchor).toBeGreaterThan(shot);
+    expect(other).toBeGreaterThan(anchor);
+    expect(row.indexOf('onPatch({ delayHours: p.hours })')).toBeGreaterThan(other);
+    expect(row.slice(anchor, other)).toContain('aria-label="기준일 며칠 전"');
+    expect(row.slice(0, other)).not.toContain('delayHours');
+  });
+});
+
+describe('R117 외부 상태 칸 쓰기 · 판정 · 표시 = CT 한 곳 — 세 칸 SET 은 kakao-template-state 밖 0 · 화면은 서버 state_view 만(C170-B)', () => {
+  it('1 세 칸을 쓰는 SQL = CT 파일 밖 0(부르는 쪽은 imcTemplateStateSet 조각만)', () => {
+    const bad: string[] = [];
+    for (const f of sourceFiles(BE, /\.ts$/)) {
+      if (f === 'utils/kakao-template-state.ts') continue;
+      const s = stripComments(be(f));
+      if (/\bimc_(template_status|dormant_yn|block_yn)\s*=\s*(\$|'|NULL\b)/i.test(s)) bad.push(f);
+      if (/INSERT INTO kakao_templates\s*\([^)]*\bimc_/i.test(s)) bad.push(`${f} INSERT`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('2 화면 = 세 칸 값을 직접 보지 않는다', () => {
+    expect(sourceFiles(FE, /\.(ts|tsx)$/).filter((f) => /\bimc_(template_status|dormant_yn|block_yn)\b/.test(stripComments(read(join(FE, f)))))).toEqual([]);
   });
 });

@@ -24,6 +24,8 @@ import EmptyState from '../console/EmptyState';
 import ExcelDownloadButton from '../console/ExcelDownloadButton';
 import RowActions, { type RowAction } from '../console/RowActions';
 import StatusPill from '../console/StatusPill';
+import KakaoStateChip from './KakaoStateChip';
+import type { KakaoStateView } from '../../lib/alimtalk-catalog';
 import {
   kcx,
   CUI_BTN_OUTLINE,
@@ -101,8 +103,8 @@ interface Template {
   buttons: any[];
   quick_replies: any[];
   status: string;
-  /** ★ CT-87 (2026-06-10): IMC 템플릿 활성상태 (A=정상/R=활성 대기/S=중단/D=삭제) — A 아니면 발송 거부됨 */
-  imc_template_status?: string | null;
+  /** ★ 2026-12-01 C170 B — 카카오 쪽 상태(휴면 · 차단 · 중지 · 대기 · 프로필 · 서버 판정 · 칩만 그린다) */
+  state_view?: KakaoStateView | null;
   reject_reason: string | null;
   extra_content: string | null;
   emphasize_title: string | null;
@@ -602,6 +604,22 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
     });
   };
 
+  // ★ 2026-12-01 C170 B — 템플릿 휴면 해제(서버 해제 순서 CT · 결과 = 토스트 · 목록 다시 읽기)
+  const releaseDormant = async (t: Template) => {
+    try {
+      const res = await fetch(`/api/alimtalk/templates/${encodeURIComponent(t.template_code)}/release`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      const data = await res.json().catch(() => null);
+      // 해제 = 휴면만 푼다(대기 · 차단 · 중지는 그대로일 수 있음 = 「보낼 수 있다」 단정 0 · 남은 상태 = 다시 읽은 목록 칩 · 구현 1R #6)
+      setToast(data?.success ? '휴면을 풀었어요. 바뀐 상태는 목록에서 확인해 주세요.' : data?.error || data?.imc?.message || '휴면을 풀지 못했어요. 잠시 뒤 다시 눌러 주세요.');
+    } catch {
+      setToast('휴면을 풀지 못했어요. 잠시 뒤 다시 눌러 주세요.');
+    }
+    load();
+  };
+
   const toFormData = (t: Template): Partial<TemplateFormData> => ({
     id: t.id,
     template_code: t.template_code,
@@ -1048,7 +1066,10 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
                   }
                   rowActions.push(detailAction);
                 } else {
-                  // KREQ(카카오 검수 중) · APPROVED — 상세보기만
+                  // KREQ(카카오 검수 중) · APPROVED — 상세보기만 · ★ 2026-12-01 C170 B 템플릿 휴면 = 해제가 대표 동작(1클릭)
+                  if (t.state_view?.releasable === 'template' && canEdit) {
+                    rowActions.push({ label: '휴면 해제', onClick: () => releaseDormant(t) });
+                  }
                   rowActions.push(detailAction);
                 }
                 // ★ D150-2 (2026-05-09): 변경 이력 (슈퍼관리자만, 모든 상태 노출)
@@ -1113,16 +1134,9 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
                     </td>
                     <td className={CUI_TD}>
                       <StatusPill label={st.label} tone={st.tone} />
-                      {/* ★ CT-87 (2026-06-10): 검수 승인이어도 카카오 활성상태가 A가 아니면 발송 불가 — 실상태 병기.
-                          (검수 승인인데 활성 대기 R이라 발송이 전부 7300으로 실패하던 사례의 화면 안전망) */}
-                      {['APPROVED', 'APR'].includes(t.status) && t.imc_template_status && t.imc_template_status !== 'A' && (
-                        <span className="ml-1 inline-flex">
-                          <StatusPill
-                            label={t.imc_template_status === 'R' ? '활성 대기 · 발송불가' : t.imc_template_status === 'S' ? '중단 · 발송불가' : `${t.imc_template_status} · 발송불가`}
-                            tone={t.imc_template_status === 'R' ? 'amber' : 'rose'}
-                            title="카카오 측 템플릿 활성상태가 정상이 아니면 발송이 거부됩니다. 카카오 검수팀에 활성 전환을 요청해주세요."
-                          />
-                        </span>
+                      {/* ★ 2026-12-01 C170 B — 카카오 쪽 상태 = 서버 state_view 칩(옛 인라인 표기 삭제 · R 을 「발송불가」로 단정하던 글자도 같이) */}
+                      {t.state_view && t.state_view.code !== 'normal' && (
+                        <span className="ml-1 inline-flex"><KakaoStateChip view={t.state_view} /></span>
                       )}
                     </td>
                     <td className={`${CUI_TD} text-right`}>

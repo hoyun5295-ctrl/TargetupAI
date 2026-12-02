@@ -12,7 +12,7 @@
  * ★ 2026-10-20 여정 V.3 §10-2 — 기본 [한눈에](요약 카드 · 높이는 데이터로 정한다 · 카드가 같은 상수로 그린다) · [칸까지] = 옛 척추 그대로.
  *   계단 0 · 열 간격 72(1440 가로 스크롤 0) · 상품 띠로 가는 선은 띠 머리 한 점으로 묶는다(이름표 없음 · 상품 카드가 이어받음을 말한다).
  */
-import type { JourneyLane, LifecycleMapData, MapJourney, MapLine, LineTier } from './journey-map';
+import type { JourneyLane, JourneyScheduleView, LifecycleMapData, MapJourney, MapLine, LineTier } from './journey-map';
 
 export const FLOW_COLUMNS: Array<{ key: JourneyLane; label: string }> = [
   { key: 'signup', label: '가입' },
@@ -77,8 +77,20 @@ export function summaryNote(j: MapJourney): { tone: 'fix' | 'quiet' | 'paused'; 
   return null;
 }
 
+/**
+ * ★ 2026-12-01 C170 A — 요약 카드 일정 한 줄(날짜축 「기준일 12/4(금) · 다음 발송 12/1(화) 10시」 · 단발 상태 글자) ·
+ *   글자 = 서버 schedule 그대로 · 카드와 배치가 같은 판정을 쓴다 · 일정 없는 여정 = null(줄 없음).
+ */
+export function scheduleLine(s: JourneyScheduleView | null | undefined): string | null {
+  if (!s) return null;
+  if (s.kind === 'one_shot') return s.stateText || null;
+  const parts = [s.anchorLabel ? `기준일 ${s.anchorLabel}` : null, s.blocked || (s.nextText ? `${s.nextAt ? '다음 발송 ' : ''}${s.nextText}` : null)].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+}
+
 export function summaryCardHeight(j: MapJourney, overlapCount: number): number {
   const rows: number[] = [S.head, S.line, S.strip, S.nums];
+  if (scheduleLine(j.schedule)) rows.push(S.line);
   if (summaryNote(j)) rows.push(S.note);
   for (let i = 0; i < Math.min(overlapCount, SUMMARY_OVERLAP_MAX); i++) rows.push(S.overlap);
   rows.push(S.actions);

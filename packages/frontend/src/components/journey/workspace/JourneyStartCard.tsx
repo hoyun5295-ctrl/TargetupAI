@@ -9,7 +9,11 @@
 import { useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronUp, Loader2, Plus, Unlink, Users } from 'lucide-react';
 import { ConditionRow, COND_FIELDS, condLabel, condValueText, useConditionValueOptions, type AudienceCondition } from '../JourneyBuilderUi';
-import { TIMING, STANDING_TRIGGERS, numOrNull, reentryMinOf, type OptionForm } from '../../../utils/journey-start-form';
+import { TIMING, STANDING_TRIGGERS, numOrNull, reentryMinOf, formFromJourney, type OptionForm } from '../../../utils/journey-start-form';
+import { scheduleLine } from '../../../utils/journey-map-layout';
+import type { JourneyScheduleView, StepScheduleView } from '../../../utils/journey-map';
+import { useSendPolicy } from '../../../utils/send-policy';
+import { DateTimeField } from '../../DateTimeField';
 import { journeyCapHelp, journeyGraceHeldText } from '../../../utils/journey-cap-copy';
 import { formatPhoneNumber } from '../../../utils/formatDate';
 
@@ -66,6 +70,25 @@ function NumField({ value, onChange, onBlur, unit, placeholder, disabled, label,
   );
 }
 
+// ★ 2026-12-01 C170 A — 날짜축 반복(서버 normalizeAnchorRecurrence 화이트리스트 그대로)
+const RECURRENCES = [
+  { key: 'none', label: '반복 없음' },
+  { key: 'monthly_day', label: '매달 N일' },
+  { key: 'monthly_last', label: '매달 말일' },
+  { key: 'yearly', label: '매년 같은 날' },
+];
+const SCHEDULE_KEYS = ['anchorDate', 'anchorHourKst', 'anchorRecurrence', 'anchorRecurrenceDay', 'oneShotScheduledAt'];
+/** 칸 상태 칩(서버 상태 코드 → 칩 글자 · 판정은 서버) */
+const STATE_CHIP: Record<StepScheduleView['state'], { label: string; cls: string }> = {
+  queued: { label: '발송 대기', cls: 'bg-indigo-50 text-indigo-800 ring-indigo-200' },
+  today_on: { label: '오늘', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
+  today_wait: { label: '오늘', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
+  checking: { label: '오늘', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
+  done_today: { label: '오늘', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
+  past: { label: '지남', cls: 'bg-slate-100 text-slate-500 ring-slate-200' },
+  future: { label: '앞으로', cls: 'bg-emerald-50 text-emerald-800 ring-emerald-200' },
+};
+
 const GOAL_KINDS: Array<{ key: string; label: string; only?: string }> = [
   { key: 'purchase', label: '구매' }, { key: 'click', label: '링크 클릭' }, { key: 'visit', label: '몰 방문' },
   { key: 'points_used', label: '포인트 사용', only: 'customer.points_expiring' }, { key: 'product', label: '같은 상품 재구매', only: 'purchase.product' },
@@ -83,6 +106,16 @@ export default function JourneyStartCard({ journey, triggerLabel, form, setField
   const reentryMin = reentryMinOf(journey, form);
   const raiseReentry = (min: number) => { if ((numOrNull(form.reentryCooldownDays) ?? 0) < min) setField('reentryCooldownDays', min); };
   const editableCond = (c: any) => !Array.isArray(c?.value) && !['in', 'not_in', 'is_null', 'not_null'].includes(String(c?.op)) && COND_FIELDS.some((f) => f.key === c?.field);
+  // ★ 2026-12-01 C170 A1 · A4 · A5 — 일정(서버 schedule 글자 · 화면 날짜 산수 0) · 고친 값이면 표는 저장 전 값이라 흐리게
+  const sendPolicy = useSendPolicy();
+  const startKind = String(journey?.start_kind || '');
+  const schedule: JourneyScheduleView | null = journey?.schedule ?? null;
+  const saved = formFromJourney(journey);
+  const scheduleDirty = SCHEDULE_KEYS.some((k) => k in form && JSON.stringify(form[k] ?? null) !== JSON.stringify(saved[k] ?? null));
+  const anchorHourNow = numOrNull(form.anchorHourKst) ?? 10;
+  const anchorHours = sendPolicy ? Array.from({ length: Math.max(0, sendPolicy.endHour - sendPolicy.startHour) }, (_, i) => i + sendPolicy.startHour) : [];
+  if (!anchorHours.includes(anchorHourNow)) anchorHours.unshift(anchorHourNow);
+  const shotEditable = !locked && String(journey?.status || '') === 'draft';
 
   const sec = 'border-t border-slate-100 pt-3 mt-3';
   return (
@@ -133,6 +166,63 @@ export default function JourneyStartCard({ journey, triggerLabel, form, setField
           </div>
         )}
       </div>
+
+      {/* 일정(★ 2026-12-01 C170 A · 멈춤 안내 「기준 날짜 정하기」가 오는 자리 = data-fix-target="anchor") */}
+      {startKind === 'date_anchor' && (
+        <div className={sec} data-fix-target="anchor" id="jws-start-anchor">
+          <div className="text-[12px] text-slate-500">기준 날짜 · 발송 시각</div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[13px] text-slate-700">
+            <input type="date" aria-label="기준 날짜" disabled={locked} value={form.anchorDate || ''} onChange={(e) => setField('anchorDate', e.target.value)}
+              className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-[13px] text-slate-900 disabled:bg-slate-100" />
+            <select aria-label="발송 시각" disabled={locked} value={anchorHourNow} onChange={(e) => setField('anchorHourKst', Number(e.target.value))}
+              className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-[13px] text-slate-900 disabled:bg-slate-100">
+              {anchorHours.map((h) => <option key={h} value={h}>{h}시</option>)}
+            </select>
+            <select aria-label="반복" disabled={locked} value={form.anchorRecurrence || 'none'} onChange={(e) => { setField('anchorRecurrence', e.target.value); if (e.target.value === 'monthly_day' && numOrNull(form.anchorRecurrenceDay) == null) setField('anchorRecurrenceDay', 1); }}
+              className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-[13px] text-slate-900 disabled:bg-slate-100">
+              {RECURRENCES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+            </select>
+            {form.anchorRecurrence === 'monthly_day' && (
+              <NumField label="매달 며칠" value={form.anchorRecurrenceDay} onChange={(v) => setField('anchorRecurrenceDay', v ?? 1)} unit="일" min={1} max={31} disabled={locked} />
+            )}
+          </div>
+          {schedule && (
+            <div className={`mt-2.5 ${scheduleDirty ? 'opacity-50' : ''}`}>
+              {scheduleLine(schedule) && <p className="text-[13px] font-semibold tabular-nums text-slate-900">{scheduleLine(schedule)}</p>}
+              {(schedule.steps || []).length > 0 && (
+                <ul className="mt-1.5 divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  {(schedule.steps || []).map((v) => (
+                    <li key={v.stepId} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 text-[13px]">
+                      <span className="w-[86px] shrink-0 text-slate-500">{v.stepOrder}번째 · D-{v.offsetDays}</span>
+                      <span className="font-medium tabular-nums text-slate-900">{v.label}</span>
+                      <span className={`inline-flex h-6 items-center rounded-full px-2 text-[12px] font-medium ring-1 ${STATE_CHIP[v.state]?.cls || STATE_CHIP.future.cls}`}>{STATE_CHIP[v.state]?.label || v.state}</span>
+                      {v.state !== 'future' && <span className="basis-full pl-[94px] text-[12px] text-slate-500 sm:basis-auto sm:pl-0">{v.stateText}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          {scheduleDirty && <p className="mt-1.5 text-[12px] text-slate-500">저장하면 칸별 발송일을 다시 셈해요. 이번 회차에 이미 보낸 칸이 다시 나가면 저장 전에 알려 드려요.</p>}
+        </div>
+      )}
+      {startKind === 'one_shot' && (
+        <div className={sec} data-fix-target="anchor" id="jws-start-anchor">
+          <div className="text-[12px] text-slate-500">보내는 때</div>
+          {shotEditable ? (
+            <div className="mt-1.5 max-w-xs">
+              <DateTimeField value={form.oneShotScheduledAt || ''} onChange={(iso) => setField('oneShotScheduledAt', iso)} clearable title="보낼 때 고르기" />
+              <p className="mt-1 text-[12px] text-slate-500">{form.oneShotScheduledAt ? '이때 보내요. 비우면 켜자마자 보내요.' : '비워 두면 켜자마자 보내요.'}</p>
+            </div>
+          ) : (
+            <>
+              {schedule?.scheduledLabel && <p className="mt-1 text-[13px] font-semibold tabular-nums text-slate-900">예약한 때 {schedule.scheduledLabel}</p>}
+              {schedule?.stateText && <p className="mt-0.5 text-[13px] text-slate-700">{schedule.stateText}</p>}
+              {!locked && <p className="mt-1 text-[12px] text-slate-500">한 번 보내기는 켜면 보내는 때가 바로 잡혀 바꿀 수 없어요. 다른 때로 보내려면 새 여정을 만들어 주세요.</p>}
+            </>
+          )}
+        </div>
+      )}
 
       {/* 누구에게 */}
       <div className={sec}>

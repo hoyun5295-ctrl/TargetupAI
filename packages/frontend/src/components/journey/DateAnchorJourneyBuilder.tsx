@@ -9,7 +9,8 @@
  */
 
 import { useSendPolicy } from '../../utils/send-policy';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { JourneyScheduleView } from '../../utils/journey-map';
 import { CalendarClock, ArrowLeft, Plus, X, Repeat, Sparkles, Loader2, Wand2, Pencil, Check, CalendarDays, Users } from 'lucide-react';
 import { ModalShell, SummaryButton, AudienceModal, buildCustomerConditions, audienceSummary, type AudienceCondition } from './JourneyBuilderUi';
 import { buildAdMessageFront } from '../../utils/formatDate';
@@ -230,7 +231,34 @@ export default function DateAnchorJourneyBuilder({ embedded = false, dataProfile
   const addStep = () => { setSteps((s) => [...s, { anchorOffsetDays: 0, subject: '', messageTemplate: '' }]); setEditIdx(steps.length); };
   const removeStep = (i: number) => setSteps((s) => s.filter((_, idx) => idx !== i));
 
-  const canBuild = Boolean(anchorDate) && steps.length > 0 && steps.every((s) => s.messageTemplate.trim().length >= 10 && s.subject.trim());
+  // ★ 2026-12-01 C170 A(임은지 접수 cmwyperdj2uujjnscljzgj95x) — 칸별 발송일 · 다 지남 = 서버 미리보기 글자 그대로(화면 날짜 산수 0 · 저장 0).
+  //   응답은 그 입력 열쇠일 때만 쓴다(바꾼 직후 옛 응답으로 잠그거나 옛 날짜를 그리지 않는다).
+  const offsKey = steps.map((s) => s.anchorOffsetDays).join(',');
+  const previewKey = `${anchorDate}|${recurrence}|${recurrenceDay}|${hourKst}|${offsKey}`;
+  const [preview, setPreview] = useState<{ key: string; view: JourneyScheduleView | null } | null>(null);
+  useEffect(() => {
+    if (!anchorDate || !offsKey) return;
+    let live = true;
+    const t = setTimeout(() => {
+      fetch('/api/ai/operator/journeys/schedule-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+        body: JSON.stringify({
+          startKind: 'date_anchor', anchorDate, anchorHourKst: Number(hourKst), anchorRecurrence: recurrence,
+          anchorRecurrenceDay: recurrence === 'monthly_day' ? Number(recurrenceDay) : null,
+          steps: offsKey.split(',').map((o, i) => ({ id: String(i), offsetDays: Number(o), stepType: 'message', channel: 'lms' })),
+        }),
+      })
+        .then((r) => r.json())
+        .then((d) => { if (live) setPreview({ key: previewKey, view: d?.success ? d.schedule ?? null : null }); })
+        .catch(() => { if (live) setPreview(null); });
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [previewKey, anchorDate, recurrence, recurrenceDay, hourKst, offsKey]);
+  const schedule = preview && preview.key === previewKey ? preview.view : null;
+  const stepView = (i: number) => schedule?.steps?.find((v) => v.stepId === String(i)) ?? null;
+
+  const canBuild = Boolean(anchorDate) && steps.length > 0 && steps.every((s) => s.messageTemplate.trim().length >= 10 && s.subject.trim()) && !schedule?.blocked;
 
   const handleBuild = () => {
     if (!canBuild) return;
@@ -279,8 +307,8 @@ export default function DateAnchorJourneyBuilder({ embedded = false, dataProfile
       </div>
 
       {/* 발송 설정 — 요약 버튼 → 모달 */}
-      <SummaryButton icon={<CalendarDays className="w-4 h-4 text-slate-900" />} label="발송 설정" onClick={() => setShowSettings(true)}
-        value={anchorDate ? `${anchorDate} · ${hourKst}시 · ${recurrenceLabel(recurrence)}` : '기준 날짜를 설정하세요'} />
+      <SummaryButton icon={<CalendarDays className="w-4 h-4 text-slate-900" />} label="기준 날짜 · 발송 시각" onClick={() => setShowSettings(true)}
+        value={anchorDate ? `기준일 ${schedule?.anchorLabel || anchorDate} · ${hourKst}시 · ${recurrenceLabel(recurrence)}` : '기준 날짜를 설정하세요'} />
 
       {/* 단계 — 요약 카드 + 문안 편집 모달 */}
       <div>
@@ -296,10 +324,18 @@ export default function DateAnchorJourneyBuilder({ embedded = false, dataProfile
           <div className="space-y-2">
             {steps.map((s, i) => {
               const empty = s.messageTemplate.trim().length < 10;
+              const v = stepView(i);
               return (
                 <div key={i} className="flex items-center gap-2.5 p-3 rounded-2xl bg-white border border-slate-200">
                   <span className="w-12 text-center text-[11px] font-mono text-indigo-700 bg-indigo-100 border border-indigo-200 rounded-lg py-1.5 shrink-0">D-{s.anchorOffsetDays}</span>
                   <div className="flex-1 min-w-0">
+                    {v && (
+                      <p className="text-[12px] font-semibold text-slate-900 tabular-nums">
+                        D-{v.offsetDays} · {v.label} 발송
+                        {v.state === 'past' && <span className="ml-1.5 font-medium text-amber-800">{v.stateText}</span>}
+                        {v.state === 'today_on' && <span className="ml-1.5 font-medium text-slate-500">{v.stateText}</span>}
+                      </p>
+                    )}
                     {empty ? (
                       <p className="text-[11px] text-amber-800">문안 미작성: [문안 편집]에서 작성</p>
                     ) : (
@@ -315,6 +351,12 @@ export default function DateAnchorJourneyBuilder({ embedded = false, dataProfile
               );
             })}
           </div>
+        )}
+        {steps.length > 0 && anchorDate && (
+          <p className="text-[11px] text-slate-500 mt-1.5">발송일은 기준 날짜에서 며칠 전으로 센 날이에요. 이미 지난 날짜 칸은 보내지 않아요.</p>
+        )}
+        {schedule?.blocked && (
+          <p role="alert" className="mt-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] font-medium text-rose-800">{schedule.blocked}</p>
         )}
         <p className="text-[10px] text-slate-400 italic mt-1.5">LMS로 발송되며 (광고) 표기·무료수신거부가 자동 부착됩니다. 활성화 시 전체 문안 스팸필터 테스트를 거칩니다.</p>
       </div>

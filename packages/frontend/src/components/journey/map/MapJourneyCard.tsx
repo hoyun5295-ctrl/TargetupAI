@@ -13,13 +13,13 @@
  * list 모양(모바일 · 아랫띠)은 줄 높이가 자유이고 「구매하면 → ○○ 여정」 줄이 선을 대신하며, 펼치면 칸 목록이 나온다.
  */
 import type { CSSProperties } from 'react';
-import { AlertCircle, ArrowRight, ChevronDown, ExternalLink, GitBranch, Hourglass, Layers, Link2, Loader2, Pause, Play, Power, Unlink, Wrench } from 'lucide-react';
+import { AlertCircle, ArrowRight, CalendarClock, ChevronDown, ExternalLink, GitBranch, Hourglass, Layers, Link2, Loader2, Pause, Play, Power, Unlink, Wrench } from 'lucide-react';
 import { ZoneMoreMenu } from '../../zone/ZoneHeader';
 import {
   CHIP_STYLE, LINE_SHORT, LINE_STYLE, STATUS_META, countText, lineLeadText, lineTargetText,
   type AttachFix, type MapJourney, type MapLine, type MapOverlap, type MapStep,
 } from '../../../utils/journey-map';
-import { S, SUMMARY_OVERLAP_MAX, summaryNote } from '../../../utils/journey-map-layout';
+import { S, SUMMARY_OVERLAP_MAX, scheduleLine, summaryNote } from '../../../utils/journey-map-layout';
 import { stepChannelLabel } from '../../../utils/journey-labels';
 
 interface Props {
@@ -68,6 +68,7 @@ export default function MapJourneyCard({
   const dim = j.status === 'ended' || j.status === 'draft';
   const msgCount = j.steps.filter((s) => s.kind === 'message').length;
   const note = summaryNote(j);
+  const schedLine = scheduleLine(j.schedule);
   const shownSteps = j.steps.length > 4 ? j.steps.slice(0, 3) : j.steps;
   const busiest = j.steps.reduce<MapStep | null>((m, s) => (s.waitingHere > (m?.waitingHere || 0) ? s : m), null);
   const older = j.olderVersions.reduce((a, v) => a + Number(v.activeNow || 0), 0);
@@ -106,6 +107,13 @@ export default function MapJourneyCard({
         <p className="truncate text-[12.5px] leading-[18px] text-slate-500" style={row(S.line)}>
           {st.label} · {j.attachedAfter ? j.triggerLabel : j.band === 'standing' ? '고른 고객에게' : `${j.triggerLabel} 때`} · 문자 {msgCount}통 · {j.entryReplace ? '다시 사면 처음부터' : j.endNote}
         </p>
+        {/* 2-1. 일정(★ 2026-12-01 C170 A · 날짜축 · 단발만 · 서버 글자 · 높이 = 배치와 같은 scheduleLine) */}
+        {schedLine && (
+          <p className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-medium leading-[18px] text-slate-700" style={row(S.line)}>
+            <CalendarClock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+            <span className="min-w-0 flex-1 truncate tabular-nums" title={schedLine}>{schedLine}</span>
+          </p>
+        )}
 
         {/* 3. 칸 띠 */}
         <div className="flex flex-col justify-between" style={row(S.strip)}>

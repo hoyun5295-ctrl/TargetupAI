@@ -11,6 +11,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, Check, Search, X } from 'lucide-react';
 import AlimtalkPreview from './AlimtalkPreview';
+import KakaoStateChip from './KakaoStateChip';
+import { sortByKakaoState } from '../../lib/alimtalk-catalog';
 import {
   buildAlimtalkPreviewProps,
   extractVariables,
@@ -48,7 +50,8 @@ export default function AlimtalkTemplatePickerModal({ open, templates, profileId
   }, [open, selectedId]);
 
   const mine = useMemo(() => templates.filter((t) => !profileId || t.profile_id === profileId), [templates, profileId]);
-  const approved = useMemo(() => mine.filter((t) => isApprovedAlimtalkTemplate(t)), [mine]);
+  // ★ 2026-12-01 C170 B — 카카오 쪽 정상 먼저(대기 다음 · 휴면 · 차단 · 중지 뒤)
+  const approved = useMemo(() => sortByKakaoState(mine.filter((t) => isApprovedAlimtalkTemplate(t))), [mine]);
   const pending = useMemo(() => mine.filter((t) => !isApprovedAlimtalkTemplate(t)), [mine]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -117,6 +120,7 @@ export default function AlimtalkTemplatePickerModal({ open, templates, profileId
                     <small>{`변수 ${vars}개 · 버튼 ${btns}개${t.category ? ` · ${t.category}` : ''}`}</small>
                     <div className="ks-tags">
                       {ok ? <span className="ok">승인</span> : <span className="wait">승인 전 · 고를 수 없음</span>}
+                      <KakaoStateChip view={t.state_view} />
                       {selectedId === t.id && <span>지금 쓰는 중</span>}
                     </div>
                   </div>

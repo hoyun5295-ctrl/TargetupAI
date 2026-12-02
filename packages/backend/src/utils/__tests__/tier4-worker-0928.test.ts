@@ -141,9 +141,10 @@ describe('반복 부하·알림 남용', () => {
   });
   it('R261 지정일 스텝은 하루 한 번 추출 · ★1031 「처리함」 = 결과에서(뽑아 넣음 = DB 행 · 대상 0 = 메모리 · 상한 · 꺼짐 = 기억 0)', () => {
     const s = src('utils/journey-anchor-scheduler.ts');
-    expect(s).toContain('if (_anchorNoTarget.get(doneKey) === sendDate) continue;');
+    // ★ 2026-12-01 C170 A — 대상 0 기억 = 발송일 · 조건 · 상한 묶음(noTargetMemo · 조건을 고치면 같은 날 다시 센다)
+    expect(s).toContain('if (_anchorNoTarget.get(doneKey) === noTargetMemo(sendDate, j)) continue;');
     expect(s).toContain('if (await anchorStepDispatched(j.id, step.id, sendDate)) continue;');
-    expect(s.indexOf("if (res.kind === 'no_target') _anchorNoTarget.set(doneKey, sendDate);")).toBeGreaterThan(s.indexOf('const res = await dispatchAnchorStep('));
+    expect(s.indexOf("if (res.kind === 'no_target') _anchorNoTarget.set(doneKey, res.memo ?? noTargetMemo(sendDate, j));")).toBeGreaterThan(s.indexOf('const res = await dispatchAnchorStep('));
     expect(s).not.toContain('_anchorStepDone');
   });
   it('R306 무통장 요청: 10분 안 대기 요청이 있으면 담당자 문자 생략(요청은 받는다)', () => {

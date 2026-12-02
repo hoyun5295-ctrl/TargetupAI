@@ -47,7 +47,7 @@ import { useJourneyActions } from './useJourneyActions';
 import { CREDIT_EDIT_FREE } from '../../../utils/journey-credit-copy';
 import { stepChannelLabel, formatDelayAfter } from '../../../utils/journey-labels';
 import { buildAdMessageFront, buildAdSubjectFront, LMS_SUBJECT_MAX_CHARS } from '../../../utils/formatDate';
-import { STATUS_META, countText, triggerWhen, journeyApiErrorText, type LifecycleMapData, type MapJourney, type StepEditPolicy } from '../../../utils/journey-map';
+import { STATUS_META, countText, triggerWhen, journeyApiErrorText, type JourneyScheduleView, type LifecycleMapData, type MapJourney, type StepEditPolicy } from '../../../utils/journey-map';
 import { isSendableUrl } from '../../../utils/message-placeholders';
 import { JOURNEY_STATUS_LABEL } from '../../../utils/journey-row-actions';
 import { TRIGGER_EVENTS } from '../../../utils/journey-trigger-catalog';
@@ -77,6 +77,8 @@ interface RawStep {
   delay_hours: number | null;
   delay_mode: string | null;
   target_hour_kst: number | null;
+  /** ★ 2026-12-01 C170 A3 — 날짜축 칸 「기준일 며칠 전」 */
+  anchor_offset_days?: number | null;
   mms_image_paths: string[] | null;
   wait_event_name?: string | null;
   notify_manager_on_pretest?: boolean | null;
@@ -102,7 +104,7 @@ type Sel = 'start' | string;
 
 const STUDIO_CHANNELS = ['sms', 'lms', 'mms'];
 // 칸 묶음(서버 STEP_EDIT_KEYS 중 이 화면이 만지는 키) — 정책은 서버 응답(edit)이 정하고 화면은 묶음만 가른다.
-const TIMING_KEYS = ['delayHours', 'delayMode', 'targetHourKst'];
+const TIMING_KEYS = ['delayHours', 'delayMode', 'targetHourKst', 'anchorOffsetDays'];
 const STRUCTURE_KEYS = ['channel', 'isAd', 'mmsImagePaths'];
 // ★ 2026-11-05 C103 F10 — 알림톡 키 · 문안 묶음(서버 STEP_EDIT_KEYS.copy 와 같은 집합 · 짝 시험 = c103-intake-contract)
 const ALIMTALK_KEYS = ['alimtalkProfileId', 'alimtalkTemplateCode', 'alimtalkVariableMap', 'alimtalkNextType', 'alimtalkNextContents', 'alimtalkNextSubject'] as const;
@@ -119,6 +121,7 @@ function toStudio(r: RawStep): StudioStep {
     delayHours: Number(r.delay_hours || 0),
     delayMode: (r.delay_mode || 'relative') as StudioDelayMode,
     targetHourKst: r.target_hour_kst ?? undefined,
+    anchorOffsetDays: r.anchor_offset_days ?? undefined,
     mmsImagePaths: r.mms_image_paths || [],
     alimtalkProfileId: r.alimtalk_profile_id || undefined,
     alimtalkTemplateCode: r.alimtalk_template_code || undefined,
@@ -140,6 +143,7 @@ function diffPatch(a: StudioStep, b: StudioStep): Record<string, unknown> {
   if (a.delayHours !== b.delayHours) out.delayHours = b.delayHours;
   if ((a.delayMode || 'relative') !== (b.delayMode || 'relative')) out.delayMode = b.delayMode || 'relative';
   if ((a.targetHourKst ?? null) !== (b.targetHourKst ?? null) && b.targetHourKst != null) out.targetHourKst = b.targetHourKst;
+  if ((a.anchorOffsetDays ?? null) !== (b.anchorOffsetDays ?? null) && b.anchorOffsetDays != null) out.anchorOffsetDays = b.anchorOffsetDays;
   for (const k of ALIMTALK_KEYS) if (JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null) && b[k] !== undefined) out[k] = b[k];
   return out;
 }
@@ -212,6 +216,10 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
   editLockRef.current = saving || reshaping || detaching || filling;   // ★ 1101 Codex 구현 2R B #5 — 혜택 · 링크 넣기 중도 공통 편집 잠금
   const [confirmShape, setConfirmShape] = useState(false);
   const [overlapAsk, setOverlapAsk] = useState<string[] | null>(null);
+  // ★ 2026-12-01 C170 A2 — 일정을 바꾸면 이번 회차에 이미 보낸 칸이 다시 나감(서버 409 ANCHOR_RESEND_CONFIRM · 칸 목록) = 확정 바에서 확인받고 다시 저장
+  //   확인 = 서버가 준 그 줄의 열쇠(칸 id@새 발송일)만 · 모아 둔 열쇠를 다음 요청마다 보낸다(다른 칸의 새 409 = 다시 묻는다 · 구현 1R #2)
+  const [resendAsk, setResendAsk] = useState<{ error: string; items: { key: string; text: string }[] } | null>(null);
+  const [resendOk, setResendOk] = useState<string[]>([]);
   const [variantsOpen, setVariantsOpen] = useState<string | null>(null);
   const [nextRec, setNextRec] = useState<{ loading: boolean; data: any | null }>({ loading: false, data: null });
   // ★ 1101 Codex 구현 2R B #5 — 다음 칸 추천 세대(혜택 · 링크를 넣으면 올린다 · 그 전 원장으로 받은 추천 · 진행 중 응답은 버린다)
@@ -347,7 +355,7 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
     checkSeq.current++; setCheck({ data: null, loading: false, error: null });
     if (!journeyId) { loadSeq.current++; setDetail(null); return; }
     setDetail(null); setDrafts({}); setNewSteps([]); setDeleteIds(new Set()); setFailed({}); setUndo(null);
-    setConfirmShape(false); setOverlapAsk(null); setVariantsOpen(null); recGenRef.current += 1; setNextRec({ loading: false, data: null }); setSim({ loading: false, data: null, error: null });
+    setConfirmShape(false); setOverlapAsk(null); setResendAsk(null); setVariantsOpen(null); recGenRef.current += 1; setNextRec({ loading: false, data: null }); setSim({ loading: false, data: null, error: null });
     setCount({ loading: false, matched: null, cap: null, approximate: false, message: null });
     void load(journeyId, !map);
   }, [journeyId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -497,7 +505,7 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
   };
 
   const discardAll = () => {
-    setDrafts({}); setNewSteps([]); setDeleteIds(new Set()); setForm(initialForm); setFailed({}); setUndo(null); setConfirmShape(false); setOverlapAsk(null);
+    setDrafts({}); setNewSteps([]); setDeleteIds(new Set()); setForm(initialForm); setFailed({}); setUndo(null); setConfirmShape(false); setOverlapAsk(null); setResendAsk(null);
     if (selected.startsWith(NEW_STEP_PREFIX)) setSelected('start');
   };
 
@@ -584,29 +592,40 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
 
   // ── 저장 ──
   const afterSaved = async (jid: string) => {
-    setDrafts({}); setNewSteps([]); setDeleteIds(new Set()); setFailed({}); setUndo(null); setConfirmShape(false); setOverlapAsk(null);
+    setDrafts({}); setNewSteps([]); setDeleteIds(new Set()); setFailed({}); setUndo(null); setConfirmShape(false); setOverlapAsk(null); setResendAsk(null); setResendOk([]);
     await load(jid, !map);
     onChanged();
   };
 
-  const saveOptions = async (body: Record<string, any>, acks?: string[]): Promise<'ok' | 'overlap' | 'fail'> => {
+  /** 서버가 「다시 나감 확인」을 돌려주면 확정 바에 칸 목록을 띄운다(옵션 · 칸 저장 같은 응답 꼴) */
+  const askResend = (data: any): boolean => {
+    if (data?.code !== 'ANCHOR_RESEND_CONFIRM') return false;
+    const items = Array.isArray(data.items) ? data.items.map((x: any) => ({ key: String(x?.key || ''), text: String(x?.text || '') })).filter((x: { key: string }) => x.key) : [];
+    setResendAsk({ error: String(data.error || ''), items });
+    return true;
+  };
+
+  const saveOptions = async (body: Record<string, any>, acks?: string[], resendKeys: string[] = []): Promise<'ok' | 'overlap' | 'resend' | 'fail'> => {
     if (!journeyId || Object.keys(body).length === 0) return 'ok';
-    const r = await sendJson(`/api/ai/operator/journeys/${journeyId}/options`, 'PATCH', acks ? { ...body, acknowledgedOverlaps: acks } : body);
+    const r = await sendJson(`/api/ai/operator/journeys/${journeyId}/options`, 'PATCH', { ...body, ...(acks ? { acknowledgedOverlaps: acks } : {}), ...(resendKeys.length ? { confirmResend: resendKeys } : {}) });
     if (r.ok) return 'ok';
     if (r.data?.code === 'OVERLAP_UNRESOLVED' && Array.isArray(r.data.pairs)) { setOverlapAsk(r.data.pairs.map(String)); return 'overlap'; }
+    if (askResend(r.data)) return 'resend';
     toast.error(r.data?.error || '시작 설정을 저장하지 못했어요.');
     return 'fail';
   };
 
-  const saveStepsInPlace = async (ids: string[]): Promise<boolean> => {
+  const saveStepsInPlace = async (ids: string[], resendKeys: string[] = []): Promise<boolean | 'resend'> => {
     if (!journeyId) return false;
     let allOk = true;
     for (const id of ids) {
       const p = omit(patchOf(id), isActive ? [...shapeOnlyKeys(id)] : []);
       if (Object.keys(p).length === 0) continue;
       // ★ C103 F10 — 켜진 여정 허가 표식 = 문안 묶음 키(본문 · 제목 · 알림톡 6)가 하나라도 있으면(서버 규칙과 같은 집합)
-      const body = isActive && Object.keys(p).some((k) => COPY_KEYS.includes(k)) ? { ...p, allowActiveMessageEdit: true } : p;
+      const base = isActive && Object.keys(p).some((k) => COPY_KEYS.includes(k)) ? { ...p, allowActiveMessageEdit: true } : p;
+      const body = resendKeys.length ? { ...base, confirmResend: resendKeys } : base;
       const r = await sendJson(`/api/ai/operator/journeys/${journeyId}/steps/${id}`, 'PATCH', body);
+      if (!r.ok && askResend(r.data)) return 'resend';
       if (!r.ok) { allOk = false; setFailed((f) => ({ ...f, [id]: r.data?.error || '저장하지 못했어요.' })); }
     }
     return allOk;
@@ -638,7 +657,7 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
     return null;
   };
 
-  const save = async (acks?: string[]) => {
+  const save = async (acks?: string[], resendKeys: string[] = []) => {
     if (!journeyId || !ready || dirtyCount === 0 || saving || filling) return;
     const bad = validateCopy();
     if (bad) { toast.warning(bad); return; }
@@ -649,11 +668,13 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
     try {
       // 1) 옵션(그 자리 키) — 새 모양 키는 새 모양 흐름이 가져간다.
       const inPlaceOpts = omit(optDiff, shapeOptionKeys);
-      const o = await saveOptions(inPlaceOpts, acks);
+      setResendAsk(null);
+      const o = await saveOptions(inPlaceOpts, acks, resendKeys);
       if (o === 'fail') { await load(jid, false, 'sync'); return; }
-      if (o === 'overlap') return;
+      if (o === 'overlap' || o === 'resend') return;
       // 2) 칸(그 자리 묶음) — 켜진 여정의 문안 · 간격도 진행 중 고객에게 다음 발송부터 바로 간다.
-      const ok = await saveStepsInPlace(dirtyIds.filter((id) => !deleteIds.has(id)));
+      const ok = await saveStepsInPlace(dirtyIds.filter((id) => !deleteIds.has(id)), resendKeys);
+      if (ok === 'resend') return;
       if (!ok) { toast.error('저장하지 못한 칸이 있어요. 빨간 표시를 확인해 주세요.'); await load(jid, false, 'sync'); return; }
       if (needsShape) {
         // 3) 새 모양 — 복제 → 적용 → 사전검사 → 켜기(서버 한 흐름 · 실패하면 복제본을 지운다).
@@ -703,6 +724,7 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
   const stepDefinition = (s: StudioStep) => ({
     stepType: 'message', channel: s.channel, messageTemplate: s.messageTemplate, subject: s.channel === 'sms' ? undefined : s.subject,
     isAd: s.isAd !== false, delayHours: s.delayHours, delayMode: s.delayMode, targetHourKst: s.targetHourKst, mmsImagePaths: s.channel === 'mms' ? s.mmsImagePaths : undefined,
+    anchorOffsetDays: s.anchorOffsetDays,   // ★ C170 A3 — 날짜축 새 칸 「기준일 며칠 전」(없으면 안 보냄 · 켜기 검증이 빈 칸을 막는다)
   });
 
   const runReshape = async (change: Record<string, unknown>, confirmCallbackExclusion: boolean) => {
@@ -785,6 +807,8 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
     // 문의 = 도움말 창(옛: 처리 0 = 눌러도 아무 일 없음)
     if (action === 'contact') { openHelp(); return; }
     if (action === 'edit_options') { pickStep('start'); return; }
+    // ★ 2026-12-01 C170 A4 — 기준 날짜 정하기 = [시작] 카드 기준 날짜 칸까지(옛: 날짜 칸 없는 시작 카드로만 갔다)
+    if (action === 'edit_anchor') { pickStep('start'); window.setTimeout(() => document.querySelector('[data-fix-target="anchor"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 120); return; }
     // ★ 2026-11-05 C103 F3 — 회신번호 고치기 = [시작] 카드 「보내는 번호」 칸까지(옛: 칸 없는 시작 카드로만 갔다)
     if (action === 'edit_callback') { pickStep('start'); window.setTimeout(() => document.querySelector('[data-fix-target="callback"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 120); return; }
     // 칸 고치기 = 원문이 가리킨 칸(서버 stepOrder) · 없으면 첫 문자 칸(옛: 알림톡 템플릿 멈춤도 첫 문자 칸으로 갔다)
@@ -852,6 +876,14 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
   const selNew = selected.startsWith(NEW_STEP_PREFIX) ? newSteps.find((n) => n.tempId === selected) || null : null;
   const selEditable = !locked && !!selStudio && (selNew ? !selNew.sent : (selRaw?.step_type === 'message' && STUDIO_CHANNELS.includes(String(selRaw?.channel || '').toLowerCase())));
   const selDeleting = !!selRaw && deleteIds.has(selRaw.id);
+  // ★ 2026-12-01 C170 A3 — 실행기 시간 축(날짜축 · 단발) · 칸 머리 = 서버 일정 글자(저장 전 고친 칸 = null · 편집기가 「저장하면 다시 셈」)
+  const startKind = String(journey?.start_kind || mj?.startKind || '');
+  const scheduleKind = startKind === 'date_anchor' || startKind === 'one_shot' ? startKind : null;
+  const sched: JourneyScheduleView | null = journey?.schedule ?? null;
+  const selScheduleHead = !scheduleKind ? null
+    : scheduleKind === 'one_shot' ? (sched?.scheduledLabel ? `예약한 때 ${sched.scheduledLabel}` : sched?.stateText ?? null)
+    : selRaw && selStudio && (selRaw.anchor_offset_days ?? null) === (selStudio.anchorOffsetDays ?? null) && (selRaw.target_hour_kst ?? null) === (selStudio.targetHourKst ?? null)
+      ? sched?.steps?.find((v) => v.stepId === selRaw.id)?.timingText ?? null : null;
   // ★ 2026-11-05 C103 F10 — 알림톡 칸 = 공용 알림톡 패널로 고친다(문안 묶음 정책 · 재료는 처음 열 때 한 번)
   const selKakaoEditable = !locked && !!selRaw && !!selStudio && selRaw.step_type === 'message' && String(selRaw.channel || '').toLowerCase() === 'kakao' && !selDeleting && edit.copy;
   useEffect(() => {
@@ -1119,7 +1151,10 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
                         triggerLabel={triggerLabel}
                         aiBusy={aiBusy}
                         lockChannel={!edit.structure && !reshapeAllowed && !selected.startsWith(NEW_STEP_PREFIX)}
-                        lockTiming={!edit.timing && !reshapeAllowed && !selected.startsWith(NEW_STEP_PREFIX)}
+                        lockTiming={!edit.timing && !(reshapeAllowed && scheduleKind !== 'date_anchor') && !selected.startsWith(NEW_STEP_PREFIX)}
+                        scheduleKind={scheduleKind}
+                        scheduleHead={selScheduleHead}
+                        anchorHourKst={journey?.anchor_hour_kst ?? null}
                         lockNote={selected.startsWith(NEW_STEP_PREFIX) ? (isActive ? '새 칸은 새로 들어오는 고객부터 받아요.' : undefined) : edit.reason}
                         headerActions={(
                           <>
@@ -1292,6 +1327,17 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
                   <span>칸 모양을 바꾸면 새로 들어오는 고객부터 바뀐 모양으로 받아요. 지금 진행 중인 {(mj?.counts.inProgress || 0).toLocaleString('ko-KR')}명은 지금 모양 그대로 끝까지 받아요. 바꾸기 전에 점검을 다시 하고 바로 켜요.</span>
                 </div>
               )}
+              {resendAsk && (
+                <div role="alert" className="mb-2.5 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] leading-relaxed text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                  <div className="min-w-0">
+                    <p className="font-semibold">{resendAsk.error}</p>
+                    {resendAsk.items.length > 0 && (
+                      <ul className="mt-1 space-y-0.5 tabular-nums">{resendAsk.items.map((x) => <li key={x.key}>{x.text}</li>)}</ul>
+                    )}
+                  </div>
+                </div>
+              )}
               {overlapAsk && (
                 <div className="mb-2.5 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] leading-relaxed text-amber-900">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -1302,10 +1348,15 @@ export default function JourneyWorkspace({ journeyId, stepId, map, onClose, onCh
                 <p className="min-w-0 flex-1 text-[12.5px] leading-relaxed text-slate-500">{bottomLine}</p>
                 <button type="button" onClick={discardAll} disabled={saving || filling} className="h-10 rounded-lg border border-slate-200 px-3 text-[13px] text-slate-600 hover:bg-slate-50 disabled:opacity-40">되돌리기</button>
                 {confirmShape && <button type="button" onClick={() => setConfirmShape(false)} disabled={saving} className="h-10 rounded-lg border border-slate-200 px-3 text-[13px] text-slate-600 hover:bg-slate-50 disabled:opacity-40">취소</button>}
-                <button type="button" onClick={() => void save(overlapAsk || undefined)} disabled={saving || filling || locked || !ready}
+                {resendAsk && <button type="button" onClick={() => setResendAsk(null)} disabled={saving} className="h-10 rounded-lg border border-slate-200 px-3 text-[13px] text-slate-600 hover:bg-slate-50 disabled:opacity-40">취소</button>}
+                <button type="button" onClick={() => {
+                  const keys = resendAsk ? [...resendOk, ...resendAsk.items.map((x) => x.key)] : resendOk;
+                  if (resendAsk) setResendOk(keys);
+                  void save(overlapAsk || undefined, keys);
+                }} disabled={saving || filling || locked || !ready}
                   className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-slate-900 px-4 text-[13px] font-semibold text-white hover:bg-slate-800 disabled:opacity-40">
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
-                  {overlapAsk ? '그대로 저장' : confirmShape ? '이렇게 바꾸기' : `고친 곳 ${dirtyCount}개 저장`}
+                  {resendAsk ? '한 번 더 보내고 저장' : overlapAsk ? '그대로 저장' : confirmShape ? '이렇게 바꾸기' : `고친 곳 ${dirtyCount}개 저장`}
                 </button>
               </div>
             </div>

@@ -3,6 +3,7 @@ import SendWorkspaceShell, { FIELD_CLASS_INDIGO, WorkspaceNotice } from './share
 import { creditText } from '../constants/credit';
 import { CUI_PILL_BASE, CUI_PANEL, CUI_SCROLL_X, CUI_THEAD, CUI_TH, CUI_TR, CUI_TD, CUI_CELL_DATA, CUI_BTN_GHOST, CUI_BTN_OUTLINE } from '../utils/console-ui';
 import { useEffect, useRef, useState } from 'react';
+import FloatingMenu from './common/FloatingMenu';
 import type { FieldMeta } from './DirectTargetFilterModal';
 import { formatByType, buildAdMessageFront, adFooterFront, replaceVarsByFieldMeta, getMaxByteMessage, cellToString } from '../utils/formatDate';
 import { insertAtCursor } from '../utils/textInsert';
@@ -260,18 +261,10 @@ export default function TargetSendModal({
   // ★ 2026-09-29 R112 Harold — 자동입력 변수 · 브랜드 링크 = 도구 줄 펼침 버튼(직접발송 「변수 ▾」와 같은 방식 · 메시지 칸을 넓힌다)
   const [varMenuOpen, setVarMenuOpen] = useState(false);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
-  const varMenuRef = useRef<HTMLDivElement>(null);
-  const linkMenuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!varMenuOpen && !linkMenuOpen) return;
-    const handler = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (varMenuOpen && varMenuRef.current && !varMenuRef.current.contains(t)) setVarMenuOpen(false);
-      if (linkMenuOpen && linkMenuRef.current && !linkMenuRef.current.contains(t)) setLinkMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [varMenuOpen, linkMenuOpen]);
+  // ★ 2026-12-01 C170 D(뿌리 R114) — 두 펼침 층 = 공용 FloatingMenu(포털 · 바깥 누름 · Esc 닫기 포함).
+  //   옛: 작성 카드(overflow-hidden · 낮은 화면 높이 320) 안 absolute 로 위로 펼쳐 변수 · 링크가 많으면 카드 위쪽에서 잘렸다.
+  const varBtnRef = useRef<HTMLButtonElement>(null);
+  const linkBtnRef = useRef<HTMLButtonElement>(null);
 
   const count = extraction?.count ?? 0;
   const sample = extraction?.sample ?? [];
@@ -660,8 +653,9 @@ export default function TargetSendModal({
               <button type="button" onClick={() => { if (!targetMessage.trim()) { setToast({show: true, type: 'error', message: '저장할 메시지를 먼저 입력해주세요.'}); setTimeout(() => setToast({show: false, type: 'error', message: ''}), 3000); return; } setTemplateSaveName(''); setShowTemplateSave('target'); }} className={TOOL_BTN}><Save className="w-3.5 h-3.5" />문자 저장</button>
 
               {/* ★ 자동입력 변수 — fieldsMeta 기반 동적 변수(클릭 = 커서 위치 삽입) · 위로 펼친다(직접발송 변수 메뉴와 같은 모양) */}
-              <div className="relative ds-scope" ref={varMenuRef}>
+              <div className="relative ds-scope">
                 <button
+                  ref={varBtnRef}
                   type="button"
                   onClick={() => { setVarMenuOpen((o) => !o); setLinkMenuOpen(false); }}
                   className={`${TOOL_BTN} ${varMenuOpen ? 'ring-indigo-400 text-indigo-700' : ''}`}
@@ -671,8 +665,7 @@ export default function TargetSendModal({
                   <Plus className="w-3.5 h-3.5" />변수
                   <ChevronDown className={`w-3 h-3 transition-transform ${varMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
-                {varMenuOpen && (
-                  <div className="ds-var-menu" role="menu" style={{ left: 0, right: 'auto' }}>
+                <FloatingMenu anchorRef={varBtnRef} open={varMenuOpen} onClose={() => setVarMenuOpen(false)} align="left" maxHeight={300} minWidth={220} className="ds-scope ds-var-menu">
                     <div className="ds-var-menu__head">누르면 커서 위치에 들어갑니다</div>
                     {variableFields.length === 0 ? (
                       <div className="px-2.5 py-2 text-[12px] text-slate-400">추출 조건에 넣은 항목이 변수로 나타납니다</div>
@@ -688,13 +681,13 @@ export default function TargetSendModal({
                         <span className="ds-var-item__code">{fm.variable}</span>
                       </button>
                     ))}
-                  </div>
-                )}
+                </FloatingMenu>
               </div>
 
               {/* ★ 2026-07-02 브랜드 링크: 칩 클릭 = 커서 위치 URL 삽입 (insertAtCursor CT 재사용) · ★0929 R112 위로 펼치는 창 안으로 */}
-              <div className="relative" ref={linkMenuRef}>
+              <div className="relative">
                 <button
+                  ref={linkBtnRef}
                   type="button"
                   onClick={() => { setLinkMenuOpen((o) => !o); setVarMenuOpen(false); }}
                   className={`${TOOL_BTN} ${linkMenuOpen ? 'ring-indigo-400 text-indigo-700' : ''}`}
@@ -704,8 +697,7 @@ export default function TargetSendModal({
                   <Link2 className="w-3.5 h-3.5" />브랜드 링크
                   <ChevronDown className={`w-3 h-3 transition-transform ${linkMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
-                {linkMenuOpen && (
-                  <div className="absolute bottom-[calc(100%+6px)] left-0 z-50 w-[380px] max-w-[calc(100vw-48px)] max-h-[320px] overflow-y-auto rounded-xl bg-white ring-1 ring-slate-200 shadow-[0_-8px_32px_rgba(0,0,0,0.12)] p-3">
+                <FloatingMenu anchorRef={linkBtnRef} open={linkMenuOpen} onClose={() => setLinkMenuOpen(false)} kind="dialog" align="left" maxHeight={320} minWidth={380} label="브랜드 링크" className="w-[380px] rounded-xl bg-white ring-1 ring-slate-200 shadow-[0_-8px_32px_rgba(0,0,0,0.12)] p-3">
                     <BrandLinkChips
                       tone="light"
                       onToast={(message, type) => setToast({ show: true, type: type === 'error' ? 'error' : 'success', message })}
@@ -715,8 +707,7 @@ export default function TargetSendModal({
                         setLinkMenuOpen(false);
                       }}
                     />
-                  </div>
-                )}
+                </FloatingMenu>
               </div>
             </div>
           </div>

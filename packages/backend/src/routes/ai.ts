@@ -183,6 +183,8 @@ import { isPurchaseDoor, listObservedProductsByDoor, suggestUsagePeriod, PRODUCT
 import { createProductJourneyDraft, dbAcceptsProductTrigger, productJourneyLockReason } from '../utils/journey-product-create';
 import { normalizeJourneyOptions } from '../utils/journey-options-validator';
 import { journeyOptionEditVerdict, JOURNEY_ENTRY_KEYS, STANDING_COUNT_TRIGGERS } from '../utils/journey-step-edit-policy';
+import { scheduleOptionEditInLock, scheduleViewPreview } from '../utils/journey-schedule';   // ★ 2026-12-01 C170 A 일정 고치기 판정
+import { runAnchorJourneyNow } from '../utils/journey-anchor-scheduler';   // ★ C170 A9 저장 뒤 바로 판정
 import { generateVariantsFromMessage } from '../utils/variant-generator';
 import { getJourneyLiveSnapshot } from '../utils/journey-stats';
 // ★ D211+ Predictive 강화 (2026-05-23 Harold 명시): CT-63 Explainability
@@ -3429,6 +3431,17 @@ router.get('/operator/journeys/:id', async (req: Request, res: Response) => {
   }
 });
 
+// POST /api/ai/operator/journeys/schedule-preview — 만들기 전 칸별 발송일 · 다 지남 잠금(★ 2026-12-01 C170 A · 저장 0 · 같은 일정 CT)
+router.post('/operator/journeys/schedule-preview', async (req: Request, res: Response) => {
+  try {
+    const gate = await journeyGate(req, res);
+    if (!gate) return;
+    return res.json({ success: true, schedule: scheduleViewPreview(req.body || {}) });
+  } catch (err: any) {
+    return journeyError(res, err, 'schedule preview', '일정 미리보기 실패');
+  }
+});
+
 // POST /api/ai/operator/journeys/preview-message — 받는 모습(실발송과 같은 글)
 // ★ 2026-10-23 여정 결함 0 — 글 = journey-message-render 한 곳(실행기 · 켜기 검사 · 발송 2시간 전 재검사와 같은 함수 · 표본 = 이 여정 대상 1명).
 //   옛: 라우트가 따로 조립해 미리보기에만 빈 칸 대체값이 들어가고 고객사 고유 칸 · Liquid 회사 · 예측 점수 · 날씨 · 장바구니가 빠졌다.
@@ -3576,6 +3589,7 @@ router.patch('/operator/journeys/:id/steps/:stepId', async (req: Request, res: R
       notifyManagerOnPretest,
       allowActiveMessageEdit,
       delayMode, targetHourKst,
+      anchorOffsetDays, confirmResend,
     } = req.body || {};
     // ★ 2026-07-27: 알림톡 전환재발송 검증은 updateJourneyStep 안에서 기존값과 병합한 최종 상태로 한다.
     //   여기서 요청값만 보고 판정하면, 제목만 ''로 보내는 요청은 검증을 건너뛰고 타입만 보내는 요청은
@@ -3600,6 +3614,9 @@ router.patch('/operator/journeys/:id/steps/:stepId', async (req: Request, res: R
       // ★ 2026-10-09 고객 관계 지도 — 편집 창의 "보내는 시각" 이 저장되도록(옛: 라우트가 버려 눌러도 안 바뀌었다).
       delayMode: delayMode !== undefined ? delayMode : undefined,
       targetHourKst: targetHourKst !== undefined && targetHourKst !== null && Number.isFinite(Number(targetHourKst)) ? Number(targetHourKst) : undefined,
+      // ★ 2026-12-01 C170 A3 — 날짜축 칸 며칠 전(검증 = 일정 CT · 숫자 아님 = 400) · 다시 나감 확인
+      anchorOffsetDays: anchorOffsetDays !== undefined && anchorOffsetDays !== null && anchorOffsetDays !== '' ? Number(anchorOffsetDays) : undefined,
+      confirmResend,   // 해석 = 일정 CT resendConfirmKeys(열쇠 목록만 · 구현 1R #2)
     });
     if (!ok) return res.status(404).json({ success: false, error: '단계를 찾을 수 없거나 고칠 권한이 없어요.' });
     // ★ 2026-11-05 C103 F2 — 칸 저장 뒤 자동 유료 스팸 검사 0(1104 접수 2 · 검사 = 「지금 스팸 검사」 누를 때 · 켤 때 · 보내기 전)
@@ -3979,7 +3996,7 @@ router.patch('/operator/journeys/:id/options', async (req: Request, res: Respons
     await lockLineage(client, journeyId);
     // 잠근 상태로 읽고 판정한다(옛: 트랜잭션 밖에서 읽고 status 만 쓰기 조건 · 켜진 여정 그 자리 수정이 생겨 병합 결과를 검사해야 한다)
     const curRes = await client.query(
-      `SELECT status, trigger_filters, trigger_event, allow_reentry, reentry_cooldown_days, auto_reentry_enabled, threshold_recipients_per_step
+      `SELECT status, start_kind, trigger_filters, trigger_event, allow_reentry, reentry_cooldown_days, auto_reentry_enabled, threshold_recipients_per_step
          FROM journeys WHERE id = $1::uuid AND company_id = $2::uuid FOR UPDATE`,
       [journeyId, companyId],
     );
@@ -3996,6 +4013,8 @@ router.patch('/operator/journeys/:id/options', async (req: Request, res: Respons
       await rollback();
       return res.status(verdict.code === 'JOURNEY_NEEDS_NEW_SHAPE' ? 409 : 400).json({ success: false, error: verdict.message, code: verdict.code });
     }
+    // ★ 2026-12-01 C170 A — 일정 키(기준일 · 시각 · 반복 · 단발 예약) = 값 검증 + 고치기 판정(잠금 안 · 거절 = journeyError 가 400 · 409 · dryRun 도 같은 판정)
+    const scheduleSets = await scheduleOptionEditInLock((t: string, p?: any[]) => client.query(t, p), journeyId, body);
 
     // 고객 조건 · 묶는 방식 — 원문 그대로 검사한다(모양이 틀린 값을 빈 조건으로 접으면 전 고객이 된다).
     const curFilters: Record<string, any> = cur.trigger_filters || {};
@@ -4133,6 +4152,7 @@ router.patch('/operator/journeys/:id/options', async (req: Request, res: Respons
     if ('personalSendTime' in body) add('personal_send_time', norm.options.personalSendTime);
     // ★ V.3 D2 — 새 고객 받는 마지막 날(칸 = DDL 뒤 · 없으면 UPDATE 가 42703 → 아래 catch 의 DB_MIGRATION_PENDING 503).
     if ('entryEndsOn' in body) add('entry_ends_on', norm.options.entryEndsOn);
+    for (const [col, val] of scheduleSets) add(col, val);
 
     // ⛔ 2026-08-02 Codex 3R — **검증 입력을 바꾸는 옵션 변경은 사전검사 통과를 무효로 만든다.**
     //   ★ V.3 §4-4 — 「건드린 키가 전부 유지 목록(시작 조건 · 한도 · 재진입 · 대조군 · 예산 · 목표)」일 때만 표식을 지킨다(새 키 = 기본 비움 · 회신번호 = 비움).
@@ -4153,6 +4173,8 @@ router.patch('/operator/journeys/:id/options', async (req: Request, res: Respons
     }
     await client.query('COMMIT');
     began = false;
+    // ★ 2026-12-01 C170 A9 — 켜진 날짜축 여정 = 저장 뒤 그 여정을 바로 한 번 판정(그날 마지막 판정이 늘 마지막 고치기 뒤 · 기다리지 않음 · 실패 = 로그)
+    if (status === 'active' && String(cur.start_kind || '') === 'date_anchor') runAnchorJourneyNow(journeyId);
     return res.json({ success: true, matched });
   } catch (err: any) {
     await rollback();

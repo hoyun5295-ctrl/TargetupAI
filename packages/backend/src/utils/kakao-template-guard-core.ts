@@ -1,3 +1,5 @@
+import { kakaoSendStateView } from './kakao-template-state';
+
 /**
  * ★ CT-87 코어: 카카오 템플릿 활성상태 발송 판정 — 순수 (DB import 0, 테스트 전용 분리)
  *   DB 헬퍼는 kakao-template-guard.ts (이 파일을 재노출). 판정 원칙은 그 파일 머리주석 참조.
@@ -20,35 +22,16 @@ export function isImcInternalTemplateKey(code: string): boolean {
   return code.startsWith('Tm');
 }
 
-/** IMC 템플릿 활성상태(A/R/S/D) 기반 발송 가능 판정 — 순수 함수 */
+/**
+ * IMC 템플릿 활성상태 기반 발송 가능 판정 — 순수 함수 · ★ 2026-12-01 C170 B = 판정 CT(kakao-template-state.ts:kakaoSendStateView)의 거울.
+ *   부르는 자리 다섯(캠페인 셋 · 자동발송 · 여정 칸)은 그대로. 막을지는 CT 표의 blocksSend 하나가 정한다
+ *   (1단계 = 전부 보냄 = 지금 운영과 같음 · M-1 실측 뒤 설계서 §8-1 결정으로 표의 칸만 바꾼다).
+ *   옛 R · S · D 막음은 운영에 칸이 없어 한 번도 돈 적이 없다(칸을 더한 뒤 M-1 없이 살아나지 않게 CT 표로 옮김).
+ */
 export function decideKakaoTemplateSendable(
   imcTemplateStatus: string | null | undefined
 ): KakaoTemplateSendableDecision {
-  const s = String(imcTemplateStatus || '').trim().toUpperCase();
-  if (!s) return { sendable: true }; // 미동기 — 기존 검수상태 가드만으로 진행 (과차단 방지)
-  if (s === 'A') return { sendable: true };
-  if (s === 'R') {
-    return {
-      sendable: false,
-      code: 'TEMPLATE_INACTIVE',
-      reason:
-        '카카오 측에서 이 템플릿이 아직 활성(A) 상태가 아닙니다 (현재: 활성 대기 R). 검수 승인 후에도 활성 전환이 끝나야 발송할 수 있습니다. 카카오 검수팀에 활성 전환을 요청해주세요.',
-    };
-  }
-  if (s === 'S') {
-    return {
-      sendable: false,
-      code: 'TEMPLATE_STOPPED',
-      reason: '카카오 측에서 이 템플릿이 중단(S) 상태입니다. 템플릿을 다시 활성화한 뒤 발송할 수 있습니다.',
-    };
-  }
-  if (s === 'D') {
-    return {
-      sendable: false,
-      code: 'TEMPLATE_DELETED',
-      reason: '카카오 측에서 이 템플릿이 삭제(D) 상태입니다. 템플릿을 새로 등록한 뒤 발송할 수 있습니다.',
-    };
-  }
-  // 미지의 상태값 — 차단하지 않고 통과 (과차단으로 발송 전면 중단이 더 큰 사고)
-  return { sendable: true };
+  const v = kakaoSendStateView({ imc_template_status: imcTemplateStatus ?? null });
+  if (!v || !v.blocksSend) return { sendable: true };
+  return { sendable: false, code: v.code === 'stopped' ? 'TEMPLATE_STOPPED' : 'TEMPLATE_INACTIVE', reason: v.reason };
 }

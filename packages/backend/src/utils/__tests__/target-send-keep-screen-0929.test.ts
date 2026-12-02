@@ -69,7 +69,9 @@ describe('타겟 창 = 직접발송과 같은 점검 · 본문 칸 · 발송 바
 
   it('자동입력 변수 · 브랜드 링크 = 도구 줄 펼침 버튼(Harold 0929 · 메시지 칸을 넓힌다) · 미리보기 = byte 옆', () => {
     expect(target).toContain('setVarMenuOpen((o) => !o)');
-    expect(target).toContain('className="ds-var-menu"');
+    // ★ 2026-12-01 C170 D — 변수 메뉴 = 공용 떠 있는 층(FloatingMenu · 작성 카드 위로 잘리지 않음)
+    expect(target).toContain('<FloatingMenu anchorRef={varBtnRef} open={varMenuOpen}');
+    expect(target).toContain('className="ds-scope ds-var-menu"');
     expect(target).toContain('setLinkMenuOpen((o) => !o)');
     expect(targetCode).not.toContain('<span className="text-[12px] font-medium text-slate-500">자동입력 변수</span>');
     const toolbar = between(target, '{/* 도구줄', '{/* MMS 이미지');

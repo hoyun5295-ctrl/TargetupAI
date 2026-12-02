@@ -39,6 +39,7 @@ import { journeyCopyContext, journeyStepCopyIssueNow } from './journey-message-r
 import { sendSystemAlert, alertPassFailures, type PassFailure } from './system-alert';
 import { messageStepBoundsSql } from './journey-step-notify';
 import { NOTICE_ENQUEUE_TIMEOUT_MS, NOTICE_MAX_ATTEMPTS, sendNoticeOnce } from './journey-notice-once';
+import { PRETEST_LEAD_HOURS } from './journey-schedule';
 
 type PretestMode = 'pretest_autofixed' | 'pretest_held' | 'pretest_late';
 interface ScanSummary { tested: number; passed: number; regenerated: number; held: number; notified: number }
@@ -119,8 +120,8 @@ const _bundleExceptions = new Map<string, number>();
 
 /** ★ 2026-10-25 #2 — 한 회차에 보는 묶음 수(묶음 = 여정 · 칸 · 발송일 · 이른 발송부터 · 회차가 길어지면 다음 회차는 건너뛴다(워커 달리는 중 가드) · 남은 묶음은 다음 회차가 이른 순으로). */
 export const PRETEST_SCAN_BUNDLE_LIMIT = 300;
-/** ★ 2026-10-31 앞보기 창(시간) — 스캔 후보 창 · 날짜 기준 여정이 실행 행을 앞서 만드는 시간(journey-anchor-scheduler)이 같은 값. */
-export const PRETEST_LEAD_HOURS = 2;
+/** ★ 2026-10-31 앞보기 창(시간) — 스캔 후보 창 · 날짜 기준 여정이 실행 행을 앞서 만드는 시간(journey-anchor-scheduler)이 같은 값. 정의 = journey-schedule(C170 · 잎 모듈). */
+export { PRETEST_LEAD_HOURS };
 // ── 안내 시도 칸(journey_pretest_schedules.notice_attempts · DDL C84-DDL-2) 확인 — 참은 기억 · 거짓은 5분 뒤 다시(journey-lineage 와 같은 규약) ──
 let _attemptsReady = false;
 let _attemptsAbsentUntil = 0;

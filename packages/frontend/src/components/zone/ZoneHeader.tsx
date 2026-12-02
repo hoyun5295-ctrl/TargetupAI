@@ -9,12 +9,12 @@
  *
  * ⛔ className prop 없음 · 오른쪽 끝 외톨이 버튼 prop 없음(aux 폐지 — 입구는 시작 카드·링크·명령 카드로).
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CircleHelp, Ellipsis, RotateCw, type LucideIcon } from 'lucide-react';
 import { goBackOr, goUpTo } from '../../lib/scroll-restoration';
 import { zoneBand, resolveZoneModule, type ZoneModuleRef } from './zone-color';
+import FloatingMenu from '../common/FloatingMenu';
 
 export interface ZoneAction {
   label: string;
@@ -91,61 +91,20 @@ export interface ZoneHeaderProps {
   full?: boolean;
 }
 
-const MENU_MIN_W = 200;
 const MENU_BTN = 'w-9 h-9 rounded-lg flex items-center justify-center text-white/70 hover:bg-white/10 hover:text-white transition-colors shrink-0';
 
 export function ZoneMoreMenu({ items, align = 'right', tone = 'dark' }: { items: ZoneMenuItem[]; align?: 'right' | 'left'; tone?: 'dark' | 'light' }) {
   const [open, setOpen] = useState(false);
-  // ★ 2026-09-30 Codex R1: 메뉴는 포털로 그린다 — 행 카드처럼 overflow-hidden 인 부모 안에서도 잘리지 않게(버튼 좌표로 고정 위치).
-  const [pos, setPos] = useState<{ top?: number; bottom?: number; left?: number; right?: number; maxHeight: number; maxWidth: number } | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const place = () => {
-    const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
-    // ★ Codex R2: 위아래 모두 모자라면 더 넓은 쪽으로 펴고 그 높이에 맞춰 메뉴 안에서 스크롤(항목이 화면 밖으로 나가지 않게)
-    const need = items.length * 36 + 16 + items.filter((it) => it.divider).length * 13;
-    const below = window.innerHeight - r.bottom - 6 - 8;
-    const above = r.top - 6 - 8;
-    const up = need > below && above > below;
-    const maxHeight = Math.max(44, up ? above : below); // 가용 높이 그대로(한 항목 44 는 보장) — 큰 최솟값은 다시 화면 밖으로 민다
-    // 좌우도 메뉴 폭(최소 200) 기준으로 화면 안에 묶는다
-    const W = MENU_MIN_W;
-    const edge = align === 'right'
-      ? Math.min(Math.max(8, window.innerWidth - r.right), Math.max(8, window.innerWidth - W - 8))
-      : Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - W - 8));
-    const x = align === 'right' ? { right: edge } : { left: edge };
-    // 긴 항목(예: 회사 메일 주소)이 메뉴를 넓혀도 반대쪽 가장자리가 화면 밖으로 나가지 않게 폭 상한(넘치면 글자 말줄임)
-    const maxWidth = window.innerWidth - 8 - edge;
-    setPos(up ? { bottom: window.innerHeight - r.top + 6, maxHeight, maxWidth, ...x } : { top: r.bottom + 6, maxHeight, maxWidth, ...x });
-  };
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!ref.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false);
-    };
-    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    // 좌표가 낡는 순간 닫는다: 바깥 스크롤(메뉴 안 스크롤은 제외) · 창 크기 변경·회전(무조건)
-    const onScroll = (e: Event) => { const t = e.target; if (t instanceof Node && menuRef.current?.contains(t)) return; setOpen(false); };
-    const onResize = () => setOpen(false);
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onEsc);
-    window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', onResize);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onEsc);
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onResize);
-    };
-  }, [open]);
+  // ★ 2026-09-30 Codex R1: 메뉴는 포털로 그린다(행 카드처럼 overflow-hidden 인 부모 안에서도 잘리지 않게)
+  //   ★ 2026-12-01 C170 D — 포털 · 자리 계산 · 닫기 규칙 = 공용 FloatingMenu 로 옮김(카카오 표 줄 메뉴와 같은 층 · R114)
+  const btnRef = useRef<HTMLButtonElement>(null);
   if (!items.length) return null;
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative">
       <button
+        ref={btnRef}
         type="button"
-        onClick={() => { if (!open) place(); setOpen((v) => !v); }}
+        onClick={() => setOpen((v) => !v)}
         className={tone === 'dark' ? MENU_BTN : 'w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors shrink-0'}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -153,26 +112,29 @@ export function ZoneMoreMenu({ items, align = 'right', tone = 'dark' }: { items:
       >
         <Ellipsis className="w-[17px] h-[17px]" />
       </button>
-      {open && pos && createPortal(
-        <div ref={menuRef} role="menu" style={pos} className="fixed z-[1500] min-w-[200px] overflow-y-auto overscroll-contain py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.28),0_2px_6px_rgba(15,23,42,0.08)]">
-          {items.map((it, i) => (
-            <div key={`${it.label}-${i}`}>
-              {it.divider && i > 0 && <div className="my-1.5 h-px bg-slate-100" />}
-              <button
-                type="button"
-                role="menuitem"
-                disabled={it.disabled}
-                onClick={() => { setOpen(false); it.onClick(); }}
-                className={`w-full h-9 px-3 flex items-center gap-2 text-left text-[13px] transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${it.danger ? 'text-rose-600 hover:bg-rose-50' : 'hover:bg-slate-50 hover:text-slate-900'}`}
-              >
-                {it.icon && <it.icon className={`w-[15px] h-[15px] shrink-0 ${it.danger ? '' : 'text-slate-400'}`} />}
-                <span className="truncate">{it.label}</span>
-              </button>
-            </div>
-          ))}
-        </div>,
-        document.body,
-      )}
+      <FloatingMenu
+        anchorRef={btnRef}
+        open={open}
+        onClose={() => setOpen(false)}
+        align={align}
+        className="min-w-[200px] py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.28),0_2px_6px_rgba(15,23,42,0.08)]"
+      >
+        {items.map((it, i) => (
+          <div key={`${it.label}-${i}`}>
+            {it.divider && i > 0 && <div className="my-1.5 h-px bg-slate-100" />}
+            <button
+              type="button"
+              role="menuitem"
+              disabled={it.disabled}
+              onClick={() => { setOpen(false); it.onClick(); }}
+              className={`w-full h-9 px-3 flex items-center gap-2 text-left text-[13px] transition-colors outline-none disabled:opacity-40 disabled:cursor-not-allowed ${it.danger ? 'text-rose-600 hover:bg-rose-50 focus-visible:bg-rose-50' : 'hover:bg-slate-50 hover:text-slate-900 focus-visible:bg-slate-50 focus-visible:text-slate-900'}`}
+            >
+              {it.icon && <it.icon className={`w-[15px] h-[15px] shrink-0 ${it.danger ? '' : 'text-slate-400'}`} />}
+              <span className="truncate">{it.label}</span>
+            </button>
+          </div>
+        ))}
+      </FloatingMenu>
     </div>
   );
 }

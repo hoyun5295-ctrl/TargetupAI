@@ -92,10 +92,15 @@ describe('m102 원복 — 슈퍼관리자 취소는 예약만(완료 정지는 A
 describe('R088 IMC 성공일 때만 PG 반영', () => {
   it('10곳 전부 결과 확인 뒤 UPDATE', () => {
     const s = src('..', 'routes', 'alimtalk.ts');
+    // ★ 2026-12-01 C170 B — 템플릿 휴면 해제 1곳은 해제 순서 CT(kakao-template-state.ts releaseTemplateDormant)로 옮겨 감 = 라우트 9 + CT 1
     const marks = s.split('★ 2026-09-27 한줄로 V2 R088').length - 1;
-    expect(marks).toBe(10);
+    expect(marks).toBe(9);
     const re = /★ 2026-09-27 한줄로 V2 R088[^\n]*\n\s*if \(r\.code === '0000'\) \{\n\s*await query\(/g;
-    expect((s.match(re) || []).length).toBe(10);
+    expect((s.match(re) || []).length).toBe(9);
+    const ct = src('kakao-template-state.ts');
+    const rel = ct.slice(ct.indexOf('export async function releaseTemplateDormant'));
+    expect(rel.indexOf("if (r?.code !== '0000') return")).toBeGreaterThan(0);
+    expect(rel.indexOf("if (r?.code !== '0000') return")).toBeLessThan(rel.indexOf('UPDATE kakao_templates'));
     // 결과를 보기 전에 PG를 바꾸는 옛 모양이 남지 않았다: IMC 호출 직후 await query( 뒤에 곧바로 res.json(success: r.code...)
     const bare = /\n {6}await query\([\s\S]{0,400}?\n {6}\);\n {6}res\.json\(\{ success: r\.code === '0000', imc: r \}\);/g;
     expect((s.match(bare) || []).length).toBe(0);

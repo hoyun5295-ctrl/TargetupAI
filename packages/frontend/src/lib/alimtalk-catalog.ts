@@ -6,6 +6,23 @@
  */
 import type { AlimtalkChannelState, AlimtalkNextType, AlimtalkSenderProfile, AlimtalkTemplate } from '../components/alimtalk/AlimtalkChannelPanel';
 
+/** 템플릿의 카카오 쪽 상태(서버 state_view · kakao-template-state.ts kakaoSendStateView 그대로 · ★ 2026-12-01 C170 B) */
+export interface KakaoStateView {
+  code: string;
+  label: string;
+  tone: 'ok' | 'warn' | 'danger';
+  releasable: 'template' | 'sender' | null;
+  blocksSend: boolean;
+  reason: string;
+  /** 고르는 창 정렬(정상 · 모름 0 → 대기 1 → 그 밖 2) */
+  rank: number;
+}
+
+/** 고르는 창 정렬 = 정상 · 모름 먼저 · 대기 다음 · 그 밖 뒤(같은 칸 안은 원래 순서 · 서버 rank 그대로) */
+export function sortByKakaoState<T extends { state_view?: KakaoStateView | null }>(list: T[]): T[] {
+  return [...list].sort((a, b) => (a.state_view?.rank ?? 0) - (b.state_view?.rank ?? 0));
+}
+
 export interface AlimtalkCatalog {
   senders: AlimtalkSenderProfile[];
   templates: AlimtalkTemplate[];

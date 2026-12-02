@@ -56,6 +56,7 @@ import { MAX_JOURNEY_STEPS, MAX_STEP_DELAY_HOURS, MAX_WAIT_TIMEOUT_HOURS, isKnow
 import { findCustomerConditionIssues, describeCustomerConditionIssue } from './journey-target-extractor';
 import { journeyOwnerSql, type JourneyViewer } from './journey-access';
 import { anchorSendHourIssue } from './send-time-util';
+import { normalizeAnchorRecurrence, isAnchorDay, anchorCycleVerdict, ANCHOR_ALL_PAST_MESSAGE, stepScheduleEditInLock, loadScheduleFacts, loadScheduleViews } from './journey-schedule';   // ★ 2026-12-01 C170 A 일정 CT
 import { hasUneditedJourneyPlaceholder, journeyCopyIssue } from './send-placeholder-gate';
 import { journeyCopyContext } from './journey-message-render';   // ★ 2026-11-02 보낼 글 판정 회사 값(CT-J10)
 import { kakaoStepVerdict, kakaoTemplateContent } from './journey-kakao-step';
@@ -68,11 +69,7 @@ import { finishMany, copyResponse } from './copy-finish';   // ★ 2026-11-01 �
 
 export { MAX_JOURNEY_STEPS, JourneyInputError };
 
-// 앵커 반복 규칙 화이트리스트 — 설계 잠금(4종). 미지원 값은 'none'으로.
-const ANCHOR_RECURRENCES = ['none', 'monthly_day', 'monthly_last', 'yearly'];
-function normalizeAnchorRecurrence(x: any): string {
-  return ANCHOR_RECURRENCES.includes(String(x)) ? String(x) : 'none';
-}
+// 앵커 반복 규칙 화이트리스트 · 기준일 꼴 · 회차 판정 = 일정 CT(journey-schedule · 옵션 저장과 같은 함수 · C170)
 
 // ════════════════════════════════════════════════════════════════════
 // 타입
@@ -428,6 +425,14 @@ export async function createJourneyFromTemplate(input: CreateJourneyInput): Prom
   const anchorRecurrenceVal = isAnchor ? normalizeAnchorRecurrence(input.anchorRecurrence) : 'none';
   const anchorRecurrenceDayVal = isAnchor && input.anchorRecurrenceDay != null ? Math.max(1, Math.min(31, Math.floor(Number(input.anchorRecurrenceDay)))) : null;
   const anchorHourKstVal = isAnchor && input.anchorHourKst != null ? Math.max(0, Math.min(23, Math.floor(Number(input.anchorHourKst)))) : null;
+  // ★ 2026-12-01 C170 A — 기준일 = 달력 날 · 정한 날짜가 모두 지났으면 만들지 않는다(켜기 · 고치기와 같은 회차 판정 · 새 여정 = 실행 0)
+  if (isAnchor && anchorDateVal) {
+    if (!isAnchorDay(anchorDateVal)) throw new JourneyInputError('기준 날짜를 다시 골라 주세요.');
+    const msg = steps.filter((s) => (s.stepType ?? 'message') === 'message')
+      .map((s) => ({ offsetDays: s.anchorOffsetDays ?? null, hourKst: typeof s.targetHourKst === 'number' ? s.targetHourKst : null }));
+    const v = anchorCycleVerdict({ anchorDay: anchorDateVal, recurrence: anchorRecurrenceVal, recurrenceDay: anchorRecurrenceDayVal, hourKst: anchorHourKstVal }, msg, 0, new Date());
+    if (v.kind === 'done') throw new JourneyInputError(ANCHOR_ALL_PAST_MESSAGE);
+  }
   const oneShotScheduledAtVal = startKind === 'one_shot' ? (input.oneShotScheduledAt || null) : null;
 
   const journeyRes = await query(
@@ -804,7 +809,8 @@ async function activationBlockCore(companyId: string, journeyId: string, opts: {
   // ★ D188 Phase 2-B-1 (2026-05-21): step_type별 다른 검증 분기 — message/wait/condition.
   // ★ D194 (2026-05-22): Liquid 문법 사전 검증 + subject 빈 영역 검증 추가 (직원 테스트 발송 사고 0건 영구 안전망)
   const detail = await query(
-    `SELECT j.callback_number, j.status, j.start_kind, j.anchor_date, j.created_by,
+    `SELECT j.callback_number, j.status, j.start_kind, j.created_by,
+            j.anchor_date::text AS anchor_day, j.anchor_recurrence, j.anchor_recurrence_day, j.anchor_hour_kst,
             j.trigger_event, j.threshold_recipients_per_step,
             j.allow_reentry, j.reentry_cooldown_days, j.auto_reentry_enabled, j.trigger_filters,
             (SELECT json_agg(json_build_object(
@@ -892,7 +898,7 @@ async function activationBlockCore(companyId: string, journeyId: string, opts: {
   // ★ 2026-06-30 여정 일반화 — date_anchor/one_shot 시작 방식 검증.
   const startKind = normalizeStartKind(row.start_kind);
   if (startKind === 'date_anchor') {
-    if (!row.anchor_date) {
+    if (!row.anchor_day) {
       return '날짜로 보내는 여정은 기준 날짜가 있어야 해요. 기준 날짜를 정해 주세요.';
     }
     const msgSteps = steps.filter((s: any) => String(s.type || 'message') === 'message');
@@ -901,6 +907,20 @@ async function activationBlockCore(companyId: string, journeyId: string, opts: {
         return `${s.order}번째 칸에 며칠 전에 보낼지(D-N)가 비어 있어요. 정해 주세요.`;
       }
     }
+    // ★ 2026-12-01 C170 A — 정한 날짜가 모두 지났으면 켜지 않는다(실행기 회차 판정과 같은 함수 · 반복 = 넘김 · active 실행 남음 = 막지 않음)
+    const schedule = {
+      anchorDay: row.anchor_day ?? null,
+      recurrence: String(row.anchor_recurrence || 'none'),
+      recurrenceDay: row.anchor_recurrence_day != null ? Number(row.anchor_recurrence_day) : null,
+      hourKst: row.anchor_hour_kst != null ? Number(row.anchor_hour_kst) : null,
+    };
+    const scheduleSteps = msgSteps.map((s: any) => ({
+      id: String(s.id || ''), stepOrder: Number(s.order),
+      offsetDays: Number(s.anchorOffset), hourKst: s.targetHourKst != null ? Number(s.targetHourKst) : null,
+    }));
+    const now = new Date();
+    const facts = (await loadScheduleFacts((t, p) => query(t, p), [{ id: journeyId, startKind: 'date_anchor', schedule, steps: scheduleSteps }], now)).get(journeyId);
+    if (anchorCycleVerdict(schedule, scheduleSteps, facts?.activeCount ?? 0, now).kind === 'done') return ANCHOR_ALL_PAST_MESSAGE;
   }
   if (startKind === 'one_shot') {
     const msgSteps = steps.filter((s: any) => String(s.type || 'message') === 'message');
@@ -1391,6 +1411,9 @@ export interface JourneyStepPatch {
     // ★ 2026-07-11 활성 중 문안 수정 — 라우트 명시 opt-in. 문안 키(messageTemplate/subject)만 허용,
     //   구조 키(채널·일정·조건·알림톡·MMS)는 활성 중 계속 차단. 수정 후 새 snapshot + 스팸 재검사 강제.
     allowActiveMessageEdit?: boolean;
+    // ★ 2026-12-01 C170 A — 날짜축 칸의 며칠 전(0 ~ 365) · 이번 회차에 이미 보낸 칸을 다시 보내도 된다는 확인(서버가 409 로 준 열쇠 목록 · 해석 = 일정 CT resendConfirmKeys)
+    anchorOffsetDays?: number | null;
+    confirmResend?: unknown;
 }
 
 export async function updateJourneyStep(
@@ -1565,6 +1588,8 @@ export async function applyStepPatchInLock(
     if (journey.startKind === 'date_anchor') {
       const hourIssue = anchorSendHourIssue(patch.targetHourKst);
       if (hourIssue) throw new JourneyInputError(hourIssue);
+      // ★ 2026-12-01 C170 A — 며칠 전 · 시각을 바꾸면 옵션 저장과 같은 고치기 판정(다 지남 · 잡힌 실행 · 다시 나감 확인 · 설계서 §3-A2)
+      await stepScheduleEditInLock(run, journeyId, stepId, patch);
     }
     const isActive = journey.status === 'active' && touchesCopy;
     const upd = await run(
@@ -1585,7 +1610,8 @@ export async function applyStepPatchInLock(
        mms_image_paths = COALESCE($17::text[], mms_image_paths),
        delay_mode = COALESCE($18, delay_mode),
        target_hour_kst = COALESCE($19, target_hour_kst),
-       notify_manager_on_pretest = CASE WHEN $20::boolean IS NULL AND $21::boolean = false THEN notify_manager_on_pretest ELSE $20::boolean END
+       notify_manager_on_pretest = CASE WHEN $20::boolean IS NULL AND $21::boolean = false THEN notify_manager_on_pretest ELSE $20::boolean END,
+       anchor_offset_days = COALESCE($22, anchor_offset_days)
      WHERE id = $1::uuid AND journey_id = $2::uuid
        AND EXISTS (SELECT 1 FROM journeys j WHERE j.id = $2::uuid AND j.company_id = $3::uuid)
      RETURNING id`,
@@ -1612,6 +1638,8 @@ export async function applyStepPatchInLock(
       // ★ D218+ (2026-05-26): notify_manager_on_pretest — true/false/null 3 상태 (NULL = default 첫/마지막 ON / 중간 OFF)
       patch.notifyManagerOnPretest !== undefined ? patch.notifyManagerOnPretest : null,
       patch.notifyManagerOnPretest !== undefined,
+      // ★ 2026-12-01 C170 A — 날짜축 칸 며칠 전(검증 = stepScheduleEditInLock · 날짜축 아닌 칸은 실행기가 안 읽는다)
+      patch.anchorOffsetDays != null && journey.startKind === 'date_anchor' ? Number(patch.anchorOffsetDays) : null,
     ]
     );
     // ★ 2026-10-19 B-1009-6 — 켜진 여정의 새 스냅샷은 문안 변경과 **한 트랜잭션**(새 문안이 보이는 순간 재검사 전 표식(confidence_score 0)도 보인다).
@@ -2320,7 +2348,7 @@ export async function listJourneys(companyId: string, status?: JourneyStatus | '
   const params: any[] = [companyId];
   const owner = viewer ? journeyOwnerSql(viewer, params) : '';
   const r = await query(
-    `SELECT j.*,
+    `SELECT j.*, j.anchor_date::text AS anchor_day,
             (SELECT COUNT(*)::int FROM journey_executions e WHERE e.journey_id = j.id AND e.status = 'goal_met') AS goal_met_count,
             (SELECT COUNT(DISTINCT e.customer_id)::int FROM journey_executions e WHERE e.journey_id = j.id AND e.status = 'holdout') AS holdout_count   -- ★ 2026-11-06 C110 결함 B = 고객 수(재진입 = 한 명)
      FROM journeys j
@@ -2328,7 +2356,8 @@ export async function listJourneys(companyId: string, status?: JourneyStatus | '
      ORDER BY j.status ASC, j.created_at DESC`,
     params
   );
-  return r.rows;
+  // ★ 2026-12-01 C170 A7 — 기준일 = 글자(드라이버 Date 가 JSON UTC 로 하루 앞당겨지는 R16 · 상세와 같은 꼴)
+  return r.rows.map(({ anchor_day: anchorDay, ...row }: any) => ({ ...row, anchor_date: anchorDay ?? null }));
 }
 
 export async function getJourneyDetail(companyId: string, journeyId: string) {
@@ -2336,7 +2365,7 @@ export async function getJourneyDetail(companyId: string, journeyId: string) {
   //   (send-usage-aggregation toDayKey 경위 · 1082 파서는 전역으로 바꾸지 않는다 · planner-date-contract). 칸이 없으면(DDL 전) 화면이 이 칸을 그리지 않는다.
   const endsReady = await entryEndsColumnReady().catch(() => false);
   const j = await query(
-    `SELECT *${endsReady ? ', entry_ends_on::text AS entry_ends_on_text' : ''} FROM journeys WHERE id = $1::uuid AND company_id = $2::uuid`,
+    `SELECT *${endsReady ? ', entry_ends_on::text AS entry_ends_on_text' : ''}, anchor_date::text AS anchor_day FROM journeys WHERE id = $1::uuid AND company_id = $2::uuid`,
     [journeyId, companyId]
   );
   if (j.rows.length === 0) return null;
@@ -2347,24 +2376,27 @@ export async function getJourneyDetail(companyId: string, journeyId: string) {
   // Phase 9: 타임라인용 사람이 읽는 라벨(시점·조건) 부착. 첫 step(i===0)은 "트리거 후", 이후는 "직전 단계 후".
   // ★ 2026-11-02 설계서 3-16 — 칸마다 A/B 문안(화면이 켜진 여정에서 본문 대신 보이고 본문 칸을 잠근다)
   const abByStep = await loadVariantRowsByStep(steps.rows.filter((s: any) => s.step_type === 'message').map((s: any) => String(s.id)));
+  // ★ 2026-12-01 C170 A — 일정 = 지도와 같은 함수(기준일 = ::text · R16) · 날짜축 칸 시점 글자 = 그 일정(「기준일 3일 전 · 12/1(화) 10시」 · A3 · 옛: 간격 글자)
+  const { entry_ends_on_text: endsText, anchor_day: anchorDay, ...row } = j.rows[0];
+  const schedule = (await loadScheduleViews((t, p) => query(t, p), [{ row: { ...row, anchor_day: anchorDay ?? null }, steps: steps.rows }])).get(String(row.id)) ?? null;
+  const stepTiming = new Map((schedule?.steps ?? []).map((v) => [v.stepId, v.timingText] as const));
   const stepsWithLabels = steps.rows.map((s: any, i: number) => ({
     ...s,
     ab_variants: (abByStep.get(String(s.id)) || []).map((v) => ({ id: v.id, variant_id: v.variant_id, message_template: v.message_template, subject: v.subject })),   // ★ C105 H5 행 id = 판마다 스팸 검사
-    timingLabel: formatStepTiming({ delayMode: s.delay_mode, delayHours: s.delay_hours, targetHourKst: s.target_hour_kst }, i === 0),
+    timingLabel: stepTiming.get(String(s.id)) ?? formatStepTiming({ delayMode: s.delay_mode, delayHours: s.delay_hours, targetHourKst: s.target_hour_kst }, i === 0),
     conditionLabel: s.step_type === 'condition' ? formatConditionChip(s.condition_jsonb) : null,
   }));
   // ★ 2026-10-20 V.3 §5-1 — 처음 켜기 크레딧은 서버가 정한다(계보당 1번 · 새 판 초안 = 0).
   // ★ V.3 §6-6 — 멈춘 이유 사람 말(원문은 화면에 내보내지 않는다).
   const pauseView = j.rows[0].status === 'paused' ? pauseReasonView(j.rows[0].pause_reason) : null;
-  const { entry_ends_on_text: endsText, ...row } = j.rows[0];
   return {
     // ★ 2026-11-01 여정 재발 방지 B1-3 — 사람 값 원장 상태(혜택 · 링크 · 정함 여부). 칸이 없으면(DDL-A 전) null = 화면이 채우기 줄을 늘 보이지 않는다.
-    journey: { ...row, entry_ends_on: endsReady ? (endsText ?? null) : undefined, entry_ends_ready: endsReady, activation_cost: activationCostOf(row), pause_view: pauseView,
+    journey: { ...row, anchor_date: anchorDay ?? null, entry_ends_on: endsReady ? (endsText ?? null) : undefined, entry_ends_ready: endsReady, activation_cost: activationCostOf(row), pause_view: pauseView,
       copy_facts_view: 'copy_facts' in row ? journeyCopyFacts(parseCopyFacts(row.copy_facts)) : null,
       // ★ 2026-11-02 발송 갈래 한 줄(시작 칸 · 계약 sendTiming · 설계서 3-6)
       send_timing_line: sendTimingLine(row.trigger_event, row.start_kind),
       // ★ 2026-11-10 C123 — 재진입 대기 최솟값(화면 입력 칸의 최솟값 · 계약 표를 화면에 복사하지 않는다)
-      reentry_min_days: reentryFloorDays(row.trigger_event), auto_reentry_min_days: autoReentryFloorDays(row.trigger_event) },
+      reentry_min_days: reentryFloorDays(row.trigger_event), auto_reentry_min_days: autoReentryFloorDays(row.trigger_event), schedule },
     steps: stepsWithLabels,
   };
 }

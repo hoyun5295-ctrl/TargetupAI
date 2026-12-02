@@ -13,8 +13,9 @@
  *   - 액션이 1개면 ⋯ 자체가 없다.
  *   - `danger`는 목록 안에서만 붉게 표시한다 — 대표 자리에 파괴적 액션을 두지 않는다(오클릭 방지).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
+import FloatingMenu from '../common/FloatingMenu';
 import {
   CUI_ACT,
   CUI_ACTS,
@@ -36,25 +37,14 @@ interface Props {
   align?: 'end' | 'start';
 }
 
+/**
+ * ★ 2026-12-01 C170 D(박성용 접수 cmx3y6v06346hjnsc25mdk3c9 · 뿌리 R114) — ⋯ 메뉴 = 공용 FloatingMenu(포털).
+ *   옛: 줄 칸 안 absolute 메뉴 = 줄마다 고정 칸(sticky z-10)이 쌓임 맥락을 만들어 다음 줄 고정 칸이 메뉴를 덮고 ·
+ *   표 틀(overflow-hidden)이 맨 아래 줄 메뉴를 잘랐다.
+ */
 export default function RowActions({ actions, align = 'end' }: Props) {
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onEsc);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onEsc);
-    };
-  }, [open]);
+  const btnRef = useRef<HTMLButtonElement>(null);
 
   if (actions.length === 0) return null;
 
@@ -67,8 +57,9 @@ export default function RowActions({ actions, align = 'end' }: Props) {
       </button>
 
       {rest.length > 0 && (
-        <div className="relative" ref={wrapRef}>
+        <>
           <button
+            ref={btnRef}
             type="button"
             onClick={() => setOpen((v) => !v)}
             className={CUI_ACT_MORE}
@@ -79,25 +70,30 @@ export default function RowActions({ actions, align = 'end' }: Props) {
             <MoreHorizontal className="w-[15px] h-[15px]" />
           </button>
 
-          {open && (
-            <div className={CUI_MENU} role="menu">
-              {rest.map((a) => (
-                <button
-                  key={a.label}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setOpen(false);
-                    a.onClick();
-                  }}
-                  className={a.danger ? CUI_MENU_ITEM_DANGER : CUI_MENU_ITEM}
-                >
-                  {a.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+          <FloatingMenu
+            anchorRef={btnRef}
+            open={open}
+            onClose={() => setOpen(false)}
+            align="right"
+            minWidth={132}
+            className={CUI_MENU}
+          >
+            {rest.map((a) => (
+              <button
+                key={a.label}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  a.onClick();
+                }}
+                className={a.danger ? CUI_MENU_ITEM_DANGER : CUI_MENU_ITEM}
+              >
+                {a.label}
+              </button>
+            ))}
+          </FloatingMenu>
+        </>
       )}
     </div>
   );

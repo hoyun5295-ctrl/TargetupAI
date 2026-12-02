@@ -20,6 +20,7 @@ import { AlimtalkFallbackError } from './alimtalk-fallback';
 import { AttachBlockedError } from './journey-attach';
 import { ReshapeInputError } from './journey-reshape';
 import { JourneyMigrationPendingError } from './journey-trigger-db';
+import { JourneyScheduleError } from './journey-schedule';
 import { isUuid } from './normalize';
 
 export { journeyViewerOf, journeyOwnerSql, canAccessJourney, type JourneyViewer } from './journey-access';
@@ -83,6 +84,8 @@ export function journeyError(res: Response, err: any, label: string, fallback: s
   if (err instanceof JourneyInputError) return res.status(400).json({ success: false, error: err.message, code: err.code, ...(err.journeyId ? { journeyId: err.journeyId } : {}) });
   if (err instanceof ReshapeInputError || err instanceof AlimtalkFallbackError) return res.status(400).json({ success: false, error: err.message });
   if (err instanceof JourneyStepGateError) return res.status(409).json({ success: false, error: err.message, code: err.code });
+  // ★ 2026-12-01 C170 A — 일정 고치기 거절(400 다 지남 · 409 잡힌 실행 · 다시 나감 확인 = items 를 화면이 확인 창에 그린다)
+  if (err instanceof JourneyScheduleError) return res.status(err.status).json({ success: false, error: err.message, code: err.code, ...(err.items ? { items: err.items } : {}) });
   if (err instanceof AttachBlockedError) return res.status(409).json({ success: false, error: err.message, code: err.code, blocks: err.blocks });
   if (err instanceof JourneyMigrationPendingError) return res.status(503).json({ success: false, error: err.message, code: err.code });
   const msg = String(err?.message || '');

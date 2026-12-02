@@ -1,5 +1,6 @@
 import { Request, Response, Router } from 'express';
 import { demoBlock } from '../utils/demo-company';   // ★ 2026-10-09 시연 회사 = 사람이 누르는 발송·돈 입구 거절(설계서 docs/2026-10-09-demo-company-design.md §3)
+import { withTemplateStateViews } from '../utils/kakao-template-state';   // ★ 2026-12-01 C170 B 템플릿 카카오 쪽 상태
 import nodemailer from 'nodemailer';
 import rateLimit from 'express-rate-limit';
 import pool, { query } from '../config/database';
@@ -2601,7 +2602,8 @@ router.get('/kakao-templates', async (req: Request, res: Response) => {
     sql += ' ORDER BY kt.created_at DESC';
 
     const result = await query(sql, params);
-    res.json({ success: true, templates: result.rows });
+    // ★ 2026-12-01 C170 B — 카카오 쪽 상태 = 상태 CT 한 곳(칸 없음 = null)
+    res.json({ success: true, templates: await withTemplateStateViews((t, p) => query(t, p), result.rows) });
   } catch (error) {
     console.error('알림톡 템플릿 조회 실패:', error);
     res.status(500).json({ success: false, error: '조회 실패' });

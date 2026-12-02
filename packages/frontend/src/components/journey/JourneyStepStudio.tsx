@@ -36,6 +36,8 @@ export interface StudioStep extends AlimtalkStepFields {
   delayHours: number;
   delayMode?: StudioDelayMode;
   targetHourKst?: number;
+  /** ★ 2026-12-01 C170 A3 — 날짜축 칸 「기준일 며칠 전」(0 ~ 365 · 서버 anchor_offset_days) */
+  anchorOffsetDays?: number;
   stepIntent?: string;
   /** MMS 첨부 사진(서버 경로). 채널이 mms일 때만 쓴다. */
   mmsImagePaths?: string[];
@@ -90,6 +92,14 @@ interface Props {
   notifyControl?: ReactNode;
   /** ★ 2026-11-02 설계서 3-16 — 본문을 잠그고 휴대폰 자리에 보일 것(켜진 여정 A/B 칸 = A/B 문안) · AI · 혜택 · 넣을 데이터 줄도 숨긴다 */
   copyLock?: ReactNode;
+  /**
+   * ★ 2026-12-01 C170 A3(뿌리 R116) — 실행기가 쓰는 시간 축. 날짜축 · 단발이면 간격 편집기 · 간격 글자를 그리지 않는다(실행기는 간격을 안 읽는다).
+   *   scheduleHead = 서버 일정 글자(「기준일 3일 전 · 12/1(화) 10시」 · 「예약한 때 12/3(목) 14시」) · 저장 전 고친 값이면 null.
+   */
+  scheduleKind?: 'date_anchor' | 'one_shot' | null;
+  scheduleHead?: string | null;
+  /** 날짜축 여정 시각(칸 시각이 없을 때 쓰는 값) */
+  anchorHourKst?: number | null;
 }
 
 /**
@@ -126,6 +136,7 @@ export default function JourneyStepStudio({
   sampleCustomer = null, sampleCustomerFields = null, opt080Number = '', journeyId, stepUid, senderLabel,
   variables = [], decorateVars = [], triggerLabel, aiBusy = false,
   lockChannel = false, lockTiming = false, lockNote, headerActions, notifyControl, copyLock,
+  scheduleKind = null, scheduleHead = null, anchorHourKst = null,
 }: Props) {
   const sendPolicy = useSendPolicy();   // ★ 2026-10-25 원장 #40 야간 창 · 이월 시각 = 서버 값
   const taRef = useRef<HTMLTextAreaElement | null>(null);
@@ -172,6 +183,13 @@ export default function JourneyStepStudio({
   const hourFixed = step.delayMode === 'specific_hour' || step.delayMode === 'relative_at_hour';
   const nightHit = hourFixed && step.targetHourKst != null && !!sendPolicy && !isSendableHour(sendPolicy, Number(step.targetHourKst));
   const factsRow = (benefitSlots && onFillBenefit) || (urlSlots && onFillUrl) || (factsUnset && (onFillBenefit || onFillUrl));
+  // ★ C170 A3 — 날짜축 칸 시각 = 발송 창 안만(서버 anchorSendHourIssue 와 같은 범위 · 창 = 서버 값) · 저장된 값이 창 밖이면 그 값도 보인다(사실 그대로)
+  const anchorHourNow = step.targetHourKst ?? anchorHourKst ?? 10;
+  const anchorHours = sendPolicy ? Array.from({ length: Math.max(0, sendPolicy.endHour - sendPolicy.startHour) }, (_, i) => i + sendPolicy.startHour) : [];
+  if (!anchorHours.includes(anchorHourNow)) anchorHours.unshift(anchorHourNow);
+  const headTiming = scheduleKind === 'date_anchor'
+    ? (scheduleHead || (step.anchorOffsetDays != null ? `기준일 ${step.anchorOffsetDays === 0 ? '당일' : `${step.anchorOffsetDays}일 전`} · 저장하면 발송일을 다시 셈해요` : '기준일 며칠 전에 보낼지 정해 주세요'))
+    : scheduleKind === 'one_shot' ? (scheduleHead || '켜면 바로 보내요') : null;
 
   const insertVar = (name: string) => insertText(`%${name}%`);
   /** 본문 커서 자리에 글자를 넣는다(변수 · 추천 상품 자리가 같은 길) */
@@ -205,7 +223,7 @@ export default function JourneyStepStudio({
         <div className="min-w-0 flex-1">
           <div className="text-[14px] font-semibold text-slate-900">{step.stepOrder}번째 칸</div>
           <div className="truncate text-[12.5px] text-slate-500">
-            {first ? (triggerLabel ? `${triggerLabel} 뒤` : '시작하면') : '앞 칸을 보내고'} {delayHoursNow === 0 ? '바로' : delayHoursNow % 24 === 0 ? `${delayHoursNow / 24}일 뒤` : `${delayHoursNow}시간 뒤`}
+            {headTiming ?? <>{first ? (triggerLabel ? `${triggerLabel} 뒤` : '시작하면') : '앞 칸을 보내고'} {delayHoursNow === 0 ? '바로' : delayHoursNow % 24 === 0 ? `${delayHoursNow / 24}일 뒤` : `${delayHoursNow}시간 뒤`}</>}
           </div>
         </div>
         {headerActions && <div className="flex flex-wrap items-center gap-2">{headerActions}</div>}
@@ -361,6 +379,26 @@ export default function JourneyStepStudio({
           )}
 
           <Row name="보내는 때">
+            {scheduleKind === 'one_shot' ? (
+              <p className="text-[13px] leading-relaxed text-slate-600">한 번 보내기는 시작 칸에서 정한 때에 보내요{scheduleHead ? ` · ${scheduleHead}` : ''}.</p>
+            ) : scheduleKind === 'date_anchor' ? (
+            <fieldset disabled={lockTiming} className="disabled:opacity-60">
+              <legend className="sr-only">보내는 때</legend>
+              <div className="flex flex-wrap items-center gap-2 text-[13px] text-slate-700">
+                <Clock className="h-3.5 w-3.5 text-indigo-600" aria-hidden />기준일
+                <input type="number" min={0} max={365} inputMode="numeric" aria-label="기준일 며칠 전" value={step.anchorOffsetDays ?? ''}
+                  onChange={(e) => onPatch({ anchorOffsetDays: e.target.value === '' ? undefined : Math.max(0, Math.min(365, Math.floor(Number(e.target.value) || 0))) })}
+                  className="h-9 w-20 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] tabular-nums text-slate-900 focus:border-indigo-300 focus:outline-none" />
+                <span>일 전</span>
+                <select value={anchorHourNow} onChange={(e) => onPatch({ targetHourKst: Number(e.target.value) })} aria-label="보내는 시각"
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-900 focus:border-indigo-300 focus:outline-none">
+                  {anchorHours.map((h) => <option key={h} value={h}>{h}시</option>)}
+                </select>
+                <span>에 보내요</span>
+              </div>
+              <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">0이면 기준일 당일이에요. 기준 날짜는 시작 칸에서 바꿔요.</p>
+            </fieldset>
+            ) : (<>
             <fieldset disabled={lockTiming} className="disabled:opacity-60">
               <legend className="sr-only">보내는 때</legend>
               <div className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-slate-500">
@@ -417,6 +455,7 @@ export default function JourneyStepStudio({
                 )}
               </div>
             )}
+            </>)}
           </Row>
 
           {notifyControl && <Row name="담당자 알림">{notifyControl}</Row>}

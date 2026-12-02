@@ -24,7 +24,7 @@ import * as imc from './alimtalk-api';
 import { sendSystemAlert } from './system-alert';
 // ★ 2026-09-12 검수상태 정규화는 5분 폴링과 **같은 함수**를 쓴다 — 두 경로가 다른 어휘를 쓰면 갈린다
 import { normalizeImcTemplateStatus } from './alimtalk-jobs';
-import { isImcStatusColumnKnownMissing, isImcStatusColumnMissingError, markImcStatusColumnMissing } from './kakao-template-guard';
+import { imcTemplateStateOf, imcTemplateStateSet, withImcStateColumns } from './kakao-template-state';
 import { isImcInternalTemplateKey } from './kakao-template-guard-core';
 
 /** IMC 검수 진행 중 상태 — 이 상태의 행만 목록 안전망이 건드린다(종결 행 뒤집기 금지) */
@@ -294,30 +294,24 @@ export async function syncTemplateStatuses(loadImc?: () => Promise<Map<string, a
   //   그래서 단건 조회가 4011로 죽은 6일 동안 이 안전망이 한 번도 돌지 않았다.
   //   이제 컬럼은 별도로 시도하고, 없으면 **활성상태 갱신만** 건너뛴다.
   //   ★2026-10-21 S5 — 최근 실제 실패로 컬럼 부재를 알면 그 컬럼을 넣은 SELECT 를 보내지 않는다(실패 기반 기억 · CT = kakao-template-guard).
-  let pgRows: any;
-  let hasActiveCol = !isImcStatusColumnKnownMissing();
-  if (hasActiveCol) {
-    try {
-      pgRows = await query(
-        `SELECT id, template_key, template_code, status, imc_template_status, reject_reason
+  //   ★ 2026-12-01 C170 B — 칸 없음 처리 · 외부 상태 세 칸(활성 · 휴면 · 차단) = CT(kakao-template-state) 한 곳.
+  let hasActiveCol = true;
+  const pgRows: any = await withImcStateColumns(
+    () => query(
+      `SELECT id, template_key, template_code, status, imc_template_status, imc_dormant_yn, imc_block_yn, reject_reason
+         FROM kakao_templates
+        WHERE template_key IS NOT NULL`
+    ),
+    () => {
+      hasActiveCol = false;
+      console.log('[kakao-template-sync] 외부 상태 칸 없음 — 활성 · 휴면 · 차단만 빼고 검수상태 동기화는 계속한다');
+      return query(
+        `SELECT id, template_key, template_code, status, reject_reason
            FROM kakao_templates
           WHERE template_key IS NOT NULL`
       );
-    } catch (err: any) {
-      const msg = err?.message || '';
-      if (!(msg.includes('column') && msg.includes('does not exist'))) throw err;
-      if (isImcStatusColumnMissingError(err)) markImcStatusColumnMissing();
-      hasActiveCol = false;
-      console.log('[kakao-template-sync] imc_template_status 컬럼 없음 — 활성상태만 빼고 검수상태 동기화는 계속한다');
-    }
-  }
-  if (!hasActiveCol) {
-    pgRows = await query(
-      `SELECT id, template_key, template_code, status, reject_reason
-         FROM kakao_templates
-        WHERE template_key IS NOT NULL`
-    );
-  }
+    },
+  );
   if (pgRows.rows.length === 0) return { scanned: 0, updated: 0, skipped: false };
 
   // 1) IMC 전체 목록 → templateKey 매핑 — ★ 2026-09-28 한줄로 V2 R267: 공용 로더(코드 동기화와 같은 목록을 나눠 쓴다)
@@ -329,7 +323,7 @@ export async function syncTemplateStatuses(loadImc?: () => Promise<Map<string, a
   for (const row of pgRows.rows) {
     const item = imcByKey.get(String(row.template_key));
     if (!item) continue;
-    const imcStatus: string | null = item.status ? String(item.status) : null;
+    const imcState = imcTemplateStateOf(item);
     const imcReject: string | null = item.rejectReason ? String(item.rejectReason) : null;
 
     /**
@@ -348,7 +342,10 @@ export async function syncTemplateStatuses(loadImc?: () => Promise<Map<string, a
       : null;
     const inspectionChanged = !!nextStatus && nextStatus !== String(row.status || '');
 
-    const statusChanged = hasActiveCol && imcStatus !== (row.imc_template_status || null);
+    // ★ 2026-12-01 C170 B — 바뀜 = 세 칸 중 하나라도(옛: 활성만 · 휴면 · 차단만 바뀐 줄은 건너뜀)
+    const stateParams: any[] = [];
+    const stateSet = hasActiveCol ? imcTemplateStateSet(stateParams, row, imcState) : null;
+    const statusChanged = !!stateSet && stateSet.changed;
     const rejectChanged = !!imcReject && imcReject !== (row.reject_reason || null);
     if (!statusChanged && !rejectChanged && !inspectionChanged) continue;
 
@@ -362,8 +359,8 @@ export async function syncTemplateStatuses(loadImc?: () => Promise<Map<string, a
       sets.push(`reviewed_at = CASE WHEN $${params.length}::text IN ('APPROVED','REJECTED','KREJ','HREJ') THEN COALESCE(reviewed_at, now()) ELSE reviewed_at END`);
     }
     if (statusChanged) {
-      params.push(imcStatus);
-      sets.push(`imc_template_status = $${params.length}`);
+      const st = imcTemplateStateSet(params, row, imcState);
+      sets.push(st.sql);
     }
     if (rejectChanged) {
       params.push(imcReject);
@@ -394,7 +391,7 @@ export async function syncTemplateStatuses(loadImc?: () => Promise<Map<string, a
         console.log(`[kakao-template-sync][status] ${row.template_code} 검수상태 ${row.status || '(없음)'} → ${nextStatus} (목록 안전망)`);
       }
       if (statusChanged) {
-        console.log(`[kakao-template-sync][status] ${row.template_code} 활성상태 ${row.imc_template_status || '(없음)'} → ${imcStatus || '(없음)'}`);
+        console.log(`[kakao-template-sync][status] ${row.template_code} 외부 상태 ${row.imc_template_status || '(없음)'}/${row.imc_dormant_yn || '-'}/${row.imc_block_yn || '-'} → ${imcState.active || '(없음)'}/${imcState.dormant || '-'}/${imcState.block || '-'}`);
       }
     } catch (err: any) {
       console.log(`[kakao-template-sync][status] UPDATE 실패 id=${row.id}: ${err?.message || err}`);

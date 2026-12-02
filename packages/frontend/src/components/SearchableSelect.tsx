@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import FloatingMenu from './common/FloatingMenu';
 
 /**
  * D144 P11+P13 (2026-05-06): 검색 가능한 Select 공통 컴포넌트
@@ -40,6 +41,9 @@ export default function SearchableSelect({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // ★ 2026-12-01 C170 D2(뿌리 R114) — 목록 = 공용 FloatingMenu(포털). 옛: 창 몸통(스크롤 칸) 안 absolute 라
+  //   최소과금 창에서 목록 끝 25px 가 몸통 밑에 가려졌다(실측). 목록은 DOM 상 wrapper 밖이므로 「안쪽」 판정에 목록을 함께 넣는다.
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const allOptions: SearchableSelectOption[] = emptyLabel !== undefined
     ? [{ value: '', label: emptyLabel }, ...options]
@@ -107,7 +111,8 @@ export default function SearchableSelect({
   //   그 뒤 target 쪽 부모 변경이 최종 권위를 갖는다. 해제도 같은 옵션으로 해야 리스너가 남지 않는다.
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) closeSession();
+      const t = e.target as Node;
+      if (ref.current && !ref.current.contains(t) && !listRef.current?.contains(t)) closeSession();
     };
     document.addEventListener('mousedown', handler, true);
     return () => document.removeEventListener('mousedown', handler, true);
@@ -122,7 +127,7 @@ export default function SearchableSelect({
       ref={ref}
       className={`relative ${className}`}
       onFocus={openSession}
-      onBlur={(e) => { if (!ref.current?.contains(e.relatedTarget as Node)) closeSession(); }}
+      onBlur={(e) => { const rel = e.relatedTarget as Node; if (!ref.current?.contains(rel) && !listRef.current?.contains(rel)) closeSession(); }}
     >
       <input
         ref={inputRef}
@@ -157,8 +162,7 @@ export default function SearchableSelect({
           style={{ position: 'absolute', opacity: 0, width: 1, height: 1, pointerEvents: 'none' }}
         />
       )}
-      {open && (
-        <div className="absolute top-full left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border rounded-lg shadow-lg z-50">
+      <FloatingMenu anchorRef={inputRef} open={open} onClose={closeSession} kind="listbox" align="stretch" maxHeight={240} closeOnScroll={false} panelRef={listRef} className="bg-white border rounded-lg shadow-lg">
           {filtered.length === 0 ? (
             <div className="px-3 py-2 text-sm text-gray-400">검색 결과 없음</div>
           ) : (
@@ -177,8 +181,7 @@ export default function SearchableSelect({
               </button>
             ))
           )}
-        </div>
-      )}
+      </FloatingMenu>
     </div>
   );
 }

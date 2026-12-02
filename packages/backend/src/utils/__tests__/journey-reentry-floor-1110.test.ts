@@ -163,7 +163,8 @@ describe('R87 방어값이 손 등재(선택 칸)라 등재 안 된 자리에서
   it('날짜 기준 = 표식 표 멱등 · 한 번 보내기 = 넣기 전 「이미 넣음」 확인(재진입 값과 무관한 면제의 근거)', () => {
     const a = src('utils/journey-anchor-scheduler.ts');
     const anchor = a.slice(a.indexOf('export async function dispatchAnchorStep('), a.indexOf('export async function dispatchOneShotJourney('));
-    expect(anchor).toContain('INSERT INTO journey_anchor_dispatch (journey_id, step_id, customer_id, send_date)');
+    // ★ 2026-12-01 C170 A — 회차 번호 칸(anchor_cycle)은 칸이 있을 때만 함께 넣는다 · 멱등 키는 그대로
+    expect(anchor).toContain("INSERT INTO journey_anchor_dispatch (journey_id, step_id, customer_id, send_date${cycleNo != null ? ', anchor_cycle' : ''})");
     expect(anchor).toContain('ON CONFLICT (journey_id, step_id, customer_id, send_date) DO NOTHING');
     expect(anchor).toContain('FROM claimed cl');
     const oneShot = a.slice(a.indexOf('export async function dispatchOneShotJourney('), a.indexOf('async function markOneShotDispatched('));

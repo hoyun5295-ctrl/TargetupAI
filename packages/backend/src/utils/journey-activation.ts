@@ -17,7 +17,7 @@ import { checkCredit, deductCreditOutcome, InsufficientCreditError, type DeductO
 import { getCreditCost } from './ai-credit-calc';
 import { storeCallbackExposure, journeyEntryInputs } from './journey-target-extractor';
 import { activateJourney } from './journey-builder';
-import { dispatchOneShotJourney, settleAndDispatchOneShot } from './journey-anchor-scheduler';
+import { dispatchOneShotJourney, settleAndDispatchOneShot, runAnchorJourneyNow } from './journey-anchor-scheduler';
 import { nextTriggerEvents } from './journey-trigger-capability';
 import { buildLifecycleMap } from './journey-lifecycle-map';
 import { lineageColumnsReady, pausedClosedSiblings } from './journey-lineage';
@@ -187,6 +187,8 @@ export async function activateJourneyGuarded(
       return { ok: false, code: 'DISPATCH_FAILED', message: ONE_SHOT_DISPATCH_FAILED_REASON };
     }
   }
+  // ★ 2026-12-01 C170 A9 — 날짜축 = 켜자마자 그 여정을 한 번 판정(23시 45분 켜기 · 지난 기준일 반복 여정의 넘김 뒤 오늘 칸도 같은 날 · 기다리지 않음 · 실패 = 로그 · 다음 회차가 다시)
+  if (String(row.start_kind) === 'date_anchor') runAnchorJourneyNow(journeyId);
   return { ok: true, firstActivation, charged };
 }
 

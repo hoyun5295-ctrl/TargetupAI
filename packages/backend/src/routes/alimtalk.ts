@@ -43,7 +43,7 @@ import { kakaoTemplateSelectColumns, stripTemplateBinary } from '../utils/kakao-
 import { normalizeImcTemplateStatus } from '../utils/alimtalk-jobs';
 import { buildXlsxBuffer, XLSX_CONTENT_TYPE, xlsxContentDisposition } from '../utils/xlsx-writer';
 import { buildAlimtalkTemplateSheet, buildBrandTemplateSheet, templateExportFilename } from '../utils/template-export';
-import { isImcStatusColumnKnownMissing, isImcStatusColumnMissingError, markImcStatusColumnMissing } from '../utils/kakao-template-guard';
+import { imcTemplateStateOf, imcTemplateStateSet, withImcStateColumns, releaseTemplateDormant, withTemplateStateViews } from '../utils/kakao-template-state';
 import {
   syncCategoriesJob,
   syncPendingTemplatesJob,
@@ -1209,7 +1209,8 @@ router.get('/templates', async (req: Request, res: Response) => {
     //   클라이언트로 base64 변환되어 전송되면 페이로드 폭증 + 보안 노출 위험. 파일명만 전달하여 UI 표시.
     // ★ 2026-09-28 R087 — 바이너리는 조회 칸에서 이미 빠진다(CT). 폴백(t.*)일 때만 여기서 뺀다.
     const rows = r.rows.map((row: any) => stripTemplateBinary(row));
-    res.json({ success: true, templates: rows });
+    // ★ 2026-12-01 C170 B — 카카오 쪽 상태(휴면 · 차단 · 중지 · 대기 · 프로필) = 상태 CT 한 곳(칸 없음 = null)
+    res.json({ success: true, templates: await withTemplateStateViews((t, p) => query(t, p), rows) });
   } catch (err) {
     return handleImcError(res, err);
   }
@@ -1533,37 +1534,31 @@ router.get('/templates/:templateCode', async (req: Request, res: Response) => {
       if (r.code === '0000' && r.data) {
         const d: any = r.data;
         const inspection = d.inspectionStatus ? normalizeImcTemplateStatus(String(d.inspectionStatus)) : null;
-        const imcTemplateStatus = d.status ? String(d.status) : null;
         const rejectReason = d.rejectReason ?? null;
-        // ★2026-10-21 S5 — 최근 실제 실패로 컬럼 부재를 알면 그 컬럼을 넣은 UPDATE 를 보내지 않는다(실패 기반 기억 · CT = kakao-template-guard).
-        let wroteImcStatus = false;
-        if (!isImcStatusColumnKnownMissing()) {
-          try {
+        // ★ 2026-12-01 C170 B(뿌리 R117) — 외부 상태 세 칸(활성 · 휴면 · 차단) = CT(kakao-template-state) 한 곳 · 칸 없음(DDL 전) = 검수상태만(옛 그대로)
+        await withImcStateColumns(
+          async () => {
+            const params: any[] = [inspection, rejectReason, ctx.id];
+            const st = imcTemplateStateSet(params, null, imcTemplateStateOf(d));
             await query(
               `UPDATE kakao_templates
                   SET status = COALESCE($1, status),
-                      imc_template_status = $2,
-                      reject_reason = COALESCE($3, reject_reason),
+                      ${st.sql},
+                      reject_reason = COALESCE($2, reject_reason),
                       last_synced_at = now()
-                WHERE id = $4`,
-              [inspection, imcTemplateStatus, rejectReason, ctx.id],
+                WHERE id = $3`,
+              params,
             );
-            wroteImcStatus = true;
-          } catch (colErr: any) {
-            const msg = colErr?.message || '';
-            if (!(msg.includes('column') && msg.includes('does not exist'))) throw colErr;
-            if (isImcStatusColumnMissingError(colErr)) markImcStatusColumnMissing();
-          }
-        }
-        if (!wroteImcStatus) {
-          // imc_template_status ALTER 전 — 검수상태만 갱신
-          await query(
-            `UPDATE kakao_templates
-                SET status = COALESCE($1, status), last_synced_at = now()
-              WHERE id = $2`,
-            [inspection, ctx.id],
-          );
-        }
+          },
+          async () => {
+            await query(
+              `UPDATE kakao_templates
+                  SET status = COALESCE($1, status), last_synced_at = now()
+                WHERE id = $2`,
+              [inspection, ctx.id],
+            );
+          },
+        );
 
         // ★ D217+ (2026-05-26 Harold 명시 진단 영역 정정):
         //   옛 D147 영역 = 검수 통과 후 IMC 안 진정 카카오 templateCode (B_XX_xxx_xx_xxxxx) 영역
@@ -2062,15 +2057,12 @@ router.put(
     try {
       const ctx = await requireTemplateAccess(req, res);
       if (!ctx) return;
-      const r = await imc.releaseTemplateDormant(ctx.senderKey, ctx.imcTemplateKey);
-      // ★ 2026-09-27 한줄로 V2 R088 — IMC가 받아들였을 때만 PG에 반영한다(옛: 결과와 무관하게 바꿔 화면과 IMC가 갈렸다)
-      if (r.code === '0000') {
-        await query(
-          `UPDATE kakao_templates SET status='APPROVED', updated_at=now() WHERE id=$1`,
-          [ctx.id],
-        );
-      }
-      res.json({ success: r.code === '0000', imc: r });
+      // ★ 2026-12-01 C170 B — 해제 순서 = CT 한 곳(휴면 칸 확인 → IMC → 휴면 = N). 옛: IMC 0000 이면 검수상태를 APPROVED 로 덮었다(해제와 무관한 칸).
+      const out = await releaseTemplateDormant(
+        { templateId: ctx.id, run: (t, p) => query(t, p) },
+        () => imc.releaseTemplateDormant(ctx.senderKey, ctx.imcTemplateKey),
+      );
+      res.status(out.status).json(out.body);
     } catch (err) {
       return handleImcError(res, err);
     }

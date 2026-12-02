@@ -437,7 +437,7 @@ function DiscountFieldsBlock({ make, busy }: { make: StudioMakeState; busy: bool
 
 /**
  * 만들기 입력 칸 — ★ 2026-11-08 C114 C(회의 합의 §C) 흰 카드 한 장 · 머리 안내 한 줄 · 칸 위 이름 · 9 · 10px 글자 0.
- *   구역 순서 = 제품 · 할인: 상품 → 혜택(할인) → 문구 → 장면 힌트(접힘) / 행사: 문구(+ 위치) → 제품(접힘) → 장면 힌트(접힘).
+ *   구역 순서 = 제품 · 할인: 상품 → 혜택(할인) → 문구 → 장면 힌트(늘 펼침 · C170 C) / 행사: 문구(+ 위치) → 장면 힌트(늘 펼침).
  *   만들기 버튼은 부르는 쪽(스튜디오 = 아래 고정 바 · 창 = ModalButton).
  */
 export function StudioMakeFields({ make, disabled = false, textless = false }: { make: StudioMakeState; disabled?: boolean; textless?: boolean }) {
@@ -533,11 +533,13 @@ export function StudioMakeFields({ make, disabled = false, textless = false }: {
   // ★ 2026-11-09 행사 포스터 = 제품 칸 없음(옛 「제품 함께 넣기 (선택)」 접이식 칸 · Harold 「헷갈린다」) · 제품 · 할인 포스터 = 「상품」 칸 그대로
   const productSection = <Section title="상품" right={count}>{productBody}</Section>;
 
+  // ★ 2026-12-01 C170 C(남지현 접수 cmx47oz0t3525jnsc793e4xhq · 뿌리 R115) — 늘 펼친 칸.
+  //   옛: 접이식 칸의 열림을 「값 있음」에 묶어 글자를 지우면 다시 그릴 때 접혀 칸이 사라졌다(입력칸 보임을 그 칸 값에 묶음).
   const hintSection = (
-    <details className="px-4 py-4" open={!!make.hint}>
-      <summary className="list-none cursor-pointer flex items-center gap-1.5 text-[13px] font-bold text-slate-900"><Wand2 className="w-3.5 h-3.5 text-violet-700" /> 장면 힌트 (선택)</summary>
+    <label className="block px-4 py-4">
+      <span className="flex items-center gap-1.5 text-[13px] font-bold text-slate-900"><Wand2 className="w-3.5 h-3.5 text-violet-700" /> 장면 힌트 (선택)</span>
       <input value={make.hint} onChange={(e) => make.setHint(e.target.value)} disabled={busy} placeholder="대리석 카운터, 은은한 램프 조명" className={`${FIELD} mt-3`} />
-    </details>
+    </label>
   );
 
   return (

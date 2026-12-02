@@ -24,7 +24,7 @@ export const STEP_EDIT_KEYS: Record<StepEditGroup, readonly string[]> = {
     'alimtalkProfileId', 'alimtalkTemplateCode', 'alimtalkVariableMap',
     'alimtalkNextType', 'alimtalkNextContents', 'alimtalkNextSubject',
   ],
-  timing: ['delayHours', 'delayMode', 'targetHourKst'],
+  timing: ['delayHours', 'delayMode', 'targetHourKst', 'anchorOffsetDays'],
   structure: ['channel', 'isAd', 'stepType', 'conditionJsonb', 'mmsImagePaths'],
   ops: ['notifyManagerOnPretest'],
 };
@@ -53,12 +53,16 @@ export function stepEditPolicy(status: string, inProgress: number, startKind?: s
   }
   if (status === 'active') {
     // 날짜 기준 · 한 번 보내기 실행은 칸 하나짜리 단발이다(실행기 advanceOrComplete) — 간격을 그 자리에서 바꾸면 회차 표식과 어긋난다.
-    const single = startKind === 'date_anchor' || startKind === 'one_shot';
+    // ★ 2026-12-01 C170 A8 — 문구 = 실제로 있는 길(기준 날짜 · 시각 = 시작 칸 옵션 저장 · 칸 며칠 전 · 시각 = 멈춘 뒤 · 단발 보내는 때 = 켜기 전만)
+    if (startKind === 'date_anchor') {
+      return { copy: true, timing: false, structure: false, ops: true, reason: '켜진 여정은 문안을 바로 고쳐요. 기준 날짜 · 시각은 시작 칸에서 바꾸고, 칸의 며칠 전 · 시각은 멈춘 뒤 바꿔요.' };
+    }
+    if (startKind === 'one_shot') {
+      return { copy: true, timing: false, structure: false, ops: true, reason: '켜진 여정은 문안을 바로 고쳐요. 보내는 때는 켤 때 정해져 바꿀 수 없어요.' };
+    }
     return {
-      copy: true, timing: !single, structure: false, ops: true,
-      reason: single
-        ? '켜진 여정은 문안을 바로 고쳐요. 날짜나 칸 모양을 바꾸면 다음 회차부터 바뀐 모양으로 보내요.'
-        : '켜진 여정은 문안과 간격을 바로 고쳐요. 이미 다음 문자 시각이 잡힌 고객은 그 시각 그대로 받아요. 칸 모양을 바꾸면 새로 들어오는 고객부터 바뀐 모양으로 받아요.',
+      copy: true, timing: true, structure: false, ops: true,
+      reason: '켜진 여정은 문안과 간격을 바로 고쳐요. 이미 다음 문자 시각이 잡힌 고객은 그 시각 그대로 받아요. 칸 모양을 바꾸면 새로 들어오는 고객부터 바뀐 모양으로 받아요.',
     };
   }
   return { copy: false, timing: false, structure: false, ops: false, reason: '끝난 여정은 고칠 수 없어요.' };
@@ -70,7 +74,7 @@ export function stepEditPolicy(status: string, inProgress: number, startKind?: s
  */
 export function keepsPretestMarkerForStep(patch: Record<string, unknown>): boolean {
   const keep = new Set<string>([...STEP_EDIT_KEYS.timing, ...STEP_EDIT_KEYS.ops]);
-  const keys = Object.keys(patch || {}).filter((k) => patch[k] !== undefined && k !== 'allowActiveMessageEdit');
+  const keys = Object.keys(patch || {}).filter((k) => patch[k] !== undefined && k !== 'allowActiveMessageEdit' && k !== 'confirmResend');
   return keys.length > 0 && keys.every((k) => keep.has(k));
 }
 
@@ -85,6 +89,8 @@ const OPTION_KEEP_KEYS = new Set<string>([
   'autoReentryEnabled', 'holdoutPct', 'personalSendTime',
   // 목표(켜짐에서는 켜기만 · 아래 판정)
   'goalExitEnabled', 'goalKind',
+  // ★ 2026-12-01 C170 A — 일정(날짜 · 시각 = 사전검사가 보는 글 · 대상과 무관 · 판정 = journey-schedule scheduleOptionEditInLock)
+  'anchorDate', 'anchorHourKst', 'anchorRecurrence', 'anchorRecurrenceDay', 'oneShotScheduledAt',
 ]);
 /** ★ V.3 §7-2 — 시작 조건 키(건드리면 「지금 맞는 N명」을 다시 센다). */
 export const JOURNEY_ENTRY_KEYS = new Set<string>([
@@ -99,11 +105,11 @@ export const JOURNEY_ENTRY_KEYS = new Set<string>([
 export const STANDING_COUNT_TRIGGERS = new Set<string>(['custom', 'customer.dormant']);
 
 /** 판정에 쓰지 않는 요청 꼬리(값이 아니다). */
-const OPTION_META_KEYS = new Set<string>(['acknowledgedOverlaps', 'dryRun']);
+const OPTION_META_KEYS = new Set<string>(['acknowledgedOverlaps', 'dryRun', 'confirmResend']);
 
 export type JourneyOptionEditVerdict =
   | { ok: true; keepMarker: boolean; overlapCheck?: true }
-  | { ok: false; code: 'JOURNEY_NEEDS_NEW_SHAPE' | 'JOURNEY_ENDED'; message: string };
+  | { ok: false; code: 'JOURNEY_NEEDS_NEW_SHAPE' | 'JOURNEY_ENDED' | 'ONE_SHOT_SCHEDULE_LOCKED'; message: string };
 
 /**
  * ★ V.3 §4-1 — 여정 옵션 저장 판정 한 곳(옵션 · 자동 재진입 주소가 같이 쓴다).
@@ -115,6 +121,10 @@ export function journeyOptionEditVerdict(status: string, body: Record<string, an
     return { ok: false, code: 'JOURNEY_ENDED', message: '끝난 여정은 고칠 수 없어요.' };
   }
   const keys = Object.keys(body || {}).filter((k) => !OPTION_META_KEYS.has(k));
+  // ★ 2026-12-01 C170 A10 — 단발 보내는 때 = 초안만(켜면 그 시각으로 실행이 바로 잡힌다 · dispatchOneShotJourney)
+  if (keys.includes('oneShotScheduledAt') && status !== 'draft') {
+    return { ok: false, code: 'ONE_SHOT_SCHEDULE_LOCKED', message: '한 번 보내기는 켜면 보내는 때가 바로 잡혀 바꿀 수 없어요. 다른 때로 보내려면 새 여정을 만들어 주세요.' };
+  }
   if (status === 'active') {
     const shape = keys.filter((k) => k === 'goalKind' || k === 'callbackNumber' || k === 'callbackMode'
       || (k === 'goalExitEnabled' && !(body.goalExitEnabled === true || body.goalExitEnabled === 'true')));

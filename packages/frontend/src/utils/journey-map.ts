@@ -76,6 +76,8 @@ export interface MapJourney {
   activationCost: number;
   /** ★ V.3 §6-6 — 멈춘 이유 사람 말(멈춤일 때만 · 원문 노출 0). */
   pause: PauseReasonView | null;
+  /** ★ 2026-12-01 C170 A — 날짜축 · 단발 일정(서버 글자 · 화면 날짜 산수 0) · 그 밖 여정 = null */
+  schedule?: JourneyScheduleView | null;
   /** ★ V.3 §10-3 — 상태 한 줄(서버 판정 · 화면은 문장과 행동만 그린다). */
   health: JourneyHealth;
   /** ★ V.3 — 이 계보의 지난 30일 실제 운영 크레딧(원장) · 못 세면 null. */
@@ -84,10 +86,36 @@ export interface MapJourney {
   attachedAfter: { journeyId: string | null; name: string; outcome: AfterOutcome; outcomeLabel: string } | null;
 }
 
+/** ★ 2026-12-01 C170 A — 칸 하나의 발송일(서버 journey-schedule.ts StepScheduleView 그대로 · 글자만 그린다). */
+export interface StepScheduleView {
+  stepId: string;
+  stepOrder: number;
+  offsetDays: number;
+  runAt: string;
+  sendDate: string;
+  label: string;
+  timingText: string;
+  state: 'queued' | 'today_on' | 'today_wait' | 'checking' | 'done_today' | 'past' | 'future';
+  stateText: string;
+}
+/** ★ 2026-12-01 C170 A — 여정 일정(서버 journeyScheduleView 그대로). blocked = 다 지남 문구(만들기 · 켜기 잠금). */
+export interface JourneyScheduleView {
+  kind: 'date_anchor' | 'one_shot';
+  anchorDate?: string | null;
+  anchorLabel?: string | null;
+  steps?: StepScheduleView[];
+  scheduledAt?: string | null;
+  scheduledLabel?: string | null;
+  nextAt: string | null;
+  nextText: string | null;
+  stateText: string | null;
+  blocked: string | null;
+}
+
 /** ★ V.3 §18 — 붙인 여정이 받는 고객(앞 여정의 끝난 결과). */
 export type AfterOutcome = 'goal_met' | 'completed' | 'any';
 
-export type PauseFixAction = 'plan_upgrade' | 'charge' | 'edit_callback' | 'edit_step' | 'edit_options' | 'resume' | 'contact';
+export type PauseFixAction = 'plan_upgrade' | 'charge' | 'edit_callback' | 'edit_anchor' | 'edit_step' | 'edit_options' | 'resume' | 'contact';
 export interface PauseReasonView { kind: string; text: string; fix: { action: PauseFixAction; label: string; stepOrder?: number } | null }   // ★ C103 R56 stepOrder = 고칠 칸(서버 pauseReasonView)
 export interface JourneyHealth { tone: 'blocked' | 'fix' | 'quiet' | 'good' | 'paused' | 'draft' | 'ended'; text: string; fix: AttachFix | null }
 export interface MapOverlap { a: string; b: string; concurrentActive: number; text: string; fix: AttachFix | null }

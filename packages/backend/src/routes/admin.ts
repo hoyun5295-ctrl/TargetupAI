@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { validateElements, matchesRule, invalidateSpamBlockCache, maskSample, parseBlockMode, SPAM_BLOCK_NOTICE } from '../utils/spam-block';
+import { withTemplateStateViews } from '../utils/kakao-template-state';   // ★ 2026-12-01 C170 B 템플릿 카카오 쪽 상태
 import { composeSpamCheckText } from '../utils/messageUtils';
 import { isGeoBlockEnforced, isGeoSchemaMissing, GEO_BLOCK_NOTICE, validateCidrToken, parseExceptionExpiry, resolveExceptionTarget, insertOriginException, isInvalidCidrError } from '../utils/geo-access';
 import { issueSyncAgentKeys, listAgentOrigins } from '../utils/sync-key-issue';
@@ -6428,7 +6429,8 @@ router.get('/kakao-templates', authenticate, requireSuperAdmin, async (req: Requ
     sql += ' ORDER BY kt.created_at DESC';
 
     const result = await query(sql, params);
-    res.json({ success: true, templates: result.rows });
+    // ★ 2026-12-01 C170 B — 카카오 쪽 상태 = 상태 CT 한 곳(칸 없음 = null)
+    res.json({ success: true, templates: await withTemplateStateViews((t, p) => query(t, p), result.rows) });
   } catch (error) {
     console.error('[Admin] 알림톡 템플릿 조회 실패:', error);
     res.status(500).json({ success: false, error: '조회 실패' });

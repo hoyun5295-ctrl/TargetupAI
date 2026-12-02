@@ -163,14 +163,14 @@ export const CUI_ACT =
 export const CUI_ACT_MORE =
   'h-7 w-7 grid place-items-center rounded-md text-neutral-400 transition ' +
   'hover:bg-neutral-100 hover:text-neutral-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600/25';
-/** ⋯ 안에서 열리는 목록 */
+/** ⋯ 안에서 열리는 목록 — 겉모양만(자리 · 층 = 공용 FloatingMenu · ★ 2026-12-01 C170 D · R114) */
 export const CUI_MENU =
-  'absolute right-0 top-full mt-1 z-30 min-w-[132px] py-1 rounded-lg border border-neutral-200 bg-white shadow-lg ' +
+  'min-w-[132px] py-1 rounded-lg border border-neutral-200 bg-white shadow-lg ' +
   'shadow-neutral-900/[.08] animate-in fade-in zoom-in-95 duration-150';
 export const CUI_MENU_ITEM =
-  'w-full h-8 px-3 flex items-center text-[12.5px] text-neutral-700 transition hover:bg-neutral-100 hover:text-neutral-900';
+  'w-full h-8 px-3 flex items-center text-[12.5px] text-neutral-700 transition outline-none hover:bg-neutral-100 hover:text-neutral-900 focus-visible:bg-neutral-100 focus-visible:text-neutral-900';
 export const CUI_MENU_ITEM_DANGER =
-  'w-full h-8 px-3 flex items-center text-[12.5px] text-rose-600 transition hover:bg-rose-50';
+  'w-full h-8 px-3 flex items-center text-[12.5px] text-rose-600 transition outline-none hover:bg-rose-50 focus-visible:bg-rose-50';
 
 // ────────────── 상태 칩 ──────────────
 // 앞에 점을 달아 색이 옅어도 상태가 읽힌다(색맹 대비).

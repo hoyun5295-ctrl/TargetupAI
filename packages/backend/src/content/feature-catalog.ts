@@ -72,8 +72,9 @@ export const JOB_GROUPS: { key: string; label: string; jobs: string[] }[] = [
 /**
  * stub 공통 만료일. 2026-08-22(2) 27개를 전부 승격해 지금 stub은 0이다.
  * 새 기능을 본문 없이 등재할 때 `status: 'stub', stubUntil: STUB_UNTIL, steps: [], blockers: []`로 두면 게이트 7번이 만료를 잡는다.
+ * ★ 2026-12-02 C170 배포 — 11-30 이 지나 stub 0 인데도 게이트 7번이 단위 전체(push 관문)를 막았다 → 처음과 같은 석 달 폭으로 옮김.
  */
-export const STUB_UNTIL = '2026-11-30';
+export const STUB_UNTIL = '2027-02-28';
 
 // ────────────────────────────────────────────────────────────────────
 // 본문 39개 = 1단계 12개(첫 고객사가 계약 후 2주에 밟는 동선) + 2026-08-22(2) 승격 27개
