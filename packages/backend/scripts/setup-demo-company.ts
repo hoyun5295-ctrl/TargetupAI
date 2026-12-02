@@ -8,9 +8,12 @@
  *   ② 싱크 키 새 시크릿 → **먼저** 권한 600 파일(뷰티 ~/demo-sync.env · 피부과 ~/demo-sync-derma.env) → 그다음 서버에 해시(끊겨도 파일의 키가 이 회사 것이면 그 시크릿으로 이어 간다)
  *   ③ 관리자 계정(공용 CT createCompanyAdminUser · must_change_password = 첫 로그인 변경 강제) · 회신번호 1행(도달 불가 · 시드만 넣는다) · 맞춤 칸 이름(프로필에 있을 때)
  *   ④ 기존 고객 3,000명 + 어제까지의 구매 타임라인(v2 · 싱크 수집 경로 루프백 · 실행 중인 서버가 받는다) → 등급 순서 · 브랜드 기본 정보(프로필에 있을 때)
- *   ⑤ 여정 7개 — 간격은 AI 진단과 같은 실측 CT 를 이 회사 데이터로 돌린 값(표본 미달이면 진단과 같은 참고 간격) · 고정 문안(AI 0)
- *      가입 환영 3 · 첫 구매 감사 3 · 단골 재구매 2(첫 구매 고객 빼기) · 상품 다시 채우기 2개 · 휴면 2 · 돌아온 고객 1 → 받는 여정 먼저 켠다
- *   ⑥ 자동마케팅(뷰티 = 생일 1개 · 피부과 = 생일 · 상위 등급 · 최근 시술 고객 3개 · 직접 쓴 문안 = AI 문안 생성 0)
+ *   ⑤ 여정(뷰티 7개 · 피부과 9개까지) — 간격은 AI 진단과 같은 실측 CT 를 이 회사 데이터로 돌린 값(표본 미달이면 진단과 같은 참고 간격) · 고정 문안(AI 0 · scripts/demo-setups.ts)
+ *      뷰티 = 가입 환영 3 · 첫 구매 감사 3 · 단골 재구매 2(첫 구매 고객 빼기) · 상품 다시 채우기 2개 · 휴면 2 · 돌아온 고객 1
+ *      피부과 = 흐름 다섯(칸 셋씩 · 진단 간격 뒤에 덧붙이는 칸 포함) + 시술 여정 넷까지(칸 넷: 주의사항 · 경과 확인 · 다음 관리 시기 · 예약) → 받는 여정 먼저 켠다
+ *      초안으로 남은 같은 이름 여정(앞선 실행이 켜기 전에 멈춘 것) = 그대로 이어 쓴다 · --replace-drafts 를 붙이면 지우고 지금 문안으로 다시 만든다(문안을 고친 뒤 다시 돌릴 때)
+ *      켜진 · 멈춘 여정은 어느 쪽이든 건드리지 않는다
+ *   ⑥ 자동마케팅(뷰티 = 생일 1개 · 피부과 = 생일 · 상위 등급 · 최근 시술 · 등급 상승 · 발길 뜸해진 고객 · 이달의 관리 안내 6개 · 직접 쓴 문안 = AI 문안 생성 0)
  *   ⑦ 이미지 보관함 예시(프로필에 있을 때 · scripts/demo-assets/<프로필>/ 의 포스터를 그 회사 보관함에 이미지 스튜디오 결과물로 넣는다)
  *
  * 실행(운영 서버 · 새 코드 배포 뒤 · 서버가 떠 있어야 한다):
@@ -21,6 +24,7 @@
  *   read -p "아이디: " DEMO_LOGIN_ID && read -s -p "비밀번호: " DEMO_INIT_PASSWORD && export DEMO_LOGIN_ID DEMO_INIT_PASSWORD
  *   cd packages/backend && npx ts-node --transpile-only scripts/setup-demo-company.ts --profile=derma
  *   unset DEMO_LOGIN_ID DEMO_INIT_PASSWORD
+ *   (문안을 고친 뒤 다시 돌릴 때 = 끝에 --replace-drafts · 초안으로 남은 같은 이름 여정을 지우고 다시 만든다)
  * ⚠ --transpile-only 를 뺀 ts-node 는 이 스크립트만 뿌리로 타입을 보아 Express 요청 타입 보강(middlewares/auth.ts)을 못 읽고 멈춘다(scripts/oneline-demo-set.ts 와 같은 사정).
  *   타입 검사는 배포 전 로컬에서 src 전체와 함께 한다(설계서 §9-2 「시험」).
  * 비밀번호는 ENV 로만 받는다(인자·출력·로그 0). 뷰티 = 파일 두 줄을 서버 .env 에 옮기고 재기동 · 그 밖 = .env 의 SYNTHETIC_SYNC_KEYS 줄에 「키:시크릿」을 덧붙이고 재기동하면
@@ -34,8 +38,8 @@ import path from 'path';
 import { query, pool } from '../src/config/database';
 import { createCompanyCore, createCompanyAdminUser } from '../src/utils/company-create';
 import { hashSecret } from '../src/utils/secret-hash';
-import { createJourneyFromTemplate, pauseJourney, type JourneyTemplateCode, type JourneyStepDefinition } from '../src/utils/journey-builder';
-import { activateJourneysInOrder } from '../src/utils/journey-activation';
+import { createJourneyFromTemplate, pauseJourney, deleteJourney, type JourneyTemplateCode, type JourneyStepDefinition } from '../src/utils/journey-builder';
+import { activateJourneysInOrder, unresolvedOverlapPairs } from '../src/utils/journey-activation';
 import { registerOperator, archiveOperator } from '../src/utils/continuous-operator';
 import { invalidateCompanySessions } from '../src/utils/session-manager';
 import { triggerTemplateCode } from '../src/utils/journey-trigger-capability';
@@ -43,146 +47,24 @@ import { buildJourneyDiagnosis, type FlowPlanItem } from '../src/utils/journey-o
 import { loadProductCycles, type ProductCycle } from '../src/utils/journey-product';
 import { pushDemoSeed, demoPhone, DEMO_SEED_CUSTOMERS, expectedSeedPurchaseCount, isV1DemoCompany, kstDate, DEMO_PROFILES } from '../src/utils/demo-data';
 import { upsertCustomFieldDefinitions } from '../src/utils/standard-field-map';
-import { saveGradeRanks, hasGradeOrderConfig, type GradeRankRow } from '../src/utils/customer-grade-rank';
+import { saveGradeRanks, hasGradeOrderConfig } from '../src/utils/customer-grade-rank';
 import { getBrandBasicInfo, updateBrandBasicInfo } from '../src/utils/brand-basic-info';
 import { updateCompanyBrandKit, getCompanyBrandKitRaw } from '../src/utils/dm/dm-brand-kit';
-import type { DmBrandKit } from '../src/utils/dm/dm-tokens';
 import sharp from 'sharp';
 import { writeStudioPermanent, buildAssetDisplayName, inappImageLocalPath } from '../src/utils/image-studio';
 import { getAssetByUrl, registerAssetConfirmed } from '../src/utils/assets';
+import { SETUPS, flowSteps, productSteps, type FlowEvent } from './demo-setups';
 
 const ARGS = process.argv.slice(2);
 const REBUILD = ARGS.includes('--rebuild');
+/** 같은 이름의 초안 여정을 지우고 지금 문안으로 다시 만든다(안 붙이면 그 초안을 이어 쓴다) */
+const REPLACE_DRAFTS = ARGS.includes('--replace-drafts');
 const PROFILE_ID = (ARGS.find((a) => a.startsWith('--profile=')) || '--profile=beauty').slice('--profile='.length);
 const RETIRED_CODE_PREFIX = 'HJDEMO_';
 /** 여정 · 자동마케팅 회신번호 = 도달 불가 번호(발송은 절단점에서 끝난다 · 화면 표시용) */
 const DEMO_CALLBACK = demoPhone(9_999_999);
 
-type Copy = { subject: string; body: string };
-type FlowEvent = 'customer.created' | 'purchase.first' | 'cdp.purchase' | 'customer.dormant' | 'customer.dormant_return';
-interface OperatorSpec {
-  name: string; objective: string; schedule: 'daily' | 'monthly'; scheduleTime: string; scheduleDayOfMonth?: number;
-  segmentKey: string; segmentParams?: Record<string, number>; copy: Copy;
-}
-/** 프로필마다 다른 것 = 회사 이름 · 시크릿 파일 · 여정 · 자동마케팅 문안 · 브랜드 세팅. 고객 · 구매 값은 demo-data 프로필이 소유한다. */
-interface DemoSetup {
-  companyName: string;
-  secretFile: string;
-  flow: Record<FlowEvent, { name: string; copy: Copy[] }>;
-  product: (p: { name: string }) => { name: string; copy: [Copy, Copy] };
-  operators: OperatorSpec[];
-  brand?: { basic: Record<string, string>; kit: Partial<DmBrandKit>; gradeRanks: GradeRankRow[] };
-  /** 이미지 보관함 예시 — scripts/demo-assets/<프로필>/<file> · title = 보관함 표시 이름(포스터의 큰 글자) */
-  studioSamples?: Array<{ file: string; title: string }>;
-}
-
-const SETUPS: Record<string, DemoSetup> = {
-  beauty: {
-    companyName: '한줄 뷰티(시연)',
-    secretFile: 'demo-sync.env',
-    flow: {
-      'customer.created': { name: '신규 가입 환영', copy: [
-        { subject: '가입을 환영합니다', body: '%고객명%님, 한줄 뷰티 가입을 환영합니다.\n\n피부 타입에 맞는 첫 루틴을 매장과 온라인에서 함께 안내해 드릴게요.' },
-        { subject: '첫 루틴 추천', body: '%고객명%님, 많이 찾으시는 수분 진정 토너와 데일리 선크림으로 첫 루틴을 시작해 보세요.\n\n가까운 매장에서 직접 발라 보실 수 있어요.' },
-        { subject: '피부 상담 받아 보세요', body: '%고객명%님, 아직 어떤 제품이 맞을지 고민이시라면 매장에서 피부 상담을 받아 보세요.\n\n10분이면 지금 피부에 맞는 루틴을 찾아 드려요.' },
-      ] },
-      'purchase.first': { name: '첫 구매 감사', copy: [
-        { subject: '첫 구매 감사합니다', body: '%고객명%님, 한줄 뷰티의 첫 구매를 진심으로 감사드려요.\n\n처음 며칠은 소량으로 발라 보시고 피부 반응을 살펴 주세요.' },
-        { subject: '잘 맞으셨나요', body: '%고객명%님, 쓰고 계신 제품은 잘 맞으셨나요?\n\n함께 쓰면 좋은 제품이 궁금하시면 매장에서 편하게 물어봐 주세요.' },
-        { subject: '루틴을 이어 가세요', body: '%고객명%님, 처음 고르신 제품이 거의 다 떨어질 때쯤이에요.\n\n쓰시던 제품으로 루틴을 이어 가 보세요.' },
-      ] },
-      'cdp.purchase': { name: '단골 재구매', copy: [
-        { subject: '다시 찾아 주셔서 감사해요', body: '%고객명%님, 다시 찾아 주셔서 감사해요.\n\n이번에 고르신 제품도 피부에 잘 맞기를 바랄게요.' },
-        { subject: '다시 채울 때가 됐어요', body: '%고객명%님, 쓰시던 제품을 다시 채울 때가 됐어요.\n\n늘 쓰시던 제품으로 루틴을 이어 가 보세요.' },
-      ] },
-      'customer.dormant': { name: '휴면 고객 다시 만나기', copy: [
-        { subject: '오랜만이에요', body: '%고객명%님, 오랜만에 인사드려요.\n\n요즘 피부는 어떠세요? 이번 시즌 추천 루틴을 소개해 드릴게요.' },
-        { subject: '이번 주 매장 소식', body: '%고객명%님, 이번 주 매장에서 피부 상담 주간이 열려요.\n\n편하실 때 들러 주세요.' },
-      ] },
-      'customer.dormant_return': { name: '돌아온 고객 환영', copy: [
-        { subject: '다시 만나 반가워요', body: '%고객명%님, 다시 찾아 주셔서 정말 반가워요.\n\n이번 구매도 피부에 잘 맞기를 바랄게요. 궁금한 점은 언제든 매장에 물어봐 주세요.' },
-      ] },
-    },
-    product: (p) => ({
-      name: `${p.name} 다시 채우기`,
-      copy: [
-        { subject: `${p.name} 다 쓰셨나요`, body: `%고객명%님, 쓰시던 ${p.name}이(가) 거의 다 떨어질 때쯤이에요.\n\n끊기지 않게 미리 채워 두세요.` },
-        { subject: `${p.name} 다시 채우기`, body: `%고객명%님, ${p.name} 다시 채우실 때가 지났어요.\n\n가까운 매장이나 온라인에서 편하게 만나 보세요.` },
-      ],
-    }),
-    operators: [{
-      name: '생일 축하 메시지', objective: '오늘 생일인 고객에게 축하 메시지를 보낸다', schedule: 'daily', scheduleTime: '10:00', segmentKey: 'birthday',
-      copy: { subject: '생일 축하드려요', body: '%고객명%님, 생일을 진심으로 축하드려요.\n\n오늘 하루 가장 빛나는 하루 보내세요. 한줄 뷰티가 함께 축하합니다.' },
-    }],
-  },
-  // 피부과 — 문안에 시술 전후 비교 · 효과 단정 · 최상급 표현 · 지어낸 할인을 쓰지 않는다(안내 · 주의사항 · 예약 권유만).
-  //   칸이 나가는 날은 진단 CT 가 정한다(첫 시술 = 다음 날부터 · 재방문 = 사흘 뒤부터) → 문안에 「오늘 · 어제」 같은 날짜 말을 쓰지 않는다.
-  derma: {
-    companyName: '한줄 피부과의원(시연)',
-    secretFile: 'demo-sync-derma.env',
-    flow: {
-      'customer.created': { name: '첫 방문 환영', copy: [
-        { subject: '방문해 주셔서 감사합니다', body: '%고객명%님, 한줄 피부과의원을 찾아 주셔서 감사합니다.\n\n상담 때 말씀해 주신 피부 고민은 꼼꼼히 기록해 두었어요. 궁금한 점은 언제든 편하게 문의해 주세요.' },
-        { subject: '피부 상담 안내', body: '%고객명%님, 처음이라 어떤 관리가 맞을지 고민되실 수 있어요.\n\n먼저 상담으로 지금 피부 상태를 확인해 보세요. 상담만 받으셔도 괜찮습니다.' },
-        { subject: '예약 안내', body: '%고객명%님, 진료 예약은 전화와 카카오톡 채널로 받고 있어요.\n\n편하신 날짜와 시간을 알려 주시면 맞춰서 도와드릴게요.' },
-      ] },
-      'purchase.first': { name: '첫 시술 후 관리 안내', copy: [
-        { subject: '시술 후 주의사항 안내', body: '%고객명%님, 시술 받으시느라 수고 많으셨어요.\n\n시술 뒤 며칠은 사우나와 음주, 격한 운동을 피해 주시고 보습과 자외선 차단에 신경 써 주세요.' },
-        { subject: '불편한 점은 없으신가요', body: '%고객명%님, 시술 받으신 부위는 괜찮으신가요?\n\n붉은 기나 부기가 오래 이어지면 참지 마시고 바로 병원으로 연락해 주세요.' },
-        { subject: '다음 방문 안내', body: '%고객명%님, 첫 시술 뒤 피부 상태는 어떠신가요?\n\n다음 방문 시기는 상담 때 안내해 드린 일정에 맞춰 예약해 주세요.' },
-      ] },
-      'cdp.purchase': { name: '재방문 감사', copy: [
-        { subject: '다시 찾아 주셔서 감사합니다', body: '%고객명%님, 다시 찾아 주셔서 감사합니다.\n\n시술 뒤에는 보습과 자외선 차단을 꾸준히 챙겨 주세요.' },
-        { subject: '다음 관리 시기 안내', body: '%고객명%님, 지난 시술 뒤 다음 관리 시기가 다가오고 있어요.\n\n원하시는 날짜가 있으면 미리 예약해 두세요.' },
-      ] },
-      'customer.dormant': { name: '오랜만에 안부 인사', copy: [
-        { subject: '오랜만에 인사드려요', body: '%고객명%님, 오랜만에 인사드려요.\n\n요즘 피부 컨디션은 어떠세요? 계절이 바뀌면 피부 고민도 달라지니 편하실 때 상담 받아 보세요.' },
-        { subject: '피부 상태 점검 안내', body: '%고객명%님, 마지막 방문 뒤로 시간이 꽤 지났어요.\n\n지금 피부 상태를 다시 확인하고 관리 계획을 새로 세워 보세요.' },
-      ] },
-      'customer.dormant_return': { name: '다시 오신 고객 환영', copy: [
-        { subject: '다시 만나 반갑습니다', body: '%고객명%님, 다시 찾아 주셔서 반갑습니다.\n\n지난 기록을 바탕으로 이어서 관리해 드릴게요. 궁금한 점은 언제든 문의해 주세요.' },
-      ] },
-    },
-    product: (p) => ({
-      name: `${p.name} 다음 관리 안내`,
-      copy: [
-        { subject: `${p.name} 관리 시기 안내`, body: `%고객명%님, 지난 ${p.name} 시술 뒤 다음 관리 시기가 됐어요.\n\n원하시는 날짜로 미리 예약해 주세요.` },
-        { subject: `${p.name} 예약 안내`, body: `%고객명%님, ${p.name} 관리 시기가 조금 지났어요.\n\n일정이 맞는 날 편하게 예약해 주세요.` },
-      ],
-    }),
-    operators: [
-      {
-        name: '생일 축하 메시지', objective: '오늘 생일인 고객에게 축하 메시지를 보낸다', schedule: 'daily', scheduleTime: '10:00', segmentKey: 'birthday',
-        copy: { subject: '생일 축하드립니다', body: '%고객명%님, 생일을 진심으로 축하드립니다.\n\n오늘 하루 건강하고 행복하게 보내세요. 한줄 피부과의원이 함께 축하합니다.' },
-      },
-      {
-        name: 'VIP 고객 감사 인사', objective: '가장 높은 등급 고객에게 매달 감사 인사와 예약 안내를 보낸다', schedule: 'monthly', scheduleDayOfMonth: 1, scheduleTime: '11:00', segmentKey: 'vip',
-        copy: { subject: '늘 찾아 주셔서 감사합니다', body: '%고객명%님, 늘 한줄 피부과의원을 믿고 찾아 주셔서 감사합니다.\n\n이번 달에도 편하신 시간에 맞춰 예약을 도와드릴게요. 담당 실장에게 편하게 연락해 주세요.' },
-      },
-      {
-        name: '최근 시술 고객 관리 안내', objective: '최근 30일 안에 시술 받은 고객에게 시술 후 관리 방법을 안내한다', schedule: 'monthly', scheduleDayOfMonth: 15, scheduleTime: '14:00',
-        segmentKey: 'recent_buyers', segmentParams: { days: 30 },
-        copy: { subject: '시술 후 관리 안내', body: '%고객명%님, 최근 시술 받으신 부위는 편안하신가요?\n\n시술 뒤에는 보습과 자외선 차단이 가장 중요해요. 불편한 점이 있으면 바로 연락해 주세요.' },
-      },
-    ],
-    brand: {
-      // 업종 코드 15종에 병원이 없다 → 가장 가까운 뷰티. 브랜드 학습 화면에서 바꿀 수 있다.
-      basic: { brand_name: '한줄 피부과의원', business_type: '보건업', business_category: '피부과', industry_code: 'beauty' },
-      kit: { primary_color: '#1E3A5F', accent_color: '#B08D57', tone: 'premium' },
-      gradeRanks: [{ gradeValue: '일반', rankOrder: 1 }, { gradeValue: '실버', rankOrder: 2 }, { gradeValue: '골드', rankOrder: 3 }, { gradeValue: 'VIP', rankOrder: 4 }],
-    },
-    // 이미지 스튜디오 실제 템플릿으로 뽑은 포스터(설계서 §9-2) — 위 여정 · 자동마케팅과 같은 주제
-    studioSamples: [
-      { file: 'derma-01-consult.jpg', title: '12월 피부 상담 예약' },
-      { file: 'derma-02-winter-care.jpg', title: '겨울 피부 보습 관리' },
-      { file: 'derma-03-vip-thanks.jpg', title: 'VIP 고객 감사 주간' },
-      { file: 'derma-04-birthday.jpg', title: '생일을 축하드립니다' },
-      { file: 'derma-05-reminder.jpg', title: '내일 예약을 확인해 주세요' },
-      { file: 'derma-06-welcome-back.jpg', title: '다시 뵙게 되어 반갑습니다' },
-    ],
-  },
-};
-
+// 프로필마다 다른 세팅 값(회사 이름 · 여정 · 자동마케팅 문안 · 브랜드) · 문안 → 칸 조립 = scripts/demo-setups.ts
 const PROFILE = DEMO_PROFILES.find((p) => p.id === PROFILE_ID);
 const SETUP = SETUPS[PROFILE_ID];
 const IS_BEAUTY = PROFILE_ID === 'beauty';
@@ -191,14 +73,6 @@ const BEAUTY_LOGIN_ID = 'hanjulai';
 const LOGIN_ID = IS_BEAUTY ? BEAUTY_LOGIN_ID : (process.env.DEMO_LOGIN_ID || '').trim();
 const COMPANY_CODE = PROFILE?.companyCode || '';
 const COMPANY_NAME = SETUP?.companyName || '';
-
-const msg = (order: number, days: number, prevDays: number, subject: string, body: string): JourneyStepDefinition => ({
-  stepOrder: order, stepType: 'message', delayHours: Math.max(0, days - prevDays) * 24, channel: 'lms', isAd: true, subject, messageTemplate: body,
-});
-/** 누적 일수 + 문안 → 칸(칸 사이 대기 = 앞 칸과의 차이). */
-function stepsAt(days: number[], copy: Copy[]): JourneyStepDefinition[] {
-  return copy.slice(0, days.length).map((c, i) => msg(i + 1, days[i], i === 0 ? 0 : days[i - 1], c.subject, c.body));
-}
 
 interface DemoJourney { name: string; triggerEvent: string; filters: Record<string, unknown>; steps: JourneyStepDefinition[] }
 
@@ -210,17 +84,16 @@ function flowJourneys(plan: FlowPlanItem[]): DemoJourney[] {
     'customer.dormant': { dormant_days: dd }, 'customer.dormant_return': { dormant_days: dd },
   };
   return (Object.keys(filters) as FlowEvent[]).map((ev) => ({
-    name: SETUP.flow[ev].name, triggerEvent: ev, filters: filters[ev], steps: stepsAt(p(ev).daysFromStart, SETUP.flow[ev].copy),
+    name: SETUP.flow[ev].name, triggerEvent: ev, filters: filters[ev], steps: flowSteps(p(ev).daysFromStart, SETUP.flow[ev]),
   }));
 }
 
 function productJourney(p: ProductCycle): DemoJourney {
-  // 첫 문자 = 사용 기간 그대로(생성기 상품 규칙과 같다 · 회의론자 D5) · 둘째 = 일주일 뒤.
-  const c = SETUP.product(p);
+  // 칸이 나가는 날 = 프로필의 productDays(뷰티 = 사용 기간 그대로 · 일주일 뒤 / 피부과 = 다음 날 · 사흘째 · 사용 기간 · 일주일 뒤)
   return {
-    name: c.name, triggerEvent: 'purchase.product',
+    name: SETUP.product(p).name, triggerEvent: 'purchase.product',
     filters: { product_keys: [p.key], product_names: [p.name], door: p.door },
-    steps: stepsAt([p.medianDays, p.medianDays + 7], c.copy),
+    steps: productSteps(p, SETUP),
   };
 }
 
@@ -403,9 +276,10 @@ async function main(): Promise<void> {
     }
   }
 
-  // ⑤ 여정 7 — 간격 = AI 진단 실측 CT(이 회사 데이터) · 상품 = 관측 목록 상위(그 CT 가 관측 목록에서 뽑는다 · 시연 회사는 구매 원장 문만 있다)
+  // ⑤ 여정 — 간격 = AI 진단 실측 CT(이 회사 데이터) · 상품 = 관측 목록 상위(그 CT 가 관측 목록에서 뽑는다 · 시연 회사는 구매 원장 문만 있다)
+  //   상품 여정 수 = 프로필의 productMax 까지(사용 기간이 잡히는 상품이 그보다 적으면 그만큼 · 둘 미만이면 멈춘다)
   const diagnosis = await buildJourneyDiagnosis(companyId);
-  const products = await loadProductCycles(companyId, 2);
+  const products = await loadProductCycles(companyId, SETUP.productMax);
   if (products.length < 2) throw new Error(`다시 많이 사는 상품이 ${products.length}개뿐입니다(표본 부족). 구매 적재를 확인한 뒤 다시 실행하세요.`);
   for (const pl of diagnosis.flowPlan) {
     console.log(`간격 ${pl.title}: ${pl.daysFromStart.map((d) => `D+${d}`).join(' · ')}${pl.dormantDays ? ` · 휴면 ${pl.dormantDays}일` : ''}${pl.measured ? ' (실측)' : ' (참고)'}`);
@@ -415,9 +289,23 @@ async function main(): Promise<void> {
   for (const j of plan) {
     const has = await query(`SELECT id, status FROM journeys WHERE company_id = $1::uuid AND name = $2 AND archived_at IS NULL LIMIT 1`, [companyId, j.name]);
     if (has.rows.length && has.rows[0].status === 'active') { console.log(`여정 켜져 있음: ${j.name}`); continue; }
-    const journeyId: string = has.rows.length
-      ? String(has.rows[0].id)
-      : (await createJourneyFromTemplate({
+    // ★ 2026-12-03 — 초안으로 남은 같은 이름 여정(앞선 실행이 켜기 전에 멈춘 것): 기본 = 옛 그대로 그 초안을 이어 쓴다.
+    //   --replace-drafts 를 붙여 실행하면 지우고 지금 문안 · 칸으로 다시 만든다(문안을 고친 뒤 다시 돌릴 때).
+    //   지우는 것은 실행한 사람이 시켰을 때만 — 이름만으로는 담당자가 같은 이름으로 저장해 둔 초안과 구분하지 못한다(Codex 2R).
+    //   멈춘 · 끝난 여정은 실행 기록이 있을 수 있어 어느 쪽이든 건드리지 않는다(옛 그대로 = 그 여정을 다시 켠다).
+    let keepId: string | null = has.rows.length ? String(has.rows[0].id) : null;
+    if (keepId && has.rows[0].status === 'draft') {
+      if (REPLACE_DRAFTS) {
+        const del = await deleteJourney(companyId, keepId);
+        if (!del.ok) throw new Error(`같은 이름의 초안 여정을 지우지 못했습니다: ${j.name}${del.reason ? ` (${del.reason})` : ''}`);
+        console.log(`같은 이름의 초안을 지우고 다시 만듭니다: ${j.name}`);
+        keepId = null;
+      } else {
+        console.log(`같은 이름의 초안을 그대로 이어 씁니다: ${j.name} (지금 문안으로 다시 만들려면 --replace-drafts 를 붙여 다시 실행)`);
+      }
+    }
+    const journeyId: string = keepId
+      ?? (await createJourneyFromTemplate({
         companyId, createdBy: userId, name: j.name,
         templateCode: (triggerTemplateCode(j.triggerEvent) || 'custom') as JourneyTemplateCode,
         triggerEvent: j.triggerEvent, triggerFilters: j.filters,
@@ -432,7 +320,11 @@ async function main(): Promise<void> {
     toActivate.push(journeyId);
   }
   if (toActivate.length > 0) {
-    const out = await activateJourneysInOrder(companyId, userId, toActivate);
+    // ★ 2026-12-03 — 켜기 관문은 함께 시작되는 여정 쌍마다 「고른 값」이 있어야 켠다(2026-10-19). 상품 구매 여정 × 첫 구매 · 단골 · 돌아온 고객 쌍은
+    //   한쪽을 빼는 해소 옵션이 없어 「같이 받기」뿐이다 → 관문과 같은 판정 함수로 남은 쌍을 뽑아 그대로 넘긴다(합성 회사 여정 세트와 같은 방식 · 시연 회사 = 발송 0).
+    const pairs = await unresolvedOverlapPairs(companyId, toActivate, []);
+    if (pairs.length > 0) console.log(`함께 시작되는 여정 ${pairs.length}쌍은 「같이 받기」로 켭니다.`);
+    const out = await activateJourneysInOrder(companyId, userId, toActivate, { acknowledgedOverlaps: pairs });
     if (!out.ok) throw new Error(`여정을 켜지 못했습니다: ${out.message}`);
     for (const it of out.items) {
       console.log(`여정 ${it.result.ok ? '켬' : `켜기 실패(${'code' in it.result ? it.result.code : ''}: ${'message' in it.result ? it.result.message : ''})`}: ${it.name}`);
@@ -450,7 +342,7 @@ async function main(): Promise<void> {
     await registerOperator({
       companyId, createdBy: userId, name: op.name,
       objective: op.objective,
-      schedule: op.schedule, scheduleTime: op.scheduleTime, scheduleDayOfMonth: op.scheduleDayOfMonth, channel: 'lms',
+      schedule: op.schedule, scheduleTime: op.scheduleTime, scheduleDayOfWeek: op.scheduleDayOfWeek, scheduleDayOfMonth: op.scheduleDayOfMonth, channel: 'lms',
       segmentKey: op.segmentKey, segmentParams: op.segmentParams,
       copyMode: 'fixed',
       fixedCopy: op.copy,

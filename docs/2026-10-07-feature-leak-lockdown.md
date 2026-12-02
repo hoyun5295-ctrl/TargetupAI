@@ -77,6 +77,7 @@
 | 발표 파일 만들기 | 원본 `marketing/proposals/2026-11-hanjul-proposal/proposal-sinsa-egg.html`(화면 = 스크롤 발표 · 인쇄 = PDF) → 글꼴 · 포스터를 넣어 파일 하나로 묶음 |
 
 - ⛔ 화면 캡처 · 녹화 · 페이지 저장은 막지 못한다. 잡는 것은 「그 주소가 언제 어느 회선 · 어떤 기기에서 열렸는가」까지. 같은 와이파이의 여러 기기는 한 IP.
+- 열람 보호(★12-03 Harold 「우클릭 차단 · 개발자도구도 안 열리게」 · 발표 파일 script 맨 앞 함수 하나) = 우클릭 · 글자 선택 · 끌어 가기 · 복사와 F12 · Ctrl+Shift+I/J/C · Ctrl+U/S/P 를 막고, 개발자 도구가 열려 있는 동안은 가림막만 보인다(1초마다 `debugger` 앞에서 먼저 가리고 멈춘 시간이 없으면 같은 순간에 되돌림 · 닫으면 다시 보임). 크롬 실측 = 넘기기 그대로 · 평소 가려진 프레임 0 · 처음 멈춘 동안 화면 = 가림막. ⛔ 브라우저 자체 메뉴(점 세 개 → 도구 더보기)로 여는 것 · 소스 보기 주소 · 저장은 페이지가 막지 못한다(열면 가려질 뿐 · 원문은 개발자 도구 안에서 보인다) → 실제 보호는 주소 비밀 · 48시간 · 열람 문자.
 - 주소 32자는 서버에서 만든다(`openssl rand -hex 16`) · 문자 · 기록에는 앞 8자만 남는다.
 - 열람 기록 보기(서버 셸): `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT created_at AT TIME ZONE 'Asia/Seoul' AS at, host(ip_address) AS ip, details->>'owner' AS owner, details->>'device' AS device, details->>'smsSent' AS sms FROM audit_logs WHERE action = 'pitch_open' ORDER BY created_at DESC LIMIT 50"`
 - 시연 계정 감시 = `.env` `WATCH_LOGIN_IDS` 에 그 아이디를 덧붙임(코드 0 · 사무실 밖 로그인 · 두 곳 동시 접속 문자 · 연 화면은 「감시 기록」) · 미팅 뒤 비밀번호 변경으로 회수.

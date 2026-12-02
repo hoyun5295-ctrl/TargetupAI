@@ -8,6 +8,9 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import crypto from 'crypto';
+import { join } from 'path';
+import { scanSources, SCAN_TIMEOUT_MS } from './source-scan';
+import { stripComments } from './helpers/producer-scan';
 
 const DERMA_CO = '11111111-1111-4111-8111-111111111111';
 const BEAUTY_CO = '22222222-2222-4222-8222-222222222222';
@@ -30,6 +33,11 @@ import {
   buildSeedData, buildDailyBatch, expectedSeedPurchaseCount, demoIdentity, demoTimeline, pushDemoDaily,
   DEMO_BEAUTY, DEMO_DERMA, DEMO_PROFILES, DEMO_PRODUCTS, SYNTHETIC_PHONE_PATTERN, demoProfileOfCompany,
 } from '../demo-data';
+
+import { SETUPS, flowSteps, productSteps } from '../../../scripts/demo-setups';
+import { journeyCopyIssue } from '../send-placeholder-gate';
+import { smsByteLength } from '../copy-text-metrics';
+import { SEGMENT_KEYS, checkSchedulePairing } from '../automarketing-segment';
 
 const sha = (v: unknown) => crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);
 const addDay = (ymd: string) => new Date(Date.parse(`${ymd}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
@@ -185,4 +193,139 @@ describe('매일 워커 = 회사 코드로 프로필을 고른다', () => {
     expect(beautyBuys.some((r) => dermaCodes.has(r.product_code))).toBe(false);
     expect(S.posts.filter((p) => p.path === 'customers').flatMap((p) => p.rows).every((r) => r.custom_fields === undefined && /^DM/.test(r.store_code))).toBe(true);
   });
+});
+
+/**
+ * ★ 2026-12-03 피부과 시연 문안 다시 쓰기(Harold 「여정 문자 좀 풍성하고 성의있게 · 여정 꼴랑 두개 뭔데 · 자동마케팅 좀 풍성하게」).
+ *   옛: 칸마다 두 문장(117바이트 안팎) · 시술 여정 둘 × 칸 둘 · 자동마케팅 셋. 문안 · 칸 조립은 scripts/demo-setups.ts 가 소유한다(값 + 순수 함수).
+ */
+describe('피부과 시연 문안 = 풍성하고 그대로 나갈 수 있는 글', () => {
+  // 쓸 수 있는 변수 = 그 시연 회사 여정 편집 화면 「변수 직접 넣기 (15)」에 실제로 뜬 이름(12-03 Harold 화면) — 그 밖의 이름은 치환이 지워 빈칸으로 나간다.
+  const KNOWN = new Set(['고객명', '성별', '나이', '생일', '지역', '최근구매매장', '최근구매금액', '누적구매금액', '구매횟수', '최근구매일', '브랜드', '등록매장정보', '매장명', '가입일', '고객등급']);
+  const derma = SETUPS.derma;
+  const flows = Object.values(derma.flow);
+  const flowCopies = flows.flatMap((f) => [...f.copy, ...(f.tail || [])]);
+  const productCopies = DEMO_DERMA.products.flatMap((p) => derma.product(p).copy);
+  const journeyCopies = [...flowCopies, ...productCopies];
+  const all = [...journeyCopies, ...derma.operators.map((o) => o.copy)];
+
+  it('모든 글이 여정 문자 칸 판정을 통과한다(없는 변수 · 보낼 수 없는 글자 · 제목 변수 · 채울 자리 0)', () => {
+    expect(all.length).toBeGreaterThan(90);   // 흐름 15 + 시술 20종 × 4 + 자동마케팅 6
+    for (const c of all) {
+      expect(journeyCopyIssue({ bodies: [c.body], subjects: [c.subject] }, { knownVarNames: KNOWN, cartJourney: false }), c.subject).toBeNull();
+    }
+  });
+  it('본문 = 300바이트 이상(옛 두 문장의 두 배 반) · 1,500바이트 이하 · 고객 이름으로 시작 · 제목 = 40바이트 이하', () => {
+    for (const c of all) {
+      expect(smsByteLength(c.body), c.subject).toBeGreaterThanOrEqual(300);
+      expect(smsByteLength(c.body), c.subject).toBeLessThanOrEqual(1500);
+      expect(c.body.startsWith('%고객명%님'), c.subject).toBe(true);
+      expect(smsByteLength(c.subject), c.subject).toBeGreaterThan(0);
+      expect(smsByteLength(c.subject), c.subject).toBeLessThanOrEqual(40);
+    }
+    expect(new Set(all.map((c) => c.body)).size).toBe(all.length);   // 같은 글을 돌려 쓰지 않는다
+  });
+  it('금지 표현 0 — 지어낸 혜택 · 효과 단정 · 최상급 · 전후 비교(문안 규칙) · 여정 칸은 날짜 말(오늘 · 어제 · 내일)도 0', () => {
+    const banned = /할인|무료|이벤트|특가|쿠폰|적립|증정|사은품|선착순|최고|최초|유일|1위|100%|완치|보장|확실|전후|부작용이? 없/;
+    for (const c of all) expect(`${c.subject}\n${c.body}`.match(banned)?.[0], c.subject).toBeUndefined();
+    for (const c of journeyCopies) expect(`${c.subject}\n${c.body}`.match(/오늘|어제|내일/)?.[0], c.subject).toBeUndefined();
+  });
+  it('흐름 여정 다섯 = 칸 셋 이상(진단 간격 뒤에 덧붙이는 칸 포함) · 시술 여정 = 넷까지 · 칸 넷', () => {
+    // 진단 간격 = 12-02 서버 실행 출력(신규 D+0 · 2 · 5 / 첫 구매 D+1 · 29 · 87 / 단골 D+3 · 24 / 휴면 D+0 · 7 / 돌아온 D+1)
+    const measured: Record<string, number[]> = {
+      'customer.created': [0, 2, 5], 'purchase.first': [1, 29, 87], 'cdp.purchase': [3, 24], 'customer.dormant': [0, 7], 'customer.dormant_return': [1],
+    };
+    for (const [ev, days] of Object.entries(measured)) {
+      const steps = flowSteps(days, derma.flow[ev as keyof typeof derma.flow]);
+      expect(steps.length, ev).toBeGreaterThanOrEqual(3);
+      expect(steps.map((s) => s.stepOrder)).toEqual(steps.map((_, i) => i + 1));
+      expect(steps.slice(0, days.length).map((s) => s.delayHours)).toEqual(days.map((d, i) => (d - (i ? days[i - 1] : 0)) * 24));   // 앞 칸 = 진단 간격 그대로
+      expect(steps.slice(days.length).every((s) => (s.delayHours ?? 0) >= 24)).toBe(true);
+    }
+    expect(flowSteps([3, 24], derma.flow['cdp.purchase']).map((s) => s.delayHours)).toEqual([72, 504, 504]);   // 3일 · 24일 · 그 21일 뒤
+    expect(derma.productMax).toBe(4);
+    const laser = productSteps({ name: '레이저토닝', medianDays: 14 }, derma);
+    expect(laser.map((s) => s.delayHours)).toEqual([24, 48, 264, 168]);   // 다음 날 · 사흘째 · 14일째 · 21일째
+    expect(laser.every((s) => s.channel === 'lms' && s.isAd === true && s.stepType === 'message')).toBe(true);
+    expect(productSteps({ name: '주름 보톡스', medianDays: 2 }, derma).map((s) => s.delayHours)).toEqual([24, 48, 24, 168]);   // 사용 기간이 짧아도 칸 순서가 뒤집히지 않는다
+  });
+  it('시술 계열마다 시술 뒤 주의사항이 다르다(이름의 낱말로 고른다 · 모르는 시술 = 공통)', () => {
+    const first = (name: string) => derma.product({ name }).copy[0].body;
+    expect(first('레이저토닝')).toContain('각질 제거');
+    expect(first('피코토닝')).toBe(first('레이저토닝').replace(/레이저토닝/g, '피코토닝'));
+    expect(first('사각턱 보톡스')).toContain('문지르');
+    expect(first('겨드랑이 제모')).toContain('면도');
+    expect(first('모공 프락셀')).toContain('딱지');
+    expect(first('리쥬란 힐러')).not.toBe(first('슈링크 유니버스').replace(/슈링크 유니버스/g, '리쥬란 힐러'));
+    expect(first('새 시술')).toContain('새 시술');
+    expect(new Set(DEMO_DERMA.products.map((p) => first(p.name).replace(new RegExp(p.name, 'g'), ''))).size).toBeGreaterThanOrEqual(7);
+  });
+  it('자동마케팅 여섯 = 이름이 서로 다르고 대상 · 주기 짝이 등록 관문을 통과한다', () => {
+    expect(derma.operators.length).toBe(6);
+    expect(new Set(derma.operators.map((o) => o.name)).size).toBe(6);
+    for (const o of derma.operators) {
+      expect(SEGMENT_KEYS, o.name).toContain(o.segmentKey);
+      expect(checkSchedulePairing(o.schedule, { segmentKey: o.segmentKey, segmentParams: o.segmentParams }).ok, o.name).toBe(true);
+      expect(o.scheduleTime, o.name).toMatch(/^1[0-7]:00$/);
+      if (o.schedule === 'weekly') expect(o.scheduleDayOfWeek, o.name).toBeGreaterThanOrEqual(1);
+      if (o.schedule === 'monthly') expect(o.scheduleDayOfMonth, o.name).toBeGreaterThanOrEqual(1);
+    }
+    // 대상 근거가 이미 쓰이던 축과 같은 것만(등급 순서 · 마지막 구매일 · 생일 · 전체) — 새 근거가 필요한 축은 서버에서 등록이 막힐 수 있다
+    expect(new Set(derma.operators.map((o) => o.segmentKey))).toEqual(new Set(['birthday', 'vip', 'recent_buyers', 'grade_up', 'went_quiet', 'all']));
+  });
+  it('뷰티 세팅은 옮기기 전과 같다(지문 = 옮기기 전 스크립트에서 뽑은 값 · 칸 조립도 그대로)', () => {
+    const b = SETUPS.beauty;
+    expect(sha([b.companyName, b.secretFile, b.flow, b.product({ name: '수분 진정 토너' }), b.operators])).toBe('fcb9c903dbb1da0b');
+    expect(b.productMax).toBe(2);
+    expect(productSteps({ name: '수분 진정 토너', medianDays: 45 }, b).map((s) => s.delayHours)).toEqual([1080, 168]);   // 사용 기간 그대로 · 일주일 뒤
+    expect(flowSteps([0, 2, 5], b.flow['customer.created']).map((s) => [s.stepOrder, s.delayHours, s.channel, s.isAd])).toEqual([[1, 0, 'lms', true], [2, 48, 'lms', true], [3, 72, 'lms', true]]);
+    expect(flowSteps([1], b.flow['purchase.first']).length).toBe(1);   // 진단 간격이 문안보다 적으면 그만큼만
+  });
+});
+
+/**
+ * ★ 2026-12-03 뿌리 R58(같은 함수를 불러도 입력이 다르면 두 벌) — 묶음 켜기 관문(activateJourneysInOrder)은 함께 시작되는 여정 쌍마다
+ *   「고른 값」(acknowledgedOverlaps)이 있어야 켠다(2026-10-19 B-1009-5). 시연 시드 스크립트만 그 값을 넘기지 않아
+ *   새 시연 회사(피부과 · 12-02 서버 실행)의 여정 7개가 하나도 켜지지 않았다(「함께 시작되는 여정 6쌍을 어떻게 할지 골라 주세요」).
+ *   대상 = 소스에서 뽑은 호출부 전부(src · scripts · 관문 파일 자신 제외) — 새 호출부가 값 없이 들어오면 여기서 빨간불.
+ */
+describe('R58 묶음 켜기 관문을 부르는 곳은 전부 함께 시작되는 쌍의 고른 값을 넘긴다', () => {
+  const BE = join(__dirname, '../../..');
+  /** 주석을 뗀 글에서 관문 호출문(괄호 짝까지)을 전부 뽑는다. */
+  const gateCalls = (src: string): string[] => {
+    const code = stripComments(src);
+    const out: string[] = [];
+    for (let at = code.indexOf('activateJourneysInOrder('); at >= 0; at = code.indexOf('activateJourneysInOrder(', at + 1)) {
+      let depth = 0;
+      let end = at + 'activateJourneysInOrder'.length;
+      do { depth += code[end] === '(' ? 1 : code[end] === ')' ? -1 : 0; end += 1; } while (depth > 0 && end < code.length);
+      out.push(code.slice(at, end));
+    }
+    return out;
+  };
+
+  it('호출부 전수(운영 코드 · 스크립트)가 값을 넘기고, 빈 목록을 박아 넣지 않는다', () => {
+    const files = [...scanSources(join(BE, 'src')), ...scanSources(join(BE, 'scripts'))]
+      .filter((f) => !f.path.replace(/\\/g, '/').endsWith('utils/journey-activation.ts'));
+    const calls = files.flatMap((f) => gateCalls(f.src).map((text) => ({ file: f.rel.replace(/\\/g, '/'), text })));
+    expect(calls.map((c) => c.file)).toContain('setup-demo-company.ts');   // 걸러낸 목록에 아는 호출부가 들어 있다(빈 목록으로 통과하지 않게)
+    expect(calls.length).toBeGreaterThanOrEqual(3);                        // 화면 [모두 켜기] · 합성 회사 여정 세트 · 시연 시드
+    expect(calls.filter((c) => !/acknowledgedOverlaps\s*[:,}]/.test(c.text) || /acknowledgedOverlaps\s*:\s*\[\s*\]/.test(c.text)).map((c) => c.file)).toEqual([]);
+  }, SCAN_TIMEOUT_MS);
+});
+
+/**
+ * ★ 2026-12-03 시드를 다시 돌릴 때 같은 이름의 초안 — 지우는 것은 실행한 사람이 --replace-drafts 로 시켰을 때만(Codex 2R).
+ *   안 붙이면 옛 그대로 그 초안을 이어 쓴다(끊긴 실행 이어 가기). 이름만 보고 지우면 담당자가 같은 이름으로 저장해 둔 초안이 사라진다.
+ */
+describe('시드 다시 실행 = 같은 이름 초안은 시켰을 때만 지운다', () => {
+  it('deleteJourney 호출은 하나이고 --replace-drafts 판정 안에 있다', () => {
+    const script = scanSources(join(__dirname, '../../..', 'scripts')).find((f) => f.rel.replace(/\\/g, '/') === 'setup-demo-company.ts');
+    const code = stripComments(script!.src);
+    expect(code).toContain("ARGS.includes('--replace-drafts')");
+    const calls = [...code.matchAll(/deleteJourney\(/g)].map((m) => m.index!);
+    expect(calls).toHaveLength(1);
+    const head = code.slice(0, calls[0]);
+    expect(head.slice(head.lastIndexOf('if ('))).toMatch(/^if \(REPLACE_DRAFTS\) \{\s*const del = await $/);
+  }, SCAN_TIMEOUT_MS);
 });
