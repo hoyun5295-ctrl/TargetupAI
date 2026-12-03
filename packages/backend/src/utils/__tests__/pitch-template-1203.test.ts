@@ -108,6 +108,19 @@ describe('필수 네 묶음 · 쪽 틀(다섯 틀 같은 꼴)', () => {
     expect(PITCH_PAGE_KINDS).toContain('dm');
     expect(PITCH_PAGE_KINDS).toContain('email');
   });
+  it('특화 서비스 = 다섯 모두 Team 한줄로에서 전담마케터와 · 대행발송 = 정해진 요청서 양식 → 발송 담당 → 업체 담당자 테스트 문자 승인 뒤 발송(Harold 1203 「이 문안으로 고쳐」)', () => {
+    for (const key of PITCH_TEMPLATE_KEYS) {
+      const text = pitchVisibleText(renderPitchHtml(fullInput(key, '시험 업체')));
+      expect(text, key).toContain('다섯 가지 모두 Team 한줄로에서 시험 업체 전담마케터와 이야기하며 진행합니다.');
+      // 테스트 문자 확인 → 승인 = 두 단계(docs/FEATURE-AGENCY-SEND.md §1 흐름 · Codex 문안 1R)
+      expect(text, key).toContain('정해진 요청서 양식으로 요청하시면 발송 담당이 받아, 시험 업체 담당자가 테스트 문자를 확인하고 승인하면 보냅니다');
+      expect(text, key).not.toContain('테스트 문자로 승인');
+      expect(text, key).toContain('대행발송은 정해진 양식으로 요청하면 발송 담당이 맡습니다');
+      expect(text, key).not.toContain('문안과 받을 고객을 주시면');
+      expect(text, key).not.toContain('서비스로 나눠 맡습니다');
+      expect(text, key).not.toMatch(/Agent/); // 내부 배정 이름(대행발송 Agent)은 고객 글에 0 · 고객 글 = 「발송 담당」
+    }
+  });
   it('줄인 움직임 설정이면 마지막 장면을 정지로(규칙 존재) · 인쇄 규칙 존재', () => {
     const html = renderPitchHtml(fullInput('food', '시험 식당'));
     expect(html).toMatch(/@media \(prefers-reduced-motion: reduce\)/);

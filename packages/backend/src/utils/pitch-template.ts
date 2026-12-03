@@ -597,7 +597,9 @@ export function renderPitchHtml(input: PitchRenderInput): string {
 
   // 09 한줄로 특화 서비스(필수 2)
   const services: Array<[string, string, string[]]> = [
-    ['대행발송', '문안과 받을 고객을 주시면 한줄로가 확인하고 보냅니다', []],
+    // ★1203 Harold 「이 문안으로 고쳐」 = 다섯 모두 Team 한줄로 전담마케터와 · 대행발송 = 요청서 양식 → 발송 담당(내부 = 대행발송 Agent · 메일 접수) → 담당자 테스트 문자 승인
+    // 테스트 문자와 승인은 따로 오는 두 문자(utils/agency-send-worker.ts runFirstTest = 견본 문자 → 승인 요청 문자의 링크)
+    ['대행발송', `정해진 요청서 양식으로 요청하시면 발송 담당이 받아, ${name} 담당자가 테스트 문자를 확인하고 승인하면 보냅니다`, []],
     ['대행캠페인', '캠페인 기획부터 문안, 이미지, 발송, 결과 정리까지 맡습니다', []],
     ['캠페인제안', `계절과 ${n.customer} 데이터를 보고 다음 캠페인을 먼저 제안합니다`, []],
     ['모바일컨텐츠제작', `영상, 모바일 DM, 이메일을 ${name} ${n.goods} 사진으로 만듭니다`, ['영상', 'DM', '이메일']],
@@ -606,7 +608,7 @@ export function renderPitchHtml(input: PitchRenderInput): string {
   pages.push(`<section class="slide" data-kind="services">
   ${k('한줄로 특화 서비스')}
   <div class="t">보내는 일까지 <em>한줄로가 맡습니다</em></div>
-  <div class="s">직접 하시기 어려운 일은 ${KO_COUNT[services.length]} 가지 서비스로 나눠 맡습니다.</div>
+  <div class="s">${KO_COUNT[services.length]} 가지 모두 Team 한줄로에서 ${name} 전담마케터와 이야기하며 진행합니다.</div>
   <div class="body sub">
     <div class="fill svc">${services.map(([nm, desc, chips], i) => `<div class="${i === 3 ? 'tint' : 'card'} m rise col" style="--d:${(0.1 + i * 0.1).toFixed(1)}s; padding:20px 22px"><span class="num${i === 3 ? ' d' : ''}">${i + 1}</span><div class="h3" style="margin-top:10px">${nm}</div><div class="p" style="margin-top:4px">${desc}</div>${chips.length ? `<div class="chips bottom" style="padding-top:10px">${chips.map((x) => `<span class="chip hot">${x}</span>`).join('')}</div>` : ''}</div>`).join('')}</div>
     ${take('한 줄 정리', `만드는 일과 보내는 일은 한줄로가 맡고, 정하는 일은 ${name}에 남깁니다`, 0.7)}
@@ -651,7 +653,7 @@ export function renderPitchHtml(input: PitchRenderInput): string {
     <div class="tint m rise col" style="--d:.25s; padding:24px 28px">
       <div class="lb">맡기기</div><div class="h1">Team 한줄로</div>
       <div class="p" style="margin-top:4px">${name} 전담마케터가 계획부터 결과까지 챙깁니다.</div>
-      ${li(['전담마케터가 계획, 문안, 포스터, DM을 만듭니다', 'Team 한줄로 방에서 바로 묻고 답합니다', '지정한 사람이 컨펌한 시안만 나갑니다', '결과를 정리하고 다음 달을 제안합니다'])}
+      ${li(['전담마케터가 계획, 문안, 포스터, DM을 만듭니다', 'Team 한줄로 방에서 바로 묻고 답합니다', '지정한 사람이 컨펌한 시안만 나갑니다', '대행발송은 정해진 양식으로 요청하면 발송 담당이 맡습니다', '결과를 정리하고 다음 달을 제안합니다'])}
     </div>
   </div></div>
   ${foot()}
