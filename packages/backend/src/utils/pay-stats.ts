@@ -21,7 +21,7 @@
 import mysql from 'mysql2/promise';
 import { query } from '../config/database';
 import { expandMonthlyRange } from './stats-period';
-import { BILLING_TYPES } from './billing-types';
+import { BILLING_TYPES, canonicalAgentMsgType } from './billing-types';
 
 let _pool: mysql.Pool | null = null;
 
@@ -311,7 +311,7 @@ export async function queryAgentUsedTypes(): Promise<AgentUsedType[] | null> {
       // 중계 계정 행은 원 발송ID로 귀속(못 뽑으면 미귀속 — 어느 회사 몫인지 모르므로 버린다)
       const custId = isRelayCustId(rawCust) ? resolveRelayOwnerCustId(r.StoreId) : rawCust;
       if (!custId) continue;
-      const msgType = String(r.MsgType || '').trim().toUpperCase();
+      const msgType = canonicalAgentMsgType(r.MsgType);
       if (!msgType) continue;
       const k = `${custId}|${msgType}`;
       const cur = acc.get(k);
@@ -369,7 +369,7 @@ async function fetchRelayRows(pool: any, fromDt: string | null, toDt: string | n
       relay_cust_id: String(r.CustId || '').trim(),
       store_id: String(r.StoreId ?? ''),
       owner_cust_id: resolveRelayOwnerCustId(r.StoreId),
-      msg_type: String(r.MsgType || '').trim().toUpperCase(),
+      msg_type: canonicalAgentMsgType(r.MsgType),
       sent: Number(r.tot) || 0,
       success: Number(r.ok) || 0,
       fail: Number(r.fl) || 0,
@@ -561,7 +561,7 @@ export async function queryPayAgentStats(options: PayStatsOptions): Promise<PayS
     for (const r of rows as any[]) {
       const dt = String(r.DestDt || '');
       if (!/^\d{8}$/.test(dt)) continue;
-      const mt = String(r.MsgType || '').trim().toUpperCase();
+      const mt = canonicalAgentMsgType(r.MsgType);
       const custId = String(r.CustId || '').trim();
       const period = periodOf(dt, options.view);
       const sent = Number(r.tot) || 0;
@@ -744,7 +744,7 @@ export async function queryPayAgentStatsAllCompanies(options: {
       if (!/^\d{8}$/.test(dt)) continue;
       const comp = custToCompany.get(String(r.CustId));
       if (!comp) continue;
-      const mt = String(r.MsgType || '').trim().toUpperCase();
+      const mt = canonicalAgentMsgType(r.MsgType);
       const period = periodOf(dt, options.view);
       const sent = Number(r.tot) || 0;
       const success = Number(r.ok) || 0;
@@ -855,7 +855,7 @@ export function groupStoreRows(
     if (!/^\d{8}$/.test(dt)) continue;
     const custId = String(r.CustId || '').trim();
     if (opts.scope === 'admin' && !opts.custToCompany?.has(custId)) continue; // 매핑 없는 CustId 제외(집계 총량 보존)
-    const mt = String(r.MsgType || '').trim().toUpperCase();
+    const mt = canonicalAgentMsgType(r.MsgType);
     const rawStore = String(r.StoreId ?? '');
     const storeId = rawStore.trim() === '' ? '' : rawStore; // 공백만 = 대상ID 없음(정규화), 그 외 원본 보존
     const period = periodOf(dt, opts.view);

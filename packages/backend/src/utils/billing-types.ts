@@ -274,6 +274,11 @@ export interface BillingTypeDef {
   /** 게이트웨이 `RSRM_SalesStts.MsgType`(에이전트). null = 에이전트 발송이 없는 유형 */
   agentCode: string | null;
   /**
+   * ★ 2026-12-03 R118 같은 유형으로 읽는 게이트웨이 원본 코드(별칭). 읽는 자리는 `canonicalAgentMsgType` 하나가 `agentCode` 로 바꾼다.
+   * 고객에게 같은 상품이고 중계 입구 코드만 다를 때만 둔다(뜻이 다른 것을 흡수하지 않는다 = 0904 KS · KL 흡수 폐기).
+   */
+  agentAliasCodes?: readonly string[];
+  /**
    * ★ 2026-10-16 정산서 2쪽·관리자 정산 모달의 좁은 유형 칸 이름(B-1016-1). 없으면 `label`.
    * 그 전에는 PDF 2쪽과 화면이 라벨표 사본을 각자 들고 있어 유형을 늘리면 1쪽만 바뀌었다(대체발송 「반영 안 됨」의 기계적 이유).
    */
@@ -322,7 +327,8 @@ export const BILLING_TYPES: readonly BillingTypeDef[] = [
   //   ★ 2026-07-30 재구축: 웹도 SMSQ 큐에 `msg_type='F'`로 적재된다 — smsqCode 'F' 등재로
   //   일자·상세 정산 두 축의 유형키 맵(MSG_TYPE_TO_USAGE_KEY)이 자동 확장된다(전용 IMC arm 폐기).
   // ★ 2026-11-05 C107 D-11 이름 「브랜드메시지」 → 「브랜드메시지(친구)」 — 비친구 줄과 짝 · 정산서 · 통계 · 발송결과가 이 이름 하나를 쓴다
-  { key: 'BRAND',    label: '브랜드메시지(친구)', companyPriceColumn: 'cost_per_brand',    agentPriceColumn: 'cost_per_brand', smsqCode: 'F',  agentCode: 'G' },
+  // ★ 2026-12-03 R118 별칭 F = 이미지 없는 친구톡 코드(여미지 B0227 · 중계가 친구톡 코드를 받아 브랜드로 보냄 · 서수란 접수 1203). 이미지 있는 G 와 같은 상품 · 같은 단가.
+  { key: 'BRAND',    label: '브랜드메시지(친구)', companyPriceColumn: 'cost_per_brand',    agentPriceColumn: 'cost_per_brand', smsqCode: 'F',  agentCode: 'G', agentAliasCodes: ['F'] },
   // ★ 2026-09-13 브랜드메시지 비친구(M·N·미지정). 매입이 친구·비친구로 갈려 단가가 다르다.
   //   비친구 칸이 비면 친구 단가로 청구된다(resolveBillingUnitPricesDetailed · 발송ID 행 = priceBillingRows 의 pickBrandPriceRaw).
   // ★ 2026-11-13 C132(서수란 접수 cmwbrqgnd19eojnscjynhf3fo) 발송ID 축 신설 — 비토 게이트웨이가 브랜드를 친구 G · 비친구 GN 으로 나눠 적재한다(paystats payMsgType · brand_targeting_is_friend).
@@ -340,6 +346,19 @@ export const BILLING_TYPES: readonly BillingTypeDef[] = [
   { key: 'SPAM_SMS', label: '스팸테스트 SMS', shortLabel: '스팸SMS', companyPriceColumn: null,                agentPriceColumn: null,             smsqCode: null, agentCode: null },
   { key: 'SPAM_LMS', label: '스팸테스트 LMS', shortLabel: '스팸LMS', companyPriceColumn: null,                agentPriceColumn: null,             smsqCode: null, agentCode: null },
 ];
+
+const AGENT_CODE_BY_ALIAS: Record<string, string> = Object.fromEntries(
+  BILLING_TYPES.flatMap((t) => (t.agentCode ? (t.agentAliasCodes || []).map((a) => [a, t.agentCode as string] as const) : [])),
+);
+
+/**
+ * ★ 2026-12-03 R118 게이트웨이 원본 MsgType → 정규 코드(공백 · 대소문자 정리 뒤 별칭이면 그 유형의 agentCode).
+ * `RSRM_SalesStts.MsgType` 을 읽는 자리는 모두 이 함수를 지난다(계약 시험 agent-msgtype-alias-1203 T1). 빈 값 = ''.
+ */
+export function canonicalAgentMsgType(raw: unknown): string {
+  const k = String(raw || '').trim().toUpperCase();
+  return AGENT_CODE_BY_ALIAS[k] || k;
+}
 
 /** ★ 2026-11-05 C107 — 발송 유형키 → 이름(이 표 그대로 · DB 없는 순수 조회). 정산서 이름표(billing-invoice-lines TYPE_LABEL)도 이 표에서 펼친다. */
 export function billingTypeLabelOf(key: string): string {

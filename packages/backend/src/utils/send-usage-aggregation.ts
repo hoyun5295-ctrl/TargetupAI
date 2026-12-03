@@ -16,6 +16,7 @@
 
 import pool, { mysqlBillingQuery, MYSQL_BILLING_POOL_LIMIT } from '../config/database';
 import { SUCCESS_CODES_SQL, PENDING_CODES_SQL, spamBilledResultSql, spamFailedResultSql, FALLBACK_BILLING_CODE_WHEN_SQL, SMSQ_FRIEND_COLUMN } from './sms-result-map';
+import { FALLBACK_BILLING_CODE } from './billing-types';   // ★ C175 A2 한 행 대체 덧줄
 import { getQueueTableSets, getTestSmsTables, getFriendColumnTables } from './sms-queue';
 import { queryPayAgentStoreBreakdown, type PayAgentStoreRow } from './pay-stats';
 import { loadBillingLedger, hasAgentMapping, type BillingLedger } from './billing-ledger';
@@ -26,7 +27,7 @@ import { normalizeUnitPriceBasis, toSupplyPrice, pickBrandPriceRaw, BRAND_FRIEND
 import { allocateFreeToRows } from './free-messaging';
 import type { PlanSegment } from './plan-proration';
 import {
-  BILLING_TYPES, billableQuantity, normalizeExtraQty, BRAND_NONFRIEND_SMSQ_CODE, testBillingTypeKey,
+  BILLING_TYPES, billableQuantity, normalizeExtraQty, BRAND_NONFRIEND_SMSQ_CODE, testBillingTypeKey, canonicalAgentMsgType,
   type BillingTypeDef, type AgentPriceColumn, type AgentUnitPriceRow,
 } from './billing-types';
 import { DIRECT_PIPELINE_SEND_TYPES_SQL } from './send-type-axis';
@@ -74,12 +75,40 @@ const BRAND_SMSQ_CODE = BILLING_TYPES.find((t) => t.key === 'BRAND')?.smsqCode |
 //   그 칸은 비토 라인 표에만 있다(배포 원장 C107F-M1) → 표마다 billingMsgTypeSql(그 표에 칸이 있는가)로 고른다(getFriendColumnTables).
 //   칸이 없는 표 = 종전 글자 그대로(BILLING_MSG_TYPE_SQL) · 실제 N · 빈 값 = 대상값 규칙(올려 받지 않는다 · 대상값 친구는 그대로 친구).
 export function billingMsgTypeSql(hasFriendColumn: boolean): string {
+  return billingParentTypeSql(hasFriendColumn).replace(/^CASE /, `CASE ${FALLBACK_BILLING_CODE_WHEN_SQL} `);
+}
+
+/**
+ * ★ 2026-12-03 C175 A2 — 부모 식 = 청구 식에서 대체 갈래만 뺀 식(그 행이 대체가 아니었다면 받았을 유형 · 브랜드 친구 판정 그대로).
+ *   비토 한 행 대체(K · F 행 결과만 바뀜)는 청구 식이 대체 문자(KS · KL)로만 세어 알림톡 · 브랜드 시도가 빠졌다(크로커다일 11-17).
+ *   청구 SQL 이 이 식을 parent_type 으로 함께 내고 웹 입구가 덧줄을 붙인다(expandInrowFallbackRows). GROUP BY 도 식 그대로(별칭 함정 = 위 주석).
+ */
+export function billingParentTypeSql(hasFriendColumn: boolean): string {
   const friend = hasFriendColumn ? `WHEN ${SMSQ_FRIEND_COLUMN} = 'Y' THEN '${BRAND_SMSQ_CODE}' ` : '';
-  return `CASE ${FALLBACK_BILLING_CODE_WHEN_SQL} WHEN msg_type = '${BRAND_SMSQ_CODE}' THEN `
+  return `CASE WHEN msg_type = '${BRAND_SMSQ_CODE}' THEN `
     + `(CASE ${friend}WHEN JSON_VALID(k_etc_json) = 1 THEN `
     + `(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(k_etc_json, '$.TARGETING')) IN (${BRAND_FRIEND_TARGETINGS.map((t) => `'${t}'`).join(', ')}) `
     + `THEN '${BRAND_SMSQ_CODE}' ELSE '${BRAND_NONFRIEND_SMSQ_CODE}' END) `
     + `ELSE '${BRAND_NONFRIEND_SMSQ_CODE}' END) ELSE msg_type END`;
+}
+
+const INROW_FALLBACK_CODES = new Set<string>(Object.values(FALLBACK_BILLING_CODE));
+const INROW_PARENT_CODES = new Set<string>(['K', BRAND_SMSQ_CODE, BRAND_NONFRIEND_SMSQ_CODE]);
+
+/**
+ * ★ 2026-12-03 C175 A2(순수 CT) — 한 행 대체(대체 코드 KS · KL 이고 부모가 K · F · FN)마다 부모 실패 덧줄을 붙인다.
+ *   대체는 부모 시도가 실패해야 일어나므로 덧줄 = 같은 run · 일자 · 계정 · 부모 유형 · 전송 n · 성공 0 · 실패 n · 대기 0.
+ *   성공 · 대기가 그대로라 금액 · 무료 배분 · 수량 조정 · 두 축 대조가 바뀌지 않는다. 옛 모양(자식 S · L 행)은 부모 행이 따로 있어 덧줄 없음.
+ *   시도 셈(sms-result-map tallyKakaoFallback)과 같은 셈 — 계약 시험 c175-billing-attempt-axis-1203.
+ */
+export function expandInrowFallbackRows<T extends Record<string, any>>(rows: T[]): T[] {
+  const extra: T[] = [];
+  for (const r of rows) {
+    if (!INROW_FALLBACK_CODES.has(r.msg_type) || !INROW_PARENT_CODES.has(r.parent_type)) continue;
+    const n = Number(r.total_count || 0);
+    extra.push({ ...r, msg_type: r.parent_type, total_count: n, success_count: 0, fail_count: n, pending_count: 0 });
+  }
+  return extra.length ? [...rows, ...extra] : rows;
 }
 /** 친구 칸이 없는 표의 식(종전 글자 그대로 · 계약 시험 c107 K1 이 순서를 본다) */
 export const BILLING_MSG_TYPE_SQL = billingMsgTypeSql(false);
@@ -318,15 +347,16 @@ export async function smsAggByRunDateType(
   const friendTables = await getFriendColumnTables();   // ★ C107F ② 표마다 청구 식
   const perTable = await mapWithConcurrency(tables, MYSQL_BILLING_POOL_LIMIT, async (t) => {
     const billingType = billingMsgTypeSql(friendTables.has(t));
+    const parentType = billingParentTypeSql(friendTables.has(t));   // ★ C175 A2 한 행 대체 부모
     return await queryWithIndexHint(
       (hint) =>
-        `SELECT app_etc1 as run_id, ${billingType} AS msg_type, DATE(sendreq_time) as send_date,
+        `SELECT app_etc1 as run_id, ${billingType} AS msg_type, ${parentType} AS parent_type, DATE(sendreq_time) as send_date,
               COUNT(*) as total_count,
               SUM(CASE WHEN status_code IN (${SUCCESS_CODES_SQL}) THEN 1 ELSE 0 END) as success_count,
               SUM(CASE WHEN status_code NOT IN (${SUCCESS_CODES_SQL},${PENDING_CODES_SQL}) THEN 1 ELSE 0 END) as fail_count,
               SUM(CASE WHEN status_code IN (${PENDING_CODES_SQL}) THEN 1 ELSE 0 END) as pending_count
        FROM ${t}${hint} WHERE ${whereClause}
-       GROUP BY app_etc1, ${billingType}, DATE(sendreq_time)`,
+       GROUP BY app_etc1, ${billingType}, ${parentType}, DATE(sendreq_time)`,
       params,
       indexHint,
     );
@@ -348,14 +378,15 @@ export async function testSmsAggByUserDateType(tables: string[], whereClause: st
   const friendTables = await getFriendColumnTables();   // ★ C107F ② 표마다 청구 식
   const perTable = await mapWithConcurrency(tables, MYSQL_BILLING_POOL_LIMIT, async (t) => {
     const billingType = billingMsgTypeSql(friendTables.has(t));
+    const parentType = billingParentTypeSql(friendTables.has(t));   // ★ C175 A2 한 행 대체 부모
     return await mysqlBillingQuery(
-      `SELECT bill_id, ${billingType} AS msg_type, DATE(sendreq_time) as send_date,
+      `SELECT bill_id, ${billingType} AS msg_type, ${parentType} AS parent_type, DATE(sendreq_time) as send_date,
               COUNT(*) as total_count,
               SUM(CASE WHEN status_code IN (${SUCCESS_CODES_SQL}) THEN 1 ELSE 0 END) as success_count,
               SUM(CASE WHEN status_code NOT IN (${SUCCESS_CODES_SQL},${PENDING_CODES_SQL}) THEN 1 ELSE 0 END) as fail_count,
               SUM(CASE WHEN status_code IN (${PENDING_CODES_SQL}) THEN 1 ELSE 0 END) as pending_count
        FROM ${t} WHERE ${whereClause}
-       GROUP BY bill_id, ${billingType}, DATE(sendreq_time)`,
+       GROUP BY bill_id, ${billingType}, ${parentType}, DATE(sendreq_time)`,
       params
     ) as any[];
   });
@@ -375,15 +406,16 @@ export async function smsAggByDateType(
   const friendTables = await getFriendColumnTables();   // ★ C107F ② 표마다 청구 식
   const perTable = await mapWithConcurrency(tables, MYSQL_BILLING_POOL_LIMIT, async (t) => {
     const billingType = billingMsgTypeSql(friendTables.has(t));
+    const parentType = billingParentTypeSql(friendTables.has(t));   // ★ C175 A2 한 행 대체 부모
     return await queryWithIndexHint(
       (hint) =>
-        `SELECT ${billingType} AS msg_type, DATE(sendreq_time) as send_date,
+        `SELECT ${billingType} AS msg_type, ${parentType} AS parent_type, DATE(sendreq_time) as send_date,
               COUNT(*) as total_count,
               SUM(CASE WHEN status_code IN (${SUCCESS_CODES_SQL}) THEN 1 ELSE 0 END) as success_count,
               SUM(CASE WHEN status_code NOT IN (${SUCCESS_CODES_SQL},${PENDING_CODES_SQL}) THEN 1 ELSE 0 END) as fail_count,
               SUM(CASE WHEN status_code IN (${PENDING_CODES_SQL}) THEN 1 ELSE 0 END) as pending_count
        FROM ${t}${hint} WHERE ${whereClause}
-       GROUP BY ${billingType}, DATE(sendreq_time)`,
+       GROUP BY ${billingType}, ${parentType}, DATE(sendreq_time)`,
       params,
       indexHint,
     );
@@ -453,7 +485,8 @@ export async function aggregateBillingSendIds(
       SMSQ_APP_ETC1_INDEX_HINT,
     )));
   }
-  return out;
+  // ★ 2026-12-03 C175 A2 한 행 대체 = 부모 실패 덧줄(웹 청구 셋 = 일자축 · 상세축 · 매장 상세가 모두 이 입구 · 테스트 축은 안 지남)
+  return expandInrowFallbackRows(out);
 }
 
 /**
@@ -1005,7 +1038,8 @@ export function normalizeAgentSendId(v: any): string {
 }
 
 export function agentUsageKey(msgType: any): string {
-  const k = String(msgType || '').trim().toUpperCase();
+  // ★ 2026-12-03 R118 원본 코드 별칭(F → G)까지 접는 CT 를 지난다
+  const k = canonicalAgentMsgType(msgType);
   if (!k) return '(유형 미상)';
   return AGENT_MSG_TYPE_TO_USAGE_KEY[k] || k;
 }
