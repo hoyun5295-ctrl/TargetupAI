@@ -176,31 +176,40 @@ export async function issueUserLogin(params: {
 
   return {
     status: 'ok',
-    body: {
-      token,
-      user: {
-        id: user.id,
-        loginId: user.login_id,
-        name: user.name,
-        email: user.email,
-        userType: payload.userType,
-        mustChangePassword: user.must_change_password || false,
-        hiddenFeatures: user.hidden_features || [],
-        storeCodes: user.store_codes || [],
-        company: {
-          id: user.company_id,
-          name: user.company_name,
-          code: user.company_code,
-          kakaoEnabled,
-          // ★ 2026-10-26 빈 상태(미가입 · 요금제 없음)를 'trial' 로 메우지 않는다 — 체험 중이 아닌 회사가 체험 중으로 보인다(뿌리 대장 R20)
-          subscriptionStatus: user.subscription_status || null,
-          // ★ 2026-07-03 사용구분: web(웹발송) / agent(QTmsg 에이전트 전용 — 메뉴 게이팅) / both
-          usageType: user.usage_type || 'web',
-          // ★ 2026-10-09 시연 회사 표식(화면 띠 전용 · 차단 판정은 서버가 따로 한다)
-          isDemo: await isDemoCompany(user.company_id),
-        },
+    body: await loginBody({ user, token, userType: payload.userType, kakaoEnabled, sessionTimeoutMinutes }),
+  };
+}
+
+/**
+ * ★ 2026-12-03 로그인 응답 본문 조립 — issueUserLogin 끝의 조립을 글자 그대로 옮겼다(Team 대리 입장 `routes/team-proxy.ts` 가 같은 꼴을 낸다).
+ * user = loadLoginUser 와 같은 칸(u.* + 회사 칸) · 화면 게이팅의 입력이라 두 벌로 두지 않는다.
+ */
+export async function loginBody(p: { user: any; token: string; userType: JwtPayload['userType']; kakaoEnabled: boolean; sessionTimeoutMinutes: number }): Promise<any> {
+  const { user, token, kakaoEnabled, sessionTimeoutMinutes } = p;
+  return {
+    token,
+    user: {
+      id: user.id,
+      loginId: user.login_id,
+      name: user.name,
+      email: user.email,
+      userType: p.userType,
+      mustChangePassword: user.must_change_password || false,
+      hiddenFeatures: user.hidden_features || [],
+      storeCodes: user.store_codes || [],
+      company: {
+        id: user.company_id,
+        name: user.company_name,
+        code: user.company_code,
+        kakaoEnabled,
+        // ★ 2026-10-26 빈 상태(미가입 · 요금제 없음)를 'trial' 로 메우지 않는다 — 체험 중이 아닌 회사가 체험 중으로 보인다(뿌리 대장 R20)
+        subscriptionStatus: user.subscription_status || null,
+        // ★ 2026-07-03 사용구분: web(웹발송) / agent(QTmsg 에이전트 전용 — 메뉴 게이팅) / both
+        usageType: user.usage_type || 'web',
+        // ★ 2026-10-09 시연 회사 표식(화면 띠 전용 · 차단 판정은 서버가 따로 한다)
+        isDemo: await isDemoCompany(user.company_id),
       },
-      sessionTimeoutMinutes,
     },
+    sessionTimeoutMinutes,
   };
 }

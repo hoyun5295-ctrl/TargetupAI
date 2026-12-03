@@ -17,6 +17,7 @@ import { query } from '../config/database';
 import { resolveCompanyAccessDenial } from './company-access';
 import { loadLoginUser } from './login-issue';
 import { recordFailureAndMaybeBlock } from './login-block';
+import { isHanjulWebOff } from './team-bridge';   // ★ 2026-12-03 Team 전용 회사 관문(B10)
 import type { RequestOrigin } from './account-action';
 import {
   issueMfaChallenge, issueMfaTicket, verifyMfaTicket, verifyMfaChallenge, lockAccountForMfaFailure,
@@ -169,8 +170,21 @@ export async function checkCustomerPassword(p: {
     return passwordFailure(origin, loginId, door);
   }
 
+  // ★ 2026-12-03 Team 으로만 로그인하는 회사(team-hanjullo §25-5 B10) — hanjul.ai 로그인 문(door 없음)만 · 비밀번호가 맞은 뒤
+  //   Team 다리 로그인(door team) · 대리 입장(이 함수를 지나지 않음)은 이 관문이 없다 · 칸 true(기본) = 지금과 같음
+  if (!door && (await isHanjulWebOff(String(user.company_id)))) {
+    await query(
+      `INSERT INTO audit_logs (id, user_id, action, target_type, details, ip_address, user_agent, created_at)
+       VALUES (gen_random_uuid(), $1, 'login_fail', 'user', $2, $3, $4, NOW())`,
+      [user.id, JSON.stringify({ loginId, reason: 'team_only', companyName: user.company_name }), origin.ip, origin.userAgent]
+    );
+    return refused(403, { error: TEAM_ONLY_LOGIN_MESSAGE, code: 'TEAM_ONLY' });
+  }
+
   return { status: 'passed', user };
 }
+
+export const TEAM_ONLY_LOGIN_MESSAGE = '이 회사는 Team 한줄로(team.hanjul.ai)에서 로그인해요.';
 
 /** 인증번호 보내기 · 감사 · 티켓(옮긴 자리 = routes/auth.ts 402 ~ 415줄) · 답 = 401 몸(인증 통과 전에는 로그인 토큰을 주지 않는다 — 티켓만 나간다) */
 export async function startMfaChallenge(p: {

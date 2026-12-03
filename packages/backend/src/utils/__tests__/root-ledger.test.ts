@@ -1430,6 +1430,7 @@ const ONE_LINE_ROUTERS = new Set([
   'product-insight.ts', 'benchmark.ts',   // ★ 2026-11-13 C133 — 새 라우터는 면제가 아니라 같은 시험(R10 · R11 · R15)을 받는다
   'campaign-split.ts',   // ★ 2026-11-14 C133 F4 나눠 보내기 — 같은 시험을 받는다
   'inbox.ts', 'inbound-sms.ts', 'admin-inbound.ts',   // ★ 2026-11-14 C133 F5 답장 상담(상담함 · 수신 입구 · 운영자) — 같은 시험을 받는다
+  'team-proxy.ts',   // ★ 2026-12-03 Team 대신 작업 입장 · 띠 상태 · 소재 · 넘어온 명단(한줄로AI 화면 쪽 문) — 같은 시험을 받는다
 ]);
 const OUT_OF_AXIS = (reason: string, files: string[]) => Object.fromEntries(files.map((f) => [f, reason]));
 const OUT_OF_AXIS_ROUTERS: Record<string, string> = {
@@ -1837,6 +1838,9 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   "utils/inapp-bake.ts|장 넘김 실패(… → …)": "내부 굽기 일꾼 실패(★C116 · 로그만 · 10분 쉼 · 고객 노출 0 · 옛 앱은 대체 서빙)",
   "utils/inapp-bake.ts|틀 상자 없음": "내부 굽기 일꾼 실패(★C116 · 로그만 · 10분 쉼 · 고객 노출 0 · 옛 앱은 대체 서빙)",
   "utils/inapp-bake.ts|받은 바이트 상한 넘음": "내부 굽기 일꾼 실패(★C116 · 로그만 · 10분 쉼 · 고객 노출 0 · 옛 앱은 대체 서빙)",
+  // ★1203 Team 다리 묶음 2 — 부르는 쪽 = Team 서버(사람 화면 0)
+  "utils/team-billing.ts|달 꼴은 YYYY-MM": "코드 잘못 방어(다리 문 /v1/billing 이 isTeamBillingMonth 로 먼저 400 · 이 줄은 라우트를 거치지 않은 호출만)",
+  "utils/team-notice.ts|Team 안내 문자 적재 0건": "내부 처리 실패(상한 기록은 남김 · 다리 문 500 · Team 문자 일꾼이 다시 보냄 · 고객 응답 길 0)",
 };
 describe('R10 넓힘(1025) — 사용자 조건 = 오류 종류(UserFacingError) · 라우트 catch = 공용 응답', () => {
   const found: string[] = [];
@@ -2254,6 +2258,8 @@ describe('R6 넓힘(1025) — 12기능 모듈이 쓰는 비종결 상태마다 �
       for (const m of head.matchAll(/\b(?:THEN|ELSE)\s+'(\w+)'/g)) vals.add(m[1]);
       // ★ 2026-11-02 여정 멈춤 쓰기 = CT-J2 조각(journey-pause-reason pausedSetSql · pausedCaseSetSql)이 'paused' 를 쓴다
       if (/\$\{paused(?:Case)?SetSql\(/.test(head)) vals.add('paused');
+      // ★1203 메일 발송 시도 시작 = CT 조각(email-channel emailSendingSet)이 'sending' 을 쓴다
+      if (/\$\{(?:await\s+)?emailSendingSet\(/.test(head)) vals.add('sending');
       for (const v of vals) if (!R6_TERMINAL.test(v)) writes.add(`${um[1]}|${v}`);
     }
   }

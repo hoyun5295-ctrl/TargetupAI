@@ -7,8 +7,12 @@
  * 그 밖(라이브러리 · DB · 외부 원문)은 그 자리의 안내 문장을 보이고 원문은 로그에만 남긴다.
  */
 
-/** 화면 글에 써도 되는 로마자 낱말(제품 · 채널 이름) — 이것을 지운 뒤 로마자가 남으면 원문으로 본다 */
-const PRODUCT_WORDS = /\b(?:DM|SMS|LMS|MMS|RCS|URL|ID|CSV|SMTP|AI|API|SNS|PDF|HTML|QR|PC|VIP|SDK|KB|MB|GB|OK|DB|CDP|KT|SKT|LGU|JPG|JPEG|PNG|GIF|WebP|jpg|jpeg|png|gif|webp|xlsx|xls|csv|txt)\b/g;
+/**
+ * 화면 글에 써도 되는 로마자 낱말(제품 · 채널 이름) — 이것을 지운 뒤 로마자가 남으면 원문으로 본다.
+ * ★ 2026-12-03 앞 경계 = 로마자 · 밑줄만 막는다(숫자에 붙은 단위 「10MB」 · 「1.5MB」 도 낱말 · 옛 \b 는 숫자와 붙은 단위를 못 지워
+ *   uploadErrorText 의 용량 안내 「파일 하나는 10MB 이하만 …」 를 다시 거른 자리마다 일반 문장으로 바꿨다 · Team 서류 문 Codex R1)
+ */
+const PRODUCT_WORDS = /(?<![A-Za-z_])(?:DM|SMS|LMS|MMS|RCS|URL|ID|CSV|SMTP|AI|API|SNS|PDF|HTML|QR|PC|VIP|SDK|KB|MB|GB|OK|DB|CDP|KT|SKT|LGU|JPG|JPEG|PNG|GIF|WebP|jpg|jpeg|png|gif|webp|xlsx|xls|csv|txt)\b/g;
 const DEFAULT_FALLBACK = '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
 
 /**

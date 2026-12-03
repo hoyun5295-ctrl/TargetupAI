@@ -1,0 +1,92 @@
+[
+  {
+    "input": "안녕하세요",
+    "normalized": "안녕하세요",
+    "sha256": "2c68318e352971113645cbc72861e1ec23f48d5baa5f9b405fed9dddca893eb4"
+  },
+  {
+    "input": "  앞뒤 공백  \n",
+    "normalized": "앞뒤 공백",
+    "sha256": "2774ec283b6ef0f32b196772d55ded620b9a324995eafa524f79ba955904335d"
+  },
+  {
+    "input": "줄1\r\n줄2\r줄3",
+    "normalized": "줄1\n줄2\n줄3",
+    "sha256": "bf24300ce9e25e10bc4590673ff5f8bc61c0a4f8ec1cb85045492cdda4397097"
+  },
+  {
+    "input": "끝 공백   \n다음\t\t\n",
+    "normalized": "끝 공백\n다음",
+    "sha256": "2620fb5b2e4154ed481fc5c7adec7c75595d71eaed3a1f33d97e3bb8ef1b9209"
+  },
+  {
+    "input": "폭​없는‌글‍자﻿",
+    "normalized": "폭없는글자",
+    "sha256": "c3635003db17338a237b63f534b4572007fbeecf3844bfda95b0007a27d67d3a"
+  },
+  {
+    "input": "한글",
+    "normalized": "한글",
+    "sha256": "bd87f9bb68b67d2fa1cb82b6751820e946d5b1316d25d5fd96512fb4be44a2a8"
+  },
+  {
+    "input": "가운데  두 칸 유지",
+    "normalized": "가운데  두 칸 유지",
+    "sha256": "76d0d6913fa5649a3002d6972b48988bcbc05ca54e1a437c4a72406bb8b99d51"
+  },
+  {
+    "input": "빈 줄\n\n\n유지",
+    "normalized": "빈 줄\n\n\n유지",
+    "sha256": "7a8adda5bac3a9a23e00c13101e55f3235c84de010bcfbbbec42047ea1e37c92"
+  },
+  {
+    "input": "",
+    "normalized": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "input": " nbsp 앞뒤 ",
+    "normalized": "nbsp 앞뒤",
+    "sha256": "4f277c1d9e00b0629646b76c813df1b52d2594ac20fa26c542651296b62a01e4"
+  },
+  {
+    "input": "(광고) 이벤트 안내 https://hanjul.ai/s/abc \r\n무료거부 0801234567",
+    "normalized": "이벤트 안내 https://hanjul.ai/s/abc\n무료거부 0801234567",
+    "sha256": "9138e2a08b00b103266ba32b3b55c92c76c42277102d7f61e644afc5779365f7"
+  },
+  {
+    "input": "세일😊 시작",
+    "normalized": "세일😊 시작",
+    "sha256": "b5db36a3340b1e4548e6e8c0068e9f7f62a19264e5fe77ca77a967b7198381fd"
+  },
+  {
+    "input": "줄 끝 ​ \n",
+    "normalized": "줄 끝",
+    "sha256": "40d1198bdd7d25e827d3415d095f3e4ccc5e8e2bf45350a16a253e5dc6ad1ed6"
+  },
+  {
+    "input": "제목\n",
+    "normalized": "제목",
+    "sha256": "08b17e433630742bc70022e9e0e1e11a91bd43383b33226afab9a5bdaf778bbf"
+  },
+  {
+    "input": "(광고)봄 세일\n무료거부0801234567",
+    "normalized": "봄 세일",
+    "sha256": "3c948c2303aaaaf7fb9377e37e6a2101a31535ab4131f38575c88e2055416310"
+  },
+  {
+    "input": "（광고） 전각 괄호\n무료수신거부 080-123-4567",
+    "normalized": "전각 괄호",
+    "sha256": "f17b0883d5e2f4bddda4839f2d23a1424ad2aa72336d99e3ccf9d15e9f9d6e64"
+  },
+  {
+    "input": "본문 가운데 (광고) 유지",
+    "normalized": "본문 가운데 (광고) 유지",
+    "sha256": "9869c85ffcf9e309603096f8983eafca01506b4fbbec861cb99c6cf391587740"
+  },
+  {
+    "input": "(광고)\r\n줄바꿈 뒤 본문",
+    "normalized": "줄바꿈 뒤 본문",
+    "sha256": "487a558177cc6458f7afee50a326c0e1b53b8da265a1a29eb2a1d3062998fafb"
+  }
+]

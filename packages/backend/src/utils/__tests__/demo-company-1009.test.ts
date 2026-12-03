@@ -125,7 +125,8 @@ describe('사람 입구 미들웨어', () => {
     expect(SRC('routes', 'dm.ts')).toContain("dmRouter.post('/:id/send-to-target', requireDmAccess, demoBlock, singleFlight('dm-send-to-target', async");
     expect(SRC('routes', 'dm.ts')).toContain("dmRouter.post('/:id/test-send', requireDmAccess, demoBlock, async");
     expect(SRC('routes', 'spam-filter.ts')).toContain("router.post('/test', authenticate, demoBlock, async");
-    expect(SRC('routes', 'balance.ts')).toContain("router.post('/deposit-request', demoBlock, async");
+    // ★1203 처리 함수에 이름을 붙임(Team 다리가 같은 줄을 부름 · team-funds-sender-1203 계약) — 시연 막기 칸이 처리 함수 앞인 것은 그대로
+    expect(SRC('routes', 'balance.ts')).toContain("router.post('/deposit-request', demoBlock, depositHandlers.request = async");
     expect(SRC('routes', 'payments.ts')).toContain("router.post('/inicis/prepare', demoBlock, async");
     for (const h of ["'/my-credit/recharge'", "'/my-credit/recharge-request'", "'/plan-request'"]) expect(SRC('routes', 'companies.ts')).toContain(`router.post(${h}, demoBlock, async`);
     expect(SRC('routes', 'manage-callbacks.ts')).toContain("router.post('/', demoBlock, async");

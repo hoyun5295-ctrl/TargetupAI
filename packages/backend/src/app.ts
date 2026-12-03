@@ -87,6 +87,7 @@ import adminSyncRoutes from './routes/admin-sync';
 import adminRoutes from './routes/admin';
 import smsTemplatesRoutes from './routes/sms-templates';
 import internalAlertRoutes from './routes/internal-alert'; // ★ D145 (2026-05-07): 시스템 알림 SMS (localhost 전용)
+import { teamProxyAuthRoutes, teamProxyItemRoutes, teamHandoffRoutes } from './routes/team-proxy'; // ★ 2026-12-03 Team 대리 접속(설계서 team-hanjullo §25-5)
 import { teamBridgeInternalRoutes, teamBridgeAdminRoutes } from './routes/team-bridge'; // ★ 2026-11-26 Team 한줄로 다리(같은 서버 Team 서버 전용 · 슈퍼관리자 스위치)
 import bitoSyncRoutes from './routes/bito-sync'; // ★ 2026-11-24 B-1124-3 비토엔진 발신번호 거울 입구(토큰 + 출발지 · ENV 없으면 503)
 import mmsImagesRoutes from './routes/mms-images';
@@ -462,6 +463,7 @@ app.use((_req, res, next) => {
   next();
 });
 
+app.use('/api/upload/team-handoff', teamHandoffRoutes); // ★ 2026-12-03 Team 대리 접속 넘어온 명단 — /api/upload 보다 앞
 app.use('/api/upload', uploadRoutes);
 app.use('/api/sync', syncRoutes);
 app.use('/api/spam-filter', spamFilterRoutes);
@@ -496,6 +498,8 @@ app.get('/api', (req, res) => {
 });
 
 // 라우트 등록
+app.use('/api/auth/team-proxy', teamProxyAuthRoutes); // ★ 2026-12-03 Team 대리 접속 입장 · 상태 · 끝내기 — /api/auth 보다 앞
+app.use('/api/team-proxy', teamProxyItemRoutes);
 app.use('/api/auth', authRoutes);
 // ★ 2026-10-04 선불 이용 기간 — /api/companies 보다 먼저(같은 접두어의 구체 경로)
 app.use('/api/companies/plan-term', planTermCustomerRoutes);

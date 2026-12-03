@@ -226,7 +226,7 @@ const columnCache = new Map<string, { value: boolean; checkedAt: number }>();
 export async function hasAgencyColumn(
   client: any,
   column: string,
-  table: 'agency_send_requests' | 'agency_send_recipients' | 'agency_send_email_intake' | 'spam_filter_tests' = 'agency_send_requests',   // ★ 2026-11-13 C130 메일 원장 회신 본문 칸 · ★1124 확인 판 diag_of(spam-diag hasDiagColumn)
+  table: 'agency_send_requests' | 'agency_send_recipients' | 'agency_send_email_intake' | 'spam_filter_tests' | 'email_campaigns' = 'agency_send_requests',   // ★ 2026-11-13 C130 메일 원장 회신 본문 칸 · ★1124 확인 판 diag_of(spam-diag hasDiagColumn) · ★1203 이메일 발송 기준 시각 send_base_at(email-channel sendEmailCampaign · C172-DDL-2)
 ): Promise<boolean> {
   const now = Date.now();
   const key = `${table}.${column}`;

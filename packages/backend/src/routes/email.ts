@@ -38,7 +38,7 @@ import { query } from '../config/database';
 import { isEmailCampaignCompleted, emailCompletionContextOf } from '../utils/email/email-completion';
 import { emailContentBlocker, emailSmtpBlocker } from '../utils/email/email-send-gate';
 import { completeEmailCampaignCore } from '../utils/email/email-complete-core';
-import { createEmailCampaign, listEmailCampaigns, emailCampaignTotals, deliveredEmailsOf, composeCampaignShell, resolveEmailSender, buildEmailAdFooter, EMAIL_PREVIEW_UNSUB_HREF, getEmailCampaign, updateEmailCampaign, deleteEmailCampaign, sendEmailCampaign, recordEmailEvent, resolveCustomerRecipients, resolveCustomerRecipientsByFilter, previewCustomerRecipients, listCustomerGrades, scheduleCampaign, getCampaignPerformanceStats, getCampaignNonOpeners, getCampaignResendRecipients, countResendChildren, createResendChildCampaign, listEmailPersonalizationVars, excludeOptedOutEmails, filterEmailSuppressed, withEmailPreviewAdFooter, type EmailRecipient, type EmailTargetSpec } from '../utils/email-channel';
+import { createEmailCampaign, listEmailCampaigns, emailCampaignTotals, deliveredEmailsOf, composeCampaignShell, resolveEmailSender, buildEmailAdFooter, EMAIL_PREVIEW_UNSUB_HREF, getEmailCampaign, updateEmailCampaign, deleteEmailCampaign, sendEmailCampaign, emailSendingSet, recordEmailEvent, resolveCustomerRecipients, resolveCustomerRecipientsByFilter, previewCustomerRecipients, listCustomerGrades, scheduleCampaign, getCampaignPerformanceStats, getCampaignNonOpeners, getCampaignResendRecipients, countResendChildren, createResendChildCampaign, listEmailPersonalizationVars, excludeOptedOutEmails, filterEmailSuppressed, withEmailPreviewAdFooter, type EmailRecipient, type EmailTargetSpec } from '../utils/email-channel';
 import {
   saveSmtpConfig,
   getSmtpConfigPublic,
@@ -780,8 +780,9 @@ router.post('/campaigns/:id/send', async (req: Request, res: Response) => {
     // 즉시 발송 — status='sending' 선점 후 응답, 실제 SMTP 루프는 백그라운드(타임아웃 차단)
     // ★ 2026-09-27 한줄로 V2 R123 — 선점은 조건부(발송 중이 아닐 때만) · 못 잡으면 409. 옛: 위 상태 확인 뒤 id만으로 덮어
     //   동시 요청 둘이 함께 통과해 같은 메일이 두 번 나갔다.
+    // ★1203 선점 = 발송 시도 시작 조각(이번 시도의 기준 시각 = 선점한 때 · Team 캠페인 목록의 보낸 시각)
     const claimed = await query(
-      `UPDATE email_campaigns SET status = 'sending', updated_at = NOW() WHERE id = $1::uuid AND company_id = $2::uuid AND status <> 'sending'
+      `UPDATE email_campaigns SET ${await emailSendingSet()} WHERE id = $1::uuid AND company_id = $2::uuid AND status <> 'sending'
        RETURNING id`,
       [campaign.id, auth.companyId],
     );
@@ -789,7 +790,7 @@ router.post('/campaigns/:id/send', async (req: Request, res: Response) => {
       return res.status(409).json({ success: false, error: '이미 발송 중입니다.', code: 'ALREADY_SENDING' });
     }
     setImmediate(() => {
-      sendEmailCampaign({ campaignId: campaign.id, recipients: resolved, immediate: true })
+      sendEmailCampaign({ campaignId: campaign.id, recipients: resolved, immediate: true, claimed: true })
         .catch(async (e: any) => {
           console.error(`[Email /send] 백그라운드 발송 실패 (campaign ${campaign.id}):`, e?.message);
           // 발송 엔진 초입 throw(SMTP 미설정 등)는 status를 못 바꾸므로 즉시 failed — 30분 정체 대기 제거
@@ -1756,6 +1757,8 @@ router.post('/campaigns/:id/resend-non-openers', async (req: Request, res: Respo
     // 자식 캠페인 생성(콘텐츠 재사용 = 무료, 완성 게이트 우회하도록 sendEmailCampaign 직접 호출)
     // ★ 2026-09-27 한줄로 V2 R123 — 원본당 1회 검사와 자식 생성을 **원본 단위 잠금** 안에서 한다. 옛: 동시 요청 둘이 함께 0건을 보고
     //   자식을 둘 만들어 미오픈자에게 같은 메일이 두 번 나갔다(단일 프로세스 기동 · keyed-lock CT).
+    // ★1203 발송 시도 시작 조각은 자식을 만들기 앞에 정한다(칸 판정 조회가 실패하면 자식 · 1회 한도를 쓰지 않고 멈춘다)
+    const sendingSet = await emailSendingSet();
     const child = await withKeyedLock('email-resend', parent.id, async () => {
       if ((await countResendChildren(auth.companyId, parent.id)) > 0) return null;
       return createResendChildCampaign(parent, auth.userId, subjectOverride);
@@ -1765,11 +1768,11 @@ router.post('/campaigns/:id/resend-non-openers', async (req: Request, res: Respo
     }
     // 즉시 발송 — status='sending' 선점 후 응답, 실제 SMTP 루프는 백그라운드(타임아웃 차단)
     await query(
-      `UPDATE email_campaigns SET status = 'sending', updated_at = NOW() WHERE id = $1::uuid AND company_id = $2::uuid`,
+      `UPDATE email_campaigns SET ${sendingSet} WHERE id = $1::uuid AND company_id = $2::uuid`,
       [child.id, auth.companyId],
     );
     setImmediate(() => {
-      sendEmailCampaign({ campaignId: child.id, recipients, immediate: true })
+      sendEmailCampaign({ campaignId: child.id, recipients, immediate: true, claimed: true })
         .catch(async (e: any) => {
           console.error(`[Email /resend-non-openers] 백그라운드 발송 실패 (child ${child.id}):`, e?.message);
           try {

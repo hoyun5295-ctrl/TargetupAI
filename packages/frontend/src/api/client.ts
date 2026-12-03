@@ -2,6 +2,7 @@ import axios from 'axios';
 import { attachCreditInterceptor } from '../lib/credit-interceptor';
 import { useAuthStore } from '../stores/authStore';
 import { endClientSession, SESSION_END_FALLBACK_MESSAGE } from '../utils/session-end';
+import { watchProxyRefusals } from '../utils/team-proxy-mode';
 
 const api = axios.create({
   baseURL: '/api',
@@ -10,6 +11,7 @@ const api = axios.create({
   },
 });
 attachCreditInterceptor(api);
+watchProxyRefusals(api);   // ★ 2026-12-03 Team 대신 작업 막힘 안내(띠 아래 한 줄 · 답은 그대로)
 
 // 요청 인터셉터 - 토큰 추가
 // ★ 2026-11-19 C145 — 보낼 때 실은 토큰과 그 순간 탭 토큰을 요청에 고정한다(401 이 닿을 때 다시 읽으면 그 사이 생긴 새 로그인을 끝난 것으로 읽는다 · utils/session-end)

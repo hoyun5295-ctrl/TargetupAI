@@ -34,7 +34,8 @@ describe('R144 · R145 고객 업로드', () => {
     expect(noHeader).toEqual({ headers: ['컬럼1', '컬럼2'], rows: [['01011112222', '1000'], ['01033334444', '2000']], hasHeader: false });
   });
   it('세 경로가 같은 CT · 라우트 인라인 헤더 함수 제거', () => {
-    const u = src('..', 'routes', 'upload.ts');
+    // ★ 2026-12-03 /parse 몸 = utils/upload-parse.ts 로 옮김(Team 넘어온 명단이 같은 읽기를 쓴다) — 세 경로 = 두 파일 합
+    const u = src('..', 'routes', 'upload.ts') + src('upload-parse.ts');
     expect((u.match(/splitHeaderRows\(/g) || []).length).toBe(3);
     expect(u).not.toContain('function dedupeHeaders(');
   });

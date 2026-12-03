@@ -1,3 +1,4 @@
+import './proxy-tab-boot' // ★ 2026-12-03 대신 작업 탭 = 그 탭만의 로그인(다른 모듈보다 먼저)
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'

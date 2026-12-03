@@ -39,6 +39,7 @@ import { emailContentBlocker } from './email/email-send-gate';
 import { getCompanyDataProfile } from './company-data-profile';
 import type { Section } from './dm/dm-section-registry';
 import { recoOrderOn, markRecoFront } from './dm/dm-reco-order';   // ★ 2026-11-14 C133 F2 ① 받는 분마다 관심 상품을 앞에
+import { hasAgencyColumn } from './agency-send-intake';   // ★1203 칸 판정 CT(send_base_at · C172-DDL-2 전에도 발송이 산다)
 
 // ════════════════════════════════════════════════════════════════════
 // 타입
@@ -109,6 +110,8 @@ export interface SendCampaignInput {
   immediate?: boolean;
   /** ★ 2026-10-25 원장 #84 · #85 — false = 부르는 쪽이 실패를 자기 통지로 알린다(마케팅 플래너 · 잠금 + 통지) · 기본 = 이 엔진이 담당자에게 알린다 */
   notifyFailure?: boolean;
+  /** ★1203 부르기 전에 이 시도를 선점했다(즉시 발송 · 다시 보내기 · 예약 일꾼 = true) — 기준 시각은 선점 때 적었으니 엔진은 건드리지 않는다 · 없으면(플래너) 엔진이 지금으로 적는다 */
+  claimed?: boolean;
 }
 
 /**
@@ -312,6 +315,28 @@ export async function listEmailCampaigns(
   return { rows: page.map(mapRow), hasMore, next: hasMore && last ? { before: String(last.created_at_text), beforeId: String(last.id) } : null };
 }
 
+/**
+ * ★1203 Team 다리 — 최근 발송(예약 · 보내는 중 · 끝) · 그 메일의 발송 기준 시각(sendBaseAt)을 정하는 유일한 곳.
+ *   기준 시각 = 예약 → 예약 시각 / 보내는 중 · 끝 → 이번 시도의 기준 시각(send_base_at · 보내는 중으로 바뀌는 순간 emailSendingSet 이 한 번 적음
+ *   = 예약 도래면 예약 시각 · 그 밖은 선점한 때) / 그 칸이 빈 옛 줄 → 끝 = 보낸 시각(sent_at) · 보내는 중 = updated_at / 다 없으면 만든 시각.
+ *   거름 · 정렬 · 돌려주는 값이 같은 식 하나(옛: 예약 시각 먼저 = 실패한 예약을 나중에 즉시 다시 보낸 메일이 빠짐 · 보내는 중 updated_at = 배치마다 바뀜).
+ *   칸 없음(C172-DDL-2 전) = 42703 → 다리 문이 503 DB_MIGRATION_PENDING(email_campaigns).
+ */
+export async function listRecentSendEmailCampaigns(companyId: string, since: Date, limit = 500): Promise<Array<EmailCampaign & { sendBaseAt: Date }>> {
+  const r = await query(
+    `SELECT e.*, b.base_at FROM email_campaigns e
+      CROSS JOIN LATERAL (SELECT COALESCE(CASE e.status WHEN 'scheduled' THEN e.scheduled_at
+                                                       WHEN 'completed' THEN COALESCE(e.send_base_at, e.sent_at, e.updated_at)
+                                                       ELSE COALESCE(e.send_base_at, e.updated_at) END, e.created_at) AS base_at) b
+      WHERE e.company_id = $1::uuid AND e.status IN ('scheduled', 'sending', 'completed')
+        AND b.base_at >= $2::timestamptz
+      ORDER BY b.base_at DESC, e.id DESC
+      LIMIT $3`,
+    [companyId, since.toISOString(), limit],
+  );
+  return r.rows.map((row: any) => ({ ...mapRow(row), sendBaseAt: new Date(row.base_at) }));
+}
+
 /** ★ 2026-10-25 원장 #86 — 목록 머리 지표(전체 · 보낸 메일 · 오픈 · 클릭 · 반송)는 서버가 전체로 센다(옛: 화면이 불러온 50개로 셈) */
 export async function emailCampaignTotals(companyId: string, ownerId?: string | null): Promise<{ total: number; sentCampaigns: number; sent: number; opens: number; clicks: number; bounces: number }> {
   const params: any[] = [companyId];
@@ -488,6 +513,20 @@ export async function withEmailPreviewAdFooter(
 }
 
 /**
+ * ★1203 발송 시도 시작 = email_campaigns 를 status 'sending' 으로 바꾸는 UPDATE 의 SET 조각(소유 한 곳 · Team 캠페인 목록의 보낸 시각 · 설계서 Team §25-5 C1)
+ *   쓰는 곳 넷 = 즉시 발송 선점 · 다시 보내기 선점(routes/email.ts) · 예약 도래 선점(email-send-sweeper) · 발송 엔진
+ *   이번 시도의 기준 시각 send_base_at = 예약 도래(scheduledRun) → 예약 시각 · 그 밖 → 지금 · 선점 뒤 엔진(claimed) = 적지 않음(선점 때 적은 값 그대로)
+ *   시도를 누가 시작했는지는 상태로 짐작하지 않고 부르는 쪽이 넘긴다(앞선 시도가 보내는 중에 멈춘 줄을 다시 보내도 새 시도 = 새 값).
+ *   배치 진행(updated_at)과 따로 둬서 보내는 중 · 끝난 뒤에도 값이 그대로다. 칸이 없으면(C172-DDL-2 전) 종전 SET 그대로.
+ *   칸 판정 = 이미 읽은 줄(SELECT *)이 있으면 그 줄(조회 0) · 없으면 칸 판정 CT(조회 실패 = 던진다 = 이번 시도를 시작하지 않는다 · 기준 시각 없이 보내는 길 0)
+ */
+export async function emailSendingSet(opts: { scheduledRun?: boolean; claimed?: boolean; row?: Record<string, unknown> } = {}): Promise<string> {
+  const has = !opts.claimed && (opts.row ? 'send_base_at' in opts.row : await hasAgencyColumn({ query }, 'send_base_at', 'email_campaigns'));
+  const base = has ? `send_base_at = ${opts.scheduledRun ? 'COALESCE(scheduled_at, NOW())' : 'NOW()'}, ` : '';
+  return `${base}status = 'sending', updated_at = NOW()`;
+}
+
+/**
  * 캠페인 발송 — 회사 admin SMTP relay 활용. 옛 SendGrid 흐름 영구 폐기.
  * 흐름:
  *   1. 회사 SMTP 설정 완료 검증 (미완료 시 차단)
@@ -568,9 +607,10 @@ async function sendEmailCampaignInner(input: SendCampaignInput): Promise<{ messa
     console.log(`[Email] 재시도 멱등 — 기발송(delivered) ${allowed.recipients.length - sendTargets.length}건 스킵 (campaign ${campaign.id})`);
   }
 
-  // 발송 직전 status 갱신
+  // 발송 직전 status 갱신 · ★1203 시도 시작 조각(emailSendingSet) — 선점한 길(claimed) = 선점 때 적은 기준 시각 그대로 · 선점 없이 온 길(플래너) = 지금
+  //   칸 판정 = 위에서 읽은 줄(따로 조회하지 않는다)
   await query(
-    `UPDATE email_campaigns SET status = 'sending', updated_at = NOW() WHERE id = $1::uuid`,
+    `UPDATE email_campaigns SET ${await emailSendingSet({ claimed: input.claimed, row: campaignRes.rows[0] })} WHERE id = $1::uuid`,
     [campaign.id]
   );
 

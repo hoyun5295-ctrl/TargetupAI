@@ -17,6 +17,8 @@
  *   응답에는 이 스크립트 한 개만 실행을 허용하는 정책(nonce)을 건다.
  *
  * ⛔ 넘기는 대상은 **같은 출처의 부모 창**뿐이다(`'*'` 금지). 다른 사이트가 이 창을 열었으면 아무것도 전달되지 않는다.
+ *   ★ 2026-12-03 Team 한줄로 고객사 화면(ENV `TEAM_CLIENT_ORIGIN`)이 연 창도 받도록 같은 값을 그 출처로 한 번 더 보낸다
+ *   (team-hanjullo docs/design.md §25-5 H4 · 부모 출처가 다르면 브라우저가 버린다 = 한줄로 화면이 연 창의 흐름 변화 0 · ENV 없으면 0).
  *
  * 인증기관 구현(buildStart)이 지켜야 할 것
  *   - 화면이 팝업으로 열 수 있게 `buildPopupFormStart`로 만든 값을 돌려준다(주소는 https).
@@ -75,6 +77,17 @@ function scriptSafeJson(value: unknown): string {
     .replace(PARAGRAPH_SEPARATOR, '\\u2029');
 }
 
+/** Team 고객사 출처 — http(s) 주소의 출처만 · 없거나 꼴이 틀리면 null(두 번째 보냄 0) */
+export function teamClientOrigin(raw = process.env.TEAM_CLIENT_ORIGIN): string | null {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 복귀 응답 한 건 — 본문과, 그 본문의 스크립트만 허용하는 정책 */
 export interface IdentityReturnPage {
   html: string;
@@ -88,6 +101,8 @@ export interface IdentityReturnPage {
 export function renderIdentityReturnPage(fields: Record<string, string>): IdentityReturnPage {
   const nonce = crypto.randomBytes(16).toString('base64');
   const payload = scriptSafeJson({ type: IDENTITY_RETURN_MESSAGE_TYPE, fields });
+  const team = teamClientOrigin();
+  const teamLine = team ? `\n        window.opener.postMessage(${payload}, ${scriptSafeJson(team)});` : '';
   const html = `<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -112,7 +127,7 @@ export function renderIdentityReturnPage(fields: Record<string, string>): Identi
     var delivered = false;
     try {
       if (window.opener && !window.opener.closed) {
-        window.opener.postMessage(${payload}, window.location.origin);
+        window.opener.postMessage(${payload}, window.location.origin);${teamLine}
         delivered = true;
       }
     } catch (e) {}

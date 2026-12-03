@@ -117,6 +117,7 @@ const blocksOf = async (loginId: string) =>
 beforeAll(async () => {
   HASH = await bcrypt.hash(PW, 4);
   await query(ledgerBlockSql('C166-DDL-1'));
+  await query(ledgerBlockSql('C173-DDL-1')); // 묶음 4 다리 칸(hanjul_web) · 다리 스위치 CT 가 읽고 쓴다
   await insertMinimalRow(pool, 'geo_allow_cidrs', { cidr: '198.51.100.0/24' });
   invalidateGeoCache();
   const app = express();

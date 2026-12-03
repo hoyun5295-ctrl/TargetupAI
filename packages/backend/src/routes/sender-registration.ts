@@ -73,6 +73,14 @@ const docUpload = multer({
   limits: DOC_UPLOAD_LIMITS,
 });
 
+/**
+ * ★ 2026-12-03 라우트 처리 함수 · 서류 받기 칸에 이름을 붙여 내보낸다(몸 · 상한은 라우트 자리 그대로) —
+ *   Team 다리 발신번호 문(utils/team-funds-sender.ts)이 라우트와 같은 줄을 같은 차례로 부른다(utils/reply-capture.ts runChain).
+ */
+type SenderStep = (req: any, res: any, next?: any) => any;
+export const senderHandlers = {} as Record<'managers' | 'createManager' | 'register' | 'ownerStart' | 'ownerComplete' | 'my' | 'hasApprovedManager', SenderStep>;
+export const senderUploads = {} as Record<'manager' | 'documents', SenderStep>;
+
 // ============================================================
 //  고객사관리자용 API (authenticate + requireCompanyAdmin)
 // ============================================================
@@ -80,7 +88,7 @@ const docUpload = multer({
 // --- 담당자 관리 ---
 
 // GET /managers — 담당자 목록 조회
-router.get('/managers', authenticate, requireCompanyAdmin, async (req: Request, res: Response) => {
+router.get('/managers', authenticate, requireCompanyAdmin, senderHandlers.managers = async (req: Request, res: Response) => {
   try {
     const companyId = (req as any).user!.companyId;
     const managers = await getManagers(companyId);
@@ -92,7 +100,7 @@ router.get('/managers', authenticate, requireCompanyAdmin, async (req: Request, 
 });
 
 // POST /managers — 담당자 등록 (위임장 파일 첨부 필수)
-router.post('/managers', authenticate, requireCompanyAdmin, demoBlock, uploadGuard(docUpload.single('authorizationDoc'), DOC_UPLOAD_LIMITS), async (req: Request, res: Response) => {   // ★ 2026-10-26 S6
+router.post('/managers', authenticate, requireCompanyAdmin, demoBlock, senderUploads.manager = uploadGuard(docUpload.single('authorizationDoc'), DOC_UPLOAD_LIMITS), senderHandlers.createManager = async (req: Request, res: Response) => {   // ★ 2026-10-26 S6
   try {
     const companyId = (req as any).user!.companyId;
     const { managerName, managerPhone, managerEmail } = req.body;
@@ -151,8 +159,8 @@ router.post(
   authenticate,
   demoBlock,
   requireCompanyAdmin,
-  uploadGuard(docUpload.array('documents', 5), { ...DOC_UPLOAD_LIMITS, files: 5 }),   // ★ 2026-10-26 S6
-  async (req: Request, res: Response) => {
+  senderUploads.documents = uploadGuard(docUpload.array('documents', 5), { ...DOC_UPLOAD_LIMITS, files: 5 }),   // ★ 2026-10-26 S6
+  senderHandlers.register = async (req: Request, res: Response) => {
     try {
       const { companyId, userId } = (req as any).user!;
       const { phone, label, storeCode, storeName, requestNote, documentTypes, numberType, ownerVerificationId } = req.body;
@@ -217,7 +225,7 @@ router.post(
 const OWNER_VERIFY_DDL = 'C148-DDL-1(sender_owner_verifications · sender_registrations.owner_verification_id)';
 
 // POST /owner-verify/start — 인증 창을 열 값(화면이 버튼을 누른 순간 연 팝업에 보낸다)
-router.post('/owner-verify/start', authenticate, requireCompanyAdmin, demoBlock, async (req: Request, res: Response) => {
+router.post('/owner-verify/start', authenticate, requireCompanyAdmin, demoBlock, senderHandlers.ownerStart = async (req: Request, res: Response) => {
   try {
     const { companyId, userId } = (req as any).user!;
     const s = await startSenderOwnerVerification({ userId, companyId, req });
@@ -231,7 +239,7 @@ router.post('/owner-verify/start', authenticate, requireCompanyAdmin, demoBlock,
 });
 
 // POST /owner-verify/complete — 인증 창 결과 확인 · 응답 = 가린 이름 · 가린 번호 · 입력한 발신번호와 같은가(접수가 서버에서 다시 본다)
-router.post('/owner-verify/complete', authenticate, requireCompanyAdmin, demoBlock, async (req: Request, res: Response) => {
+router.post('/owner-verify/complete', authenticate, requireCompanyAdmin, demoBlock, senderHandlers.ownerComplete = async (req: Request, res: Response) => {
   try {
     const { companyId, userId } = (req as any).user!;
     const verificationId = req.body?.verificationId;
@@ -257,7 +265,7 @@ router.post('/owner-verify/complete', authenticate, requireCompanyAdmin, demoBlo
 });
 
 // GET /my — 내 회사의 신청 목록 조회
-router.get('/my', authenticate, requireCompanyAdmin, async (req: Request, res: Response) => {
+router.get('/my', authenticate, requireCompanyAdmin, senderHandlers.my = async (req: Request, res: Response) => {
   try {
     const companyId = (req as any).user!.companyId;
     const registrations = await getRegistrationsByCompany(companyId);
@@ -269,7 +277,7 @@ router.get('/my', authenticate, requireCompanyAdmin, async (req: Request, res: R
 });
 
 // GET /has-approved-manager — 승인된 담당자 존재 여부 (프론트에서 2차 진행 가능 여부 판단)
-router.get('/has-approved-manager', authenticate, requireCompanyAdmin, async (req: Request, res: Response) => {
+router.get('/has-approved-manager', authenticate, requireCompanyAdmin, senderHandlers.hasApprovedManager = async (req: Request, res: Response) => {
   try {
     const companyId = (req as any).user!.companyId;
     const approved = await hasApprovedManager(companyId);

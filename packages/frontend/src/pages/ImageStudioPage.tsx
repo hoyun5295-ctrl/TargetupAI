@@ -21,8 +21,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Loader2, Wand2, Check, Save, ChevronLeft, Sparkles, FolderOpen,
-  Layers, Smartphone, Mail, X, Trash2, type LucideIcon,
+  Layers, Smartphone, Mail, X, Trash2, Upload, type LucideIcon,
 } from 'lucide-react';
+import { proxyGrantOfToken } from '../utils/team-proxy-mode';
 import { putStudioDraft, studioDraftFromAsset, STUDIO_INAPP_DRAFT_KEY, STUDIO_DM_DRAFT_KEY, STUDIO_EMAIL_DRAFT_KEY, type StudioDraft } from '../lib/studio-draft';
 import type { StudioTexts } from '../lib/studio-texts';
 import { useToast } from '../components/ToastProvider';
@@ -53,6 +54,8 @@ interface Candidate extends LogoCardState {
   saved?: SavedStudioAsset;
   /** 저장 실패 표시 — storage_full = 정리 뒤 다시 저장 가능 · expired = 임시 그림 기간 만료 */
   note?: 'storage_full' | 'expired';
+  /** ★ 2026-12-03 Team 대신 작업 — Team 방에 올림(같은 카드를 두 번 올리지 않는다) */
+  teamSent?: boolean;
 }
 type LibAsset = { id: string; url: string; filename: string | null; bytes: number; channelSpec?: string | null };
 
@@ -91,6 +94,8 @@ export default function ImageStudioPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const authUser = useAuthStore((s) => s.user);
+  // ★ 2026-12-03 Team 대신 작업 로그인 = 결과 카드에 「Team 방에 시안으로 올리기」(C1-2)
+  const proxy = proxyGrantOfToken(useAuthStore((s) => s.token)) !== null;
   // ★ 인앱메시지 = 회사 관리자 전용(공유 화면). 사용자에겐 채널 버튼에서 인앱을 숨김.
   const isCompanyAdmin = authUser?.userType === 'company_admin' || authUser?.userType === 'super_admin';
 
@@ -262,6 +267,21 @@ export default function ImageStudioPage() {
         toast.success('라이브러리에 저장했어요. 위 버튼으로 바로 채널에 쓸 수 있어요');
         loadLibrary();
       }
+    } finally {
+      setBusyMsg('');
+    }
+  };
+
+  // ── Team 방에 시안으로 올리기(★ 2026-12-03 대신 작업 · 라이브러리에 저장한 소재를 Team 집행 화면의 넘어온 소재로) ──
+  const sendToTeam = async (c: Candidate) => {
+    setBusyMsg('Team 방에 올리는 중...');
+    try {
+      const asset = await saveCandidate(c);
+      if (!asset) return;
+      const { ok, data } = await studioPost('/api/team-proxy/items', { kind: 'asset', assetId: asset.id });
+      if (!ok) { toast.error(data?.error || 'Team 방에 올리지 못했어요. 잠시 뒤 다시 눌러 주세요.'); return; }
+      setCandidates((prev) => prev.map((x) => (x.tempId === c.tempId ? { ...x, teamSent: true } : x)));
+      toast.success('Team 집행 화면의 넘어온 소재에 올렸어요');
     } finally {
       setBusyMsg('');
     }
@@ -486,6 +506,18 @@ export default function ImageStudioPage() {
                         <span className="flex-1 min-w-[10rem]">저장 공간이 가득 찼어요. 안 쓰는 소재를 정리한 뒤 다시 눌러 주세요.</span>
                         <button type="button" onClick={() => setLibManageOpen(true)} className="px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-800 font-semibold hover:bg-rose-100">저장 소재 정리</button>
                       </div>
+                    )}
+                    {proxy && c.note !== 'expired' && (
+                      c.teamSent ? (
+                        <span className="w-full flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg border border-orange-200 bg-orange-50 text-xs font-semibold text-orange-800">
+                          <Check className="w-3.5 h-3.5" /> Team 방에 올림
+                        </span>
+                      ) : (
+                        <button type="button" onClick={() => void sendToTeam(c)} disabled={busy}
+                          className="w-full flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-xs font-bold text-black disabled:opacity-40">
+                          <Upload className="w-3.5 h-3.5" /> Team 방에 시안으로 올리기
+                        </button>
+                      )
                     )}
                     {c.note !== 'expired' && (
                       <StudioLogoControls logo={c.logo} failed={c.logoFailed} saved={!!c.saved} disabled={busy} onChange={(s) => void applyLogo(c, s)} onFind={make.findLogo} onUse={(lc) => void saveLogoFor(c, lc)} />

@@ -35,6 +35,7 @@ import { requirePlanFeature } from '../utils/plan-guard';
 import { mapColumnsWithAi, ColumnMappingError } from '../utils/ai-column-mapper';
 
 import { publicErrorText, respondUserError } from '../utils/http-error';
+import { uploadDiskStorage, uploadFileFilter, parseUploadedFile, uploadOwnedBy, cleanupHandoffFiles } from '../utils/upload-parse';   // ★ 2026-12-03 /parse 몸 · 저장 설정 CT
 const router = Router();
 
 // ★ 2026-07-06 raw fetch 폐기 — SDK 클라이언트 (7/1 Sonnet 5 게이팅 sweep이 raw fetch만 놓쳐
@@ -42,20 +43,7 @@ const router = Router();
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY || '' });
 
 // 파일 저장 설정
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    const uploadDir = path.join(__dirname, '../../uploads');
-    if (!fs.existsSync(uploadDir)) {
-      fs.mkdirSync(uploadDir, { recursive: true });
-    }
-    cb(null, uploadDir);
-  },
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, uniqueSuffix + ext);
-  }
-});
+const storage = uploadDiskStorage;   // ★ 2026-12-03 utils/upload-parse.ts 로 옮김(글자 그대로)
 
 // ================================================================
 // ★ D141 B1: 동일 헤더 자동 디덱싱 (헬퍼)
@@ -76,15 +64,7 @@ const PARSE_UPLOAD_LIMITS = {
 const upload = multer({
   storage,
   limits: PARSE_UPLOAD_LIMITS,
-  fileFilter: (req, file, cb) => {
-    const allowedTypes = ['.xlsx', '.xls', '.csv'];
-    const ext = path.extname(file.originalname).toLowerCase();
-    if (allowedTypes.includes(ext)) {
-      cb(null, true);
-    } else {
-      cb(new Error('지원하지 않는 파일 형식입니다.'));
-    }
-  }
+  fileFilter: uploadFileFilter,
 });
 
 // ================================================================
@@ -101,80 +81,9 @@ router.post('/parse', authenticate, uploadGuard(upload.single('file'), PARSE_UPL
       return res.status(400).json({ error: '파일이 없습니다.' });
     }
 
-    const filePath = req.file.path;
-    const includeData = req.query.includeData === 'true';
-
-    const workbook = XLSX.readFile(filePath, {
-      type: 'file',
-      cellFormula: false,
-      cellHTML: false,
-      cellStyles: false,
-      cellDates: true,   // ★ 날짜 셀을 Date 객체로 변환
-      raw: false,         // ★ 셀 포매팅 적용 (숫자 정밀도 유지)
-      sheetStubs: false,
-    });
-    const sheetName = workbook.SheetNames[0];
-    const worksheet = workbook.Sheets[sheetName];
-    
-    let data = dropEmptyColumns(XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: null }) as any[][]);
-
-    if (data.length === 0) {
-      return res.status(400).json({ error: '파일이 비어있습니다.' });
-    }
-
-    // ★ 2026-09-27 한줄로 V2 R144 — 헤더·행 나누기 CT 하나(파싱·매핑 검증·백그라운드 저장 3경로가 같은 결과).
-    //   헤더 있는 파일 = 빈 잡열 제외 + 중복 헤더 접미사 · 없는 파일 = 컬럼N 이름 + 첫 행부터 데이터.
-    const { headers, rows: dataRows } = splitHeaderRows(data);
-
-    // 미리보기 (최대 5행)
-    // ★ D100: Date 객체를 YYYY-MM-DD로 변환 — normalizeDate 컨트롤타워 사용 (인라인 금지)
-    const preview = dataRows.slice(0, 5).map(row => {
-      const obj: any = {};
-      headers.forEach((h, idx) => {
-        let val = row[idx];
-        if (val instanceof Date) {
-          val = normalizeDate(val) || val;
-        }
-        obj[h] = val;
-      });
-      return obj;
-    });
-
-    const totalRows = dataRows.length;
-    const fileId = path.basename(filePath);
-
-    // Redis에 메타 저장 (/save에서 활용 — 파일 재파싱 없이 totalRows 확인)
-    await redis.set(`upload:${fileId}:meta`, JSON.stringify({
-      totalRows,
-      headers
-    }), 'EX', CACHE_TTL.uploadMeta); // 10분
-
-    const response: any = {
-      success: true,
-      fileId,
-      headers,
-      preview,
-      totalRows
-    };
-
-    // 직접발송/주소록용: includeData=true일 때만 allData 포함
-    // ★ D100: Date 객체를 YYYY-MM-DD 문자열로 변환 — normalizeDate 컨트롤타워 사용
-    //   근본 원인: JSON.stringify(Date) → UTC ISO 문자열("1995-02-28T15:00:00.000Z") → 프론트에서 하루 밀림
-    if (includeData) {
-      response.allData = dataRows.map(row => {
-        const obj: any = {};
-        headers.forEach((h, idx) => {
-          let val = row[idx];
-          if (val instanceof Date) {
-            val = normalizeDate(val) || val;
-          }
-          obj[h] = val;
-        });
-        return obj;
-      });
-    }
-
-    return res.json(response);
+    // ★ 2026-12-03 몸 = utils/upload-parse.ts parseUploadedFile(글자 그대로 옮김 · Team 넘어온 명단도 같은 함수)
+    const parsed = await parseUploadedFile(req.file.path, req.query.includeData === 'true', req.user?.companyId);
+    return res.status(parsed.status).json(parsed.body);
 
   } catch (error: any) {
     console.error('파일 파싱 에러:', error);
@@ -355,7 +264,8 @@ router.post('/validate-mapping', authenticate, async (req: Request, res: Respons
     const uploadDir = path.join(__dirname, '../../uploads');
     const safeFileId = path.basename(fileId);
     const filePath = path.join(uploadDir, safeFileId);
-    if (!fs.existsSync(filePath)) {
+    // ★ 2026-12-03 읽은 회사만(다른 회사 fileId = 없는 파일과 같은 답)
+    if (!fs.existsSync(filePath) || !(await uploadOwnedBy(safeFileId, companyId))) {
       return res.status(404).json({ error: '파일을 찾을 수 없습니다. 다시 업로드해주세요.' });
     }
 
@@ -430,8 +340,9 @@ router.post('/save', authenticate, blockIfSyncActive, async (req: Request, res: 
     const uploadDir = path.join(__dirname, '../../uploads');
     const safeFileId = path.basename(fileId);
     const filePath = path.join(uploadDir, safeFileId);
-    
-    if (!fs.existsSync(filePath)) {
+
+    // ★ 2026-12-03 읽은 회사만(다른 회사 fileId = 없는 파일과 같은 답)
+    if (!fs.existsSync(filePath) || !(await uploadOwnedBy(safeFileId, companyId))) {
       return res.status(404).json({ error: '파일을 찾을 수 없습니다. 다시 업로드해주세요.' });
     }
 
@@ -979,8 +890,9 @@ const UPLOAD_STALL_MS = 15 * 60 * 1000;
 router.get('/progress/:fileId', authenticate, async (req: Request, res: Response) => {
   try {
     const { fileId } = req.params;
-    const data = await redis.get(`upload:${fileId}:progress`);
-    
+    // ★ 2026-12-03 읽은 회사만(다른 회사 fileId = 모름과 같은 답)
+    const data = (await uploadOwnedBy(fileId, req.user?.companyId)) ? await redis.get(`upload:${fileId}:progress`) : null;
+
     if (data) {
       const parsed = JSON.parse(data);
       // ★ 2026-09-27 한줄로 V2 R143 — 처리 중인데 진행 기록이 오래 멈췄으면(서버 재시작 등) 중단으로 확정한다.
@@ -1028,6 +940,8 @@ function cleanupStaleUploads() {
         }
       } catch (e) { /* 개별 파일 에러 무시 */ }
     }
+    // ★ 2026-12-03 Team 에서 넘어온 명단 보관 폴더(24시간)
+    cleaned += cleanupHandoffFiles(now);
     if (cleaned > 0) {
       console.log(`[업로드 정리] 잔존 파일 ${cleaned}개 삭제 완료`);
     }

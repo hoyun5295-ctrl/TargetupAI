@@ -13,6 +13,7 @@
 import { query } from '../config/database';
 import {
   sendEmailCampaign,
+  emailSendingSet,
   notifyEmailSendFailed,
   resolveCustomerRecipients,
   resolveCustomerRecipientsByFilter,
@@ -75,6 +76,8 @@ export async function sweepScheduledEmailsOnce(): Promise<{ dispatched: number; 
     throw err;
   }
 
+  // ★1203 선점 = 발송 시도 시작 조각(이번 시도의 기준 시각 = 예약 시각 · 칸 판정 조회 실패 = 이 주기를 멈추고 다음 주기에 다시)
+  const sendingSet = dueRows.length > 0 ? await emailSendingSet({ scheduledRun: true }) : '';
   for (const row of dueRows) {
     const campaignId = row.id;
     const companyId = row.company_id;
@@ -86,7 +89,7 @@ export async function sweepScheduledEmailsOnce(): Promise<{ dispatched: number; 
 
     // 이중 발송 가드 — 즉시 'sending' 선점(같은 행 재선택 차단)
     const claim = await query(
-      `UPDATE email_campaigns SET status = 'sending', updated_at = NOW()
+      `UPDATE email_campaigns SET ${sendingSet}
        WHERE id = $1::uuid AND status = 'scheduled' RETURNING id`,
       [campaignId],
     );
@@ -137,7 +140,7 @@ export async function sweepScheduledEmailsOnce(): Promise<{ dispatched: number; 
     }
 
     // 비동기 발송 — sweeper 사이클을 막지 않음. 엔진이 status/sent_count 자체 갱신.
-    sendEmailCampaign({ campaignId, recipients, immediate: true })
+    sendEmailCampaign({ campaignId, recipients, immediate: true, claimed: true })   // ★1203 위에서 선점함(기준 시각 = 예약 시각 그대로)
       .catch(async (e: any) => {
         console.error(`[email-send-sweeper] 예약 발송 실패 (campaign ${campaignId}):`, e?.message);
         // 엔진 초입 throw(SMTP 미설정 등)는 status를 못 바꾸므로 즉시 failed — 30분 정체 대기 제거

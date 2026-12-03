@@ -80,7 +80,9 @@ describe('S3 이메일 완성·발송 잠금', () => {
     expect(complete).not.toContain('deductCreditSafe(');
     const send = src.slice(src.indexOf("router.post('/campaigns/:id/send'"), src.indexOf("router.post('/campaigns/:id/test-send'"));
     expect(send.indexOf('emailSmtpBlocker(')).toBeGreaterThan(-1);
-    expect(send.indexOf('emailSmtpBlocker(')).toBeLessThan(send.indexOf("SET status = 'sending'"));
+    // ★1203 선점 SET 조각 = 발송 시도 시작 CT emailSendingSet
+    expect(send.indexOf('emailSmtpBlocker(')).toBeLessThan(send.indexOf('SET ${await emailSendingSet('));
+    expect(send.indexOf('SET ${await emailSendingSet(')).toBeGreaterThan(-1);
     expect(send).not.toMatch(/const ph = findUneditedPlaceholder/);
   });
 });

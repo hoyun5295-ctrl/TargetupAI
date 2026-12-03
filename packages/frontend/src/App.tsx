@@ -11,6 +11,8 @@ import { isPublicPath } from './utils/public-paths'; // ★ 2026-11-19 C145 공�
 import { endClientSession, OTHER_WINDOW_LOGIN_MESSAGE, SESSION_NOTICE_EVENT } from './utils/session-end'; // ★ 2026-11-19 C145 로그인 끝 처리
 import { useSessionTimeout } from './hooks/useSessionTimeout';
 import SessionTimeoutModal from './components/SessionTimeoutModal';
+import TeamProxyBand from './components/TeamProxyBand'; // ★ 2026-12-03 Team 대신 작업 중 띠
+import { proxyGrantOfToken } from './utils/team-proxy-mode';
 // ★ D212+ (2026-05-23 Harold 명시): Toast 알림 영역 — native alert() 영구 폐기 정합
 import { ToastProvider } from './components/ToastProvider';
 // ★ 2026-07-17 축 A(M1) 번들 스플리팅 — 정적 유지 6개는 "깨지면 사고인 동선"(공개·결제·심사·로그인)이라
@@ -86,6 +88,9 @@ const PlannerEventDetailPage = lazyPage(() => import('./pages/PlannerEventDetail
 const PlannerConfirmPage = lazyPage(() => import('./pages/PlannerConfirmPage'));
 const PlannerRecheckPage = lazyPage(() => import('./pages/PlannerRecheckPage')); // ★ 2026-10-18 플래너 당일 재확인 링크(로그인 없음)
 const AutosendStopPage = lazyPage(() => import('./pages/AutosendStopPage')); // ★ 2026-10-18 자동마케팅 예고 문자 멈춤 링크(로그인 없음)
+// ★ 2026-12-03 Team 한줄로 대신 작업 입장 · 끝 화면(로그인 없음 · Team docs/design.md §25 B3 · C1-5)
+const TeamProxyPage = lazyPage(() => import('./pages/TeamProxyPage'));
+const TeamProxyDonePage = lazyPage(() => import('./pages/TeamProxyPage').then((m) => ({ default: m.TeamProxyDonePage })));
 const ImageStudioPage = lazyPage(() => import('./pages/ImageStudioPage')); // ★ 2026-07-19 P4 AI 이미지 스튜디오
 // ★ D180 (2026-05-19): Email 채널 (SendGrid)
 const EmailCampaignsPage = lazyPage(() => import('./pages/EmailCampaignsPage'));
@@ -256,7 +261,9 @@ function PageViewTracker() {
 // 세션 타임아웃 (비활동 감지 → 자동 로그아웃) + Context Provider
 function SessionTimeoutGuard({ children }: { children: React.ReactNode }) {
   const location = useLocation();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, token } = useAuthStore();
+  // ★ 2026-12-03 대신 작업 로그인 = 쉬는 시간 끊기 · 연장 0(끝 = 허가 끝 시각 · 서버가 정한다)
+  const proxy = proxyGrantOfToken(token) !== null;
 
   // ★ 2026-11-19 C145 — 끝 처리 CT 하나(공개 경로 = 로그아웃만 · 이동 0) · 서버 세션은 살아 있으므로 서버도 끊는다
   const handleSessionLogout = useCallback(() => {
@@ -264,7 +271,7 @@ function SessionTimeoutGuard({ children }: { children: React.ReactNode }) {
   }, []);
 
   const { showWarningModal, remainingSeconds, totalSeconds, extendSession, handleLogout } =
-    useSessionTimeout({ onLogout: handleSessionLogout, enabled: isAuthenticated });
+    useSessionTimeout({ onLogout: handleSessionLogout, enabled: isAuthenticated && !proxy });
 
   return (
     <SessionTimerContext.Provider value={{ remainingSeconds, totalSeconds, extendSession }}>
@@ -357,6 +364,8 @@ function App() {
       {/* 세션 감시 (로그인 상태일 때만 활성) */}
       <SessionGuard />
       <DemoCompanyBanner />
+      {/* ★ 2026-12-03 Team 대신 작업 중 띠 · 막힘 안내(대신 작업 로그인만) */}
+      <TeamProxyBand />
       {/* ★ 2026-09-11 서비스 페이지 접속 기록 (전송자격인증 4.1 · 로그인 상태에서만) */}
       <PageViewTracker />
       <SessionTimeoutGuard>
@@ -866,6 +875,8 @@ function App() {
         <Route path="/planner-confirm" element={<PlannerConfirmPage />} />
         <Route path="/planner-recheck" element={<PlannerRecheckPage />} />
         <Route path="/autosend-stop" element={<AutosendStopPage />} />
+        <Route path="/team-proxy" element={<TeamProxyPage />} />
+        <Route path="/team-proxy/done" element={<TeamProxyDonePage />} />
 
         {/* 404 */}
         <Route path="*" element={<Navigate to="/" replace />} />

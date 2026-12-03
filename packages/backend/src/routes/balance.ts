@@ -11,6 +11,9 @@ import { parseQueryInt } from '../utils/normalize';   // ★ C105 H4(R59) 주소
 
 const router = Router();
 
+/** ★ 2026-12-03 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 라우트 자리 그대로) — Team 다리 입금 요청 · 소명(utils/team-funds-sender.ts)이 같은 줄을 부른다(utils/reply-capture.ts runChain) */
+export const depositHandlers = {} as Record<'request' | 'explain', (req: any, res: any) => Promise<unknown>>;
+
 router.use(authenticate);
 
 // GET /api/balance - 현재 잔액 + 요금 정보 조회
@@ -186,7 +189,7 @@ router.get('/summary', async (req: Request, res: Response) => {
 });
 
 // POST /api/balance/deposit-request - 무통장입금 요청
-router.post('/deposit-request', demoBlock, async (req: Request, res: Response) => {
+router.post('/deposit-request', demoBlock, depositHandlers.request = async (req: Request, res: Response) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) {
@@ -312,7 +315,7 @@ router.post('/deposit-request', demoBlock, async (req: Request, res: Response) =
  * 명의 확인이 필요한 건에 고객사가 사유를 적어 낸다. 상태는 바꾸지 않는다 —
  * 처리(승인·반려)는 사람이 하고, 이 글은 그 판단의 근거로만 남는다.
  */
-router.post('/deposit-request/:id/explanation', async (req: Request, res: Response) => {
+router.post('/deposit-request/:id/explanation', depositHandlers.explain = async (req: Request, res: Response) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ error: '고객사 권한이 필요합니다.' });

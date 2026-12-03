@@ -105,6 +105,12 @@ export function renderConfirmBlockHtml(viewUrl: string): string {
  * 수신자를 화면에서 바꿔 보내도 **기존 추적행의 `recipient_email`은 건드리지 않는다.**
  * 추적행은 장당 하나이고 누가 링크를 누르든 한 곳에만 기록돼야 상태가 갈라지지 않는다.
  */
+/** 청구서 공개 화면 주소(★ 2026-12-03 메일 발송 · Team 한줄로 청구 문이 같은 식) — 토큰 = invoice_confirmations.token */
+export function invoiceViewUrl(token: string): string {
+  const base = String(process.env.HANJUL_BASE_URL || 'https://hanjul.ai').replace(/\/+$/, '');
+  return `${base}/api/invoice-view/${token}`;
+}
+
 export async function ensureConfirmationToken(
   client: { query: (text: string, params?: any[]) => Promise<any> },
   opts: {
@@ -269,7 +275,6 @@ export async function createAndSendConfirmations(opts: {
   // 계정 장(by_user)이면 그 계정 수신자, 아니면 회사 레벨 — 판정은 CT가 한다(축이 갈리면 화면마다 대상이 달라진다).
   const recipientRows = await listBillingRecipients(companyId);
 
-  const base = String(process.env.HANJUL_BASE_URL || 'https://hanjul.ai').replace(/\/+$/, '');
   const periodLabel = `${billingStart} ~ ${billingEnd}`;
   const issueDate = computeTaxbillIssueDate(settings.taxbillDayPolicy, billingEnd);
   const initialStatus = settings.taxbillDayPolicy === 'manual' ? 'manual_wait' : 'pending';
@@ -373,7 +378,7 @@ export async function createAndSendConfirmations(opts: {
   //   여기서 무엇이 실패해도 행은 남는다. 남은 행이 곧 재시도 목록이라 "부분 발송"이 복구 가능한 상태가 된다.
   //   PDF는 보내기 직전에 만든다 — 안 나간 렌더본이 디스크에 남지 않는다.
   for (const { sheet, name, email, cc, token } of claimed) {
-    const viewUrl = `${base}/api/invoice-view/${token}`;
+    const viewUrl = invoiceViewUrl(token);
     const amount = Number(sheet.total_amount) || 0;
 
     // ★ 2026-07-28 버튼은 하나다. 내역은 첨부 PDF가 담당하고, 이 링크는 컨펌 화면으로만 보낸다.

@@ -419,15 +419,20 @@ export async function shortenUrlsInText(
  */
 export async function getCampaignClickTotal(campaignId: string): Promise<number | null> {
   if (!campaignId) return null;
+  const { links, clicks } = await getCampaignLinkStats(campaignId);
+  if (links === 0) return null; // 셀 수 없음 — 0으로 합성하지 않는다
+  return clicks;
+}
+
+/** 캠페인 1건의 단축 링크 수 · 클릭 합계(★ 2026-12-03 Team 한줄로 결과 문 · 링크 수 0 = 「링크 없음」) — 위 합계와 같은 SQL 한 곳 */
+export async function getCampaignLinkStats(campaignId: string): Promise<{ links: number; clicks: number }> {
   const r = await query(
     `SELECT COUNT(*)::int AS links, COALESCE(SUM(click_count), 0)::int AS clicks
        FROM message_short_urls
       WHERE campaign_id = $1::uuid`,
     [campaignId],
   );
-  const links = Number(r.rows[0]?.links) || 0;
-  if (links === 0) return null; // 셀 수 없음 — 0으로 합성하지 않는다
-  return Number(r.rows[0]?.clicks) || 0;
+  return { links: Number(r.rows[0]?.links) || 0, clicks: Number(r.rows[0]?.clicks) || 0 };
 }
 
 /**

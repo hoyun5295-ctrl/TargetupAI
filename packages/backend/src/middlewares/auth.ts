@@ -6,6 +6,7 @@ import { requestContext } from '../utils/request-context';
 import { isBestLayoutViewer } from '../utils/audit-log';
 import { fetchAdminRole, canForMethod } from '../utils/admin-role';
 import { endSessions, readSessionEndReason, sessionEndMessage, SESSION_TOKEN_EXPIRED_MESSAGE } from '../utils/session-manager';
+import { proxyGate } from '../utils/team-proxy';
 
 export interface JwtPayload {
   userId: string;
@@ -13,6 +14,8 @@ export interface JwtPayload {
   userType: 'super_admin' | 'company_admin' | 'company_user';
   loginId: string;
   sessionId?: string;
+  /** ★2026-12-03 Team 대리 접속 토큰만 가진다(utils/team-proxy.ts enterGrant) — 있으면 authenticate 가 proxyGate 를 지난다 */
+  proxyGrantId?: string;
 }
 
 declare global {
@@ -30,8 +33,13 @@ if (!JWT_SECRET) {
   process.exit(1);
 }
 
-export const generateToken = (payload: JwtPayload): string => {
-  return jwt.sign(payload as object, JWT_SECRET, { expiresIn: LIMITS.jwtExpiry } as any);
+export const generateToken = (
+  payload: JwtPayload,
+  /** ★2026-12-03 대리 토큰만 넘김(그날 24:00 KST) · 없으면 지금 그대로 LIMITS.jwtExpiry */
+  expiresAt?: Date,
+): string => {
+  const expiresIn = expiresAt ? Math.max(1, Math.floor((expiresAt.getTime() - Date.now()) / 1000)) : LIMITS.jwtExpiry;
+  return jwt.sign(payload as object, JWT_SECRET, { expiresIn } as any);
 };
 
 // last_activity_at 갱신 주기 (5분)
@@ -99,6 +107,9 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
         reason: 'expired',
       });
     }
+
+    // ★2026-12-03 Team 대리 토큰만 문지기를 지난다(활동 갱신 0 = 대리 세션 끝 = 허가 끝) · 그 밖 토큰은 이 줄을 지나지 않는다
+    if (decoded.proxyGrantId !== undefined) return proxyGate(req, res, next, decoded);
 
     // last_activity_at + expires_at 갱신 (5분 간격 — DB 부하 최소화)
     const lastActivity = new Date(sessionResult.rows[0].last_activity_at);

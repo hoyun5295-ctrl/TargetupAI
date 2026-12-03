@@ -26,6 +26,8 @@ export const PUBLIC_PATHS = [
   '/planner-confirm',
   '/planner-recheck',
   '/autosend-stop',
+  '/team-proxy',
+  '/team-proxy/done',
 ] as const;
 
 const SPLIT = PUBLIC_PATHS.map((p) => p.split('/'));

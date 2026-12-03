@@ -15,7 +15,7 @@ import {
   ADMIN_TABLE, AdminLongText, ADMIN_THEAD, ADMIN_TH, ADMIN_TH_FIRST, ADMIN_TBODY, ADMIN_TR, ADMIN_TD, ADMIN_TD_FIRST, ADMIN_NUM,
   ADMIN_BTN_PRIMARY, ADMIN_BTN_SM, ADMIN_BTN_SM_DANGER, ADMIN_INPUT, ADMIN_BTN, ADMIN_BTN_DANGER, AdminDetailModal,
 } from '../ui/admin-ui';
-import { useTeamBridgeIds, TeamBridgePill, TeamBridgeButton, TeamBridgeModal } from '../TeamBridgeSwitch'; // ★ 2026-11-26 Team 한줄로로 데이터 주기
+import { useTeamBridgeIds, TeamBridgePill, TeamBridgeButton, TeamBridgeModal, TeamWebLoginModal } from '../TeamBridgeSwitch'; // ★ 2026-11-26 Team 한줄로로 데이터 주기 · 1203 웹 로그인 끄기
 
 /**
  * ★ 2026-10-21 실사 준비 S3 — 해지 사유. ⛔ 원본은 백엔드 `utils/company-terminate.ts` `TERMINATE_REASONS`
@@ -273,8 +273,9 @@ export default function CompaniesTab(props: CompaniesTabProps) {
 
   const resetPage = () => setCompanyPage(1);
   // ★ 2026-11-26 Team 한줄로로 데이터 주기 — 켠 회사 id(못 읽으면 null = 표 · 단추 숨김)
-  const { ids: teamIds, reload: reloadTeam } = useTeamBridgeIds();
+  const { ids: teamIds, teamOnly, reload: reloadTeam } = useTeamBridgeIds();
   const [teamTarget, setTeamTarget] = useState<Company | null>(null);
+  const [webTarget, setWebTarget] = useState<Company | null>(null);
 
   const planCell = (company: Company) => {
     const state = companyPlanState(company);
@@ -287,10 +288,12 @@ export default function CompaniesTab(props: CompaniesTabProps) {
     return <AdminPill tone="green">{company.plan_name}</AdminPill>;
   };
 
+  // 사용 형태(#44) = 웹 · 에이전트 + Team 표 — 웹 로그인을 끈 회사(Team 에서만)는 웹 표를 빼고 에이전트만 남긴다
   const usageCell = (company: Company) =>
     company.usage_type === 'agent' ? <AdminPill tone="amber">에이전트</AdminPill>
-      : company.usage_type === 'both' ? <AdminPill tone="violet">웹+에이전트</AdminPill>
-        : <AdminPill tone="blue">웹</AdminPill>;
+      : teamOnly.has(company.id) ? (company.usage_type === 'both' ? <AdminPill tone="amber">에이전트</AdminPill> : null)
+        : company.usage_type === 'both' ? <AdminPill tone="violet">웹+에이전트</AdminPill>
+          : <AdminPill tone="blue">웹</AdminPill>;
 
   return (
     <AdminPanel
@@ -394,6 +397,11 @@ export default function CompaniesTab(props: CompaniesTabProps) {
                         {teamIds && company.status !== 'terminated' && (
                           <TeamBridgeButton on={teamIds.has(company.id)} onClick={() => setTeamTarget(company)} />
                         )}
+                        {teamIds?.has(company.id) && company.status !== 'terminated' && (
+                          <button type="button" onClick={() => setWebTarget(company)} className={ADMIN_BTN_SM}>
+                            {teamOnly.has(company.id) ? '웹 로그인 켜기' : '웹 로그인 끄기'}
+                          </button>
+                        )}
                         {company.status !== 'terminated' && (
                           <button type="button" onClick={() => handleDeactivateCompany(company)} className={ADMIN_BTN_SM_DANGER}>해지</button>
                         )}
@@ -420,6 +428,15 @@ export default function CompaniesTab(props: CompaniesTabProps) {
           on={teamIds.has(teamTarget.id)}
           onClose={() => setTeamTarget(null)}
           onDone={async () => { setTeamTarget(null); await reloadTeam(); }}
+          showAlert={showAlert}
+        />
+      )}
+      {webTarget && (
+        <TeamWebLoginModal
+          company={webTarget}
+          webOff={teamOnly.has(webTarget.id)}
+          onClose={() => setWebTarget(null)}
+          onDone={async () => { setWebTarget(null); await reloadTeam(); }}
           showAlert={showAlert}
         />
       )}

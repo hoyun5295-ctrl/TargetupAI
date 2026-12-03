@@ -8,6 +8,7 @@
  *   - axios: 인스턴스마다 attachCreditInterceptor(instance)로 부착
  */
 import type { AxiosInstance } from 'axios';
+import { noteProxyFetchRefusal } from '../utils/team-proxy-mode';
 
 function emit(used?: string | null, balance?: string | null, source?: string | null) {
   if (!used || !source) return;
@@ -24,6 +25,8 @@ window.fetch = (async (...args: Parameters<typeof fetch>) => {
   try {
     emit(res.headers.get('X-Credit-Used'), res.headers.get('X-Credit-Balance'), res.headers.get('X-Credit-Source'));
   } catch { /* noop */ }
+  // ★ 2026-12-03 Team 대신 작업 막힘 안내(대리 토큰 · 403 · 409 PROXY_* 만 · 그 밖 = 아무것도 안 함)
+  try { noteProxyFetchRefusal(res); } catch { /* noop */ }
   return res;
 }) as typeof fetch;
 

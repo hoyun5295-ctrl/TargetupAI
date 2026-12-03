@@ -22,6 +22,7 @@ import UploadMappingConflictModal, { type MappingConflict, type ConflictResoluti
 import ConfirmModal, { type ConfirmState } from './ConfirmModal';
 import { formatPreviewValue } from '../utils/formatDate';
 import { useToast } from './ToastProvider';
+import { proxyGrantOfToken } from '../utils/team-proxy-mode';
 import {
   CUI_MODAL_SCRIM, CUI_MODAL, CUI_MODAL_HEAD, CUI_MODAL_TITLE, CUI_MODAL_DESC,
   CUI_MODAL_BODY, CUI_MODAL_FOOT, CUI_MODAL_CLOSE,
@@ -47,6 +48,16 @@ interface CustomSlot {
   fieldKey: string;       // custom_1 ~ custom_15
   label: string;          // 사용자 지정 라벨 (예: "마일리지")
   excelColumn: string | null; // 매핑된 엑셀 컬럼
+}
+
+/** Team 에서 넘어온 명단 하나(서버가 /parse 와 같은 꼴로 다시 읽은 것) */
+interface HandoffItem {
+  itemId: string;
+  createdAt: string;
+  fileId: string;
+  headers: string[];
+  preview: any[];
+  totalRows: number;
 }
 
 interface FileUploadMappingModalProps {
@@ -80,7 +91,8 @@ export default function FileUploadMappingModal({ show, onClose, onSaveStart, onP
   const [signupAsk, setSignupAsk] = useState<ConfirmState | null>(null);
 
   // 파일 정보
-  const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  // ★ 2026-12-03 파일 이름만 쓴다(Team 에서 넘어온 명단은 파일 없이 이름만)
+  const [fileName, setFileName] = useState('');
   const [fileHeaders, setFileHeaders] = useState<string[]>([]);
   const [filePreview, setFilePreview] = useState<any[]>([]);
   const [fileTotalRows, setFileTotalRows] = useState(0);
@@ -88,6 +100,8 @@ export default function FileUploadMappingModal({ show, onClose, onSaveStart, onP
   const [loading, setLoading] = useState(false);
   // ★ D131: 드래그/드롭 UX (전단AI ExcelUploadModal 스타일 이식)
   const [dragActive, setDragActive] = useState(false);
+  // ★ 2026-12-03 Team 대신 작업 = 첫 단계에 「Team 에서 넘어온 명단」(C1-3 · 대신 작업 로그인일 때만 묻는다)
+  const [handoff, setHandoff] = useState<HandoffItem[]>([]);
 
   // 매핑 데이터
   const [mapping, setMapping] = useState<Record<string, string | null>>({});
@@ -125,7 +139,7 @@ export default function FileUploadMappingModal({ show, onClose, onSaveStart, onP
   useEffect(() => {
     if (!show) {
       setStep('upload');
-      setUploadedFile(null);
+      setFileName('');
       setFileHeaders([]);
       setFilePreview([]);
       setFileTotalRows(0);
@@ -138,6 +152,26 @@ export default function FileUploadMappingModal({ show, onClose, onSaveStart, onP
       setLoading(false);
     }
   }, [show]);
+
+  // ── Team 에서 넘어온 명단(대신 작업 로그인일 때만 · 실패 = 목록 없음 · 파일 고르기는 그대로) ──
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!show || !proxyGrantOfToken(token)) { setHandoff([]); return; }
+    let alive = true;
+    fetch('/api/upload/team-handoff', { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => r.json())
+      .then((d) => { if (alive && d?.success && Array.isArray(d.items)) setHandoff(d.items); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [show]);
+
+  const pickHandoff = (h: HandoffItem) => {
+    setFileName('Team 에서 넘어온 명단');
+    setFileHeaders(h.headers);
+    setFilePreview(h.preview);
+    setFileTotalRows(h.totalRows);
+    setFileId(h.fileId);
+  };
 
   // ── 파생 데이터 (useMemo) ──
 
@@ -176,7 +210,7 @@ export default function FileUploadMappingModal({ show, onClose, onSaveStart, onP
   // ── 핸들러 ──
 
   const handleFileSelect = async (file: File) => {
-    setUploadedFile(file);
+    setFileName(file.name);
     setLoading(true);
     const formData = new FormData();
     formData.append('file', file);
@@ -592,6 +626,24 @@ export default function FileUploadMappingModal({ show, onClose, onSaveStart, onP
             <div className={CUI_MODAL_BODY}>
               {!fileHeaders.length ? (
                 <>
+                  {handoff.length > 0 && (
+                    <div className="rounded-xl ring-1 ring-orange-200 bg-orange-50/60 p-3 space-y-2">
+                      <p className="text-[13px] font-semibold text-neutral-900">Team 에서 넘어온 명단</p>
+                      {handoff.map((h) => (
+                        <div key={h.itemId} className="rounded-lg bg-white ring-1 ring-neutral-200 px-3 py-2.5 flex items-center gap-3">
+                          <FileSpreadsheet className="w-4 h-4 shrink-0 text-orange-600" strokeWidth={1.9} />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[13px] font-semibold text-neutral-900 tabular-nums">{h.totalRows.toLocaleString()}건 · 컬럼 {h.headers.length}개</p>
+                            <p className="text-[12px] text-neutral-500 tabular-nums">{new Date(h.createdAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 넘어옴</p>
+                          </div>
+                          <button type="button" onClick={() => pickHandoff(h)} disabled={loading}
+                            className="shrink-0 h-8 px-3 rounded-lg bg-orange-500 hover:bg-orange-400 text-[12.5px] font-bold text-black disabled:opacity-40">
+                            이 명단으로 하기
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <input
                     type="file"
                     accept=".xlsx,.xls,.csv"
@@ -707,7 +759,7 @@ export default function FileUploadMappingModal({ show, onClose, onSaveStart, onP
                         <FileSpreadsheet className="w-4 h-4" strokeWidth={1.9} />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[13.5px] font-semibold text-neutral-900 truncate">{uploadedFile?.name}</p>
+                        <p className="text-[13.5px] font-semibold text-neutral-900 truncate">{fileName}</p>
                         <p className="text-[12px] text-neutral-500 mt-0.5 tabular-nums">
                           총 {fileTotalRows.toLocaleString()}건 · 컬럼 {fileHeaders.length}개
                         </p>
@@ -715,7 +767,7 @@ export default function FileUploadMappingModal({ show, onClose, onSaveStart, onP
                     </div>
                     <button
                       type="button"
-                      onClick={() => { setUploadedFile(null); setFileHeaders([]); setFilePreview([]); setFileTotalRows(0); setFileId(''); }}
+                      onClick={() => { setFileName(''); setFileHeaders([]); setFilePreview([]); setFileTotalRows(0); setFileId(''); }}
                       className={`${CUI_BTN_GHOST} shrink-0`}
                     >
                       다시 고르기
@@ -796,7 +848,7 @@ export default function FileUploadMappingModal({ show, onClose, onSaveStart, onP
               {/* 파일 요약 */}
               <div className="flex items-center gap-2.5 flex-wrap">
                 <FileSpreadsheet className="w-4 h-4 text-neutral-400 shrink-0" strokeWidth={1.9} />
-                <span className="text-[13px] font-semibold text-neutral-900 truncate max-w-[280px]">{uploadedFile?.name}</span>
+                <span className="text-[13px] font-semibold text-neutral-900 truncate max-w-[280px]">{fileName}</span>
                 <span className="text-[12.5px] text-neutral-500 tabular-nums">{fileTotalRows.toLocaleString()}건</span>
                 <span className={`${CUI_PILL_BASE} bg-indigo-50 text-indigo-700 tabular-nums`}>
                   맞춘 항목 {mappedStandardCount + mappedCustomCount}개

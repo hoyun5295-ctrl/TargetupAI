@@ -65,7 +65,9 @@ describe('고객사 세션 기본 8시간', () => {
     expect(header).not.toContain("from './SessionTimer'");
     const app = fe('App.tsx');
     // ★ 2026-11-19 C145 — 같은 자동 로그아웃 · 로그인했을 때만 센다(enabled)
-    expect(app).toContain('useSessionTimeout({ onLogout: handleSessionLogout, enabled: isAuthenticated })');
+    // ★ 2026-12-03 Team 대신 작업 토큰만 끈다(끝 = 허가 끝 시각 · 서버가 정함) · 고객 로그인 = 지금과 같음
+    expect(app).toContain('useSessionTimeout({ onLogout: handleSessionLogout, enabled: isAuthenticated && !proxy })');
+    expect(app).toContain('const proxy = proxyGrantOfToken(token) !== null;');
     expect(app).toContain('<SessionTimeoutModal');
     // 슈퍼관리자 화면은 세션이 30분이라 타이머를 그대로 둔다
     expect(readAdminScreenSource()).toContain('<SessionTimer />');

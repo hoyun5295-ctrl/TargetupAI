@@ -149,6 +149,10 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   customer_notice_ack: '보안 공지 확인',
   // ★ 2026-11-26 Team 한줄로로 데이터 주기 스위치(C166 · backend routes/team-bridge.ts)
   team_bridge_set: 'Team 데이터 주기 변경',
+  // ★ 2026-12-03 Team 대신 작업(묶음 4 · backend utils/team-proxy.ts · routes/team-bridge.ts)
+  team_bridge_hanjul_web: '한줄로AI 로그인 허용 변경',
+  team_proxy_enter: 'Team 대신 작업 입장',
+  team_proxy_request: 'Team 대신 작업 요청',
 };
 
 /** 액션 → 뱃지 색(등록 없으면 회색). 성공=초록 · 실패·차단·파기=빨강 · 감지·주의=호박 · 인계·변경=파랑 */

@@ -47,3 +47,35 @@ export interface BridgeUser {
 export function requestAs(user: BridgeUser, body: unknown): any {
   return { user, body: body ?? {}, ip: '127.0.0.1', headers: {}, query: {}, params: {}, get: () => undefined };
 }
+
+type Step = (req: any, res: any, next: (err?: unknown) => void) => unknown;
+
+/**
+ * ★ 2026-12-03 라우트가 등록한 미들웨어 · 처리 함수 줄을 express 와 같은 차례로 지난다(Team 다리 비용 · 발신번호 · 설계서 team-hanjullo §25-5 H3 · H4).
+ *   한 칸 = next() 면 다음 칸 · 응답을 쓰거나(json) 처리 함수가 끝나면 멈춤 · next(err) · 던짐 = 그 오류를 던진다.
+ *   multer 처럼 나중에 next 를 부르는 칸은 그 부름을 기다린다. 처리 함수가 응답 없이 끝나면 답 = 200 · 몸 없음(부른 쪽이 꼴 거절).
+ */
+export async function runChain(chain: Step[], req: any): Promise<CapturedReply> {
+  const { res, reply } = captureReply();
+  const json = res.json;
+  let wrote: () => void = () => {};
+  const written = new Promise<'done'>((resolve) => { wrote = () => resolve('done'); });
+  res.json = (body: unknown) => {
+    json.call(res, body);
+    wrote();
+    return res;
+  };
+  for (const step of chain) {
+    const how = await new Promise<'next' | 'done'>((resolve, reject) => {
+      written.then(resolve);
+      try {
+        const r = step(req, res, (err?: unknown) => (err ? reject(err) : resolve('next')));
+        if (r && typeof (r as Promise<unknown>).then === 'function') (r as Promise<unknown>).then(() => resolve('done'), reject);
+      } catch (e) {
+        reject(e);
+      }
+    });
+    if (how === 'done' || res.headersSent) break;
+  }
+  return reply;
+}

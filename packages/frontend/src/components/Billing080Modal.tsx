@@ -14,7 +14,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 // ★ 2026-07-31 업체 검색 + 청구 귀속(고객사 전체/사용자별) 공통 선택 — 부가서비스 입력 탭과 같은 컴포넌트.
-import CompanyScopePicker from './CompanyScopePicker';
+import CompanyScopePicker from './CompanyScopePicker';
 import { ADMIN_TABLE_ONELINE, AdminLongText } from './admin/ui/admin-ui'; // ★ 2026-10-20 표 칸 한 줄 · 긴 글 = 말줄임 + 전문
 
 interface CompanyOpt { id: string; company_name: string }
@@ -94,6 +94,8 @@ interface ExtraItem {
 const won = (n: number) => `₩${Number(n || 0).toLocaleString()}`;
 const withVat = (n: number) => `${won(n)} (VAT 포함 ${won(Math.round(n * 1.1))})`;
 const auth = () => ({ Authorization: `Bearer ${localStorage.getItem('token') || ''}` });
+/** Team 한줄로 월 대행료 줄의 라벨 — 백엔드 utils/team-billing.ts TEAM_FEE_LABEL 과 같은 글자(시험이 대조) */
+const TEAM_FEE_LABEL = 'Team 한줄로 대행료';
 const prevMonth = () => {
   // ★ setDate(1) 선행(Codex 수용 — MinimumChargeModal 미러) — 7/31에서 한 달을 빼면 "6/31"→7/1 보정으로 당월이 나온다.
   const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
@@ -581,6 +583,11 @@ export default function Billing080Modal({ open, onClose, companies }: {
                     <label className="block text-[11px] text-gray-500 mb-1">항목 내용</label>
                     <input value={mLabel} onChange={(e) => setMLabel(e.target.value)} placeholder="예: 단축 URL 제작" maxLength={180}
                       className="w-full px-3 py-2 border rounded-lg text-sm" />
+                    {/* ★ 2026-12-03 Team 한줄로 월 대행료 = 이 라벨 줄을 Team 이 대행료로 읽는다(설계서 team-hanjullo §25-5 H2 · 저장은 위 추가와 같은 길) */}
+                    <button type="button" onClick={() => setMLabel(TEAM_FEE_LABEL)} disabled={mSaving}
+                      className="mt-1 text-[11px] text-gray-500 underline underline-offset-2 hover:text-gray-800 disabled:opacity-50">
+                      Team 대행료 넣기
+                    </button>
                   </div>
                   <div>
                     <label className="block text-[11px] text-gray-500 mb-1">건당 금액 (공급가)</label>

@@ -16,6 +16,7 @@ import { deduplicateByPhone } from '../utils/deduplicate';
 import { normalizePhone, formatPhoneDisplay } from '../utils/normalize';
 import { isAcceptablePhoneDigits } from '../utils/column-width';
 import { isFirstRowHeaderRow } from '../utils/excel-columns';
+import { markUploadOwner, uploadOwnedBy } from '../utils/upload-parse';   // ★ 2026-12-03 올린 파일 주인
 import { parsePageParams, QUERY_LIMIT_NO_CAP } from '../utils/normalize';   // ★ C105 H4(R59) 주소 · SQL 숫자 값 CT
 
 // ★ D162-3 (2026-05-15) 격리 ON 회사 + company_admin = 등록/삭제 차단 가드
@@ -424,6 +425,7 @@ router.post('/upload/parse', unsubUploadMw, async (req: Request, res: Response) 
     const suggestedColumn = columns.reduce((best, col) => (col.phoneCount > (columns[best]?.phoneCount ?? -1) ? col.index : best), 0);
 
     sweepStaleUnsubFiles(path.dirname(filePath));
+    await markUploadOwner(path.basename(filePath), companyId);   // ★ 2026-12-03 커밋은 읽은 회사만
 
     return res.json({
       success: true,
@@ -465,6 +467,10 @@ router.post('/upload', async (req: Request, res: Response) => {
   }
 
   try {
+    // ★ 2026-12-03 읽은 회사만(다른 회사 fileId = 없는 파일과 같은 답)
+    if (!(await uploadOwnedBy(safeName, companyId))) {
+      return res.status(400).json({ error: '업로드 파일을 찾을 수 없습니다. 파일을 다시 선택해주세요.' });
+    }
     // ★ D162-3 격리 ON + company_admin 가드 (업로드 차단)
     if (await checkIsolationBlock(companyId, userType)) {
       return res.status(403).json({ error: ISOLATION_BLOCK_MESSAGE });

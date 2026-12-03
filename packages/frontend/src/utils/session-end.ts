@@ -13,6 +13,7 @@
  */
 import { useAuthStore, serverLogout } from '../stores/authStore';
 import { isPublicPath } from './public-paths';
+import { proxyGrantOfToken, TEAM_PROXY_DONE_PATH } from './team-proxy-mode';
 
 /** 끊긴 원인을 같은 브라우저의 다른 탭과 나누는 자리 */
 export const SESSION_END_SHARED_KEY = 'hanjul.sessionEnd';
@@ -102,7 +103,10 @@ export function endClientSession(opts: { endedToken: string | null; serverReason
   if (d.clearShared || d.tab === 'clear') store.clearLocal();
   else if (d.tab === 'adopt') store.adoptShared();
   if (typeof window === 'undefined') return d;
-  if (d.navigate === 'login') {
+  if (d.navigate === 'login' && proxyGrantOfToken(opts.endedToken)) {
+    // ★ 2026-12-03 Team 대신 작업이 끝남 = 로그인 화면 대신 끝 화면(C1-5 · 사유 창 0)
+    window.location.href = TEAM_PROXY_DONE_PATH;
+  } else if (d.navigate === 'login') {
     if (d.reason) { try { sessionStorage.setItem('forceLogoutReason', d.reason); } catch { /* 사유 없이 이동 */ } }
     window.location.href = '/login';
   } else if (d.navigate === 'reload') {

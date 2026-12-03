@@ -55,6 +55,7 @@ describe('Team 다리 — 실 PG', () => {
   it('표가 없으면 42P01 → DDL 뒤 켜기 · 끄기 · 다시 켜기', async () => {
     await expect(listTeamEnabledIds()).rejects.toMatchObject({ code: '42P01' });
     await query(ledgerBlockSql('C166-DDL-1'));
+    await query(ledgerBlockSql('C173-DDL-1')); // 묶음 4 다리 칸(hanjul_web) · 다리 스위치 CT 가 읽고 쓴다
     await insertMinimalRow(pool, 'companies', { id: A, company_name: '가나 상사', usage_type: 'both', status: 'active' });
     await insertMinimalRow(pool, 'companies', { id: B, company_name: '다라 상사', usage_type: 'web', status: 'active' });
 

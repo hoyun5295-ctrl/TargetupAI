@@ -34,6 +34,7 @@ async function user(id: string, co: string, loginId: string, extra: Record<strin
 describe('Team 다리 만들기 — 실 PG', () => {
   it('시도 표 없음 = 42P01 → DDL · 스위치 · 계정 판정 · 시도 표', async () => {
     await query(ledgerBlockSql('C166-DDL-1'));
+    await query(ledgerBlockSql('C173-DDL-1')); // 묶음 4 다리 칸(hanjul_web) · 다리 스위치 CT 가 읽고 쓴다
     await insertMinimalRow(pool, 'companies', { id: CO, company_name: '가나 상사', status: 'active' });
     await insertMinimalRow(pool, 'companies', { id: CO2, company_name: '다라 상사', status: 'active' });
     await user(ADMIN_NEW, CO, 't-admin-new', { user_type: 'admin', is_active: true, status: 'active', created_at: '2026-02-01' });

@@ -8,7 +8,7 @@
  *
  * 못 박는 것
  *   1. 받은 값은 걸러서(문자열 · 평범한 이름 · 길이 제한) 스크립트 밖으로 못 나오는 JSON 으로만 싣는다.
- *   2. 넘기는 대상은 같은 출처의 부모 창뿐이다(`'*'` 금지). 응답은 자기 스크립트 하나만 허용한다.
+ *   2. 넘기는 대상은 같은 출처의 부모 창뿐이다(`'*'` 금지 · ★1203 Team 고객사 출처 ENV 하나만 더). 응답은 자기 스크립트 하나만 허용한다.
  *   3. 이 통로는 DB · 세션을 건드리지 않는다.
  *   4. 라우트는 helmet 앞에 걸린다(창 격리 정책이 붙으면 부모 창과 끊긴다).
  *   5. 화면은 보낸 창 · 출처 · 종류 셋을 모두 확인하고, 창은 버튼 누름 순간에 먼저 연다.
@@ -94,6 +94,31 @@ describe('복귀 화면', () => {
 
   it('고객에게 보이는 글에 줄표가 없다', () => {
     expect(renderIdentityReturnPage({}).html).not.toContain('—');
+  });
+
+  it('★1203 Team 고객사 출처(ENV) = 같은 값을 그 출처로 한 번 더 · ENV 없음 · 꼴 틀림 = 한 번뿐 · 첫 보냄 줄 그대로', () => {
+    const fields = { rec_cert: 'A1', tricky: '</script>' };
+    const sends = (html: string) => [...html.matchAll(/postMessage\((\{.*\}), ([^)]*)\);/g)].map((m) => [JSON.parse(m[1]), m[2]]);
+    const before = process.env.TEAM_CLIENT_ORIGIN;
+    try {
+      delete process.env.TEAM_CLIENT_ORIGIN;
+      expect(sends(renderIdentityReturnPage(fields).html)).toEqual([[{ type: IDENTITY_RETURN_MESSAGE_TYPE, fields }, 'window.location.origin']]);
+      for (const bad of ['*', 'javascript:alert(1)', 'not a url', 'ftp://team.invalid']) {
+        process.env.TEAM_CLIENT_ORIGIN = bad;
+        expect(sends(renderIdentityReturnPage(fields).html), bad).toHaveLength(1);
+      }
+      process.env.TEAM_CLIENT_ORIGIN = 'https://team.example.invalid/c/login?x=1';
+      const html = renderIdentityReturnPage(fields).html;
+      expect(sends(html)).toEqual([
+        [{ type: IDENTITY_RETURN_MESSAGE_TYPE, fields }, 'window.location.origin'],
+        [{ type: IDENTITY_RETURN_MESSAGE_TYPE, fields }, '"https://team.example.invalid"'],
+      ]);
+      expect(html.split('</script>')).toHaveLength(2);
+      expect(html).not.toMatch(/postMessage\([^)]*,\s*['"]\*['"]\)/);
+    } finally {
+      if (before === undefined) delete process.env.TEAM_CLIENT_ORIGIN;
+      else process.env.TEAM_CLIENT_ORIGIN = before;
+    }
   });
 });
 

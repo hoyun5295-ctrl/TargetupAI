@@ -156,13 +156,17 @@ export interface CreateSessionParams {
  * 호출 순서: 반드시 invalidateAppSessions()를 먼저 호출한 후 사용.
  * sessionId는 호출부에서 미리 만들어 전달 (JWT 토큰에 sessionId가 포함되어야 하므로 토큰 생성 전 확보).
  */
-export async function createUserSession(params: CreateSessionParams): Promise<void> {
+export async function createUserSession(
+  params: CreateSessionParams,
+  /** ★2026-12-03 Team 대리 입장이 허가 잠금 트랜잭션 연결로 만들려고 넘긴다(없으면 지금처럼 풀 · 선례 = invalidateCompanySessions) */
+  db: SessionDb = { query },
+): Promise<void> {
   const { sessionId, userId, appSource, req, expiresInMinutes } = params;
   // ★ 2026-09-26 전수점검 S2-05: 토큰 원문을 저장하지 않는다. 이 컬럼을 읽는 코드가 0곳이고(인증은 세션 id로 대조),
   //   DB가 새면 유효한 로그인 토큰이 그대로 나간다.
   //   ⛔ 컬럼은 NOT NULL + UNIQUE(`user_sessions_session_token_key` · 0926 운영 실측)다 — 빈 문자열처럼 같은 값을 넣으면
   //   두 번째 로그인부터 23505로 로그인이 전부 막힌다. 세션마다 유일하고 그 자체로는 인증에 못 쓰는 세션 id를 넣는다.
-  await query(
+  await db.query(
     `INSERT INTO user_sessions
        (id, user_id, session_token, is_active, ip_address, user_agent, device_type, app_source,
         created_at, last_activity_at, expires_at)
@@ -177,6 +181,15 @@ export async function createUserSession(params: CreateSessionParams): Promise<vo
       expiresInMinutes,
     ]
   );
+}
+
+/**
+ * ★2026-12-03 살아 있는 세션 하나의 끝 시각을 정해진 시각으로 — Team 대리 허가 연장(team-proxy.extendGrant)이 허가 잠금 연결로 부른다.
+ * 활동 갱신(authenticate)은 대리 세션을 늘리지 않는다(그 갱신은 대리 토큰에서 돌지 않음) · 꺼진 세션은 그대로.
+ */
+export async function setSessionEndAt(db: SessionDb, sessionId: string, endAt: Date): Promise<number> {
+  const r = await db.query(`UPDATE user_sessions SET expires_at = $2 WHERE id = $1 AND is_active = true`, [sessionId, endAt.toISOString()]);
+  return r?.rowCount ?? 0;
 }
 
 /** 접속 인계 티켓 유효시간(초) — 모달을 읽고 누르는 시간만 허용 */

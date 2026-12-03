@@ -43,7 +43,8 @@ describe('R081 담당자 정지 = 조건부 · 건수 확인', () => {
 describe('R123 이메일 발송 선점 = 조건부', () => {
   const e = src('..', 'routes', 'email.ts');
   it('즉시 발송은 발송 중이 아닐 때만 선점하고, 못 잡으면 409', () => {
-    expect(e).toMatch(/UPDATE email_campaigns SET status = 'sending', updated_at = NOW\(\) WHERE id = \$1::uuid AND company_id = \$2::uuid AND status <> 'sending'\s*RETURNING id/);
+    // ★1203 SET 조각 = 발송 시도 시작 CT emailSendingSet(status 'sending' 은 그 CT 가 쓴다 · 조건부 선점은 그대로)
+    expect(e).toMatch(/UPDATE email_campaigns SET \$\{await emailSendingSet\(\)\} WHERE id = \$1::uuid AND company_id = \$2::uuid AND status <> 'sending'\s*RETURNING id/);
     expect(e).toContain("code: 'ALREADY_SENDING'");
   });
   it('미오픈 재발송은 원본 단위 잠금 안에서 1회 검사와 자식 생성', () => {
