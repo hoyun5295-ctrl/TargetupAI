@@ -32,6 +32,7 @@ import { createCompanyCore, createCompanyAdminUser } from '../utils/company-crea
 import * as imc from '../utils/alimtalk-api';
 import { normalizeImcTemplateStatus } from '../utils/alimtalk-jobs';
 import { parsePageParams, parseOffsetParam } from '../utils/normalize';   // ★ C105 H4(R59) 주소 · SQL 숫자 값 CT
+import { imcSenderStateOf, imcSenderStateSql, senderChannelColumnReady } from '../utils/kakao-template-state';   // ★ C175 B 발신프로필 상태 쓰기 조각
 import {
   buildCompanyTargets,
   indexImcTemplates,
@@ -604,34 +605,34 @@ router.post('/bulk-migrate-templates', async (req: Request, res: Response) => {
           }
         }
 
+        const insParams: any[] = [
+          target.companyId,
+          sender.senderKey,
+          sender.name || sender.uuid || key,
+          sender.uuid || null,
+          sender.categoryCode ? String(sender.categoryCode) : null,
+          categoryNameCache,
+          sender.topSenderKeyYn || 'N',
+          sender.customSenderKey || null,
+          sender.brandMessage === true ? 'Y' : 'N',
+          sender.createdAt || null,
+          req.user?.userId || null,
+        ];
+        // ★ 2026-12-03 C175 B — status · 차단 · 휴면 · 채널 = 상태 CT 조각 하나(같은 문장 · 칸 없으면 채널만 빠짐)
+        const st = imcSenderStateSql(insParams, imcSenderStateOf(sender), await senderChannelColumnReady(query));
         const ins = await query(
           `INSERT INTO kakao_sender_profiles
              (company_id, profile_key, profile_name, is_active,
               yellow_id, category_code, category_name_cache,
-              top_sender_yn, custom_sender_key, status,
-              block_yn, dormant_yn, brand_message_yn, channel_created_at,
+              top_sender_yn, custom_sender_key,
+              brand_message_yn, channel_created_at,
               approval_status, approval_requested_at, approved_at, approved_by,
-              registered_at, updated_at)
-           VALUES ($1,$2,$3,true,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
-                   'APPROVED', now(), now(), $14,
-                   now(), now())
+              registered_at, updated_at, ${st.columns})
+           VALUES ($1,$2,$3,true,$4,$5,$6,$7,$8,$9,$10,
+                   'APPROVED', now(), now(), $11,
+                   now(), now(), ${st.values})
            RETURNING id`,
-          [
-            target.companyId,
-            sender.senderKey,
-            sender.name || sender.uuid || key,
-            sender.uuid || null,
-            sender.categoryCode ? String(sender.categoryCode) : null,
-            categoryNameCache,
-            sender.topSenderKeyYn || 'N',
-            sender.customSenderKey || null,
-            sender.status || 'NORMAL',
-            sender.block === true ? 'Y' : 'N',
-            sender.dormant === true ? 'Y' : 'N',
-            sender.brandMessage === true ? 'Y' : 'N',
-            sender.createdAt || null,
-            req.user?.userId || null,
-          ],
+          insParams,
         );
         profileByKey.set(key, { id: ins.rows[0].id, company_id: target.companyId });
         connectedSenderKeys.add(key);

@@ -18,10 +18,10 @@ import * as imc from './alimtalk-api';
 import { insertNoticeSms } from './sms-notice';   // ★ 2026-11-06 C109 D6 안내 적재 CT
 // ★ 2026-06-13: 검수 진입 시 발급되는 IMC 템플릿코드를 상태 동기화 때 함께 반영 (반려 템플릿 코드 미반영 구멍 fix)
 import { syncSingleTemplateCode } from './kakao-template-sync';
-import { imcTemplateStateOf, imcTemplateStateSet, withImcStateColumns } from './kakao-template-state';
+import { imcTemplateStateOf, imcTemplateStateSet, withImcStateColumns, imcSenderStateOf, imcSenderStateSql, senderChannelColumnReady } from './kakao-template-state';
 import { buildTemplateInspectionNotifyMessage } from './auto-notify-message';
 // ★ 2026-10-15 (박성용 접수 · 에스디몰 스마일패스): IMC 가 삭제(D)한 발신프로필은 「사용 중지」 CT 로 활성까지 내린다(같은 판정 · 같은 감사 기록)
-import { disableSenderProfile } from './kakao-sender-profile-admin';
+import { disableSenderProfile, SENDER_PROFILE_DISABLED_STATUS } from './kakao-sender-profile-admin';
 
 // ════════════════════════════════════════════════════════════
 // 공통 유틸
@@ -705,22 +705,26 @@ export async function syncSenderStatusJob(): Promise<void> {
     status: string | null;
     yellow_id: string | null;
   }> = [];
+  let channelReady = false;   // ★ C175 B 채널 상태 칸(C175-DDL-1) 준비 = 실행마다 한 번
   try {
     // ★ 2026-09-27 한줄로 V2 R361 — 순서 없이 LIMIT 200이라 프로필이 200개를 넘으면 뒤쪽이 계속 갱신되지 않을 수 있었다 →
     //   id 순 순환 커서(지난번 마지막 뒤부터 · 끝에 닿으면 처음부터 · 프로세스 안 값).
     const from = senderSyncCursor;
+    // ★ 2026-12-03 C175 B — 중지 글자 = 사용 중지 CT 상수(옛: 같은 값을 따로 씀)
     const res = await query(
       `SELECT id, profile_key, status, yellow_id
          FROM kakao_sender_profiles
         WHERE profile_key IS NOT NULL
-          AND COALESCE(status, 'PENDING') NOT IN ('DELETED')
-          ${from ? 'AND id > $1::uuid' : ''}
+          AND COALESCE(status, 'PENDING') <> $1
+          ${from ? 'AND id > $2::uuid' : ''}
         ORDER BY id ASC
         LIMIT ${SENDER_SYNC_BATCH}`,
-      from ? [from] : [],
+      from ? [SENDER_PROFILE_DISABLED_STATUS, from] : [SENDER_PROFILE_DISABLED_STATUS],
     );
     rows = res.rows;
     senderSyncCursor = rows.length >= SENDER_SYNC_BATCH ? String(rows[rows.length - 1].id) : null;
+    // 판정 실패 = 채널 칸만 이번 실행에서 빼고 동기화는 그대로(옛 동작)
+    if (rows.length > 0) channelReady = await senderChannelColumnReady(query).catch(() => false);
   } catch (err) {
     logErr('senderStatusSync-fetch', err);
     return;
@@ -759,24 +763,23 @@ export async function syncSenderStatusJob(): Promise<void> {
         );
       }
 
-      // IMC status(A 등) + block/dormant boolean + brandMessage + 채널 생성일을 함께 저장.
+      // IMC status(A 등) + block/dormant boolean + 채널 상태 + brandMessage + 채널 생성일을 함께 저장.
       //   휴면/차단은 status만으론 구분 불가 → block/dormant boolean 필수.
-      const blockYn = d.block === true ? 'Y' : 'N';
-      const dormantYn = d.dormant === true ? 'Y' : 'N';
-      const brandYn = d.brandMessage === true ? 'Y' : 'N';
-      const channelCreatedAt = d.createdAt || null;
-
+      // ★ 2026-12-03 C175 B — status · 차단 · 휴면 · 채널 = 상태 CT 조각 하나(옛 인라인 파싱) · 채널은 칸이 있을 때만 같은 문장으로
+      const state = imcSenderStateOf(d);
+      const params: any[] = [];
+      const stateSet = imcSenderStateSql(params, state, channelReady).set;
+      params.push(d.uuid || null, d.brandMessage === true ? 'Y' : 'N', d.createdAt || null, row.id);
+      const n = params.length;
       await query(
         `UPDATE kakao_sender_profiles
-            SET status             = COALESCE($1, status),
-                yellow_id          = COALESCE($2, yellow_id),
-                block_yn           = $3,
-                dormant_yn         = $4,
-                brand_message_yn   = $5,
-                channel_created_at = COALESCE($6, channel_created_at),
+            SET ${stateSet},
+                yellow_id          = COALESCE($${n - 3}, yellow_id),
+                brand_message_yn   = $${n - 2},
+                channel_created_at = COALESCE($${n - 1}, channel_created_at),
                 updated_at         = now()
-          WHERE id = $7`,
-        [d.status || null, d.uuid || null, blockYn, dormantYn, brandYn, channelCreatedAt, row.id],
+          WHERE id = $${n}`,
+        params,
       );
       updated++;
 
@@ -784,7 +787,7 @@ export async function syncSenderStatusJob(): Promise<void> {
       //   고객사 화면에 살아 있는 프로필로 남았다(휴면 장기 미사용 삭제 → 채널 ID 가 `_미사용` 으로 바뀐 채). 상태를 받았으면 효과(활성 플래그)까지
       //   같은 자리에서 잇는다 — 9월 12일 「사용 중지」 CT 를 그대로 불러 status=DELETED · is_active=false · 감사 기록(행위자 없음 = 동기화).
       //   다음 주기부터는 위 SELECT 가 DELETED 를 빼므로 다시 조회하지 않는다. 재등록은 중복 검사·유니크 인덱스가 활성만 보므로 막히지 않는다.
-      if (d.status === 'D') {
+      if (state.status === 'D') {
         const r = await disableSenderProfile({ profileId: row.id, actorUserId: null });
         if (r.ok) {
           disabledByImc++;

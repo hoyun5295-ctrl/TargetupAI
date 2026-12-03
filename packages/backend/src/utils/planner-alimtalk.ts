@@ -18,6 +18,7 @@
  */
 import { query } from '../config/database';
 import * as imc from './alimtalk-api';
+import { senderProfileNormalSql } from './kakao-template-state';   // ★ C175 정상 프로필 판정 한 곳
 import {
   PlannerTouchpointRow,
   claimAlimtalkStage,
@@ -50,17 +51,55 @@ function isAlimtalkClaimStale(execMeta: Record<string, any>, now: Date = new Dat
   return now.getTime() - t > PLANNER_CLAIM_LEASE_MINUTES * 60 * 1000;
 }
 
+/**
+ * 플래너가 알림톡에 쓸 수 있는 발신프로필 = 키 있음 · 사용 중 · 정상(senderProfileNormalSql) — 판정 한 곳(★ 2026-12-03 C175 Codex 구현 3R).
+ *   새 등록(회사 기본 프로필 고르기)과 재진입(그 템플릿을 등록한 프로필)이 이 조각만 쓴다.
+ *   옛 2R 판 = 재진입이 프로필을 고르기만 하고 이 판정을 안 거쳐, 사용 중지 · 휴면 프로필 키로도 검수를 요청했다.
+ */
+function plannerUsableProfileSql(alias: string): string {
+  return `${alias}.profile_key IS NOT NULL AND COALESCE(${alias}.is_active, true) = true AND ${senderProfileNormalSql(alias)}`;
+}
+
 /** 회사 발신프로필 — 알림톡 게이트(planner-channel-gate)가 이미 보유를 확인한 축과 같은 표. */
 async function loadSenderProfile(companyId: string): Promise<SenderProfile | null> {
   const r = await query(
-    `SELECT id, profile_key FROM kakao_sender_profiles
-      WHERE company_id = $1::uuid AND profile_key IS NOT NULL
-        AND COALESCE(is_active, true) = true AND COALESCE(status, 'NORMAL') = 'NORMAL'
-      ORDER BY id ASC LIMIT 1`,
+    `SELECT p.id, p.profile_key FROM kakao_sender_profiles p
+      WHERE p.company_id = $1::uuid AND ${plannerUsableProfileSql('p')}
+      ORDER BY p.id ASC LIMIT 1`,
     [companyId],
   );
   const row = r.rows[0];
   return row ? { id: String(row.id), profileKey: String(row.profile_key) } : null;
+}
+
+/**
+ * 이미 우리 표에 있는 템플릿(같은 결정적 키) + **그 템플릿을 등록한 발신프로필**(★ 2026-12-03 C175 Codex 구현 2R).
+ *   검수 재요청은 그 프로필 키로만 간다 — 회사 기본 프로필(loadSenderProfile)은 새 등록에만 쓴다.
+ *   옛 = 재진입도 회사 기본 프로필을 다시 골라, 프로필이 여럿인 회사에서 다른 키로 검수를 요청할 수 있었다.
+ *   profile = 그 프로필이 플래너가 쓸 수 있을 때만(plannerUsableProfileSql) · 아니면 null + 보류 사유(profileBlock).
+ */
+export async function loadPlannerTemplateWithProfile(
+  companyId: string, templateKey: string,
+): Promise<{ rowId: string; templateCode: string | null; profile: SenderProfile | null; profileBlock: string | null } | null> {
+  const r = await query(
+    `SELECT t.id, t.template_code, p.id AS profile_id, p.profile_key,
+            COALESCE((${plannerUsableProfileSql('p')}), false) AS profile_usable
+       FROM kakao_templates t
+       LEFT JOIN kakao_sender_profiles p ON p.id = t.profile_id AND p.company_id = t.company_id
+      WHERE t.company_id = $1::uuid AND t.template_key = $2 LIMIT 1`,
+    [companyId, templateKey],
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  const usable = row.profile_usable === true;
+  return {
+    rowId: String(row.id),
+    templateCode: row.template_code ? String(row.template_code) : null,
+    profile: usable ? { id: String(row.profile_id), profileKey: String(row.profile_key) } : null,
+    profileBlock: usable ? null
+      : row.profile_id ? '알림톡 템플릿을 등록한 발신프로필이 정상 상태가 아니어서(사용 중지 · 휴면 · 차단 등) 검수를 다시 요청하지 않았습니다.'
+        : '알림톡 템플릿을 등록한 발신프로필을 찾지 못해 검수를 다시 요청할 수 없습니다.',
+  };
 }
 
 /**
@@ -95,7 +134,7 @@ async function resolveCategoryCode(companyId: string): Promise<string | null> {
  */
 
 /** 새 템플릿 키 — IMC는 클라이언트가 키를 준다(식별 축이 template_key다 · D146). */
-function buildTemplateKey(touchpointId: string, attempt: number): string {
+export function buildTemplateKey(touchpointId: string, attempt: number): string {
   return `PLN${touchpointId.replace(/-/g, '').slice(0, 20)}${attempt}`.slice(0, 30);
 }
 
@@ -108,6 +147,22 @@ async function submitForInspection(tp: PlannerTouchpointRow, attempt: number): P
   //   producing을 공유하면 실행이 선점한 행을 검수가 되돌려 두 번 발송된다).
   const fromStages = ['', 'registered', 'rejected', 'submitting'];
   if (!(await claimAlimtalkStage(tp.companyId, tp.id, fromStages, 'submitting'))) return 'blocked';
+  const templateKey = buildTemplateKey(tp.id, attempt);
+
+  // ⛔ **재진입 안전** — 원격 등록은 성공했는데 우리 표 적재나 검수 요청이 실패한 다음 주기를 위해,
+  //   같은 templateKey의 우리 행이 이미 있으면 **다시 등록하지 않는다**(templateKey는 터치포인트·회차로 결정적이다).
+  //   그 창을 막지 않으면 재시도가 매번 원격 중복 등록으로 실패하거나 고아 템플릿을 쌓는다.
+  // ★ 2026-12-03 C175 Codex 4R — 재진입은 회사 기본 프로필 조회보다 먼저 본다. 이미 등록한 템플릿의 판정 = 그 템플릿의 프로필 하나
+  //   (회사 기본 프로필 · 카테고리 · 본문은 새 등록에만 쓰는 값이라, 앞에 두면 유일한 프로필이 중지된 회사의 보류 사유가 「없음」으로 바뀐다).
+  const existing = await loadPlannerTemplateWithProfile(tp.companyId, templateKey);
+  if (existing) {
+    if (!existing.profile) {
+      await lock(tp, existing.profileBlock ?? '알림톡 템플릿을 등록한 발신프로필을 쓸 수 없어 검수를 다시 요청하지 않았습니다.');
+      return 'blocked';
+    }
+    return await requestInspectionAndMark(tp, existing.profile, existing.rowId, templateKey, existing.templateCode ?? templateKey, attempt);
+  }
+
   const profile = await loadSenderProfile(tp.companyId);
   if (!profile) {
     await lock(tp, '카카오 발신프로필이 없어 알림톡 검수를 진행할 수 없습니다.');
@@ -126,22 +181,7 @@ async function submitForInspection(tp: PlannerTouchpointRow, attempt: number): P
     await lock(tp, '알림톡은 정보성 안내 전용이라 이 내용으로는 검수를 제출할 수 없습니다.');
     return 'blocked';
   }
-  const templateKey = buildTemplateKey(tp.id, attempt);
   const templateName = buildAlimtalkTemplateName(tp, tp.planMonth);
-
-  // ⛔ **재진입 안전** — 원격 등록은 성공했는데 우리 표 적재나 검수 요청이 실패한 다음 주기를 위해,
-  //   같은 templateKey의 우리 행이 이미 있으면 **다시 등록하지 않는다**(templateKey는 터치포인트·회차로 결정적이다).
-  //   그 창을 막지 않으면 재시도가 매번 원격 중복 등록으로 실패하거나 고아 템플릿을 쌓는다.
-  const existing = await query(
-    `SELECT id, template_code FROM kakao_templates
-      WHERE company_id = $1::uuid AND template_key = $2 LIMIT 1`,
-    [tp.companyId, templateKey],
-  );
-  if (existing.rows[0]) {
-    const rowId0 = String(existing.rows[0].id);
-    const code0 = existing.rows[0].template_code ? String(existing.rows[0].template_code) : templateKey;
-    return await requestInspectionAndMark(tp, profile, rowId0, templateKey, code0, attempt);
-  }
 
   let templateCode: string | null = null;
   try {
@@ -225,7 +265,8 @@ async function requestInspectionAndMark(
   attempt: number,
 ): Promise<'submitted' | 'blocked'> {
   try {
-    const insp = await imc.requestInspection(profile.profileKey, templateCode, '행사 안내(정보성) 템플릿 검수 요청');
+    // ★ 2026-12-03 C175 Codex 3R — IMC 검수 경로 식별자 = 템플릿 키(라우트 imcTemplateKey = template_key 먼저와 같음 · 옛 = IMC 가 준 코드를 넘김)
+    const insp = await imc.requestInspection(profile.profileKey, templateKey, '행사 안내(정보성) 템플릿 검수 요청');
     if (String(insp?.code) !== '0000') {
       await query(
         `UPDATE kakao_templates SET status = 'REG', updated_at = NOW()

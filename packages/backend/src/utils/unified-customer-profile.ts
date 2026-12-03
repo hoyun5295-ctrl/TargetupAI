@@ -16,6 +16,7 @@
  */
 
 import { query } from '../config/database';
+import { senderProfileNormalSql } from './kakao-template-state';   // ★ C175 정상 프로필 판정 한 곳
 
 export type CustomerSource =
   | 'custom_sdk' | 'cdp_self_hosted'      // priority 1 (자체)
@@ -140,8 +141,8 @@ export async function recomputeProfile(companyId: string, customerId: string): P
 
   // 7) preferred_channel 매트릭스 (회사 KAKAO 활성 + customer 영역 매트릭스)
   const kakaoActiveResult = await query(
-    `SELECT 1 FROM kakao_sender_profiles
-      WHERE company_id = $1::uuid AND is_active = true AND status = 'NORMAL'
+    `SELECT 1 FROM kakao_sender_profiles p
+      WHERE p.company_id = $1::uuid AND p.is_active = true AND ${senderProfileNormalSql('p')}
       LIMIT 1`,
     [companyId]
   );

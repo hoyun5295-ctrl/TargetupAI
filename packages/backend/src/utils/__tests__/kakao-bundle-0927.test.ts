@@ -186,7 +186,8 @@ describe('R361 발신프로필 상태 동기화 순환 커서', () => {
   it('id 순 · 커서 이후 · 끝에 닿으면 처음부터', () => {
     const s = src('alimtalk-jobs.ts');
     expect(s).toContain('const SENDER_SYNC_BATCH = 200;');
-    expect(s).toContain("${from ? 'AND id > $1::uuid' : ''}");
+    // ★ 2026-12-03 C175 B — $1 = 중지 상수(SENDER_PROFILE_DISABLED_STATUS) · 커서는 $2
+    expect(s).toContain("${from ? 'AND id > $2::uuid' : ''}");
     expect(s).toContain('ORDER BY id ASC');
     expect(s).toContain('senderSyncCursor = rows.length >= SENDER_SYNC_BATCH ? String(rows[rows.length - 1].id) : null;');
   });

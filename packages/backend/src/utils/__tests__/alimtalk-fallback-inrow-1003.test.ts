@@ -100,7 +100,7 @@ describe('청구 유형 식 BILLING_MSG_TYPE_SQL', () => {
 describe('발송결과 「대체발송」 필터 = 두 모양 모두', () => {
   it('공용 조각이 옛 모양과 K행 대체 성공을 함께 고른다', () => {
     expect(SUBSTITUTE_ROW_SQL).toBe(
-      "((k_oriseq > 0 AND msg_type IN ('L', 'S')) OR (msg_type IN ('K', 'F') AND status_code IN (7830, 7831)))",
+      "((k_oriseq > 0 AND msg_type IN ('L', 'S')) OR (msg_type IN ('K', 'F') AND (status_code IN (7830, 7831) OR status_code BETWEEN 30000 AND 39999 OR status_code BETWEEN 40000 AND 49999)))",  // ★C175 대체 실패 대역
     );
   });
 

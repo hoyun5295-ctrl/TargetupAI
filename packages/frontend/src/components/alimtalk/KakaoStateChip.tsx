@@ -7,9 +7,10 @@
 import StatusPill from '../console/StatusPill';
 import type { KakaoStateView } from '../../lib/alimtalk-catalog';
 
-const TONE = { ok: 'green', warn: 'amber', danger: 'rose' } as const;
+/** 서버 tone → 칩 색(템플릿 칩 · 발신프로필 상태 칸 공용 · ★ C175 B 확인 전 = muted 회색) */
+export const KAKAO_STATE_PILL_TONE = { ok: 'green', warn: 'amber', danger: 'rose', muted: 'neutral' } as const;
 
 export default function KakaoStateChip({ view }: { view?: KakaoStateView | null }) {
   if (!view || view.code === 'normal') return null;
-  return <StatusPill label={view.label} tone={TONE[view.tone] ?? 'neutral'} title={view.reason} />;
+  return <StatusPill label={view.label} tone={KAKAO_STATE_PILL_TONE[view.tone] ?? 'neutral'} title={view.reason} />;
 }

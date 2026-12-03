@@ -82,6 +82,8 @@ describe('① 판정 한 곳 · 같은 행 = 같은 분류', () => {
     expect(FALLBACK_BILLING_CODE_WHEN_SQL).toBe(
       "WHEN msg_type IN ('K', 'F') AND status_code = 7830 THEN 'KS' "
       + "WHEN msg_type IN ('K', 'F') AND status_code = 7831 THEN 'KL' "
+      + "WHEN msg_type IN ('K', 'F') AND status_code BETWEEN 40000 AND 49999 THEN 'KS' "   // ★C175 대체 실패 대역
+      + "WHEN msg_type IN ('K', 'F') AND status_code BETWEEN 30000 AND 39999 THEN 'KL' "
       + `WHEN msg_type = 'S' AND ${SMS_SUB_ROW_SQL} THEN 'KS' `
       + `WHEN msg_type = 'L' AND ${SMS_SUB_ROW_SQL} THEN 'KL'`,
     );
@@ -91,7 +93,7 @@ describe('① 판정 한 곳 · 같은 행 = 같은 분류', () => {
 
   it('발송결과 「대체발송」 필터 조각은 문자열 그대로다', () => {
     expect(SUBSTITUTE_ROW_SQL).toBe(
-      "((k_oriseq > 0 AND msg_type IN ('L', 'S')) OR (msg_type IN ('K', 'F') AND status_code IN (7830, 7831)))",
+      "((k_oriseq > 0 AND msg_type IN ('L', 'S')) OR (msg_type IN ('K', 'F') AND (status_code IN (7830, 7831) OR status_code BETWEEN 30000 AND 39999 OR status_code BETWEEN 40000 AND 49999)))",  // ★C175 대체 실패 대역
     );
   });
 });

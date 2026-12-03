@@ -17,6 +17,9 @@
 import { useEffect, useMemo, useState } from 'react';
 // ★ 회사가 141개라 기본 select로는 눈으로 못 찾는다 — 검색 가능한 공용 CT를 쓴다(신규 구현 금지).
 import SearchableSelect from '../SearchableSelect';
+import StatusPill from '../console/StatusPill';
+import { KAKAO_STATE_PILL_TONE } from './KakaoStateChip';
+import type { SenderStateView } from '../../lib/alimtalk-catalog';
 
 interface Company {
   id: string;
@@ -48,9 +51,6 @@ function pickSenderKey(it: any): string {
 function pickLabel(it: any): string {
   return String(it?.senderName || it?.name || it?.yellowId || it?.channelName || '(이름 없음)');
 }
-function pickStatus(it: any): string {
-  return String(it?.status || it?.senderStatus || it?.state || '-');
-}
 
 export default function ImcProfileImportModal({ companies, onClose, onDone, mode = 'full' }: Props) {
   const templateOnly = mode === 'templateOnly';
@@ -62,6 +62,8 @@ export default function ImcProfileImportModal({ companies, onClose, onDone, mode
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
   const [items, setItems] = useState<any[]>([]);
+  /** 항목마다 상태 칩 = 서버 state_views(senderProfileStateView 판정 · items 와 같은 순서 · ★ 2026-12-03 C175 B · 옛 = IMC status 글자만 = 휴면 · 차단도 「A」) */
+  const [views, setViews] = useState<(SenderStateView | null)[]>([]);
   const [searched, setSearched] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
   const [rawBody, setRawBody] = useState<any>(null);
@@ -101,8 +103,9 @@ export default function ImcProfileImportModal({ companies, onClose, onDone, mode
   }, [templateOnly, companyId]);
 
   const search = async () => {
+    if (searching) return;   // ★ 2026-12-03 C175 Codex 2R — 검색 중 Enter 재검색 = 먼저 보낸 응답이 나중 결과를 덮음(단추는 이미 막혀 있음)
     if (!keyword.trim()) { setError('찾을 채널명을 입력해주세요'); return; }
-    setSearching(true); setError(''); setItems([]); setSearched(false); setRawBody(null);
+    setSearching(true); setError(''); setItems([]); setViews([]); setSearched(false); setRawBody(null);
     try {
       const res = await fetch(`/api/alimtalk/senders/imc?name=${encodeURIComponent(keyword.trim())}&size=100`, {
         headers: { Authorization: `Bearer ${getToken()}` },
@@ -114,6 +117,7 @@ export default function ImcProfileImportModal({ companies, onClose, onDone, mode
       }
       const list: any[] = data?.imc?.data?.list || [];
       setItems(list);
+      setViews(Array.isArray(data?.state_views) ? data.state_views : []);
       setSearched(true);
     } catch (e: any) {
       setError(e?.message || 'IMC 조회 실패');
@@ -282,7 +286,9 @@ export default function ImcProfileImportModal({ companies, onClose, onDone, mode
                     return (
                       <div key={`${key}-${i}`} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50">
                         <span className="text-sm text-gray-800 flex-1 min-w-0 truncate">{pickLabel(it)}</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-200 text-gray-600 shrink-0">{pickStatus(it)}</span>
+                        <span className="shrink-0">
+                          <StatusPill label={views[i]?.label ?? '-'} tone={views[i] ? KAKAO_STATE_PILL_TONE[views[i]!.tone] : 'neutral'} />
+                        </span>
                         <span className="text-[10px] font-mono text-gray-400 shrink-0 truncate max-w-[180px]">{key || 'key 없음'}</span>
                         <button onClick={() => linkProfile(it)} disabled={working || isLinked || !companyId}
                           className="shrink-0 px-2.5 py-1 text-xs rounded bg-indigo-100 text-indigo-700 hover:bg-indigo-200 disabled:opacity-40">

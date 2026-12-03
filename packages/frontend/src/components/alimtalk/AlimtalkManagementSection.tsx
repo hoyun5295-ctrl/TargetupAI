@@ -24,8 +24,8 @@ import EmptyState from '../console/EmptyState';
 import ExcelDownloadButton from '../console/ExcelDownloadButton';
 import RowActions, { type RowAction } from '../console/RowActions';
 import StatusPill from '../console/StatusPill';
-import KakaoStateChip from './KakaoStateChip';
-import type { KakaoStateView } from '../../lib/alimtalk-catalog';
+import KakaoStateChip, { KAKAO_STATE_PILL_TONE } from './KakaoStateChip';
+import type { KakaoStateView, SenderStateView } from '../../lib/alimtalk-catalog';
 import {
   kcx,
   CUI_BTN_OUTLINE,
@@ -148,6 +148,8 @@ interface Profile {
   // ★ 2026-06-17: IMC 동기화 필드 (syncSenderStatusJob). 휴면/차단/브랜드메시지/채널 등록일.
   block_yn: string | null;
   dormant_yn: string | null;
+  /** ★ 2026-12-03 C175 B — 발신프로필 상태(서버 판정 · 저장 글자 접기 한 곳 · 화면은 그리기만) */
+  state_view?: SenderStateView | null;
   brand_message_yn: string | null;
   channel_created_at: string | null;
   approval_status: string | null;
@@ -199,28 +201,6 @@ const STATUS_LABELS: Record<string, { label: string; tone: CuiPillTone }> = {
   DORMANT:   { label: '휴면',           tone: 'amber' },
   DELETED:   { label: '삭제',           tone: 'neutral' },
 };
-
-const SENDER_STATUS_LABELS: Record<string, { label: string; tone: CuiPillTone }> = {
-  PENDING: { label: '승인대기', tone: 'neutral' },
-  NORMAL:  { label: '정상',     tone: 'green' },
-  DORMANT: { label: '휴면',     tone: 'amber' },
-  BLOCKED: { label: '차단',     tone: 'rose' },
-  DELETED: { label: '삭제',     tone: 'neutral' },
-};
-
-// ★ 2026-06-17: IMC 발신프로필 상태 한글 매핑 (status='A' + block_yn/dormant_yn 조합).
-//   휴면/차단은 IMC status만으론 구분 불가 → block/dormant boolean 우선 판정.
-function senderStatusBadge(p: Profile): { label: string; tone: CuiPillTone } {
-  const key =
-    p.status === 'D' || p.status === 'DELETED'
-      ? 'DELETED'
-      : p.block_yn === 'Y'
-        ? 'BLOCKED'
-        : p.dormant_yn === 'Y'
-          ? 'DORMANT'
-          : 'NORMAL';
-  return SENDER_STATUS_LABELS[key];
-}
 
 const APPROVAL_LABELS: Record<string, { label: string; tone: CuiPillTone }> = {
   PENDING_APPROVAL: { label: '승인 대기', tone: 'amber' },
@@ -733,12 +713,12 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
               <tbody>
                 {pagedProfiles.map((p) => {
                   // ★ 2026-06-17: 080 무료수신거부 컬럼 제거(고객사 화면). 대신 IMC 상태/브랜드메시지/등록일 노출.
-                  //   상태 = syncSenderStatusJob이 IMC status+block+dormant를 DB 동기화 → senderStatusBadge로 한글 매핑.
+                  //   상태 = 서버 state_view(★ 2026-12-03 C175 B · 저장 글자 접기 · 중지 · 채널 상태까지 · 확인 전 = 회색).
                   const ap = APPROVAL_LABELS[p.approval_status || 'PENDING_APPROVAL'] || {
                     label: p.approval_status || '-',
                     tone: 'neutral' as CuiPillTone,
                   };
-                  const sb = senderStatusBadge(p);
+                  const sv = p.state_view;
                   return (
                     <tr key={p.id} className={CUI_TR}>
                       <td className={CUI_TD}>
@@ -789,7 +769,7 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
                       </td>
                       {/* 상태 — IMC status + block + dormant */}
                       <td className={CUI_TD}>
-                        <StatusPill label={sb.label} tone={sb.tone} />
+                        <StatusPill label={sv?.label ?? '-'} tone={sv ? KAKAO_STATE_PILL_TONE[sv.tone] : 'neutral'} />
                       </td>
                       {/* 브랜드메시지 사용 여부 */}
                       <td className={CUI_TD}>

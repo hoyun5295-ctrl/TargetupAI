@@ -18,6 +18,14 @@ export interface KakaoStateView {
   rank: number;
 }
 
+/** 발신프로필 외부 상태(서버 state_view · kakao-template-state.ts senderProfileStateView 그대로 · ★ 2026-12-03 C175 B) */
+export interface SenderStateView {
+  code: string;
+  label: string;
+  tone: 'ok' | 'warn' | 'danger' | 'muted';
+  releasable: 'sender' | null;
+}
+
 /** 고르는 창 정렬 = 정상 · 모름 먼저 · 대기 다음 · 그 밖 뒤(같은 칸 안은 원래 순서 · 서버 rank 그대로) */
 export function sortByKakaoState<T extends { state_view?: KakaoStateView | null }>(list: T[]): T[] {
   return [...list].sort((a, b) => (a.state_view?.rank ?? 0) - (b.state_view?.rank ?? 0));

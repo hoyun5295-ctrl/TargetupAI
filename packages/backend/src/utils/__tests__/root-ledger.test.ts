@@ -5439,3 +5439,59 @@ describe('R117 외부 상태 칸 쓰기 · 판정 · 표시 = CT 한 곳 — 세
     expect(sourceFiles(FE, /\.(ts|tsx)$/).filter((f) => /\bimc_(template_status|dormant_yn|block_yn)\b/.test(stripComments(read(join(FE, f)))))).toEqual([]);
   });
 });
+
+// ★ 2026-12-03 C175(알림톡 오류접수 넷 · 설계서 docs/2026-12-03-c175-alimtalk-four-tickets-design.md §3-C · §3-D)
+describe('R119 고정(sticky) 표 칸 배경 = 불투명 — 반투명이면 밑으로 지나가는 칸 글자가 비친다(C175-C)', () => {
+  it('CUI 상수 · td/th className 의 sticky 칸 = 배경 있음 · 배경 · hover 배경에 투명도 0', () => {
+    const cells: Array<[string, string]> = [];
+    const ui = stripComments(read(join(FE, 'utils', 'console-ui.ts')));
+    for (const m of ui.matchAll(/export const (CUI_\w+) = [`'"]([^`'"]*)[`'"]/g)) if (/\bsticky\b/.test(m[2])) cells.push([m[1], m[2]]);
+    for (const f of sourceFiles(FE, /\.tsx$/)) {
+      for (const m of stripComments(read(join(FE, f))).matchAll(/<t[dh]\b[^>]*?className=\{?[`'"]([^`'"]*)[`'"]/g)) {
+        if (/\bsticky\b/.test(m[1])) cells.push([f, m[1]]);
+      }
+    }
+    expect(cells.map(([k]) => k)).toEqual(expect.arrayContaining(['CUI_TH_STICKY', 'CUI_TD_STICKY']));
+    const bad = cells.filter(([, c]) => {
+      const bg = c.split(/\s+/).filter((t) => /^(?:[\w-]+:)*bg-/.test(t));
+      return !bg.some((t) => /^bg-/.test(t)) || bg.some((t) => /\/\d|transparent/.test(t));
+    });
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('R120 사람이 보는 목록의 정렬 열쇠 = 배경 일꾼이 쓰지 않는 칸 — 일꾼이 쓰는 updated_at 으로 정렬하면 돌 때마다 순서가 흔들린다(C175-D)', () => {
+  it('일꾼(utils/*-jobs.ts · *-sync.ts)이 updated_at 을 쓰는 표 × routes ORDER BY 의 그 표 updated_at = 0', () => {
+    const workerTables = new Set<string>();
+    for (const f of sourceFiles(BE, /\.ts$/).filter((f) => /^utils\/[^/]*-(jobs|sync)\.ts$/.test(f))) {
+      for (const m of stripComments(be(f)).matchAll(/UPDATE\s+(\w+)\s+SET\b([\s\S]{0,800}?)\bWHERE\b/g)) {
+        if (/\bupdated_at\s*=/.test(m[2])) workerTables.add(m[1]);
+      }
+    }
+    expect([...workerTables]).toEqual(expect.arrayContaining(['kakao_templates', 'kakao_sender_profiles']));
+    const hits: string[] = [];
+    let scanned = 0;
+    for (const f of sourceFiles(BE, /\.ts$/).filter((f) => f.startsWith('routes/'))) {
+      // 정렬 상수(const X = '...')를 문장의 ${X} 자리에 펼쳐서 본다 — 상수로 뺀 ORDER BY 도 같은 검사(ALIMTALK_TEMPLATE_LIST_ORDER)
+      const code = stripComments(be(f));
+      const consts = new Map([...code.matchAll(/\bconst (\w+) = '([^'`]*)'/g)].map((m) => [m[1], m[2]]));
+      for (const sql of code.replace(/\$\{(\w+)\}/g, (s, n) => consts.get(n) ?? s).split('`')) {
+        const order = /\bORDER BY\b([\s\S]*?)(?:\bLIMIT\b|\bOFFSET\b|$)/i.exec(sql);
+        if (!order || !/\bupdated_at\b/.test(order[1])) continue;
+        scanned++;
+        const alias = new Map<string, string>();
+        let first = '';
+        for (const m of sql.matchAll(/\b(?:FROM|JOIN)\s+(\w+)(?:\s+(?:AS\s+)?(?!ON\b|WHERE\b|LEFT\b|JOIN\b|INNER\b|ORDER\b|GROUP\b)(\w+))?/gi)) {
+          if (!first) first = m[1];
+          alias.set(m[2] || m[1], m[1]);
+        }
+        for (const m of order[1].matchAll(/(?:\b(\w+)\.)?updated_at\b/g)) {
+          const table = m[1] ? alias.get(m[1]) : first;
+          if (table && workerTables.has(table)) hits.push(`${f} ${table}`);
+        }
+      }
+    }
+    expect(scanned).toBeGreaterThan(0);   // 브랜드 템플릿 목록 등 = 일꾼이 안 쓰는 표의 updated_at 정렬(정상)
+    expect(hits).toEqual([]);
+  });
+});

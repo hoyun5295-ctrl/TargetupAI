@@ -18,9 +18,10 @@
 
 import { query } from '../config/database';
 import { recordAuditLog } from './audit-log';
+import { SENDER_PROFILE_DISABLED_STATUS } from './kakao-template-state';
 
-/** 중지 상태 값 — `kakao_sender_profiles.status` 문서 집합의 DELETED를 쓴다(DDL 0) */
-export const SENDER_PROFILE_DISABLED_STATUS = 'DELETED';
+/** 중지 상태 값 — `kakao_sender_profiles.status` 문서 집합의 DELETED(DDL 0) · ★ 2026-12-03 C175 정의는 발신프로필 판정 CT(순수 파일)로 옮기고 여기서 다시 내보낸다 */
+export { SENDER_PROFILE_DISABLED_STATUS };
 
 export interface DisabledProfile {
   id: string;

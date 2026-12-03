@@ -43,7 +43,10 @@ import { kakaoTemplateSelectColumns, stripTemplateBinary } from '../utils/kakao-
 import { normalizeImcTemplateStatus } from '../utils/alimtalk-jobs';
 import { buildXlsxBuffer, XLSX_CONTENT_TYPE, xlsxContentDisposition } from '../utils/xlsx-writer';
 import { buildAlimtalkTemplateSheet, buildBrandTemplateSheet, templateExportFilename } from '../utils/template-export';
-import { imcTemplateStateOf, imcTemplateStateSet, withImcStateColumns, releaseTemplateDormant, withTemplateStateViews } from '../utils/kakao-template-state';
+import {
+  imcTemplateStateOf, imcTemplateStateSet, withImcStateColumns, releaseTemplateDormant, withTemplateStateViews,
+  imcSenderStateOf, imcSenderStateSql, senderChannelColumnReady, senderProfileStateView, imcSenderStateView,
+} from '../utils/kakao-template-state';
 import {
   syncCategoriesJob,
   syncPendingTemplatesJob,
@@ -273,34 +276,37 @@ router.post(
       // 슈퍼관리자가 직접 등록한 경우 즉시 APPROVED, 고객사 등록은 PENDING_APPROVAL.
       const approvalStatus = isSuperAdmin ? 'APPROVED' : 'PENDING_APPROVAL';
 
+      const insParams: any[] = [
+        targetCompanyId,
+        r.data.senderKey,
+        profileName || yellowId,
+        yellowId,
+        phoneNumber,
+        categoryCode,
+        categoryNameCache,
+        topSenderKeyYn || 'N',
+        null, // D131: custom_sender_key 폐지 — IMC가 자동 발급
+        approvalStatus,
+        isSuperAdmin ? new Date() : null,
+        isSuperAdmin ? req.user?.userId || null : null,
+      ];
+      // ★ 2026-12-03 C175 B — status · 차단 · 휴면 = 상태 CT 조각(옛 기본값 NORMAL = 「정상」 단정 → 모르면 확인 전 PENDING) ·
+      //   채널 칸은 안 씀(등록 응답은 채널 상태 출처가 아니다 · 매시 동기화가 채움)
+      const st = imcSenderStateSql(insParams, imcSenderStateOf(r.data), false);
       const ins = await query(
         `INSERT INTO kakao_sender_profiles
            (company_id, profile_key, profile_name, is_active,
             yellow_id, admin_phone_number, category_code, category_name_cache,
-            top_sender_yn, custom_sender_key, status,
+            top_sender_yn, custom_sender_key,
             approval_status, approval_requested_at,
             approved_at, approved_by,
-            registered_at, updated_at)
-         VALUES ($1,$2,$3,true,$4,$5,$6,$7,$8,$9,$10,
-                 $11, now(),
-                 $12, $13,
-                 now(), now())
+            registered_at, updated_at, ${st.columns})
+         VALUES ($1,$2,$3,true,$4,$5,$6,$7,$8,$9,
+                 $10, now(),
+                 $11, $12,
+                 now(), now(), ${st.values})
          RETURNING *`,
-        [
-          targetCompanyId,
-          r.data.senderKey,
-          profileName || yellowId,
-          yellowId,
-          phoneNumber,
-          categoryCode,
-          categoryNameCache,
-          topSenderKeyYn || 'N',
-          null, // D131: custom_sender_key 폐지 — IMC가 자동 발급
-          r.data.status || 'NORMAL',
-          approvalStatus,
-          isSuperAdmin ? new Date() : null,
-          isSuperAdmin ? req.user?.userId || null : null,
-        ],
+        insParams,
       );
 
       res.status(201).json({ success: true, profile: ins.rows[0], imc: r });
@@ -397,7 +403,8 @@ router.get('/senders', async (req: Request, res: Response) => {
       );
       rows = r.rows;
     }
-    res.json({ success: true, profiles: rows });
+    // ★ 2026-12-03 C175 B — 행마다 판정 · 표시(저장 글자 접기 한 곳 · 화면은 그리기만)
+    res.json({ success: true, profiles: rows.map((p: any) => ({ ...p, state_view: senderProfileStateView(p) })) });
   } catch (err) {
     return handleImcError(res, err);
   }
@@ -423,7 +430,9 @@ router.get('/senders/imc', requireSuperAdmin as any, async (req: Request, res: R
     console.log(
       `[alimtalk][debug-listSenders] name=${nameRaw || '-'} code=${r.code} total=${r.data?.total} count=${r.data?.list?.length ?? 0}`,
     );
-    return res.json({ success: true, imc: r });
+    // ★ 2026-12-03 C175 B · R118 — 가져오기 창 상태 칸 = 항목마다 같은 판정(원문 imc 는 그대로 · 같은 순서)
+    const state_views = (r.data?.list ?? []).map(imcSenderStateView);
+    return res.json({ success: true, imc: r, state_views });
   } catch (err: any) {
     if (err instanceof ImcApiError) {
       console.log(
@@ -569,34 +578,34 @@ router.post(
         }
       }
 
+      const insParams: any[] = [
+        companyId,
+        d.senderKey,
+        profileNameInput || d.name || d.uuid || senderKey,
+        d.uuid || null,
+        d.categoryCode ? String(d.categoryCode) : null,
+        categoryNameCache,
+        d.topSenderKeyYn || 'N',
+        d.customSenderKey || null,
+        d.brandMessage === true ? 'Y' : 'N',
+        d.createdAt || null,
+        req.user?.userId || null,
+      ];
+      // ★ 2026-12-03 C175 B — status · 차단 · 휴면 · 채널 = 상태 CT 조각 하나(같은 문장 = 201 RETURNING 에 채널까지 실림 · 칸 없으면 채널만 빠짐)
+      const st = imcSenderStateSql(insParams, imcSenderStateOf(d), await senderChannelColumnReady(query));
       const ins = await query(
         `INSERT INTO kakao_sender_profiles
            (company_id, profile_key, profile_name, is_active,
             yellow_id, category_code, category_name_cache,
-            top_sender_yn, custom_sender_key, status,
-            block_yn, dormant_yn, brand_message_yn, channel_created_at,
+            top_sender_yn, custom_sender_key,
+            brand_message_yn, channel_created_at,
             approval_status, approval_requested_at, approved_at, approved_by,
-            registered_at, updated_at)
-         VALUES ($1,$2,$3,true,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
-                 'APPROVED', now(), now(), $14,
-                 now(), now())
+            registered_at, updated_at, ${st.columns})
+         VALUES ($1,$2,$3,true,$4,$5,$6,$7,$8,$9,$10,
+                 'APPROVED', now(), now(), $11,
+                 now(), now(), ${st.values})
          RETURNING *`,
-        [
-          companyId,
-          d.senderKey,
-          profileNameInput || d.name || d.uuid || senderKey,
-          d.uuid || null,
-          d.categoryCode ? String(d.categoryCode) : null,
-          categoryNameCache,
-          d.topSenderKeyYn || 'N',
-          d.customSenderKey || null,
-          d.status || 'NORMAL',
-          d.block === true ? 'Y' : 'N',
-          d.dormant === true ? 'Y' : 'N',
-          d.brandMessage === true ? 'Y' : 'N',
-          d.createdAt || null,
-          req.user?.userId || null,
-        ],
+        insParams,
       );
 
       console.log(
@@ -1063,10 +1072,11 @@ router.put(
         return res.status(404).json({ success: false, error: '발신프로필 없음' });
       }
       const r = await imc.releaseSenderDormant(row.rows[0].profile_key);
+      // ★ 2026-12-03 C175 B6 — 풀린 것 = 휴면 칸(status 는 IMC 프로필 상태라 건드리지 않음 · 템플릿 휴면 해제와 같은 규칙)
       // ★ 2026-09-27 한줄로 V2 R088 — IMC가 받아들였을 때만 PG에 반영한다(옛: 결과와 무관하게 바꿔 화면과 IMC가 갈렸다)
       if (r.code === '0000') {
         await query(
-          `UPDATE kakao_sender_profiles SET status='NORMAL', updated_at=now() WHERE id=$1`,
+          `UPDATE kakao_sender_profiles SET dormant_yn = 'N', updated_at = now() WHERE id = $1`,
           [req.params.id],
         );
       }
@@ -1176,6 +1186,12 @@ router.post(
 // 알림톡 템플릿 (고객사) — 13개
 // ──────────────────────────────────────────────────────────
 
+/**
+ * ★ 2026-12-03 C175 D(뿌리 R120) — 알림톡 템플릿 목록 · 엑셀 순서 = 등록 순(등록일시 칸과 같은 열쇠 · 같은 시각 = id 로 고정).
+ *   옛 열쇠 updated_at 은 30분 동기화(kakao-template-sync)도 써서 일꾼이 돌 때마다 순서가 흔들렸다. 목록 · 엑셀이 이 상수 하나를 쓴다.
+ */
+const ALIMTALK_TEMPLATE_LIST_ORDER = 't.created_at DESC, t.id';
+
 router.get('/templates', async (req: Request, res: Response) => {
   try {
     const companyId = requireCompany(req, res);
@@ -1202,7 +1218,7 @@ router.get('/templates', async (req: Request, res: Response) => {
          LEFT JOIN kakao_sender_profiles p ON p.id = t.profile_id
          LEFT JOIN users u ON u.id = t.created_by
         WHERE ${where.join(' AND ')}
-        ORDER BY t.updated_at DESC NULLS LAST, t.created_at DESC`,
+        ORDER BY ${ALIMTALK_TEMPLATE_LIST_ORDER}`,
       params,
     );
     // ★ D143 F (2026-04-30) PDF 0430 알림톡 #3: BYTEA(증빙자료 data)는 목록 응답에서 제외.
@@ -1230,7 +1246,7 @@ router.get('/templates/export', async (req: Request, res: Response) => {
          LEFT JOIN kakao_sender_profiles p ON p.id = t.profile_id
          LEFT JOIN users u ON u.id = t.created_by
         WHERE t.company_id = $1
-        ORDER BY t.updated_at DESC NULLS LAST, t.created_at DESC`,
+        ORDER BY ${ALIMTALK_TEMPLATE_LIST_ORDER}`,
       [companyId],
     );
     const now = new Date();

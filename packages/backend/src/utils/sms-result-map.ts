@@ -329,16 +329,33 @@ export const KAKAO_FALLBACK_PARENT_SQL = `(${KAKAO_FALLBACK_PARENT_TYPES.map((t)
 export const SMS_SUB_ROW_SQL = 'k_oriseq IS NOT NULL AND k_oriseq > 0';
 
 /**
+ * ★ 2026-12-03 C175 A1(접수 cmx76d9ew3c5djnscp0i0f65q · 뿌리 R1) — 대체 문자 **실패**가 부모(K · F) 행에 남는 셋째 모양.
+ *   한줄로 에이전트(mapped 정책)는 대체 문자가 실패하면 자식 실패 코드를 부모 행에 대역으로 적는다
+ *   (게이트웨이 engine/report.go handleFallbackSendFailure · customer_failure_code.go) → LMS 대역 = 대체 LMS 실패 · SMS 대역 = 대체 SMS 실패.
+ *   카카오 대역(2xxxx) = 대체 안 함 · 공통 대역(5xxxx) · 대역 없는 접수 거절(94xx) · 옛 코드 = 어느 단계인지 모름 → 알림톡 실패 그대로.
+ *   옛 판정은 7830 · 7831 만 알아 대체 실패를 알림톡 실패로만 셌다(크로커다일 11-17 · 대체 LMS 34 · 34 · 0 → 104 · 34 · 70).
+ */
+const BAND_LAST = 9999;
+const KAKAO_FALLBACK_CODES: Readonly<Record<'S' | 'L', { success: number; failBand: number }>> = {
+  S: { success: KAKAO_FALLBACK_SMS_CODE, failBand: HANJUL_BAND_BASE.SMS },
+  L: { success: KAKAO_FALLBACK_LMS_CODE, failBand: HANJUL_BAND_BASE.LMSMMS },
+};
+const isKakaoFallbackCode = (t: 'S' | 'L', code: number): boolean => {
+  const c = KAKAO_FALLBACK_CODES[t];
+  return code === c.success || (code >= c.failBand && code <= c.failBand + BAND_LAST);
+};
+
+/**
  * 이 행이 알림톡 실패 뒤 문자 대체인가 → 그 문자 유형('S'|'L'), 아니면 null. 대체 판정의 유일한 정의.
- *   - 비토 모양 = K행 결과코드 7830(SMS)·7831(LMS) — 그 행은 대체 성공이다
+ *   - 비토 모양 = K · F 행 결과코드 7830(SMS) · 7831(LMS) = 대체 성공 · ★C175 SMS · LMS 대역 실패 코드 = 대체 실패
  *   - 옛 모양 = S/L 행 + k_oriseq > 0 — 결과(성공·실패·대기)는 그 행의 결과코드대로
  */
 export function fallbackOf(msgType: string, kOriseq?: number | string | null, statusCode?: number | string | null): 'S' | 'L' | null {
   if (KAKAO_FALLBACK_PARENT_TYPES.includes(msgType)) {
     if (statusCode == null || statusCode === '') return null;
     const code = Number(statusCode);
-    if (code === KAKAO_FALLBACK_SMS_CODE) return 'S';
-    if (code === KAKAO_FALLBACK_LMS_CODE) return 'L';
+    if (isKakaoFallbackCode('S', code)) return 'S';
+    if (isKakaoFallbackCode('L', code)) return 'L';
     return null;
   }
   if (msgType !== 'S' && msgType !== 'L') return null;
@@ -350,16 +367,21 @@ export function fallbackOf(msgType: string, kOriseq?: number | string | null, st
  * SQL용: 청구 유형 식(CASE)에 끼우는 WHEN 절 — 두 모양의 대체를 청구 집계 코드 KS·KL 로(fallbackOf 와 같은 규칙).
  * ★ 2026-10-16 옛: 'S'·'L'(문자와 한 줄) → 정산서 「LMS」 · 이제 = 「LMS(대체발송)」 줄(billing-types SMS_FB·LMS_FB · 단가는 문자 상속).
  */
+// ★ C175 A1 대체 실패 대역 갈래를 대체 성공 갈래 뒤 · 브랜드 갈래 앞에 둔다(첫 참 WHEN 에서 멈춤 · 성공 코드와 대역은 겹치지 않음).
 export const FALLBACK_BILLING_CODE_WHEN_SQL =
   `WHEN msg_type IN ${KAKAO_FALLBACK_PARENT_SQL} AND status_code = ${KAKAO_FALLBACK_SMS_CODE} THEN '${FALLBACK_BILLING_CODE.S}' `
   + `WHEN msg_type IN ${KAKAO_FALLBACK_PARENT_SQL} AND status_code = ${KAKAO_FALLBACK_LMS_CODE} THEN '${FALLBACK_BILLING_CODE.L}' `
+  + `WHEN msg_type IN ${KAKAO_FALLBACK_PARENT_SQL} AND status_code BETWEEN ${KAKAO_FALLBACK_CODES.S.failBand} AND ${KAKAO_FALLBACK_CODES.S.failBand + BAND_LAST} THEN '${FALLBACK_BILLING_CODE.S}' `
+  + `WHEN msg_type IN ${KAKAO_FALLBACK_PARENT_SQL} AND status_code BETWEEN ${KAKAO_FALLBACK_CODES.L.failBand} AND ${KAKAO_FALLBACK_CODES.L.failBand + BAND_LAST} THEN '${FALLBACK_BILLING_CODE.L}' `
   + `WHEN msg_type = 'S' AND ${SMS_SUB_ROW_SQL} THEN '${FALLBACK_BILLING_CODE.S}' `
   + `WHEN msg_type = 'L' AND ${SMS_SUB_ROW_SQL} THEN '${FALLBACK_BILLING_CODE.L}'`;
 
-/** SQL용: 카카오 실패 대체발송 행 — ① 별도 문자 행 + ② 카카오(K · F) 행 대체 성공 (발송결과·엑셀의 「대체발송」 필터) */
+/** SQL용: 카카오 실패 대체발송 행 — ① 별도 문자 행 + ② 카카오(K · F) 행 대체(성공 · ★C175 실패 대역) (발송결과·엑셀의 「대체발송」 필터) */
 export const SUBSTITUTE_ROW_SQL =
   `((k_oriseq > 0 AND msg_type IN ('L', 'S')) `
-  + `OR (msg_type IN ${KAKAO_FALLBACK_PARENT_SQL} AND status_code IN (${KAKAO_FALLBACK_SMS_CODE}, ${KAKAO_FALLBACK_LMS_CODE})))`;
+  + `OR (msg_type IN ${KAKAO_FALLBACK_PARENT_SQL} AND (status_code IN (${KAKAO_FALLBACK_SMS_CODE}, ${KAKAO_FALLBACK_LMS_CODE}) `
+  + `OR status_code BETWEEN ${KAKAO_FALLBACK_CODES.L.failBand} AND ${KAKAO_FALLBACK_CODES.L.failBand + BAND_LAST} `
+  + `OR status_code BETWEEN ${KAKAO_FALLBACK_CODES.S.failBand} AND ${KAKAO_FALLBACK_CODES.S.failBand + BAND_LAST})))`;
 
 /** SQL용(선불 결과별 정산 · smsKakaoResultAgg) — 카카오 시도 성공(알림톡 · 브랜드 공통 1800) */
 export const KAKAO_DELIVERED_SQL = `msg_type IN ${KAKAO_FALLBACK_PARENT_SQL} AND status_code = 1800`;
@@ -521,8 +543,7 @@ export function tallyKakaoFallback(
     if (KAKAO_FALLBACK_PARENT_TYPES.includes(r.msg_type)) {
       if (fb) {
         out.total += cnt; out.fail += cnt;                                          // 카카오(알림톡 · 브랜드)는 실패했고
-        const f = out.fallback[fb === 'L' ? 'LMS' : 'SMS'];
-        f.total += cnt; f.success += cnt;                                            // 같은 행에서 문자로 대체 성공
+        add(out.fallback[fb === 'L' ? 'LMS' : 'SMS'], code, cnt);                    // 같은 행의 대체 문자 = 그 행 결과대로(7830 · 7831 성공 · ★C175 대역 = 실패)
       } else {
         add(out, code, cnt);
         if (r.friend === true && r.msg_type === 'F' && isSuccess(code)) out.friendSuccess += cnt;   // ★ C107F ② 브랜드 실제 친구 성공

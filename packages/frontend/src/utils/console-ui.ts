@@ -139,7 +139,8 @@ export const CUI_TH_RIGHT = `${CUI_TH} text-right`;
 export const CUI_TH_STICKY = `${CUI_TH} sticky right-0 z-20 bg-neutral-50 border-l border-neutral-200 text-right`;
 export const CUI_TR = 'group border-b border-neutral-100 last:border-b-0 transition-colors hover:bg-indigo-50/50';
 export const CUI_TD = 'px-4 py-3 align-middle whitespace-nowrap';
-export const CUI_TD_STICKY = 'sticky right-0 z-10 px-3 py-3 bg-white group-hover:bg-indigo-50/50 border-l border-neutral-200 text-right';
+// ★ 2026-12-03 C175 C(뿌리 R119) — hover 배경 = 줄 hover(indigo-50 50%)를 흰 바탕에 합친 불투명 값. 반투명이면 밑으로 지나가는 칸 글자가 단추 뒤로 비쳤다
+export const CUI_TD_STICKY = 'sticky right-0 z-10 px-3 py-3 bg-white group-hover:bg-[#f7f9ff] border-l border-neutral-200 text-right';
 
 /** 셀 안 텍스트 — 데이터는 진하게, 라벨만 흐리게 */
 export const CUI_CELL_NAME = 'text-[13.5px] font-semibold text-neutral-900';

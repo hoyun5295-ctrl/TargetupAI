@@ -16,6 +16,7 @@
 
 import { query } from '../config/database';
 import type { PreferredChannel } from './unified-customer-profile';
+import { senderProfileNormalSql } from './kakao-template-state';   // ★ C175 정상 프로필 판정 한 곳
 
 export interface ChannelGroupResult {
   channel: PreferredChannel;
@@ -86,7 +87,7 @@ export async function groupCustomersByChannel(
 
 /**
  * 회사 영역 안 채널 활성 매트릭스 진단.
- * - KAKAO 활성 = kakao_sender_profiles 영역 안 active + NORMAL
+ * - KAKAO 활성 = kakao_sender_profiles 영역 안 active + 정상(★ C175 senderProfileNormalSql = 정상 글자 A · NORMAL · 차단 · 휴면 · 채널 문제 0)
  * - EMAIL 활성 = 옛 D180 영역 SendGrid 영역 정합 (회사 영역 SendGrid 영역 설정 시)
  * - WEB_PUSH 활성 = cdp_push_subscriptions 영역 안 active 영역 존재
  *
@@ -104,8 +105,8 @@ export interface CompanyChannelCapabilities {
 export async function getCompanyChannelCapabilities(companyId: string): Promise<CompanyChannelCapabilities> {
   // KAKAO 영역
   const kakaoResult = await query(
-    `SELECT 1 FROM kakao_sender_profiles
-      WHERE company_id = $1::uuid AND is_active = true AND status = 'NORMAL'
+    `SELECT 1 FROM kakao_sender_profiles p
+      WHERE p.company_id = $1::uuid AND p.is_active = true AND ${senderProfileNormalSql('p')}
       LIMIT 1`,
     [companyId]
   );

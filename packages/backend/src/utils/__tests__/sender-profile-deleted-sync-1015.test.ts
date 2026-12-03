@@ -29,7 +29,8 @@ const ROOT = resolve(__dirname, '..', '..', '..', '..');
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
 
 const PROFILE = { id: '11111111-1111-4111-8111-111111111111', profile_key: 'key-smilepass-old', status: 'A', yellow_id: '@스마일패스' };
-const isSelect = (s: string) => s.includes('FROM kakao_sender_profiles') && s.includes("NOT IN ('DELETED')");
+// ★ 2026-12-03 C175 B — 중지 글자 = 상수 인자($1) · status · 차단 · 휴면 = 상태 CT 조각(칸 순서 status · block · dormant)
+const isSelect = (s: string) => s.includes('FROM kakao_sender_profiles') && s.includes("COALESCE(status, 'PENDING') <> $1");
 const isUpdate = (s: string) => s.includes('UPDATE kakao_sender_profiles') && s.includes('block_yn');
 
 describe('IMC 삭제(D) 발신프로필 = 동기화가 사용 중지까지 내린다', () => {
@@ -61,8 +62,8 @@ describe('IMC 삭제(D) 발신프로필 = 동기화가 사용 중지까지 내�
     await syncSenderStatusJob();
     expect(disableMock).not.toHaveBeenCalled();
     const upd = queryMock.mock.calls.find((c) => isUpdate(String(c[0])))!;
-    expect(upd[1][2]).toBe('Y');   // block_yn
-    expect(upd[1][3]).toBe('Y');   // dormant_yn
+    expect(upd[1][1]).toBe('Y');   // block_yn
+    expect(upd[1][2]).toBe('Y');   // dormant_yn
   });
 
   it('조회 자체가 안 되는 키(4011 등)는 종전대로 건너뛰고 세기만 한다 · 사용 중지하지 않는다', async () => {
@@ -74,10 +75,12 @@ describe('IMC 삭제(D) 발신프로필 = 동기화가 사용 중지까지 내�
 
   it('소스 고정: 다음 주기 SELECT 는 DELETED 를 빼고 · CT 의 중지 상태 = DELETED · 재등록 중복 검사는 활성만', () => {
     const jobs = read('backend/src/utils/alimtalk-jobs.ts');
-    expect(jobs).toContain("AND COALESCE(status, 'PENDING') NOT IN ('DELETED')");
-    expect(jobs).toContain("if (d.status === 'D') {");
+    expect(jobs).toContain("AND COALESCE(status, 'PENDING') <> $1");
+    expect(jobs).toContain('from ? [SENDER_PROFILE_DISABLED_STATUS, from] : [SENDER_PROFILE_DISABLED_STATUS]');
+    expect(jobs).toContain("if (state.status === 'D') {");
     expect(jobs).toContain('const r = await disableSenderProfile({ profileId: row.id, actorUserId: null });');
-    expect(read('backend/src/utils/kakao-sender-profile-admin.ts')).toContain("export const SENDER_PROFILE_DISABLED_STATUS = 'DELETED';");
+    expect(read('backend/src/utils/kakao-template-state.ts')).toContain("export const SENDER_PROFILE_DISABLED_STATUS = 'DELETED';");
+    expect(read('backend/src/utils/kakao-sender-profile-admin.ts')).toContain('export { SENDER_PROFILE_DISABLED_STATUS };');
     const routes = read('backend/src/routes/alimtalk.ts');
     expect(routes).toContain('WHERE company_id = $1 AND yellow_id = $2 AND COALESCE(is_active, true) = true');
   });

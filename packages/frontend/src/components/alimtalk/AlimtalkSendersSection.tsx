@@ -20,6 +20,7 @@ import ImcProfileImportModal from './ImcProfileImportModal';
 import UnsubscribeSettingModal from './UnsubscribeSettingModal';
 import ConfirmModal, { type ConfirmState } from '../ConfirmModal';
 import TablePagination from '../common/TablePagination'; // ★ 2026-07-20 목록 공용 페이저
+import type { SenderStateView } from '../../lib/alimtalk-catalog';   // ★ C175 B 발신프로필 상태 = 서버 판정
 import { ADMIN_TABLE_ONELINE, ADMIN_TR_OPEN, AdminDetailItem, AdminDetailModal, AdminLongText, adminRowOpen } from '../admin/ui/admin-ui'; // ★ 2026-10-20 표 칸 한 줄 · 행 = 상세 창
 
 type ApprovalStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
@@ -36,6 +37,8 @@ interface Sender {
   category_code: string | null;
   category_name_cache: string | null;
   status: string;
+  /** ★ 2026-12-03 C175 B — 발신프로필 상태(서버 판정 · 저장 글자 A · NORMAL · DELETED 를 화면이 직접 보지 않는다) */
+  state_view?: SenderStateView | null;
   unsubscribe_phone: string | null;
   unsubscribe_auth: string | null;
   top_sender_yn: 'Y' | 'N' | null;
@@ -58,12 +61,12 @@ function getToken() {
   return localStorage.getItem('token') || '';
 }
 
-const STATUS_BADGE: Record<string, string> = {
-  PENDING:  'bg-gray-100 text-gray-600',
-  NORMAL:   'bg-emerald-100 text-emerald-700',
-  DORMANT:  'bg-amber-100 text-amber-700',
-  BLOCKED:  'bg-red-100 text-red-700',
-  DELETED:  'bg-gray-200 text-gray-500',
+/** 서버 state_view.tone → 칩 색(★ 2026-12-03 C175 B · 옛 저장 글자 열쇠 표 = 저장에 없는 값(DORMANT · BLOCKED)이라 늘 회색 「A」) */
+const STATE_TONE_CLS: Record<SenderStateView['tone'], string> = {
+  ok:     'bg-emerald-100 text-emerald-700',
+  warn:   'bg-amber-100 text-amber-700',
+  danger: 'bg-red-100 text-red-700',
+  muted:  'bg-gray-100 text-gray-600',
 };
 
 const APPROVAL_BADGE: Record<ApprovalStatus, { label: string; cls: string }> = {
@@ -498,10 +501,10 @@ export default function AlimtalkSendersSection({ onChanged }: AlimtalkSendersSec
                       <td className="text-center px-4 py-2">
                         <span
                           className={`inline-block text-[11px] px-2 py-0.5 rounded ${
-                            STATUS_BADGE[s.status] || 'bg-gray-100 text-gray-500'
+                            s.state_view ? STATE_TONE_CLS[s.state_view.tone] : 'bg-gray-100 text-gray-500'
                           }`}
                         >
-                          {s.status}
+                          {s.state_view?.label ?? '-'}
                         </span>
                       </td>
                       <td className="text-center px-4 py-2 text-xs">
@@ -531,7 +534,7 @@ export default function AlimtalkSendersSection({ onChanged }: AlimtalkSendersSec
                         >
                           080 설정
                         </button>
-                        {s.status === 'DORMANT' && (
+                        {s.state_view?.releasable === 'sender' && (
                           <button
                             type="button"
                             onClick={() => releaseDormant(s)}
@@ -628,7 +631,7 @@ export default function AlimtalkSendersSection({ onChanged }: AlimtalkSendersSec
               <AdminDetailItem label="채널ID"><span className="font-mono">{detail.yellow_id || '-'}</span></AdminDetailItem>
               <AdminDetailItem label="카테고리">{detail.category_name_cache || detail.category_code || '-'}</AdminDetailItem>
               <AdminDetailItem label="승인"><span className={`inline-block text-[11px] px-2 py-0.5 rounded ${APPROVAL_BADGE[ap].cls}`}>{APPROVAL_BADGE[ap].label}</span></AdminDetailItem>
-              <AdminDetailItem label="상태">{detail.status}</AdminDetailItem>
+              <AdminDetailItem label="상태">{detail.state_view?.label ?? '-'}</AdminDetailItem>
               <AdminDetailItem label="080">{detail.unsubscribe_phone || '미설정'}</AdminDetailItem>
               <AdminDetailItem label="브랜드M/N">{detail.brand_targeting_yn === 'Y' ? '사용' : '-'}</AdminDetailItem>
               {detail.reject_reason && <AdminDetailItem label="반려 사유"><span className="text-red-600">{detail.reject_reason}</span></AdminDetailItem>}
