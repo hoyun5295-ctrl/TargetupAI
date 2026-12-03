@@ -129,12 +129,15 @@ describe('필수 네 묶음 · 쪽 틀(다섯 틀 같은 꼴)', () => {
 });
 
 describe('업체만 바뀜', () => {
-  it('같은 틀 · 다른 업체 둘 = 업체 이름 · 제품명 · 이미지 data 를 빼면 글자 그대로 같다', () => {
+  it('같은 틀 · 다른 업체 둘 = 업체 이름(첫 글자 동그라미 포함) · 제품명 · 이미지 data 를 빼면 글자 그대로 같다', () => {
     for (const key of PITCH_TEMPLATE_KEYS) {
       const a = renderPitchHtml(fullInput(key, '시세이도', PNG, '가제품'));
       const b = renderPitchHtml(fullInput(key, '톤28', PNG2, '나제품'));
       const norm = (h: string, name: string, prefix: string) => h
         .split(name).join('{업체}')
+        // 메일함 · Team 방의 업체 첫 글자 동그라미(★1203 실제 메일함) · 그 두 자리만
+        .split(`<span class="av">${name[0]}</span>`).join('<span class="av">{첫 글자}</span>')
+        .split(`<span class="a">한</span><span>${name[0]}</span>`).join('<span class="a">한</span><span>{첫 글자}</span>')
         .replace(new RegExp(`${prefix} (\\d)`, 'g'), '{제품 $1}')
         .replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g, '{이미지}');
       expect(norm(a, '시세이도', '가제품')).toBe(norm(b, '톤28', '나제품'));
@@ -169,6 +172,37 @@ describe('묶음 · 금지 글자', () => {
       const samples = [c.dm.sms, c.dm.headline, c.dm.sub, c.dm.cta, c.mail.subject, c.mail.headline, c.mail.cta].join(' ');
       expect(hasBenefitPattern(samples.replace(/무료수신거부/g, '')), key).toBe(false);
     }
+  });
+});
+
+describe('★1203 정제 — 전담마케터 일 · 실제 메일함 · 열람 기록 신호', () => {
+  it('전담마케터 = 문자 · DM · 이메일 · 쇼츠 · AI CF · 바이럴 · 프로모션과 캠페인 설계(Harold 1203 원문) · 맡기는 곳 이야기 0', () => {
+    for (const key of PITCH_TEMPLATE_KEYS) {
+      const text = pitchVisibleText(renderPitchHtml(fullInput(key, '시험 업체')));
+      for (const w of ['쇼츠', 'AI CF', '프로모션과 캠페인', '블로그와 SNS 바이럴', '전담마케터가 문자, DM, 이메일, 쇼츠와 AI CF, 바이럴까지 맡습니다']) expect(text, `${key} ${w}`).toContain(w);
+      expect(text, key).not.toMatch(/하청|외주|협력사|파트너사|위탁/);
+    }
+  });
+  it('이메일 쪽 = 메일함 모양(받은메일함 · 메일 검색 · 광고 제목 · 수신거부 줄) · 창 장식 점 0', () => {
+    for (const key of PITCH_TEMPLATE_KEYS) {
+      const html = renderPitchHtml(fullInput(key, '시험 업체'));
+      const text = pitchVisibleText(html);
+      for (const w of ['받은메일함', '메일 검색', `(광고) ${PITCH_TEMPLATES[key].copy.mail.subject}`, '수신거부']) expect(text, `${key} ${w}`).toContain(w);
+      expect(html, key).not.toContain('class="wh"');
+      expect(html, key).not.toMatch(/class="win[^"]*"[^>]*>\s*<div class="wh/);
+    }
+  });
+  it('열람 기록 신호 = 발급본에만(미리보기 0) · 같은 주소의 /api/public/visits 로만 · 페이지 이름 = pitch-앞 8자', () => {
+    const issued = renderPitchHtml(fullInput('beauty', '시험 업체'));
+    const preview = renderPitchHtml({ ...fullInput('beauty', '시험 업체'), preview: true });
+    expect(issued).toContain("fetch('/api/public/visits/' + path");
+    expect(issued).toContain("page: 'pitch-' + m[1]");
+    expect(preview).not.toContain('/api/public/visits/');
+    // 가장 멀리 간 쪽 = 넘기기 스크립트가 적고 열람 신호가 읽는다
+    expect(issued).toContain('if (i > (+deck.dataset.max || 0)) deck.dataset.max = i;');
+    // 지금 쪽 · 본 쪽 = 60% 이상 보일 때만(엿본 다음 쪽 0 · Codex 정제 1R #2) · 그 판정이 본 쪽 갱신보다 앞
+    const io = issued.slice(issued.indexOf('new IntersectionObserver('), issued.indexOf('deck.dataset.max = i;'));
+    expect(io).toContain('if (!(on && e.intersectionRatio >= 0.6)) return;');
   });
 });
 

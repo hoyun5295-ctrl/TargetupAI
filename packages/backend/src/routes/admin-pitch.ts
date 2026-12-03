@@ -7,10 +7,12 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { authenticate, requireSuperAdmin } from '../middlewares/auth';
-import { isSalesOutreachOperator, recordAuditLog } from '../utils/audit-log';
+import { isSalesOutreachOperator, isWatchLogViewer, recordAuditLog } from '../utils/audit-log';
+import { loadPublicVisits, parseVisitDays, pitchVisitPage } from '../utils/public-visits';
+import { handleDbMigrationError } from '../utils/db-migration-error';
 import { UserFacingError } from '../utils/http-error';
 import { StudioError, STUDIO_PRODUCT_MAX_BYTES } from '../utils/image-studio';
-import { PITCH_TEMPLATE_KEYS, pitchTemplateOf } from '../utils/pitch-template';
+import { PITCH_PAGE_KINDS, PITCH_TEMPLATE_KEYS, pitchTemplateOf } from '../utils/pitch-template';
 import {
   createPitchDraft, readPitchDraft, addPitchShot, recropPitchProduct, renamePitchProduct, orderPitchProducts, removePitchProduct,
   makePitchSlot, currentSlotFiles, previewPitchDraft, publishPitchDraft, pitchDraftFile, type PitchDraft,
@@ -119,11 +121,13 @@ router.post('/drafts/:id/publish', wrap('주소 만들기', async (req, res) => 
   res.json({ url: `${PUBLIC_BASE}/api/pitch/${token}`, page });
 }));
 
-router.get('/pages', wrap('발급 목록', async (_req, res) => {
+router.get('/pages', wrap('발급 목록', async (req, res) => {
   const now = Date.now();
   const pages = await listPitchPages(now);
   const opens = await countPitchOpens(pages.map((p) => p.token.slice(0, 8)));
   res.json({
+    // ★1203 열람 상세이력 = 감시 기록 권한(기본 ceo · Harold 「그 페이지 자체는 나만」) · 화면은 이 값으로 버튼을 그린다 · 서버 문은 아래 /visits 가 다시 막는다
+    visitsAllowed: await isWatchLogViewer(req.user?.userId).catch(() => false),
     pages: pages.map((p) => {
       const page = p.token.slice(0, 8);
       return {
@@ -157,5 +161,26 @@ async function togglePitchPage(req: Request, res: Response, open: boolean): Prom
 }
 router.post('/pages/:page/close', wrap('닫기', (req, res) => togglePitchPage(req, res, false)));
 router.post('/pages/:page/reopen', wrap('다시 열기', (req, res) => togglePitchPage(req, res, true)));
+
+/**
+ * ★1203 열람 상세이력(누가 · 어떤 IP · 얼마나 · 몇 쪽까지) — JBN 방문 기록과 같은 CT(utils/public-visits.ts loadPublicVisits) · 페이지 = `pitch-<앞 8자>`.
+ * 문 = 위 router.use(AI 영업 허용 계정) + 감시 기록 권한(isWatchLogViewer · 기본 ceo) · 신청 이름은 없다(제안 페이지는 신청을 받지 않는다).
+ */
+router.get('/pages/:page/visits', async (req: Request, res: Response) => {
+  let allowed = false;
+  try { allowed = await isWatchLogViewer(req.user?.userId); } catch { allowed = false; }
+  if (!allowed) return res.status(403).json({ error: '이 기록을 볼 권한이 없습니다.', code: 'FORBIDDEN' });
+  if (!/^[a-f0-9]{8}$/.test(String(req.params.page))) return res.status(404).json({ error: '주소를 찾지 못했습니다.' });
+  try {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const data = await loadPublicVisits(pitchVisitPage(req.params.page), parseVisitDays(req.query?.days), async () => new Map());
+    // 「본 쪽 n/14」의 분모 = 지금 판의 쪽 수(쪽 수가 바뀌는 판이 나오면 발급 기록에 쪽 수를 함께 남긴다)
+    return res.json({ success: true, ...data, slideCount: PITCH_PAGE_KINDS.length });
+  } catch (err: any) {
+    if (handleDbMigrationError(err, res, 'public_page_visits')) return;
+    console.error('[admin-pitch] 열람 상세이력 불러오기 실패:', err?.message);
+    return res.status(500).json({ success: false, error: '열람 기록을 불러오지 못했습니다.' });
+  }
+});
 
 export default router;

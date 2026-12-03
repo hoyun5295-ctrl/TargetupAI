@@ -207,8 +207,9 @@ describe('K7 방문 기록 배선', () => {
     }
   });
   it('관리자 방문 기록 칸 = 고른 기간과 같은 자료만 그린다 · 빈 상태는 그 기간 조회가 성공했을 때만(Codex 구현 1R)', () => {
-    const t = read(join(FRONT, 'components/admin/JbnMembersTab.tsx'));
-    const sec = t.slice(t.indexOf('function VisitsSection('), t.indexOf('function DetailModal('));
+    // ★1203 표 = 공용 부품(JBN · 맞춤 제안 주소 상세이력이 같이 쓴다) · JBN 탭은 그 부품을 부른다
+    expect(read(join(FRONT, 'components/admin/JbnMembersTab.tsx'))).toContain('<PublicVisitsSection url={JBN_VISITS_URL}');
+    const sec = read(join(FRONT, 'components/admin/PublicVisitsSection.tsx'));
     expect(sec).toContain('const shown = data && data.days === days ? data : null;');
     expect(sec).not.toMatch(/\{data(\?\.| &&)/);   // 그리는 자리는 전부 shown
     expect(sec).toContain('{shown && !loading && !error && shown.rows.length === 0 && (');

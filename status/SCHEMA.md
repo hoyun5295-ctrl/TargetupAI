@@ -1560,7 +1560,7 @@ companies 5칸: `plan_term_expires_on date`(만료일 KST · NULL = 관리 대�
 | 컬럼 | 타입 |
 |------|------|
 | id | uuid PK · 화면이 만든 방문 하나 |
-| page | varchar(40) NOT NULL · 등록 페이지 열쇠(`jbn`) |
+| page | varchar(40) NOT NULL · 등록 페이지 열쇠(`jbn`) · ★1203 맞춤 제안 주소 = `pitch-<주소 앞 8자>` |
 | browser_key | uuid NOT NULL · 같은 브라우저(localStorage `hanjul.visitor`) |
 | ip_address | inet · 90일 |
 | user_agent | text(앞 400자) |
@@ -1570,6 +1570,7 @@ companies 5칸: `plan_term_expires_on date`(만료일 KST · NULL = 관리 대�
 | application_id | uuid · 이 방문에서 낸 JBN 신청(`jbn_applications.id` · FK 없음) |
 | visible_seconds | integer NOT NULL DEFAULT 0 · CHECK 0 ~ 21600 · 화면이 보이던 시간 합(서버가 흐른 시간으로 자름) |
 | started_at · last_seen_at | timestamptz NOT NULL DEFAULT now() |
+| max_slide | smallint · ★1203 **추가 예정(원장 C174-DDL-1 · 배포 앞)** · 맞춤 제안 주소의 가장 멀리 간 쪽(0부터 · GREATEST 로만 올라감) · 제안 페이지 신호만 씀 · JBN 행 = NULL(설계서 docs/2026-12-03-pitch-template-design.md §10) |
 > 색인 = `idx_public_page_visits_page_started (page, started_at DESC)` · `idx_public_page_visits_page_browser (page, browser_key)` · 행 정체 = (id, browser_key, page) 셋(모든 쓰기의 ON CONFLICT WHERE · beat WHERE) · 보관 = 90일 지난 행 삭제(워커 `startPublicVisitRetentionWorker` · 파기 기록 audit_logs `privacy_purge` kind `public_page_visits`)
 
 ### agent_fill_balance_marks (충전 내역 반영 뒤 잔액 기록) ★2026-11-20 C147-DDL-1(배포 뒤) · CT `utils/agent-fill-balance.ts` · 설계서 docs/2026-11-20-c147-agent-charge-balance-after-design.md §2

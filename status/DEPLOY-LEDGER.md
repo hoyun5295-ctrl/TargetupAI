@@ -93,6 +93,7 @@
 | C146 | 092c4c57 |
 | C147 | b819fbed |
 | C148 | 미커밋 |
+| C174 | 미커밋 |
 
 ## §1 대기
 
@@ -3075,6 +3076,39 @@ UPDATE cdp_assets SET filename = pg_temp.c148_fix_name(filename)
 - 기대: T1 = 다음 자동마케팅 회차에서 늦은 보고가 오면 원래 시각 발송 · T2 = 대행 접수 맞춤법 고치기 한 번 뒤 바로 승인 문자 · T3 = 기타명의 무선 본인인증 신청 · 명의자 3회선
 - 확인: 직원 시트 · 서버 셸 한 줄(PG) `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT status, count(*), count(dup_key_hash) FROM sender_owner_verifications GROUP BY 1;"`
 - 결과: (대기)
+
+### C174-DDL-1 · 맞춤 제안 주소 열람 「본 쪽」 칸 public_page_visits.max_slide(설계서 docs/2026-12-03-pitch-template-design.md §10) · 배포 앞
+- 카드: C174
+- 단계: DDL
+- 선행: 없음(빈 칸 하나 · 옛 코드는 이 칸을 읽지도 쓰지도 않는다 · 새 코드는 제안 페이지 신호 · 상세이력에서만 쓰고 JBN 신호 · 화면 SQL 에는 이 칸이 없다)
+- 의미 바꿈: 아니오(JBN 방문 기록 0 변화 · 칸이 없을 때 새 코드 = 제안 페이지 머문 시간 신호와 상세이력 창만 503 DB_MIGRATION_PENDING)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'public_page_visits' AND column_name = 'max_slide';
+- 확인: 1줄(max_slide smallint YES)
+- 결과:
+
+> C174-DDL-1 · 되돌리기 = 새 코드를 내린 뒤 ALTER TABLE public_page_visits DROP COLUMN IF EXISTS max_slide; (남겨도 무해 · 옛 코드는 읽지 않는다)
+
+```sql ddl:C174-DDL-1
+SET lock_timeout = '3s';
+ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS max_slide smallint;
+```
+
+### C174-H1 · 한줄로 배포(맞춤 제안 주소 정제 = 문안 · 사진 색감에 맞는 포스터 틀 · 실제 메일함 · 열람 상세이력 · 백엔드 + 프론트 · ENV 0)
+- 카드: C174
+- 단계: 한줄로 배포
+- 선행: C174-DDL-1 결과 · Codex approve · 단위 전체 · 실 PG 전체(스탬프) · 커밋(Harold) · push
+- 의미 바꿈: 아니오(제안 페이지 새 발급본에 열람 신호 · 공개 응답 정책 connect-src 'self' 하나 더 · 상세이력 = 감시 기록 권한만 · JBN 방문 기록 표를 공용 부품으로 옮김(같은 모양) · AI 영업 포스터 고르기 · 브랜드 색 0 변화 · 미가입 · 직접발송만 쓰는 회사 = 동작 변화 0)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 적재 0 한 줄 → pm2 restart targetup-backend → 프론트 build:safe
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · uptime · 에러 로그 재시작 뒤 새 줄 · 그 뒤 C174-S1
+- 결과:
+
+### C174-S1 · 실측(새 주소 하나 · 열람 기록 · 상세이력)
+- 카드: C174
+- 단계: 사후
+- 선행: C174-H1
+- 기대: 맞춤 제안 주소에서 새 주소 하나 발급 → 다른 기기로 열어 몇 쪽 넘김 → 「만든 주소」 그 줄 「상세이력」(ceo) = 방문 1 · 머문 시간 · 본 쪽 · IP · 기기 / suran 화면 = 「상세이력」 단추 없음
+- 확인: 화면(Harold) · 서버 셸 한 줄 docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT page, count(*), max(max_slide), round(avg(visible_seconds)) FROM public_page_visits WHERE page LIKE 'pitch-%' GROUP BY 1;"
+- 결과:
 
 ## §2 덤프 뒤 적용분
 

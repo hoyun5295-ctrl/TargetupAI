@@ -613,6 +613,29 @@ export function extractBrandIconCandidates(html: string, base: string): string[]
  * 표본이 20픽셀 미만이면 null(무채색 로고 = 색 없음).
  */
 export function dominantColorFromPng(buf: Buffer): string | null {
+  const best = bestToneBin(sampleTones(buf));
+  if (!best || best.n < 20) return null;
+  const hex = (n: number) => Math.round(n / best.n).toString(16).padStart(2, '0');
+  return `#${hex(best.r)}${hex(best.g)}${hex(best.b)}`;
+}
+
+interface ToneBin { n: number; r: number; g: number; b: number }
+/** 표본 = 채도색 히스토그램 + 몸통(불투명이면서 바탕 흰빛이 아닌 칸) 수 · 몸통 밝기 합 */
+interface ToneSample { bins: Map<number, ToneBin>; body: number; bodyV: number }
+
+/** 색상(0 ~ 360) — 무채색 = 0 */
+function hueOf(r: number, g: number, b: number): number {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  if (!d) return 0;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
+/**
+ * PNG 픽셀 표본(순수 · pngjs) — 지배색 읽기(dominantColorFromPng)와 제품 색감 읽기(productToneFromPng)가 같이 쓴다.
+ * 히스토그램 = 색상 12° × 채도 2단(흰 · 검 · 회색 · 반투명 제외) · 몸통 = 불투명 칸 중 바탕 흰빛(밝기 > 0.94 · 채도 < 0.08)이 아닌 칸.
+ */
+function sampleTones(buf: Buffer): ToneSample | null {
   if (!buf || buf.length < 24 || buf[0] !== 0x89 || buf[1] !== 0x50) return null;
   // pngjs는 타입 정의가 없어 require로 읽는다(순수 디코드 · 네트워크 0)
   // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -622,7 +645,9 @@ export function dominantColorFromPng(buf: Buffer): string | null {
   const { width, height, data } = png;
   if (!width || !height || !data) return null;
   const stride = Math.max(1, Math.floor(Math.sqrt((width * height) / 4000)));
-  const bins = new Map<number, { n: number; r: number; g: number; b: number }>();
+  const bins = new Map<number, ToneBin>();
+  let body = 0;
+  let bodyV = 0;
   for (let y = 0; y < height; y += stride) {
     for (let x = 0; x < width; x += stride) {
       const i = (y * width + x) * 4;
@@ -631,21 +656,69 @@ export function dominantColorFromPng(buf: Buffer): string | null {
       const max = Math.max(r, g, b), min = Math.min(r, g, b);
       const v = max / 255;
       const s = max === 0 ? 0 : (max - min) / max;
+      if (!(v > 0.94 && s < 0.08)) { body++; bodyV += v; }
       if (s < 0.3 || v < 0.15) continue;
-      const d = max - min;
-      let h = 0;
-      if (d) { h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4; h = (h * 60 + 360) % 360; }
-      const key = Math.floor(h / 12) * 2 + (s > 0.6 ? 1 : 0);
+      const key = Math.floor(hueOf(r, g, b) / 12) * 2 + (s > 0.6 ? 1 : 0);
       const e = bins.get(key) || { n: 0, r: 0, g: 0, b: 0 };
       e.n++; e.r += r; e.g += g; e.b += b;
       bins.set(key, e);
     }
   }
-  let best: { n: number; r: number; g: number; b: number } | null = null;
-  for (const e of bins.values()) if (!best || e.n > best.n) best = e;
-  if (!best || best.n < 20) return null;
-  const hex = (n: number) => Math.round(n / best!.n).toString(16).padStart(2, '0');
-  return `#${hex(best.r)}${hex(best.g)}${hex(best.b)}`;
+  return { bins, body, bodyV };
+}
+
+function bestToneBin(s: ToneSample | null): ToneBin | null {
+  let best: ToneBin | null = null;
+  if (s) for (const e of s.bins.values()) if (!best || e.n > best.n) best = e;
+  return best;
+}
+
+// ===== ★1203 제안 페이지 포스터 = 제품 사진 색감에 가까운 틀(Harold 「이미지 색감을 고려해서 비슷한 색감의 어울리는 템플릿에 붙였으면」) =====
+
+/** 색감 = 무채색인가 · 색상 · 밝기(0 ~ 1) */
+export interface ColorTone { neutral: boolean; hue: number; value: number }
+/** 몸통 중 채도색 칸이 이 비율 미만 = 무채색 제품(은색 · 흰 · 검정 튜브) */
+export const PRODUCT_TONE_CHROMA_SHARE = 0.3;
+/** 대표색 무채 판정 = (최대 − 최소) / 255 미만 */
+const ACCENT_NEUTRAL_CHROMA = 0.08;
+
+function toneOfRgb(r: number, g: number, b: number): ColorTone {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  return { neutral: (max - min) / 255 < ACCENT_NEUTRAL_CHROMA, hue: hueOf(r, g, b), value: max / 255 };
+}
+
+/** 제품 사진(누끼 · 자른 사진 PNG)의 색감 · 읽지 못하면 null(호출부 = 색 없이 고르기) */
+export function productToneFromPng(buf: Buffer): ColorTone | null {
+  const s = sampleTones(buf);
+  if (!s) return null;
+  if (s.body < 20) return { neutral: true, hue: 0, value: 1 }; // 몸통이 거의 바탕 흰빛 = 흰 제품
+  let chroma = 0;
+  for (const e of s.bins.values()) chroma += e.n;
+  const best = bestToneBin(s);
+  if (!best || chroma / s.body < PRODUCT_TONE_CHROMA_SHARE) return { neutral: true, hue: 0, value: s.bodyV / s.body };
+  return { ...toneOfRgb(best.r / best.n, best.g / best.n, best.b / best.n), neutral: false };
+}
+
+/** 틀 대표색(#rrggbb) → 색감 · 꼴이 다르면 null */
+export function accentTone(hex: string | null | undefined): ColorTone | null {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return toneOfRgb((n >> 16) & 255, (n >> 8) & 255, n & 255);
+}
+
+/**
+ * 제품 색감 ↔ 틀 대표색 거리(작을수록 가깝다 · 순수).
+ * 색 있는 제품 = 색상 각도 차(0 ~ 180) + 밝기 차 × 40 · 무채 틀은 60 + 밝기 차 × 40(어느 색과도 무난한 다음 순위).
+ * 무채 제품 = 무채 틀은 밝기 차 × 40 · 색 있는 틀은 100 뒤(채도 낮은 틀이 먼저).
+ */
+export function toneDistance(product: ColorTone, accent: ColorTone | null): number {
+  if (!accent) return 999;
+  const dv = Math.abs(product.value - accent.value) * 40;
+  if (product.neutral) return accent.neutral ? dv : 100 + dv;
+  if (accent.neutral) return 60 + dv;
+  const dh = Math.abs(product.hue - accent.hue) % 360;
+  return Math.min(dh, 360 - dh) + dv;
 }
 
 /** 로고로 쓰면 안 되는 이미지(흰 버전·로딩·푸터·제휴·앱 배지·SNS 아이콘) */

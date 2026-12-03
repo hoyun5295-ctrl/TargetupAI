@@ -167,3 +167,20 @@
 | 12 | (없음) | `draft.json` 쓰기 = 초안마다 차례로(프로세스 안 잠금 · 백엔드 fork 1개) · 판독 · 누끼 같은 느린 일은 잠금 밖 | 여러 장을 한 번에 올릴 때 서로 덮어쓰지 않게 |
 | 13 | (없음) | 화면 = 초안 · 주소를 바꾸는 요청 전부 잠금 `guard` 한 곳(동기 ref · 하나씩) · 응답 판정 `readJson` 한 곳(본문을 못 읽으면 성공 코드여도 실패) · 실패 뒤 서버 초안 다시 읽기 · 판독 실패 사유 = 제품 카드가 서버 초안 그대로 | 구현 리뷰 1 ~ 3R 같은 부류(요청 겹침) 반복 → 구조로 · 4 ~ 6R 끊긴 응답 뒤 화면 ≠ 서버 |
 | 14 | (없음) | 발급 · 닫기 · 다시 열기 감사 = `target_id` 비움 · 주소 앞 8자는 `details.page`(공개 열람 `pitch_open` 과 같은 자리) · 닫기 · 다시 열기 = 실제 상태가 요청한 상태일 때만 성공(아니면 409) | `audit_logs.target_id` 칸 = uuid |
+
+## §10 정제(★1203 Harold 「제대로 꼼꼼하게 정제해서 가장 예쁘게」 · 「진행해」)
+
+접수 넷과 처리.
+
+| # | 접수(원문 요지) | 처리 | 소유 |
+|---|---|---|---|
+| 1 | 전담마케터가 하는 일 = 메시징 · DM 등 모바일컨텐츠 · 영상(쇼츠 · AI CF) · 바이럴 · 프로모션이나 캠페인 하나 설계할 때 하는 일 전부 | 특화 서비스 쪽 제목 「기획부터 보내는 일까지 한줄로가 맡습니다」 · 대행캠페인 = 프로모션과 캠페인 설계를 기획부터 결과 정리까지 · 모바일컨텐츠제작 = DM · 이메일 · 쇼츠 · AI CF 칩 · 바이럴 = 블로그와 SNS 바이럴 · Team 한줄로 카드 첫 두 줄 · Team 방 쪽 1번 설명 · 역할 표에 콘텐츠(쇼츠 · AI CF) · 바이럴 줄. 바이럴을 맡기는 곳 이야기는 고객 글에 0(시험이 지킴) | `pitch-template.ts:renderPitchHtml` |
+| 2 | 포스터 틀이 제품 사진 색감과 어울리게(민트 바탕 + 은색 튜브 = 어색) | 칸 사진(누끼 · 자른 사진)의 색감을 읽어(`productToneFromPng` · 몸통 중 채도색 30% 미만 = 무채) 업종 풀에서 대표색(`accent`)이 가장 가까운 셋 중 씨앗으로 하나(`pickTemplateByTone`). 무채 제품 = 무채 틀 먼저 · 색 있는 제품 = 색상 각도 차 + 밝기 차. 색을 못 읽으면 옛 `pickTemplate` 그대로. 업종 풀 다섯 모두 무채 틀 셋 이상(측정 = beauty 20 · fashion 24 · food 3 · home 6 · health 6) | `sales-outreach-produce.ts:pickTemplateByTone` · `sales-outreach-media.ts:productToneFromPng` |
+| 3 | 받은 쪽이 보는지 = 어떤 IP 가 얼마나 머물렀고 몇 쪽까지 · 목록에서 상세이력 → JBN 처럼 · 그 화면은 대표만 | 발급본에 열람 신호 스크립트(미리보기 0) → JBN 방문 기록 CT(`public-visits.ts`) 그대로 · 페이지 이름 = `pitch-<앞 8자>` · 「본 쪽」 = 새 칸 `public_page_visits.max_slide`(가장 멀리 간 쪽 · 제안 페이지 신호에만 SQL 에 들어감 = JBN SQL 글자 그대로). 「만든 주소」 줄마다 「상세이력」(감시 기록 권한 `isWatchLogViewer` = 기본 ceo · 목록 응답 `visitsAllowed`) → 창 = JBN 방문 기록 표(공용 부품 `PublicVisitsSection` 으로 옮김 · JBN 탭 모양 그대로) + 본 쪽 칸 · 가장 멀리 본 쪽. 서버 문 = AI 영업 허용 계정 + 감시 기록 권한(아니면 403). 공개 응답 정책 = `connect-src 'self'` 하나 더(같은 주소의 신호만) | `public-visits.ts:recordVisitBeat` · `routes/admin-pitch.ts` `/pages/:page/visits` |
+| 4 | 이메일 쪽 ●●● 창 = AI 제작 티 · 진짜 메일함처럼 | 메일함 세 칸(폴더 · 목록 · 읽기) · 「메일 검색」 · 받은메일함 · 광고 제목 「(광고) …」 · 보낸 사람 동그라미 · 받는 사람 · 시각 · 답장 · 전달 · 지우기 · 본문 아래 수신거부 줄(실제 메일 엔진의 광고 머리 · 꼬리와 같은 꼴). 같은 점 장식을 쓰던 Team 방 창 머리도 방 이름 · 참여자 머리로 | `pitch-template.ts:renderPitchHtml` |
+
+- DDL(배포 전 · 원장 줄): `ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS max_slide smallint;` → information_schema 로 칸 확인. 칸이 없을 때 = 제안 페이지 머문 시간 신호만 503 DB_MIGRATION_PENDING(그 신호의 머문 시간 · 본 쪽 기록 0 · 들어온 기록은 쌓임) · 상세이력 창 = 503 안내 · JBN 기록 · 화면 0 변화.
+- 이미 발급한 주소(이 배포 전)에는 신호 스크립트가 없다 → 열람 기록은 배포 뒤 새로 만든 주소부터.
+- 「본 쪽 n/14」의 분모 = 지금 판의 쪽 수(`PITCH_PAGE_KINDS`). 본 쪽 · 지금 쪽 = 그 쪽이 화면의 60% 이상 보인 때만(다음 쪽을 조금 엿본 것은 아님 · `PITCH_SCRIPT` 관찰 콜백 · Codex 정제 1R #2).
+- 시험 = `pitch-visits-tone-1203`(신호 거름 · SQL 갈래 · 색감 · 틀 고르기) · `pitch-template-1203` 정제 묶음 · `admin-pitch-route-1203` 상세이력 문 · `pitch-page-1202` 응답 정책 · `c145-session-visits` K7(공용 부품) · 실 PG `pitch-visits-1203.pg`(원장 블록 C145-DDL-2 · C174-DDL-1 글자 그대로 · DDL 전 = 사본에서 칸을 지우고 시작 · 뒤).
+- 측정 = 다섯 틀 · 업체 이름 20자 · 1280×720 · 넘침 0(DM · 이메일 상품 칸의 긴 제품명 두 줄 자르기는 의도) · 가장 작은 글자 10.5px.

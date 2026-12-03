@@ -14,7 +14,15 @@ import { recordAuditLog } from './audit-log';
 import { parseQueryInt } from './normalize';
 
 export const PUBLIC_VISIT_PAGES = ['jbn'] as const;
-export type PublicVisitPage = typeof PUBLIC_VISIT_PAGES[number];
+/**
+ * ★1203 맞춤 제안 주소(설계서 docs/2026-12-03-pitch-template-design.md §10) = 주소마다 한 페이지 `pitch-<주소 앞 8자>`.
+ * 신호는 발급한 페이지 안의 스크립트(utils/pitch-template.ts PITCH_VISIT_SCRIPT)가 보낸다 · 「본 쪽」(max_slide) 은 이 페이지들만 쓴다.
+ */
+export const PITCH_VISIT_PAGE_RE = /^pitch-[a-f0-9]{8}$/;
+export const pitchVisitPage = (page8: string): PublicVisitPage => `pitch-${page8}` as PublicVisitPage;
+export type PublicVisitPage = typeof PUBLIC_VISIT_PAGES[number] | `pitch-${string}`;
+/** 쪽 번호 상한(0부터 · 제안 페이지 14쪽 · 남는 몫은 틀이 늘 때) */
+export const PUBLIC_VISIT_MAX_SLIDES = 64;
 
 /** IP당 호출 상한(10분) — 남용 막기만(머문 시간 부풀리기는 서버 시간 상한이 막는다) · 같은 IP 동시 방문 100명 · 30초 신호 기준 */
 export const PUBLIC_VISIT_RATE = {
@@ -35,7 +43,9 @@ export const PUBLIC_VISIT_DAY_CHOICES = [1, 7, 30, 90] as const;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v);
-const isPage = (v: unknown): v is PublicVisitPage => (PUBLIC_VISIT_PAGES as readonly unknown[]).includes(v);
+const isPage = (v: unknown): v is PublicVisitPage =>
+  (PUBLIC_VISIT_PAGES as readonly unknown[]).includes(v) || (typeof v === 'string' && PITCH_VISIT_PAGE_RE.test(v));
+const isPitchPage = (page: PublicVisitPage): boolean => PITCH_VISIT_PAGE_RE.test(page);
 
 /** 주소의 ?src= = 영숫자 · - _ 만(그 밖이면 버림) */
 const cleanSrc = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(v) ? v : null);
@@ -47,7 +57,8 @@ const cleanHost = (v: unknown): string | null => {
 };
 
 export interface VisitStartInput { id: string; page: PublicVisitPage; browserKey: string; src: string | null; referrerHost: string | null }
-export interface VisitBeatInput { id: string; page: PublicVisitPage; browserKey: string; seconds: number }
+/** maxSlide = 가장 멀리 간 쪽(0부터) · 제안 페이지만 · 그 밖 페이지 = null(값을 보내도 버린다) */
+export interface VisitBeatInput { id: string; page: PublicVisitPage; browserKey: string; seconds: number; maxSlide?: number | null }
 
 export function parseVisitStart(body: any): VisitStartInput | null {
   if (!isUuid(body?.id) || !isUuid(body?.browserKey) || !isPage(body?.page)) return null;
@@ -59,7 +70,9 @@ export function parseVisitBeat(body: any): VisitBeatInput | null {
   const n = Number(body?.seconds);
   if (!Number.isFinite(n)) return null;
   const seconds = Math.max(0, Math.min(PUBLIC_VISIT_BEAT_MAX_SECONDS, Math.floor(n)));
-  return { id: body.id.toLowerCase(), page: body.page, browserKey: body.browserKey.toLowerCase(), seconds };
+  const m = body?.maxSlide;
+  const maxSlide = isPitchPage(body.page) && Number.isInteger(m) && m >= 0 && m < PUBLIC_VISIT_MAX_SLIDES ? (m as number) : null;
+  return { id: body.id.toLowerCase(), page: body.page, browserKey: body.browserKey.toLowerCase(), seconds, maxSlide };
 }
 
 const clipUa = (ua: unknown): string | null => (typeof ua === 'string' && ua ? ua.slice(0, 400) : null);
@@ -90,6 +103,11 @@ export async function recordVisitStart(
  * 하루 지난 방문은 받지 않는다 · 셋이 다른 행은 그대로.
  */
 export async function recordVisitBeat(v: VisitBeatInput): Promise<void> {
+  // 본 쪽(max_slide) 은 제안 페이지 신호에만 SET 에 들어간다 — JBN 신호의 SQL 은 옛 글자 그대로(칸 추가 DDL 과 배포 순서가 어긋나도 JBN 기록은 그대로)
+  // 숫자일 때만(없음 · null = 옛 SQL · 직접 부르는 쪽이 maxSlide 를 빼도 JBN SQL 그대로)
+  const hasSlide = typeof v.maxSlide === 'number';
+  const slide = hasSlide ? `,
+            max_slide = GREATEST(COALESCE(max_slide, 0), $7::int)` : '';
   await query(
     `UPDATE public_page_visits
         SET visible_seconds = LEAST(
@@ -97,9 +115,9 @@ export async function recordVisitBeat(v: VisitBeatInput): Promise<void> {
               FLOOR(GREATEST(0, EXTRACT(EPOCH FROM (now() - started_at)))) + $5::int,
               $6::int
             )::int,
-            last_seen_at = now()
+            last_seen_at = now()${slide}
       WHERE id = $1 AND page = $2 AND browser_key = $3 AND started_at > now() - interval '1 day'`,
-    [v.id, v.page, v.browserKey, v.seconds, PUBLIC_VISIT_SLACK_SECONDS, PUBLIC_VISIT_MAX_SECONDS],
+    [v.id, v.page, v.browserKey, v.seconds, PUBLIC_VISIT_SLACK_SECONDS, PUBLIC_VISIT_MAX_SECONDS, ...(hasSlide ? [v.maxSlide] : [])],
   );
 }
 
@@ -164,6 +182,8 @@ export type VisitWho =
 export interface PublicVisitRow {
   id: string; startedAt: string; seconds: number; ip: string | null; device: VisitorAgent['device']; app: string;
   who: VisitWho; browserVisits: number; referrerHost: string | null; src: string | null;
+  /** 가장 멀리 간 쪽(0부터) · 제안 페이지만 · 그 밖 = null */
+  maxSlide: number | null;
 }
 export interface PublicVisitOverview {
   days: number;
@@ -221,7 +241,8 @@ export async function loadPublicVisits(
         GROUP BY browser_key
      )
      SELECT w.id, w.started_at, w.visible_seconds, host(w.ip_address) AS ip, w.user_agent, w.referrer_host, w.src,
-            b.visits AS browser_visits, b.app_id, b.login_id, b.user_type
+            b.visits AS browser_visits, b.app_id, b.login_id, b.user_type,
+            ${isPitchPage(page) ? 'w.max_slide' : 'NULL::int'} AS max_slide
        FROM w JOIN b ON b.browser_key = w.browser_key
       ORDER BY w.started_at DESC`,
     [page, days, PUBLIC_VISIT_READ_LIMIT + 1],
@@ -248,6 +269,7 @@ export async function loadPublicVisits(
         id: x.id, startedAt: new Date(x.started_at).toISOString(), seconds: Number(x.visible_seconds || 0),
         ip: x.ip ?? null, device: agent.device, app: agent.app, who,
         browserVisits: Number(x.browser_visits || 1), referrerHost: x.referrer_host ?? null, src: x.src ?? null,
+        maxSlide: x.max_slide === null || x.max_slide === undefined ? null : Number(x.max_slide),
       };
     }),
     truncated,

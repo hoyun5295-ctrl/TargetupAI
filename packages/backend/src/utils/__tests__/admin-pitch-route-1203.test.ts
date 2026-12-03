@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 vi.hoisted(() => { if (!process.env.JWT_SECRET) process.env.JWT_SECRET = 'test-only-not-a-secret'; });
-const h = vi.hoisted(() => ({ calls: [] as string[], allowed: new Set<string>(['sa-ok']), token: null as string | null, state: 'closed', audits: [] as any[] }));
+const h = vi.hoisted(() => ({ calls: [] as string[], allowed: new Set<string>(['sa-ok', 'sa-op']), viewers: new Set<string>(['sa-ok']), token: null as string | null, state: 'closed', audits: [] as any[] }));
 
 vi.mock('../../config/database', () => ({ query: vi.fn(async () => ({ rows: [] })), pool: { query: vi.fn(async () => ({ rows: [] })), connect: vi.fn() } }));
 vi.mock('../../middlewares/auth', async (orig) => ({
@@ -21,7 +21,15 @@ vi.mock('../../middlewares/auth', async (orig) => ({
 vi.mock('../audit-log', async (orig) => ({
   ...(await orig<typeof import('../audit-log')>()),
   isSalesOutreachOperator: vi.fn(async (id: string) => h.allowed.has(id)),
+  isWatchLogViewer: vi.fn(async (id: string) => h.viewers.has(id)),
   recordAuditLog: vi.fn(async (x: any) => { h.audits.push(x); }),
+}));
+vi.mock('../public-visits', async (orig) => ({
+  ...(await orig<typeof import('../public-visits')>()),
+  loadPublicVisits: vi.fn(async (page: string, days: number) => {
+    h.calls.push(`loadPublicVisits:${page}:${days}`);
+    return { days, summary: { visits: 0, browsers: 0, avgSeconds: 0, appliedBrowsers: 0 }, rows: [], truncated: false };
+  }),
 }));
 vi.mock('../pitch-images', () => {
   const spy = (name: string) => vi.fn(async () => { h.calls.push(name); return {}; });
@@ -116,6 +124,25 @@ describe('라우트 문 — 모든 주소', () => {
       }
     }
   });
+  it('★1203 열람 상세이력 = AI 영업 허용 계정이어도 감시 기록 권한(ceo)이 아니면 403 · 불러오기 0 · 목록의 visitsAllowed 도 같은 판정', async () => {
+    const op = { userId: 'sa-op', userType: 'super_admin', loginId: 'suran' };
+    const res = await call('GET', '/pages/abcdef12/visits?days=7', op);
+    expect(res.status).toBe(403);
+    expect(h.calls.filter((c) => c.startsWith('loadPublicVisits'))).toEqual([]);
+    expect(((await (await call('GET', '/pages', op)).json()) as any).visitsAllowed).toBe(false);
+    expect(((await (await call('GET', '/pages', who.allowed)).json()) as any).visitsAllowed).toBe(true);
+  });
+  it('★1203 열람 상세이력 = ceo 는 200 · 페이지 이름 pitch-앞 8자 · 쪽 수 14 · 저장 안 함 · 꼴이 다른 앞 8자 = 404', async () => {
+    const res = await call('GET', '/pages/abcdef12/visits?days=30', who.allowed);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    const body: any = await res.json();
+    expect(body.slideCount).toBe(14);
+    expect(h.calls).toContain('loadPublicVisits:pitch-abcdef12:30');
+    h.calls = [];
+    for (const bad of ['ABCDEF12', 'abcdef1', 'abcdef123', 'xyzxyz12']) expect((await call('GET', `/pages/${bad}/visits`, who.allowed)).status, bad).toBe(404);
+    expect(h.calls).toEqual([]);
+  });
   it('문 = router.use 한 곳(첫 주소보다 앞)', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../routes/admin-pitch.ts'), 'utf8');
     const gate = src.indexOf('router.use(authenticate, requireSuperAdmin, async');
@@ -164,7 +191,7 @@ describe('화면 — 요청 겹침 0(pages/PitchPage.tsx · Codex 구현 1R #5 �
     expect(page).toContain("useEffect(() => { setNames(Object.fromEntries((draft?.products || []).map((p) => [p.id, p.name]))); }, [draft]);");
     const load = bodies.find((b) => b.name === 'loadPages')!.body;
     expect(load).toContain('const my = ++pagesSent.current;');
-    expect(load).toContain('if (my > pagesShown.current) { pagesShown.current = my; setPages(r.pages); }');
+    expect(load).toContain('if (my > pagesShown.current) { pagesShown.current = my; setPages(r.pages); setVisitsAllowed(r.visitsAllowed === true); }');
     expect(bodies.find((b) => b.name === 'setOpen')!.body).toContain('finally { await loadPages(); }');
   });
   it('판독 실패 사유 = 제품 카드 한 곳(서버 초안의 readError 그대로 · 응답이 끊겨 다시 읽은 초안 · 다시 연 화면도 같다) · 스샷 올리기는 안내를 따로 띄우지 않음(6R #2)', () => {

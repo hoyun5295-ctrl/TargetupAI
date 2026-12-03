@@ -16,9 +16,10 @@ import { pitchTemplateOf, pitchCompanyText, pitchProductName, renderPitchHtml, t
 import { extractProductShot, productShotBox } from './event-image-extract';
 import { removeBackground, composeImage, generatePoster, buildPosterPrompt, resolvePreset, allocTempPath, STUDIO_PRODUCT_MAX_BYTES } from './image-studio';
 import {
-  getOutreachContext, cutoutOpaqueRatio, cutoutAlphaOk, normalizePhotoForCard, framePhotoCard, codeBackdrop, pickTemplate,
+  getOutreachContext, cutoutOpaqueRatio, cutoutAlphaOk, normalizePhotoForCard, framePhotoCard, codeBackdrop, pickTemplateByTone,
   OUTREACH_PHOTO_CARD, type PhotoCardRect,
 } from './sales-outreach-produce';
+import { productToneFromPng } from './sales-outreach-media';
 
 export const PITCH_DRAFT_TTL_MS = 7 * 24 * 3600_000;
 const DRAFT_ID_RE = /^[0-9a-f]{32}$/;
@@ -298,7 +299,8 @@ function assertProductsReady(d: PitchDraft, t: PitchTemplate): void {
 }
 
 async function posterImage(d: PitchDraft, slot: PitchSlot, cut: Buffer): Promise<Buffer> {
-  const template = pickTemplate(POSTER_INDUSTRY[d.template], `${d.id}:${slot.id}`, true);
+  // ★1203 틀 = 제품 사진 색감에 가까운 대표색(읽지 못하면 옛 해시 고르기 · sales-outreach-produce.ts pickTemplateByTone)
+  const template = pickTemplateByTone(POSTER_INDUSTRY[d.template], `${d.id}:${slot.id}`, productToneFromPng(cut));
   const preset = resolvePreset('poster');
   const prompt = buildPosterPrompt({ template, preset, texts: slot.texts || {}, hasProduct: true, textPosition: 'top' });
   const img = await generatePoster(prompt, preset, { base64: cut.toString('base64'), mime: 'image/png' });

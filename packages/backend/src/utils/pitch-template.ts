@@ -345,6 +345,21 @@ export const PITCH_PAGE_KINDS = [
 ] as const;
 
 const KO_COUNT = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'];
+/** 메일함 쪽 선 아이콘(24 칸 · 선 굵기 2 · 글자 0) */
+const svgIcon = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  mail: svgIcon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'),
+  search: svgIcon('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
+  pen: svgIcon('<path d="M4 20h4L19 9l-4-4L4 16z"/>'),
+  inbox: svgIcon('<path d="M3 13h5l1.5 3h5l1.5-3h5"/><path d="M5.5 5h13L21 13v6H3v-6z"/>'),
+  star: svgIcon('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>'),
+  send: svgIcon('<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>'),
+  draft: svgIcon('<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/>'),
+  spam: svgIcon('<circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><path d="M12 16.5v.5"/>'),
+  trash: svgIcon('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>'),
+  reply: svgIcon('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v4"/>'),
+  forward: svgIcon('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0-6 6v4"/>'),
+} as const;
 const IMAGE_DATA_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const PRODUCT_NAME_MAX = 80;
 /** 제품명 자리 한 함수(렌더 · 초안 고치기 · 판독 결과가 같이 쓴다) — 앞뒤 공백 정리 · 1 ~ 80자 · 제어 문자 · 줄 구분 = null · 가격 · 혜택 꼴 = null(페이지에 시점 값 0 · 공용 거름 hasBenefitPattern) · 돌려주는 값 = 이스케이프 전 글자 */
@@ -545,40 +560,65 @@ export function renderPitchHtml(input: PitchRenderInput): string {
   ${foot('문자의 이름은 고객마다 자동으로 채워집니다')}
 </section>`);
 
-  // 07 이메일 마케팅 모션그래픽
+  // 07 이메일 마케팅 모션그래픽 — 웹메일 3단(메일함 목록 · 메일 목록 · 읽기 칸) · 창 띠(점 셋) 없음(★1203 Harold 「AI 제작 특징 · 진짜 이메일함처럼」)
+  //   제목 (광고) · 맨 아래 수신거부 안내 = 한줄로 이메일 실발송이 붙이는 것(utils/email-channel.ts composeCampaignShell · 광고 footer)과 같은 꼴
   const mailHero = byRole('mail_hero')[0];
   const mailBlocks = byRole('mail_block');
+  const initial = escapeHtml(Array.from(input.company.trim())[0]);
+  const folders: Array<[string, string, string]> = [
+    ['받은메일함', ICON.inbox, '1'], ['별표 메일', ICON.star, ''], ['보낸메일함', ICON.send, ''],
+    ['임시보관함', ICON.draft, ''], ['스팸메일함', ICON.spam, ''], ['휴지통', ICON.trash, ''],
+  ];
+  const others: Array<[string, string, string]> = [
+    ['쇼핑 알림', '09:41', '주문하신 상품이 출발했습니다'], ['뉴스레터', '어제', '이번 주 소식을 전해 드립니다'],
+    ['고객센터', '어제', '문의하신 내용에 답변 드립니다'], ['배송 안내', '월요일', '택배가 오늘 도착합니다'],
+    ['멤버십', '월요일', '이번 달 이용 내역을 알려 드립니다'],
+  ];
   pages.push(`<section class="slide" data-kind="email">
   ${k('이메일 마케팅')}
   <div class="t">문자와 같은 날, <em>이메일</em>로도 닿습니다</div>
-  <div class="s">받은편지함에 도착한 메일이 열리고, 대표 이미지와 ${n.goods} 칸이 차례로 펼쳐집니다.</div>
+  <div class="s">메일함에 도착한 메일이 열리고, 대표 이미지와 ${n.goods} 칸이 차례로 펼쳐집니다.</div>
   <div class="body sub">
-    <div class="win mail m pop fill" style="--d:.1s">
-      <div class="wh"><i></i><i></i><i></i><span>받은편지함</span></div>
-      <div class="mail-in">
-        <div class="inbox">
-          <div class="mrow new"><b>${name}</b><em>방금</em><span>${c.mail.subject}</span></div>
-          <div class="mrow"><b>쇼핑 알림</b><em>오전</em><span>주문하신 상품이 출발했습니다</span></div>
-          <div class="mrow"><b>뉴스레터</b><em>어제</em><span>이번 주 소식을 전해 드립니다</span></div>
-          <div class="mrow"><b>고객센터</b><em>어제</em><span>문의하신 내용에 답변 드립니다</span></div>
-          <div class="mrow"><b>배송 안내</b><em>월요일</em><span>택배가 오늘 도착합니다</span></div>
-          <div class="mrow"><b>멤버십</b><em>지난주</em><span>이번 달 이용 내역을 알려 드립니다</span></div>
+    <div class="win mbox m pop fill" style="--d:.1s">
+      <div class="mb-top">
+        <div class="mb-brand">${ICON.mail}메일</div>
+        <div class="mb-search">${ICON.search}<span>메일 검색</span></div>
+        <div class="mb-me">나</div>
+      </div>
+      <div class="mb-in">
+        <div class="mb-nav">
+          <div class="mb-write">${ICON.pen}메일 쓰기</div>
+          ${folders.map(([label, icon, count], i) => `<div class="mb-f${i ? '' : ' on'}">${icon}<span>${label}</span>${count ? `<b>${count}</b>` : ''}</div>`).join('')}
+        </div>
+        <div class="mb-list">
+          <div class="mb-lh"><i class="cb"></i><span>받은메일함</span><em>${others.length + 1}</em></div>
+          <div class="mrow new"><i class="cb"></i><b>${name}</b><em>10:02</em><span>(광고) ${c.mail.subject}</span></div>
+          ${others.map(([from, at, subject]) => `<div class="mrow"><i class="cb"></i><b>${from}</b><em>${at}</em><span>${subject}</span></div>`).join('')}
         </div>
         <div class="read">
-          <div class="from m rise" style="--d:1.2s">보낸 사람 ${name}<b>${c.mail.subject}</b></div>
-          <div class="mail-grid">
-            <div class="mail-main">
-              <div class="m pop" style="--d:1.5s">${img(mailHero, 'mail-hero')}</div>
-              <div class="mail-h m rise" style="--d:1.8s">${c.mail.headline}</div>
-              <div class="mail-cta m rise" style="--d:2s">${c.mail.cta}</div>
+          <div class="rd-sub m rise" style="--d:1.1s">(광고) ${c.mail.subject}</div>
+          <div class="rd-meta m rise" style="--d:1.2s">
+            <span class="av">${initial}</span>
+            <div class="rd-from"><b>${name}</b><span>받는 사람 나</span></div>
+            <em>오전 10:02</em>
+            <div class="rd-tools">${ICON.reply}${ICON.forward}${ICON.trash}</div>
+          </div>
+          <div class="em">
+            <div class="em-hd">${name}</div>
+            <div class="mail-grid">
+              <div class="mail-main">
+                <div class="mail-hw m pop" style="--d:1.5s">${img(mailHero, 'mail-hero')}</div>
+                <div class="mail-row m rise" style="--d:1.8s"><div class="mail-h">${c.mail.headline}</div><div class="mail-cta">${c.mail.cta}</div></div>
+              </div>
+              <div class="mail-blocks">${mailBlocks.map((s, i) => `<div class="mblk m rise" style="--d:${(2.2 + i * 0.2).toFixed(1)}s">${img(s, 'mblk-img')}<b>${products[s.product]}</b></div>`).join('')}</div>
             </div>
-            <div class="mail-blocks">${mailBlocks.map((s, i) => `<div class="mblk m rise" style="--d:${(2.2 + i * 0.2).toFixed(1)}s">${img(s, 'mblk-img')}<b>${products[s.product]}</b></div>`).join('')}</div>
+            <div class="em-ft">본 메일은 ${name}의 광고 정보입니다. 수신을 원하지 않으시면 <span class="u">수신거부</span>를 눌러 주세요.</div>
           </div>
         </div>
       </div>
     </div>
   </div>
-  ${foot('받은편지함의 다른 메일은 예시입니다')}
+  ${foot('메일함의 다른 메일은 예시입니다')}
 </section>`);
 
   // 08 포스터
@@ -600,14 +640,15 @@ export function renderPitchHtml(input: PitchRenderInput): string {
     // ★1203 Harold 「이 문안으로 고쳐」 = 다섯 모두 Team 한줄로 전담마케터와 · 대행발송 = 요청서 양식 → 발송 담당(내부 = 대행발송 Agent · 메일 접수) → 담당자 테스트 문자 승인
     // 테스트 문자와 승인은 따로 오는 두 문자(utils/agency-send-worker.ts runFirstTest = 견본 문자 → 승인 요청 문자의 링크)
     ['대행발송', `정해진 요청서 양식으로 요청하시면 발송 담당이 받아, ${name} 담당자가 테스트 문자를 확인하고 승인하면 보냅니다`, []],
-    ['대행캠페인', '캠페인 기획부터 문안, 이미지, 발송, 결과 정리까지 맡습니다', []],
+    // ★1203 Harold 「전담마케터가 할 일 = 메시징 · DM 등 모바일컨텐츠 · 영상(쇼츠 · AI CF) · 바이럴 · 프로모션 · 캠페인 하나 설계할 때 하는 건 다」
+    ['대행캠페인', '프로모션과 캠페인을 설계하는 일은 기획부터 문안, 이미지, 발송, 결과 정리까지 모두 맡습니다', []],
     ['캠페인제안', `계절과 ${n.customer} 데이터를 보고 다음 캠페인을 먼저 제안합니다`, []],
-    ['모바일컨텐츠제작', `영상, 모바일 DM, 이메일을 ${name} ${n.goods} 사진으로 만듭니다`, ['영상', 'DM', '이메일']],
-    ['바이럴', '블로그와 SNS에 올릴 콘텐츠로 알리는 일을 함께 기획합니다', []],
+    ['모바일컨텐츠제작', `모바일 DM, 이메일, 쇼츠 영상, AI CF를 ${name} ${n.goods} 사진으로 만듭니다`, ['DM', '이메일', '쇼츠', 'AI CF']],
+    ['바이럴', '블로그와 SNS 바이럴 마케팅까지 한줄로가 맡아 진행합니다', []],
   ];
   pages.push(`<section class="slide" data-kind="services">
   ${k('한줄로 특화 서비스')}
-  <div class="t">보내는 일까지 <em>한줄로가 맡습니다</em></div>
+  <div class="t">기획부터 보내는 일까지 <em>한줄로가 맡습니다</em></div>
   <div class="s">${KO_COUNT[services.length]} 가지 모두 Team 한줄로에서 ${name} 전담마케터와 이야기하며 진행합니다.</div>
   <div class="body sub">
     <div class="fill svc">${services.map(([nm, desc, chips], i) => `<div class="${i === 3 ? 'tint' : 'card'} m rise col" style="--d:${(0.1 + i * 0.1).toFixed(1)}s; padding:20px 22px"><span class="num${i === 3 ? ' d' : ''}">${i + 1}</span><div class="h3" style="margin-top:10px">${nm}</div><div class="p" style="margin-top:4px">${desc}</div>${chips.length ? `<div class="chips bottom" style="padding-top:10px">${chips.map((x) => `<span class="chip hot">${x}</span>`).join('')}</div>` : ''}</div>`).join('')}</div>
@@ -653,7 +694,7 @@ export function renderPitchHtml(input: PitchRenderInput): string {
     <div class="tint m rise col" style="--d:.25s; padding:24px 28px">
       <div class="lb">맡기기</div><div class="h1">Team 한줄로</div>
       <div class="p" style="margin-top:4px">${name} 전담마케터가 계획부터 결과까지 챙깁니다.</div>
-      ${li(['전담마케터가 계획, 문안, 포스터, DM을 만듭니다', 'Team 한줄로 방에서 바로 묻고 답합니다', '지정한 사람이 컨펌한 시안만 나갑니다', '대행발송은 정해진 양식으로 요청하면 발송 담당이 맡습니다', '결과를 정리하고 다음 달을 제안합니다'])}
+      ${li(['전담마케터가 문자, DM, 이메일, 쇼츠와 AI CF, 바이럴까지 맡습니다', '프로모션과 캠페인 설계에 드는 일은 모두 합니다', 'Team 한줄로 방에서 바로 묻고 답합니다', '지정한 사람이 컨펌한 시안만 나갑니다', '대행발송은 정해진 양식으로 요청하면 발송 담당이 맡습니다', '결과를 정리하고 다음 달을 제안합니다'])}
     </div>
   </div></div>
   ${foot()}
@@ -666,14 +707,14 @@ export function renderPitchHtml(input: PitchRenderInput): string {
   <div class="s">Team 한줄로는 한줄로가 ${name} 마케팅 팀처럼 함께 일하는 방식입니다. 만드는 일은 전담마케터가 맡습니다.</div>
   <div class="body sub"><div class="cols">
     <div class="lcol"><div class="pts">
-      <div class="pt m rise" style="--d:.1s"><span class="num">1</span><div><b>${name} 전담마케터</b><span class="d">계획, 문안, 포스터를 전담마케터가 만듭니다</span></div></div>
+      <div class="pt m rise" style="--d:.1s"><span class="num">1</span><div><b>${name} 전담마케터</b><span class="d">계획부터 문자, DM, 이메일, 영상, 바이럴까지 전담마케터가 맡습니다</span></div></div>
       <div class="pt m rise" style="--d:.2s"><span class="num">2</span><div><b>실시간 대화</b><span class="d">Team 한줄로 방에서 바로 묻고 답합니다</span></div></div>
       <div class="pt m rise" style="--d:.3s"><span class="num">3</span><div><b>시안 확인과 컨펌</b><span class="d">${n.company}에서 지정한 사람만 컨펌할 수 있습니다</span></div></div>
       <div class="pt m rise" style="--d:.4s"><span class="num">4</span><div><b>고객 명단은 Excel로</b><span class="d">연동 없이 파일을 올리는 것으로 시작합니다</span></div></div>
     </div></div>
     <div class="rcol">
       <div class="win team-room m pop fill" style="--d:.4s">
-        <div class="wh"><i></i><i></i><i></i><span>Team 한줄로 방 예시</span></div>
+        <div class="room-hd"><div class="room-av"><span class="a">한</span><span>${initial}</span></div><div class="room-t"><b>${name} 마케팅 방</b><span>전담마케터와 ${name} 담당자</span></div><em>Team 한줄로</em></div>
         <div class="seqs" style="flex:1; min-height:0; padding:16px 20px; display:flex; flex-direction:column; justify-content:space-between; gap:8px">
           <div class="col" style="gap:5px"><span class="who">전담마케터</span><div class="msg a">${c.team.ask}</div></div>
           <div class="row" style="gap:14px; align-items:center; padding:12px 14px; border:1px solid #ECEAE7; border-radius:14px">
@@ -701,7 +742,8 @@ export function renderPitchHtml(input: PitchRenderInput): string {
         <tbody>
           <tr><td>월 계획</td><td><span class="chip on">제안</span>&nbsp; 계절과 ${n.customer} 데이터에 맞춘 다음 달 초안</td><td><span class="chip hot">확정</span>&nbsp; 일정과 방향 정하기</td></tr>
           <tr><td>안내와 혜택</td><td><span class="chip on">제안</span>&nbsp; 고객 묶음별 추천</td><td><span class="chip hot">결정</span>&nbsp; 혜택과 표현 기준 정하기</td></tr>
-          <tr><td>문안과 이미지</td><td><span class="chip on">제작</span>&nbsp; 문안, 포스터, 모바일 DM, 이메일</td><td><span class="chip">확인</span>&nbsp; 말투와 표현 점검</td></tr>
+          <tr><td>콘텐츠</td><td><span class="chip on">제작</span>&nbsp; 문안, 포스터, DM, 이메일, 쇼츠, AI CF</td><td><span class="chip">확인</span>&nbsp; 말투와 표현 점검</td></tr>
+          <tr><td>바이럴</td><td><span class="chip on">진행</span>&nbsp; 블로그와 SNS 바이럴</td><td><span class="chip">확인</span>&nbsp; 방향과 표현 확인</td></tr>
           <tr><td>시안 컨펌</td><td><span class="chip on">올리기</span>&nbsp; Team 한줄로 방에 시안</td><td><span class="chip hot">컨펌</span>&nbsp; 지정한 사람이 컨펌</td></tr>
           <tr><td>고객 명단</td><td><span class="chip on">반영</span>&nbsp; 받은 명단으로 받을 고객 고르기</td><td><span class="chip">올리기</span>&nbsp; Excel 파일 올리기</td></tr>
           <tr><td>결과</td><td><span class="chip on">보고</span>&nbsp; 결과 정리와 다음 제안</td><td><span class="chip">확인</span>&nbsp; 다음 달 방향 회신</td></tr>
@@ -743,7 +785,7 @@ ${pages.join('\n')}
 </div>
 <div class="hud-mark">${name} 전용 자료</div>
 <script>
-${PITCH_SCRIPT}
+${PITCH_SCRIPT}${input.preview ? '' : `\n${PITCH_VISIT_SCRIPT}`}
 </script>
 </body>
 </html>
@@ -832,9 +874,15 @@ table.map tbody tr:last-child td:last-child { border-bottom-right-radius: 16px; 
 table.map td .d { display: block; margin-top: 3px; font-size: 14px; font-weight: 500; color: var(--ink3); }
 table.map tr.on td { background: var(--ac2); }
 .win { position: relative; border: 1px solid var(--line); border-radius: 16px; background: #fff; overflow: hidden; box-shadow: 0 22px 44px rgba(28,25,23,.12); display: flex; flex-direction: column; }
-.win .wh { height: 34px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 14px; background: var(--soft); border-bottom: 1px solid var(--line); }
-.win .wh i { width: 10px; height: 10px; border-radius: 50%; background: #E7E5E4; display: block; }
-.win .wh span { margin-left: 8px; font-size: 12.5px; color: var(--ink3); font-weight: 600; }
+.room-hd { height: 52px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 18px; border-bottom: 1px solid var(--line); }
+.room-av { display: flex; flex: none; }
+.room-av span { width: 32px; height: 32px; border-radius: 50%; border: 2px solid #fff; display: flex; align-items: center; justify-content: center; background: var(--ink); color: #fff; font-size: 13px; font-weight: 800; }
+.room-av span + span { margin-left: -9px; }
+.room-av span.a { background: var(--ac); color: #1A1A1A; }
+.room-t { min-width: 0; }
+.room-t b { display: block; font-size: 14.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.room-t span { display: block; font-size: 12px; color: var(--ink3); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.room-hd em { margin-left: auto; flex: none; font-style: normal; font-size: 12px; font-weight: 800; color: var(--act); background: var(--ac2); padding: 4px 10px; border-radius: 999px; }
 .post { display: block; object-fit: cover; object-position: top; border-radius: 14px; box-shadow: 0 14px 30px rgba(28,25,23,.14); }
 .list { flex: 1; display: flex; flex-direction: column; margin-top: 8px; }
 .li { flex: 1; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); font-size: 15.5px; font-weight: 600; line-height: 1.45; color: var(--ink); }
@@ -877,26 +925,59 @@ table.map tr.on td { background: var(--ac2); }
 .dm-card b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 6px; font-size: 12.5px; font-weight: 700; line-height: 1.4; }
 .dm-cta { margin: auto 16px 16px; height: 42px; flex: none; border-radius: 12px; background: var(--ink); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13.5px; font-weight: 800; }
 
-.mail-in { flex: 1; min-height: 0; display: grid; grid-template-columns: 290px 1fr; }
-.inbox { border-right: 1px solid var(--line); display: flex; flex-direction: column; }
-.mrow { position: relative; padding: 13px 16px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; font-size: 13px; }
-.mrow b { font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mrow em { font-style: normal; color: var(--ink3); font-size: 12.5px; font-weight: 600; }
-.mrow span { grid-column: 1 / -1; color: var(--ink2); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mbox svg { display: block; flex: none; }
+.mb-top { height: 46px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.mb-brand { width: 136px; flex: none; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; }
+.mb-brand svg { width: 20px; height: 20px; color: var(--ac); }
+.mb-search { flex: 1; max-width: 420px; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; background: var(--soft); color: var(--ink3); font-size: 13px; font-weight: 500; }
+.mb-search svg { width: 16px; height: 16px; }
+.mb-me { margin-left: auto; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--ink); color: #fff; font-size: 12.5px; font-weight: 800; }
+.mb-in { flex: 1; min-height: 0; display: grid; grid-template-columns: 168px 268px 1fr; }
+.mb-nav { min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; border-right: 1px solid var(--line); background: #FCFBFA; }
+.mb-write { height: 36px; margin-bottom: 8px; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 10px; background: var(--ac); color: #1A1A1A; font-size: 13.5px; font-weight: 800; }
+.mb-write svg { width: 15px; height: 15px; }
+.mb-f { height: 32px; display: flex; align-items: center; gap: 9px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--ink2); white-space: nowrap; }
+.mb-f svg { width: 16px; height: 16px; color: var(--ink3); }
+.mb-f b { margin-left: auto; font-size: 12px; font-weight: 800; color: var(--act); }
+.mb-f.on { background: var(--ac2); color: var(--act); font-weight: 800; }
+.mb-f.on svg { color: var(--act); }
+.mb-list { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.mb-lh { height: 40px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 800; }
+.mb-lh em { font-style: normal; color: var(--ink3); font-weight: 600; }
+.cb { display: block; width: 13px; height: 13px; flex: none; border: 1.5px solid #D6D3D1; border-radius: 3px; }
+.mrow { position: relative; flex: none; padding: 10px 14px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 13px minmax(0, 1fr) auto; align-items: center; gap: 3px 10px; font-size: 12.5px; }
+.mrow b { font-size: 13.5px; font-weight: 600; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mrow em { font-style: normal; color: var(--ink3); font-size: 12px; font-weight: 600; }
+.mrow span { grid-column: 2 / -1; color: var(--ink3); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mrow.new { background: var(--ac2); }
 .mrow.new::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--ac); }
-.read { min-width: 0; min-height: 0; padding: 14px 20px 16px; display: flex; flex-direction: column; gap: 12px; }
-.from { font-size: 12.5px; color: var(--ink3); font-weight: 600; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-.from b { display: block; margin-top: 2px; font-size: 16px; color: var(--ink); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mail-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 240px; gap: 16px; }
-.mail-main { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.mail-hero { display: block; width: 100%; aspect-ratio: 2 / 1; object-fit: cover; border-radius: 12px; }
-.mail-h { font-size: 18px; font-weight: 800; }
-.mail-cta { align-self: flex-start; padding: 10px 20px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 13.5px; font-weight: 800; }
-.mail-blocks { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.mblk { flex: 1; min-height: 0; display: flex; gap: 12px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 12px; }
-.mblk-img { flex: none; width: 84px; height: 84px; border-radius: 8px; object-fit: cover; }
-.mblk b { font-size: 13px; font-weight: 700; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.mrow.new b { font-weight: 800; color: var(--ink); }
+.mrow.new span { color: var(--ink); font-weight: 700; }
+.read { min-width: 0; min-height: 0; padding: 14px 20px 14px; display: flex; flex-direction: column; gap: 10px; }
+.rd-sub { flex: none; font-size: 18px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rd-meta { flex: none; display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.av { width: 34px; height: 34px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--ac); color: #1A1A1A; font-size: 14px; font-weight: 800; }
+.rd-from { min-width: 0; }
+.rd-from b { display: block; font-size: 13.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rd-from span { display: block; font-size: 12px; color: var(--ink3); font-weight: 500; }
+.rd-meta em { margin-left: auto; flex: none; font-style: normal; font-size: 12px; color: var(--ink3); font-weight: 600; }
+.rd-tools { flex: none; display: flex; gap: 12px; color: var(--ink3); }
+.rd-tools svg { width: 17px; height: 17px; }
+.em { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 8px; border-radius: 12px; background: var(--soft); }
+.em-hd { flex: none; padding-bottom: 8px; border-bottom: 1px solid var(--line); text-align: center; font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mail-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 12px; }
+.mail-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.mail-hw { flex: 1; min-height: 0; border-radius: 10px; overflow: hidden; }
+.mail-hero { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
+.mail-row { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mail-h { min-width: 0; font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mail-cta { flex: none; padding: 8px 16px; border-radius: 9px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 800; }
+.mail-blocks { min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.mblk { flex: 1; min-height: 0; display: flex; gap: 10px; align-items: center; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.mblk-img { flex: none; width: 56px; height: 56px; border-radius: 8px; object-fit: cover; }
+.mblk b { font-size: 12.5px; font-weight: 700; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.em-ft { flex: none; padding-top: 6px; border-top: 1px solid var(--line); text-align: center; font-size: 10.5px; color: var(--ink3); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.em-ft .u { text-decoration: underline; }
 
 .svc { display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: 1fr 1fr; gap: 14px; }
 .svc > :nth-child(-n+3) { grid-column: span 2; }
@@ -1011,8 +1092,10 @@ const PITCH_SCRIPT = `(() => {
   const io = new IntersectionObserver((es) => es.forEach((e) => {
     const i = secs.indexOf(e.target), on = e.isIntersecting;
     slides[i].classList.toggle('play', on);
-    if (!on) return;
+    // 지금 쪽 · 본 쪽 = 화면의 60% 이상 보일 때만(조금 엿본 다음 쪽은 아님 · 엔진마다 다른 isIntersecting 해석에 기대지 않음)
+    if (!(on && e.intersectionRatio >= 0.6)) return;
     cur = i; bar.style.transform = 'scaleX(' + ((i + 1) / secs.length) + ')'; hint.style.opacity = i ? 0 : 1;
+    if (i > (+deck.dataset.max || 0)) deck.dataset.max = i;
     [...dots.children].forEach((b, j) => b.classList.toggle('on', j === i));
   }), { root: deck, threshold: 0.6 });
   secs.forEach((s) => io.observe(s));
@@ -1024,4 +1107,53 @@ const PITCH_SCRIPT = `(() => {
   let y0 = null;
   deck.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') y0 = e.clientY; });
   addEventListener('pointerup', (e) => { if (y0 === null) return; const dy = e.clientY - y0; y0 = null; if (Math.abs(dy) > 50) go(cur + (dy < 0 ? 1 : -1)); });
+})();`;
+
+/**
+ * ★1203 열람 상세이력 신호(발급본만 · 미리보기 0) — JBN 방문 기록과 같은 길(frontend hooks/usePublicVisit.ts 와 같은 동작 · 저장 · 상한 = backend utils/public-visits.ts).
+ * 페이지 이름 = `pitch-<주소 앞 8자>`(주소에서 읽는다 · 발급 HTML 에 주소를 넣지 않는다) · 주소 꼴이 아니면(파일로 연 사본 등) 아무것도 보내지 않는다.
+ * 열 때 등록 → 화면이 보이는 동안의 시간 + 가장 멀리 간 쪽(.deck data-max)을 30초마다 · 숨길 때 · 떠날 때 보낸다. 실패는 전부 삼킨다.
+ */
+const PITCH_VISIT_SCRIPT = String.raw`(() => {
+  const m = /^\/api\/pitch\/([a-f0-9]{8})[a-f0-9]{24}$/.exec(location.pathname);
+  if (!m) return;
+  const deck = document.querySelector('.deck');
+  const uuid = () => {
+    try { if (crypto.randomUUID) return crypto.randomUUID(); } catch (e) {}
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); });
+  };
+  const id = uuid();
+  let browserKey = id;
+  try { const v = localStorage.getItem('hanjul.visitor'); if (v && /^[0-9a-f-]{36}$/i.test(v)) browserKey = v; else localStorage.setItem('hanjul.visitor', id); } catch (e) {}
+  const base = { id: id, page: 'pitch-' + m[1], browserKey: browserKey };
+  const send = (path, body, withToken) => {
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (withToken) { const t = localStorage.getItem('token'); if (t) headers.Authorization = 'Bearer ' + t; }
+      fetch('/api/public/visits/' + path, { method: 'POST', headers: headers, body: JSON.stringify(Object.assign({}, base, body)), keepalive: true }).catch(() => {});
+    } catch (e) {}
+  };
+  let referrerHost = null;
+  try { const r = document.referrer ? new URL(document.referrer) : null; referrerHost = r && r.host !== location.host ? r.hostname : null; } catch (e) {}
+  send('start', { src: null, referrerHost: referrerHost }, true);
+  let since = document.visibilityState === 'visible' ? Date.now() : null;
+  let pending = 0;
+  let sentMax = -1;
+  const take = () => {
+    if (since !== null) { const now = Date.now(); pending += now - since; since = now; }
+    const s = Math.min(60, Math.floor(pending / 1000));
+    pending -= s * 1000;
+    return s;
+  };
+  const flush = () => {
+    const seconds = take();
+    const maxSlide = +((deck && deck.dataset.max) || 0);
+    if (seconds > 0 || maxSlide !== sentMax) { sentMax = maxSlide; send('beat', { seconds: seconds, maxSlide: maxSlide }); }
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') since = Date.now();
+    else { flush(); since = null; }
+  });
+  addEventListener('pagehide', flush);
+  setInterval(flush, 30000);
 })();`;

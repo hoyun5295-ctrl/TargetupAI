@@ -14,6 +14,7 @@ import { useToast } from '../components/ToastProvider';
 import { outreachFetch } from '../components/admin/sales-outreach-shared';
 import { goUpTo } from '../lib/scroll-restoration';
 import { MK_MODAL, MK_MODAL_BACKDROP } from '../utils/make-ui';
+import PublicVisitsSection from '../components/admin/PublicVisitsSection';
 
 const ZONE: ZoneCustomModule = {
   id: 'pitch', label: '맞춤 제안 주소', description: '업종 틀에 업체 제품 스샷만 넣어 제안 페이지 주소를 만듭니다', icon: Link2, gradient: 'from-orange-500 to-rose-500',
@@ -127,6 +128,37 @@ function CropModal({ draftId, product, onClose, onSave }: { draftId: string; pro
   );
 }
 
+/**
+ * ★1203 열람 상세이력 창 — JBN 방문 기록과 같은 표(PublicVisitsSection) · 문은 서버(/pages/:page/visits · 감시 기록 권한)가 막는다.
+ * 닫기 = X · ESC 만(배경 클릭으로 닫지 않는다 · 자매 = JBN 상세 창).
+ */
+function VisitsModal({ row, onClose }: { row: PageRow; onClose: () => void }) {
+  const url = useCallback((days: number) => `${API}/pages/${row.page}/visits?days=${days}`, [row.page]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className={MK_MODAL_BACKDROP}>
+      <div role="dialog" aria-modal="true" aria-labelledby="pitch-visits-title"
+        className={`${MK_MODAL} w-full max-w-[1100px] max-h-[90vh] flex flex-col overflow-hidden break-keep`}>
+        <div className="px-5 py-4 flex items-start justify-between gap-3 border-b border-slate-100">
+          <div className="min-w-0">
+            <h3 id="pitch-visits-title" className="text-base font-bold text-slate-900">{row.company} 열람 상세이력</h3>
+            <p className="text-xs text-slate-500 mt-0.5">{row.templateLabel} · {fmt(row.issuedAt)} 만든 주소</p>
+          </div>
+          <button className={ICON_BTN} onClick={onClose} aria-label="닫기"><X className="w-4 h-4" /></button>
+        </div>
+        <div className="overflow-auto p-4 bg-slate-50">
+          <PublicVisitsSection url={url} titleId="pitch-visits-table" title="열람 기록" className=""
+            migrationNote="열람 기록 칸이 아직 없습니다(배포 원장의 열람 기록 DDL 뒤에 쌓이기 시작합니다)." />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function PitchPage() {
   const navigate = useNavigate();
   const toast = useToast();
@@ -144,6 +176,9 @@ export default function PitchPage() {
   const [preview, setPreview] = useState<{ html: string; version: string | null; missing: string[] } | null>(null);
   const [issued, setIssued] = useState<{ url: string; company: string } | null>(null);
   const [pages, setPages] = useState<PageRow[] | null>(null);
+  const [visitsAllowed, setVisitsAllowed] = useState(false);
+  const [visits, setVisits] = useState<PageRow | null>(null);
+  const closeVisits = useCallback(() => setVisits(null), []);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -164,8 +199,8 @@ export default function PitchPage() {
   const loadPages = useCallback(async () => {
     const my = ++pagesSent.current;
     try {
-      const r = await api<{ pages: PageRow[] }>('/pages');
-      if (my > pagesShown.current) { pagesShown.current = my; setPages(r.pages); }
+      const r = await api<{ pages: PageRow[]; visitsAllowed?: boolean }>('/pages');
+      if (my > pagesShown.current) { pagesShown.current = my; setPages(r.pages); setVisitsAllowed(r.visitsAllowed === true); }
     } catch (e: any) { if (my === pagesSent.current) toast.error(e.message); }
   }, [toast]);
   useEffect(() => { if (tab === 'list') loadPages(); }, [tab, loadPages]);
@@ -436,7 +471,8 @@ export default function PitchPage() {
                       {r.state === 'open' && <span className="ml-2 text-xs text-slate-500">{remainText(r.expiresAt)}</span>}
                     </td>
                     <td className="px-4 py-3 text-slate-900 font-semibold tabular-nums">{r.opens}회</td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      {visitsAllowed && <button className={`${BTN_SUB} h-8 px-3 text-xs mr-2`} onClick={() => setVisits(r)}><Eye className="w-3.5 h-3.5" /> 상세이력</button>}
                       {r.state === 'open'
                         ? <button className={`${BTN_SUB} h-8 px-3 text-xs`} disabled={busy} onClick={() => setOpen(r, false)}><Lock className="w-3.5 h-3.5" /> 닫기</button>
                         : <button className={`${BTN_SUB} h-8 px-3 text-xs`} disabled={busy} onClick={() => setOpen(r, true)}><Unlock className="w-3.5 h-3.5" /> 다시 열기</button>}
@@ -475,6 +511,8 @@ export default function PitchPage() {
           <Loader2 className="w-4 h-4 animate-spin shrink-0" /> {work}
         </div>
       )}
+
+      {visits && <VisitsModal row={visits} onClose={closeVisits} />}
 
       {crop && draft && <CropModal draftId={draft.id} product={crop} onClose={() => setCrop(null)} onSave={saveCrop} />}
 

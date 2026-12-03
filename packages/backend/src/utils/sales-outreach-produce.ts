@@ -77,7 +77,8 @@ import {
 import {
   collectProductsFromLinks, fetchProductPageGuarded, measureAndStoreImage, pickStoredImagesDetail, productKey, readImageSize, pngLooksWhite, pngHasAlpha, parseProductPage,
   OUTREACH_GALLERY_MIN_WIDTH, OUTREACH_PRODUCT_MIN_WIDTH, OUTREACH_CTA_KEYWORDS, OUTREACH_GALLERY_DEADLINE_MS,
-  type OutreachProduct, type StoredImage,
+  accentTone, toneDistance,
+  type OutreachProduct, type StoredImage, type ColorTone,
 } from './sales-outreach-media';
 // ★ 2026-09-06 S3 — 스튜디오 문구 게이트(hasBenefitPattern) · 합성 타이포 타입 · DM 캡처(렌더 워커)
 import { hasBenefitPattern, type ComposeTypography } from './image-studio';
@@ -429,6 +430,26 @@ export function pickTemplate(industry: string | null | undefined, seed: string, 
   if (pool.length === 0) pool = STUDIO_TEMPLATES.filter((t) => (t.kind ?? 'product') === wantKind);
   if (pool.length === 0) pool = STUDIO_TEMPLATES;
   return pool[hashSeed(seed) % pool.length];
+}
+
+/** 색감 맞춤 고르기 후보 수 — 가장 가까운 셋 중 seed 로 하나(같은 업체 포스터가 한 틀로 몰리지 않게) */
+export const TONE_PICK_TOP = 3;
+
+/**
+ * ★1203 제안 페이지 포스터(제품 칸) = 제품 사진 색감에 가까운 대표색의 틀(Harold 「이미지 색감을 고려해서 비슷한 색감의 어울리는 템플릿에 붙였으면」).
+ * 풀 = pickTemplate 과 같은 outreachTemplatePool(이번 달 · 업종 제외 규칙 그대로) · 색감을 못 읽었으면(null) pickTemplate 그대로.
+ * 거리 = sales-outreach-media.ts toneDistance · 같은 거리는 id 순(결정적).
+ */
+export function pickTemplateByTone(industry: string | null | undefined, seed: string, tone: ColorTone | null, now: Date = new Date()): StudioTemplate {
+  if (!tone) return pickTemplate(industry, seed, true, now);
+  const code: IndustryCode = isIndustryCode(industry) ? industry : 'etc';
+  const pool = outreachTemplatePool(code, 'product', now);
+  if (pool.length === 0) return pickTemplate(industry, seed, true, now);
+  const top = pool
+    .map((t) => ({ t, d: toneDistance(tone, accentTone(t.accent)) }))
+    .sort((a, b) => a.d - b.d || a.t.id.localeCompare(b.t.id))
+    .slice(0, TONE_PICK_TOP);
+  return top[hashSeed(seed) % top.length].t;
 }
 
 // ===== ★ 2026-10-09 템플릿 판단 선택(설계서 docs/2026-10-09-outreach-redesign-design.md R1·R2) =====

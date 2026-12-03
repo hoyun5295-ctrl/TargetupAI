@@ -131,7 +131,7 @@ describe('주소 하나 — 열기 · 닫기 · 응답 정책', () => {
     expect(h.audits[0].details).toMatchObject({ ip: IP6, device: '맥' });
     expect(h.audits[0].req?.ip).toBe(IP6);
   });
-  it('응답 정책 = 저장 안 함 · 검색 로봇 금지 · 주소가 다른 사이트로 새지 않음 · 다른 사이트에 끼워 넣지 못함 · 밖으로 통신 못 함', async () => {
+  it('응답 정책 = 저장 안 함 · 검색 로봇 금지 · 주소가 다른 사이트로 새지 않음 · 다른 사이트에 끼워 넣지 못함 · 통신은 같은 주소(열람 기록)만', async () => {
     const r = await open(TOKEN);
     expect(r.headers.get('cache-control')).toBe('no-store');
     expect(r.headers.get('x-robots-tag')).toBe('noindex, nofollow, noarchive');
@@ -142,6 +142,8 @@ describe('주소 하나 — 열기 · 닫기 · 응답 정책', () => {
     expect(csp).toContain("script-src 'unsafe-inline'"); // 발표 페이지의 넘기기 스크립트
     expect(csp).toContain('font-src data:');             // 안에 넣은 글꼴
     expect(csp).toContain('img-src data:');              // 안에 넣은 포스터
+    expect(csp).toContain("connect-src 'self'");         // ★1203 열람 기록 신호(/api/public/visits) · 다른 곳 0
+    expect(csp).not.toMatch(/connect-src[^;]*(https?:|\*)/);
   });
   it('없는 주소 · 꼴이 다른 주소 = 404 · 문자도 기록도 없음', async () => {
     for (const t of [OTHER, 'abc', `${TOKEN}.html`]) expect((await open(t)).status).toBe(404);
