@@ -93,7 +93,7 @@
 | C146 | 092c4c57 |
 | C147 | b819fbed |
 | C148 | 미커밋 |
-| C174 | 미커밋 |
+| C174 | 82419526 |
 
 ## §1 대기
 
@@ -3084,7 +3084,7 @@ UPDATE cdp_assets SET filename = pg_temp.c148_fix_name(filename)
 - 의미 바꿈: 아니오(JBN 방문 기록 0 변화 · 칸이 없을 때 새 코드 = 제안 페이지 머문 시간 신호와 상세이력 창만 503 DB_MIGRATION_PENDING)
 - 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'public_page_visits' AND column_name = 'max_slide';
 - 확인: 1줄(max_slide smallint YES)
-- 결과:
+- 결과: 1203 밤 실행(Harold · .62) = SET · ALTER TABLE · information_schema 1줄 max_slide | smallint | YES
 
 > C174-DDL-1 · 되돌리기 = 새 코드를 내린 뒤 ALTER TABLE public_page_visits DROP COLUMN IF EXISTS max_slide; (남겨도 무해 · 옛 코드는 읽지 않는다)
 
@@ -3100,7 +3100,7 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS max_slide smallint;
 - 의미 바꿈: 아니오(제안 페이지 새 발급본에 열람 신호 · 공개 응답 정책 connect-src 'self' 하나 더 · 상세이력 = 감시 기록 권한만 · JBN 방문 기록 표를 공용 부품으로 옮김(같은 모양) · AI 영업 포스터 고르기 · 브랜드 색 0 변화 · 미가입 · 직접발송만 쓰는 회사 = 동작 변화 0)
 - 기대: OPS §2-2 = pull → 백엔드 build:safe → 적재 0 한 줄 → pm2 restart targetup-backend → 프론트 build:safe
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · uptime · 에러 로그 재시작 뒤 새 줄 · 그 뒤 C174-S1
-- 결과:
+- 결과: 1203 22:17 ~ 22:2x 배포(Harold · .62) = push ef50a1f7..82419526 → pull HEAD 82419526 → 백엔드 build:safe([verify-dist] 통과 · .js 941 · 두 판 3764 파일 일치 · 빌드 성공) → 프론트 build:safe(빌드 성공) → loading=0 → pm2 restart targetup-backend --update-env(원장 계산 restart-env · 새 env 이름 0) → online · uptime 3m · restarts 6 · unstable 0 · 에러 로그 재시작 뒤 새 줄 = [demo-data] 7일 창 밖 안내 한 줄(20:36 에도 같은 줄 · 평소 줄)뿐 · 남은 = C174-S1
 
 ### C174-S1 · 실측(새 주소 하나 · 열람 기록 · 상세이력)
 - 카드: C174

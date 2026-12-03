@@ -82,3 +82,4 @@
 - 열람 기록 보기(서버 셸): `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT created_at AT TIME ZONE 'Asia/Seoul' AS at, host(ip_address) AS ip, details->>'owner' AS owner, details->>'device' AS device, details->>'smsSent' AS sms FROM audit_logs WHERE action = 'pitch_open' ORDER BY created_at DESC LIMIT 50"`
 - 시연 계정 감시 = `.env` `WATCH_LOGIN_IDS` 에 그 아이디를 덧붙임(코드 0 · 사무실 밖 로그인 · 두 곳 동시 접속 문자 · 연 화면은 「감시 기록」) · 미팅 뒤 비밀번호 변경으로 회수.
 - 실측 1건(배포 뒤): 대표가 주소를 한 번 열어 ① 페이지가 넘어가는가 ② 문자가 오는가 ③ 위 SQL 에 한 줄이 생기는가.
+- ★1203 이 공개 문 위에 업종 틀 맞춤 제안 주소(화면에서 발급 · 닫기 · 다시 열기 · 열람 상세이력)가 얹혔다 → 지금 구조 · 불변 · 이력 = [FEATURE-PITCH-PAGE.md](FEATURE-PITCH-PAGE.md).
