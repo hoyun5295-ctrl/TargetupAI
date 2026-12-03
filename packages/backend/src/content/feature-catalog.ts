@@ -1083,6 +1083,7 @@ export const NOT_DOCUMENTED_ROUTES: Record<string, string> = {
   '/admin/outreach-grab': '슈퍼관리자(AI 영업 · 네이버 스토어 북마크 버튼이 여는 수신 탭 · 메뉴 없음)',
   '/admin/outreach': '슈퍼관리자(AI 영업 작업대 · ★ 2026-10-09 옛 모달을 페이지로 · 고객 기능 아님)',
   '/admin/outreach/:jobId': '슈퍼관리자(AI 영업 상세·등록 · 고객 기능 아님)',
+  '/admin/pitch': '슈퍼관리자(맞춤 제안 주소 · 업종 틀 + 업체 제품 스샷 · AI 영업 허용 계정 · 고객 기능 아님)', // ★2026-12-03
   '/admin/campaign-agency': '슈퍼관리자',
   '/ai-journeys/:id': '여정 상세(= journeys)',
   '/ai-journeys/map': '여정 지도(= journeys · 여정 목록 머리 [지도로 보기])',

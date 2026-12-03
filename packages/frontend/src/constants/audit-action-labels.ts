@@ -40,6 +40,11 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   ops_record_created: '운영 기록 작성',
   ops_record_confirmed: '운영 기록 확인',
   ops_record_voided: '운영 기록 무효 처리',
+  // ★ 2026-12-03 맞춤 제안 주소(routes/admin-pitch.ts 성공 분기 · 열람 = utils/watch-alert.ts handlePitchOpen)
+  pitch_issue: '맞춤 제안 주소 발급',
+  pitch_close: '맞춤 제안 주소 닫기',
+  pitch_reopen: '맞춤 제안 주소 다시 열기',
+  pitch_open: '제안 페이지 열람',
   // ★ 2026-09-05 AI 영업 아웃리치(ceo 전용 · routes/sales-outreach.ts 성공 분기)
   'sales_outreach.enqueue': 'AI 영업 업체 등록',
   'sales_outreach.enqueue_bulk': 'AI 영업 일괄 등록',

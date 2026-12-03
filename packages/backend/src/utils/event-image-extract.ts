@@ -239,3 +239,88 @@ export async function extractEventTextFromImages(params: {
   if (!text) throw new UserFacingError(422, 'IMAGE_UNREADABLE', UNREADABLE_TEXT);
   return text;
 }
+
+// ── ★ 2026-12-03 제품 상세 화면 스샷 판독(업종 제안 페이지 · 설계서 docs/2026-12-03-pitch-template-design.md §3-3 ②) ──
+// 스샷 한 장 = 제품 하나 → 제품명(보이는 글자 그대로) + 제품 사진 자리(비율 좌표). 위 두 함수 · 프롬프트 · 소비처는 그대로다.
+// 정산 = 위와 같은 runChargedAi · 성공 조건 = 제품명 있음 그리고 productShotBox 가 null 아님(잘라 쓸 수 없는 판독은 걷지 않는다).
+
+export interface ProductShotBox { x: number; y: number; w: number; h: number }
+export interface ProductShot { name: string; box: ProductShotBox }
+
+/** 제품 사진 자리가 스샷 가로 · 세로의 이 비율보다 작으면 쓸 수 없는 좌표 */
+const PRODUCT_SHOT_MIN_SIDE = 0.05;
+const PRODUCT_SHOT_NAME_MAX = 80;
+
+/** 좌표 판정 한 함수 — 0 ~ 1 로 자르고 가로 · 세로가 5% 미만이면 null. 정산 성공 조건과 자르기가 같이 쓴다. */
+export function productShotBox(raw: unknown): ProductShotBox | null {
+  const r = raw as Record<string, unknown> | null;
+  if (!r || typeof r !== 'object') return null;
+  const [x, y, w, h] = [r.x, r.y, r.w, r.h].map((v) => (typeof v === 'number' ? v : Number.NaN));
+  if (![x, y, w, h].every(Number.isFinite)) return null;
+  const clamp = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;   // 소수 넷째 자리(부동소수 꼬리 0)
+  const x0 = clamp(x), y0 = clamp(y), x1 = clamp(x + w), y1 = clamp(y + h);
+  const bw = Math.round((x1 - x0) * 1e4) / 1e4, bh = Math.round((y1 - y0) * 1e4) / 1e4;
+  if (bw < PRODUCT_SHOT_MIN_SIDE || bh < PRODUCT_SHOT_MIN_SIDE) return null;
+  return { x: x0, y: y0, w: bw, h: bh };
+}
+
+const PRODUCT_SHOT_SYSTEM_PROMPT = `당신은 쇼핑몰 제품 상세 화면 스크린샷 한 장을 읽어 "제품명"과 "제품 사진이 있는 자리"를 옮겨 적는 전사 담당입니다.
+
+[출력: 반드시 아래 JSON 하나만, 다른 텍스트 · 코드펜스 · 설명 금지]
+{"name":"","box":{"x":0,"y":0,"w":0,"h":0}}
+
+[name]
+- 화면에 보이는 제품명을 글자 그대로 옮깁니다. "[단독]" · "[1+1]" 같은 대괄호 채널 · 기획 태그는 빼고 핵심 제품명만 남깁니다.
+- 보이지 않으면 빈 문자열. 지어내기 절대 금지.
+
+[box]
+- 화면에서 가장 큰 제품 사진(대표 사진)의 사각 자리입니다. 스크린샷 왼쪽 위가 (0,0), 오른쪽 아래가 (1,1)인 비율 숫자로 적습니다(x · y = 왼쪽 위 모서리, w · h = 가로 · 세로).
+- 제품 사진 영역만 잡습니다. 사진 위에 겹친 배지 · 쪽 번호(예 1/4) · 구매 수 같은 안내 글자 · 가격 · 할인 글자 · 옆의 작은 썸네일 목록은 들어가지 않게 잡습니다.
+- 제품 사진이 없으면 모두 0.
+
+[절대 금지]
+- 가격 · 할인율 · 혜택 · 리뷰를 적지 않습니다. 이 JSON 의 두 칸만 씁니다.`;
+
+/** 제품명 정리 — 제어 문자 제거 · 공백 하나로 · 상한 */
+function cleanProductName(v: unknown): string {
+  return aiStr(v).replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, PRODUCT_SHOT_NAME_MAX);
+}
+
+function parseProductShot(raw: string): ProductShot | null {
+  try {
+    const t = stripWrapping(raw);
+    const start = t.indexOf('{');
+    const end = t.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    const obj = extractJsonFromAiText(t.slice(start, end + 1));
+    const name = cleanProductName(obj?.name);
+    const box = productShotBox(obj?.box);
+    return name && box ? { name, box } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 제품 상세 화면 스샷 → 제품명 + 제품 사진 자리. 읽어 냈을 때만 정산(단가표 event-image-extract) · 못 읽음 = 422(손으로 자르는 길) */
+export async function extractProductShot(params: { image: EventImageInput; companyId: string; userId?: string }): Promise<ProductShot> {
+  const im = params.image;
+  if (!im || typeof im.data !== 'string' || !im.data || !ALLOWED_IMAGE_MEDIA_TYPES.has(im.media_type)) {
+    throw new UserFacingError(400, 'NO_IMAGE', NO_IMAGE_TEXT);
+  }
+  const { result } = await runChargedAi({
+    companyId: params.companyId, cost: getCreditCost('event-image-extract'), source: 'event-image-extract', createdBy: params.userId || null,
+    run: async () => parseProductShot(await callAIWithFallback({
+      system: PRODUCT_SHOT_SYSTEM_PROMPT,
+      userMessage: '위 스크린샷의 제품명과 대표 제품 사진 자리만 규칙대로 JSON 으로 옮겨 적어줘. 안 보이면 비워 두고 지어내지 마.',
+      maxTokens: 400,
+      temperature: 0.1,
+      companyId: params.companyId,
+      userId: params.userId,
+      source: 'event-image-extract',
+      images: [im],
+    })),
+    accept: (r) => !!r,
+  });
+  if (!result) throw new UserFacingError(422, 'PRODUCT_SHOT_UNREADABLE', '스샷에서 제품명이나 제품 사진 자리를 읽지 못했습니다. 제품명을 적고 사진을 직접 잘라 주세요. 크레딧은 빠지지 않았어요.');
+  return result;
+}

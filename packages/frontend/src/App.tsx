@@ -38,6 +38,7 @@ const BestCopyPage = lazyPage(() => import('./pages/BestCopyPage'));
 const BestLayoutPage = lazyPage(() => import('./pages/BestLayoutPage'));
 const OutreachGrabPage = lazyPage(() => import('./pages/OutreachGrabPage')); // ★ 2026-09-24 AI 영업 네이버 스토어 화면 받기(북마크 버튼이 연 탭)
 const SalesOutreachPage = lazyPage(() => import('./pages/SalesOutreachPage')); // ★ 2026-10-09 AI 영업 페이지(작업대 · 상세 · 등록 = 주소)
+const PitchPage = lazyPage(() => import('./pages/PitchPage')); // ★ 2026-12-03 맞춤 제안 주소(업종 틀 + 업체 제품 스샷)
 const Dashboard = lazyPage(() => import('./pages/Dashboard'));
 const ManagePage = lazyPage(() => import('./pages/ManagePage'));
 const CalendarPage = lazyPage(() => import('./pages/CalendarPage'));
@@ -415,6 +416,15 @@ function App() {
           element={
             <PrivateRoute allowedTypes={['super_admin']}>
               <SalesOutreachPage />
+            </PrivateRoute>
+          }
+        />
+        {/* ★ 2026-12-03 맞춤 제안 주소 — 라우트는 super_admin, 실제 권한은 서버(routes/admin-pitch.ts · AI 영업 허용 계정) */}
+        <Route
+          path="/admin/pitch"
+          element={
+            <PrivateRoute allowedTypes={['super_admin']}>
+              <PitchPage />
             </PrivateRoute>
           }
         />

@@ -82,6 +82,7 @@ import billingRoutes from './routes/billing';
 // ★ 2026-07-28 거래내역서 공개 확인 페이지 (토큰 인증 — 컨펌·이의신청)
 import invoicePublicRoutes from './routes/invoice-public';
 import pitchPublicRoutes from './routes/pitch-public'; // ★ 2026-12-02 임시 공개 페이지(영업 자료 · 열람 감시 · 무인증)
+import adminPitchRoutes from './routes/admin-pitch'; // ★ 2026-12-03 맞춤 제안 주소 만들기(슈퍼관리자 · AI 영업 허용 계정)
 import adminSyncRoutes from './routes/admin-sync';
 import adminRoutes from './routes/admin';
 import smsTemplatesRoutes from './routes/sms-templates';
@@ -556,6 +557,7 @@ app.use('/api/admin/marketing-diagnosis', marketingDiagnosisAdminRoutes);
 // ★ 2026-10-04 선불 이용 기간 슈퍼관리자 — /api/admin 와일드카드 위
 app.use('/api/admin/companies/:id/plan-term', planTermAdminRoutes);
 app.use('/api/admin/team-bridge', teamBridgeAdminRoutes); // ★ 2026-11-26 Team 한줄로 데이터 주기 스위치 — /api/admin 보다 앞
+app.use('/api/admin/pitch', adminPitchRoutes); // ★ 2026-12-03 맞춤 제안 주소(업종 틀 + 업체 이미지 · AI 영업 허용 계정) — /api/admin 보다 앞
 app.use('/api/admin/inbound', adminInboundRoutes);   // ★ 2026-11-14 C133 F5 답장 상담 운영자(슈퍼관리자) — /api/admin 보다 앞
 app.use('/api/admin', adminRoutes);
 app.use('/api/test-contacts', testContactsRoutes);

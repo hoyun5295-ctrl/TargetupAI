@@ -13,7 +13,9 @@
  *
  * ★ 2026-12-02 임시 공개 페이지 열람 감시(Harold 「페이지를 별도로 만들어서 열어줬다가 · 접속감시 · 임시로 올려서」) = 맨 아래 절.
  *   영업 자료를 긴 주소 하나(/api/pitch/<32자>)로 잠깐 연다 · 열릴 때마다 대표 번호로만 문자 + audit_logs `pitch_open`.
+ * ★ 2026-12-03 업종 제안 페이지 발급 · 닫기 · 다시 열기 = 맨 아래 절 끝(설계서 docs/2026-12-03-pitch-template-design.md §3-4).
  */
+import crypto from 'crypto';
 import net from 'net';
 import os from 'os';
 import path from 'path';
@@ -393,4 +395,119 @@ export async function handlePitchOpen(e: PitchOpenInput): Promise<void> {
   } catch (err: any) {
     console.error('[watch-alert] 페이지 열람 처리 실패(응답 영향 없음):', err?.message || err);
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ★ 2026-12-03 업종 제안 페이지 발급 · 닫기 · 다시 열기(설계서 docs/2026-12-03-pitch-template-design.md §3-4 · Codex 설계 8R)
+//
+// 페이지 = 파일 하나 `<32자>.html` · 상태 = 그 파일의 수정 시각 하나. 위 readPitchPage 의 48시간 판정을 그대로 쓴다:
+//   닫기 = 수정 시각을 2000-01-01 로(공개 읽기 = 만료와 같은 null) · 다시 열기 = 수정 시각을 지금으로(새 48시간).
+//   전이 = utimes 한 번 · 관찰 = stat 한 번 → 엇갈린 요청에도 상태가 한 시점의 값이다(이름 두 개로 적던 판이 4라운드 연속 겹침 결함을 냈다).
+// 곁 파일 `<32자>.meta.json` = 목록용(틀 · 업체 · 초안 · 발급자) · 공개 읽기는 `[a-f0-9]{32}` + `.html` 만이라 곁 파일 · 임시 파일은 안 열린다.
+// ─────────────────────────────────────────────────────────────────────────────
+export const PITCH_CLOSED_MTIME = new Date('2000-01-01T00:00:00.000Z');
+/** 이 시각 앞의 수정 시각 = 닫힘(파일 시스템 시각 해상도 여유) */
+const PITCH_CLOSED_BEFORE_MS = Date.parse('2001-01-01T00:00:00.000Z');
+const PITCH_TOKEN_RE = /^[a-f0-9]{32}$/;
+
+export interface PitchPageMeta {
+  template: string;
+  company: string;
+  draftId: string;
+  draftVersion: string;
+  issuedBy: string | null;
+  issuedAt: string;
+}
+export type PitchPageState = 'open' | 'expired' | 'closed' | 'missing';
+
+/** 임시 파일 → 이름 바꾸기(그 호출만의 임시 이름 · 실패 = 임시 파일 지움) */
+async function writeFileAtomic(dir: string, name: string, token: string, data: string | Buffer): Promise<void> {
+  const tmp = path.join(dir, `.${token}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  try {
+    await fsp.writeFile(tmp, data, { flag: 'wx' });
+    await fsp.rename(tmp, path.join(dir, name));
+  } catch (err) {
+    await fsp.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * 첫 발급 — ① 곁 파일 ② HTML(공개 = 이 이름 바꾸기 한 번 · 마지막). 실패하면 던진다 · 곁 파일만 남은 주소 = 「발급 실패」(목록 제외 · 다시 열기 0).
+ * 주소 32자는 여기서만 만든다(돌려준 값을 화면에 한 번 보인다).
+ */
+export async function publishPitchPage(input: { html: string | Buffer; meta: PitchPageMeta }): Promise<string> {
+  const dir = pitchDir();
+  await fsp.mkdir(dir, { recursive: true });
+  const token = crypto.randomBytes(16).toString('hex');
+  await writeFileAtomic(dir, `${token}.meta.json`, token, JSON.stringify(input.meta));
+  await writeFileAtomic(dir, `${token}.html`, token, input.html);
+  return token;
+}
+
+/** 지금 상태 — `.html` 의 stat 한 번(없음 = 발급 실패 · 2001 앞 = 닫힘 · 48시간 안 = 열림 · 그 밖 = 만료) */
+export async function pitchPageState(token: string, now: number = Date.now()): Promise<PitchPageState> {
+  if (!PITCH_TOKEN_RE.test(token)) return 'missing';
+  try {
+    const st = await fsp.stat(path.join(pitchDir(), `${token}.html`));
+    if (!st.isFile()) return 'missing';
+    if (st.mtimeMs < PITCH_CLOSED_BEFORE_MS) return 'closed';
+    return now - st.mtimeMs > PITCH_TTL_MS ? 'expired' : 'open';
+  } catch {
+    return 'missing';
+  }
+}
+
+/** 닫기 · 다시 열기 — utimes 한 번 · 돌려주는 값 = 호출이 끝난 뒤의 실제 상태(단계 성공 · 실패로 추측하지 않는다) · `.html` 이 없으면 아무것도 하지 않는다 */
+export async function setPitchPageOpen(token: string, open: boolean): Promise<PitchPageState> {
+  if (!PITCH_TOKEN_RE.test(token)) return 'missing';
+  const at = open ? new Date() : PITCH_CLOSED_MTIME;   // utimes 는 파일을 만들지 않는다(없음 = 실패 → 그대로 missing)
+  await fsp.utimes(path.join(pitchDir(), `${token}.html`), at, at).catch((err) => {
+    console.error('[watch-alert] 제안 페이지 상태 바꾸기 실패:', err?.message || err);
+  });
+  return pitchPageState(token);
+}
+
+export interface PitchPageEntry { token: string; meta: PitchPageMeta; state: Exclude<PitchPageState, 'missing'>; mtimeMs: number }
+
+/** 발급 목록 — 곁 파일 기준 · 상태 = pitchPageState · 발급 실패(HTML 없음) · 깨진 곁 파일 = 빼고 · 새 발급 먼저 */
+export async function listPitchPages(now: number = Date.now()): Promise<PitchPageEntry[]> {
+  const dir = pitchDir();
+  let names: string[];
+  try { names = await fsp.readdir(dir); } catch { return []; }
+  const out: PitchPageEntry[] = [];
+  for (const name of names) {
+    const m = /^([a-f0-9]{32})\.meta\.json$/.exec(name);
+    if (!m) continue;
+    const token = m[1];
+    const state = await pitchPageState(token, now);
+    if (state === 'missing') continue;
+    try {
+      const meta = JSON.parse(await fsp.readFile(path.join(dir, name), 'utf8')) as PitchPageMeta;
+      const st = await fsp.stat(path.join(dir, `${token}.html`));
+      out.push({ token, meta, state, mtimeMs: st.mtimeMs });
+    } catch { /* 깨진 곁 파일 = 목록 제외 */ }
+  }
+  return out.sort((a, b) => String(b.meta.issuedAt).localeCompare(String(a.meta.issuedAt)));
+}
+
+/** 주소 앞 8자(화면 · 기록이 쓰는 이름) → 주소 32자. 꼴이 다르거나 · 없거나 · 둘 이상 맞으면 null */
+export async function pitchTokenOf(page: string): Promise<string | null> {
+  if (!/^[a-f0-9]{8}$/.test(String(page))) return null;
+  const hits = (await listPitchPages()).filter((p) => p.token.startsWith(page));
+  return hits.length === 1 ? hits[0].token : null;
+}
+
+/** 열람 수 — audit_logs pitch_open 의 details.page(앞 8자)별 건수 */
+export async function countPitchOpens(pages: string[]): Promise<Map<string, number>> {
+  const valid = pages.filter((p) => /^[a-f0-9]{8}$/.test(p));
+  const out = new Map<string, number>();
+  if (!valid.length) return out;
+  const r = await query(
+    `SELECT details->>'page' AS page, COUNT(*)::int AS n FROM audit_logs
+      WHERE action = 'pitch_open' AND details->>'page' = ANY($1::text[]) GROUP BY 1`,
+    [valid],
+  );
+  for (const row of r.rows) out.set(String(row.page), Number(row.n) || 0);
+  return out;
 }

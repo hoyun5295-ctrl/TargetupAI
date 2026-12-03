@@ -142,6 +142,7 @@ const R2_ROUTER_EXEMPT: Record<string, string> = {
   'admin.ts': '슈퍼관리자 전용(/api/admin · 고객 요금제 대상 아님)',
   'billing.ts': '슈퍼관리자 정산(/api/admin/billing · 고객 요금제 대상 아님)',
   'sales-outreach.ts': '직원 영업 도구(router.use requireSuperAdmin · 회사 크레딧 0)',
+  'admin-pitch.ts': '직원 영업 도구 맞춤 제안 주소(router.use requireSuperAdmin + AI 영업 허용 계정 · 판독 정산 = AI 영업 내부 회사 · 고객 요금제 대상 아님)',
   'agency-approve.ts': '대행발송 승인 링크(토큰 + 인증번호 · 요금제가 아니라 대행 계약 · 계약 판정은 접수 때 requireAgencySend)',
 };
 const ROUTER_LEVEL_GATE = /\.use\(\s*requirePlanFeature\(/;
@@ -835,6 +836,7 @@ const R13_AI_NOT_COPY: Record<string, string> = {
   'services/ai.ts#suggestSegmentForObjective': '세그먼트 조건 제안',
   'services/ai.ts#translateObjectiveToConditions': '목표 → 조건 변환',
   'utils/event-image-extract.ts#extractEventsFromImages': '행사 이미지 값 뽑기(원문 읽기 · 생성기 근거는 사람이 확인한 원문)',
+  'utils/event-image-extract.ts#extractProductShot': '제품 상세 스샷의 제품명 · 사진 자리 읽기(보이는 글자 그대로 · 지어낸 글 0 · 페이지에 쓰기 전 pitchProductName 혜택 거름 · 직원이 확인 · 고칠 수 있음 · 2026-12-03 맞춤 제안)',
   'utils/spell-check.ts#runSpellCheck': '맞춤법 교정 후보(변경 20자 · 편집 거리 상한 · 사람이 하나씩 누를 때만 고친다)',
 };
 describe('R13 고객 글 생산자 출구 = 혜택 · 숫자 · 효능 거름 짝', () => {
@@ -1431,7 +1433,7 @@ const ONE_LINE_ROUTERS = new Set([
 ]);
 const OUT_OF_AXIS = (reason: string, files: string[]) => Object.fromEntries(files.map((f) => [f, reason]));
 const OUT_OF_AXIS_ROUTERS: Record<string, string> = {
-  ...OUT_OF_AXIS('슈퍼관리자 · 직원 도구', ['admin.ts', 'admin-ops-records.ts', 'admin-sync.ts', 'admin/login-blocks.ts', 'billing.ts', 'gateway-templates.ts', 'pay-mappings.ts', 'marketing-diagnosis-admin.ts', 'sales-outreach.ts', 'team-bridge.ts']),
+  ...OUT_OF_AXIS('슈퍼관리자 · 직원 도구', ['admin.ts', 'admin-ops-records.ts', 'admin-sync.ts', 'admin/login-blocks.ts', 'billing.ts', 'gateway-templates.ts', 'pay-mappings.ts', 'marketing-diagnosis-admin.ts', 'sales-outreach.ts', 'team-bridge.ts', 'admin-pitch.ts']),
   ...OUT_OF_AXIS('결제 · 정산 · 요금제', ['payments.ts', 'balance.ts', 'charge-approve.ts', 'agent-charge-orders.ts', 'plans.ts', 'plan-term.ts', 'invoice-public.ts', 'popbill-webhook.ts']),
   ...OUT_OF_AXIS('문자 · 알림톡 직접 발송 축', ['campaigns.ts', 'results.ts', 'alimtalk.ts', 'sms-templates.ts', 'spam-filter.ts', 'send-checks.ts', 'mms-images.ts', 'unsubscribes.ts', 'test-contacts.ts', 'manage-scheduled.ts', 'auto-campaigns.ts', 'sender-registration.ts', 'manage-callbacks.ts', 'short-url.ts']),
   ...OUT_OF_AXIS('대행(계약 기능)', ['agency-send.ts', 'agency-approve.ts', 'campaign-agency.ts']),
@@ -1617,6 +1619,12 @@ describe('R7 넓힘(1025) — 스팸 결과를 읽는 함수 = 공용 판정 셋
 // ── R10 넓힘 ──
 /** 유틸 · 서비스의 한국어 일반 Error — 사람이 고칠 입력 · 상태가 아닌 것(내부 · 설정 · 외부 원문 · AI 해석 · DB 마이그레이션 안내) · 키 = 파일|문장 앞머리 */
 const PLAIN_ERROR_OK: Record<string, string> = {
+  // ★1203 맞춤 제안 틀(utils/pitch-template.ts renderPitchHtml) — 입력은 초안 CT 가 먼저 거른다
+  "utils/pitch-template.ts|알 수 없는 업종 틀입니다": "맞춤 제안 렌더 입력 방어(초안 CT utils/pitch-images.ts 가 UserFacingError 로 먼저 거른 값만 넘긴다 · 코드 잘못 방어 · 고객 응답 길 0)",
+  "utils/pitch-template.ts|업체 이름은 1 ~ 20자 한 줄이어야 합니": "맞춤 제안 렌더 입력 방어(초안 CT utils/pitch-images.ts 가 UserFacingError 로 먼저 거른 값만 넘긴다 · 코드 잘못 방어 · 고객 응답 길 0)",
+  "utils/pitch-template.ts|이 틀은 제품 …개가 필요합니다": "맞춤 제안 렌더 입력 방어(초안 CT utils/pitch-images.ts 가 UserFacingError 로 먼저 거른 값만 넘긴다 · 코드 잘못 방어 · 고객 응답 길 0)",
+  "utils/pitch-template.ts|제품명은 1 ~ 80자 한 줄 · 가격 · ": "맞춤 제안 렌더 입력 방어(초안 CT utils/pitch-images.ts 가 UserFacingError 로 먼저 거른 값만 넘긴다 · 코드 잘못 방어 · 고객 응답 길 0)",
+  "utils/pitch-template.ts|칸 이미지가 없거나 꼴이 다릅니다(…)": "맞춤 제안 렌더 입력 방어(초안 CT utils/pitch-images.ts 가 UserFacingError 로 먼저 거른 값만 넘긴다 · 코드 잘못 방어 · 고객 응답 길 0)",
   // ★1110 적재 묶음 트랜잭션 CT — 워커 안에서만 잡히는 내부 상태 오류(고객 응답 · 라우트 길 0)
   "utils/queue-load-tx.ts|이미 끝난 적재 트랜잭션": "같은 트랜잭션 두 번 커밋 = 코드 잘못 방어 · 워커 안에서만 · 고객 응답 길 0",
   "utils/queue-load-tx.ts|커밋 기록 중복인데 줄을 읽지 못함": "MySQL 이상(중복 키 뒤 줄 없음) · 워커가 보류로 받음 · 고객 응답 길 0",

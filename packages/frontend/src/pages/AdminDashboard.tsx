@@ -2774,6 +2774,8 @@ const loadStatsDetail = async (date: string, companyId: string, companyName: str
                   ...(introLeadsAllowed ? [{ key: 'jbnMembers', label: 'JBN 회원' }] : []),
                   // ★ 2026-08-24: AI 영업 = 허용 계정(★1003 ceo · suran)에만 노출 · ★ 2026-10-09 별도 페이지(/admin/outreach · 뒤로가기 = 이 화면)
                   ...(outreachAllowed ? [{ key: 'salesOutreach', label: 'AI 영업', onClick: () => navigate('/admin/outreach') }] : []),
+                  // ★ 2026-12-03 맞춤 제안 주소 = AI 영업과 같은 허용 계정(서버 routes/admin-pitch.ts 가 다시 막는다)
+                  ...(outreachAllowed ? [{ key: 'pitch', label: '맞춤 제안 주소', onClick: () => navigate('/admin/pitch') }] : []),
                 ],
               },
               {
