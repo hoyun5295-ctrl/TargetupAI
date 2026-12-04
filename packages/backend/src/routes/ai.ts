@@ -10,8 +10,8 @@ import { authenticate } from '../middlewares/auth';
 import { checkAPIStatus, extractVarCatalog, filterVarCatalogByData, generateMessages, recommendTarget, countFilteredCustomers, refineDirectMessage, callAIWithFallback } from '../services/ai';
 import {
   createOperatorInputFromBody,
-  runOperatorPreview, startOperatorFromPreview, updateOperatorPreview, previewOperatorApproval, approveOperatorFromScreen,
-  PREVIEW_EXPIRED_MESSAGE, APPROVAL_EXPIRED_MESSAGE,
+  runOperatorPreview, startOperatorFromPreview, updateOperatorPreview, previewOperatorApproval, approveOperatorFromScreen, previewTypedMsgType,
+  PREVIEW_EXPIRED_MESSAGE, APPROVAL_EXPIRED_MESSAGE, previewExpiredMessage,
 } from '../utils/automarketing-preview';   // ★ 2026-10-05 자동 마케팅 미리보기 · 승인 창
 import { operatorGate, operatorError } from '../utils/operator-route';   // ★ 2026-10-24 자동 마케팅 문 · 오류 한 벌
 import { translateAudience } from '../utils/audience-translate';   // ★ 2026-10-05 대상 번역(신뢰 설계 §2-2)
@@ -64,7 +64,8 @@ import { getCompanyCosts } from '../config/defaults';
 // ★ D209+ (Harold 명시 2026-05-22) Phase D 비용 안전 매트릭스 — 회사별 월 한도 + cache 통계
 import { getMonthlyCallCount, getDailyUsage, getModelBreakdown, recordAiCall } from '../utils/ai-rate-limit';
 import { getCacheStats } from '../utils/ai-cache';
-import { orchestrate, orchestrateWithAI } from '../services/ai-orchestrator';
+import { orchestrate, orchestrateWithAI, checkCompliance } from '../services/ai-orchestrator';
+import { copyReviewText, rejectCopyReview, respondCopyReview } from '../utils/copy-review';   // ★ C177 검수 주소 입력 · 응답 한 벌
 // ★ 크레딧 종량제 — 여정 저장(활성화) 등 endpoint 직접 차감용 (callAIWithFallback 경유 외)
 import { checkCredit, deductCreditSafe, InsufficientCreditError, isChargedByKey, settleCreditAfterSuccess, runChargedAi } from '../utils/ai-credit';
 // ★ 2026-09-27 한줄로 V2 R079 — 묶음 과금 안의 AI 호출은 따로 차감하지 않는다
@@ -92,7 +93,7 @@ import { industryLabel } from '../utils/industry-codes';
 import { aggregateSmsCountsByCampaign } from '../utils/stats-aggregation';
 // (2026-07-30) 브랜드 SMSQ 합류 — 옛 카카오 IMC 집계 import 폐기
 // ★ D176 (2026-05-19): Continuous Agentic Operator (사용자 동의 흐름)
-import { registerOperator, listOperators, updateOperator, archiveOperator, adminStopProposal, listProposals, approveProposal, rejectProposal, startProposalSpamRetest, readProposalSpamRetest, generateProposalForOperator, explainEmptyRound, readCampaignQueuedPhones, OPERATOR_STATUSES, checkOperatorCallback, checkOperatorCallbackFor } from '../utils/continuous-operator';
+import { registerOperator, listOperators, updateOperator, archiveOperator, adminStopProposal, listProposals, approveProposal, rejectProposal, startProposalSpamRetest, readProposalSpamRetest, proposalTypedMsgType, generateProposalForOperator, explainEmptyRound, readCampaignQueuedPhones, OPERATOR_STATUSES, checkOperatorCallback, checkOperatorCallbackFor } from '../utils/continuous-operator';
 // ★ D177 (2026-05-19): Self-Optimizing Bandit (Thompson Sampling)
 // ★ D188 Phase 2-B-3 (2026-05-21): journey_step_variants CRUD + reward + 추천 헬퍼 import 추가.
 import { listVariantsByProposal, recommendVariantForProposal, listJourneyStepVariants, createJourneyStepVariant, deleteJourneyStepVariant, declareVariantWinner, computeVariantsCI } from '../utils/bandit-optimizer';
@@ -1935,10 +1936,26 @@ router.post('/operator/continuous/preview/update', async (req: Request, res: Res
     if (!gate) return;
     const previewId = typeof req.body?.preview_id === 'string' ? req.body.preview_id : '';
     const out = previewId ? await updateOperatorPreview(previewId, gate.companyId, gate.userId, req.body) : null;
-    if (!out) return res.status(410).json({ success: false, error: PREVIEW_EXPIRED_MESSAGE, code: 'PREVIEW_EXPIRED' });
+    if (!out) return res.status(410).json({ success: false, error: previewExpiredMessage(req.body?.window), code: 'PREVIEW_EXPIRED' });   // 처음 시작 · 다음 승인 창이 함께 쓴다
     return res.json({ success: true, ...out });
   } catch (err: any) {
     return operatorError(res, err, 'continuous preview update', '미리보기를 고치지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+  }
+});
+
+// ★ 2026-12-04 C177(R122 · 구현 1R #1) 미리보기 창 직접 쓴 문안의 문안 검수 = 나가는 종류로(창 보관본 문맥 · 90바이트 장문 승격 = 나가는 문안 확정 함수) · 차감 0 · 판정 못함 = 503
+router.post('/operator/continuous/preview/review', async function reviewPreviewCopy(req: Request, res: Response) {
+  try {
+    const gate = await operatorGate(req, res, { plan: true });
+    if (!gate) return;
+    const body = copyReviewText(req.body?.body);
+    if (body == null) return rejectCopyReview(res);
+    const previewId = typeof req.body?.preview_id === 'string' ? req.body.preview_id : '';
+    const msgType = previewId ? await previewTypedMsgType(previewId, gate.companyId, gate.userId, body) : null;
+    if (!msgType) return res.status(410).json({ success: false, error: previewExpiredMessage(req.body?.window), code: 'PREVIEW_EXPIRED' });
+    return respondCopyReview(res, await checkCompliance(body, msgType, true, gate.companyId));
+  } catch (err: any) {
+    return operatorError(res, err, 'continuous preview review', '문안을 검수하지 못했어요. 잠시 뒤 다시 검수해 주세요.');
   }
 });
 
@@ -2656,6 +2673,21 @@ router.post('/operator/proposals/:id/spam-test', async (req: Request, res: Respo
     return res.json({ success: true, spamRetest: r.spamRetest });
   } catch (err: any) {
     return operatorError(res, err, 'proposals spam-test', '스팸 검사를 시작하지 못했습니다.');
+  }
+});
+
+// ★ 2026-12-04 C177(R122 · 구현 1R #1) 카드에서 고친 글의 문안 검수 = 나가는 종류로(회차 · 승인과 같은 문맥 · 90바이트 장문 승격 = 나가는 문안 확정 함수) · 차감 0 · 판정 못함 = 503
+router.post('/operator/proposals/:id/review', async function reviewProposalCopy(req: Request, res: Response) {
+  try {
+    const gate = await operatorGate(req, res, { plan: true });
+    if (!gate) return;
+    const body = copyReviewText(req.body?.body);
+    if (body == null) return rejectCopyReview(res);
+    const msgType = await proposalTypedMsgType(gate.companyId, req.params.id, body);
+    if (!msgType) return res.status(404).json({ success: false, error: '제안서를 찾을 수 없습니다.' });
+    return respondCopyReview(res, await checkCompliance(body, msgType, true, gate.companyId));
+  } catch (err: any) {
+    return operatorError(res, err, 'proposals review', '문안을 검수하지 못했어요. 잠시 뒤 다시 검수해 주세요.');
   }
 });
 

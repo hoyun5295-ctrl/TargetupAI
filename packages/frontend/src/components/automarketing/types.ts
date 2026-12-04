@@ -1,6 +1,7 @@
 // 자동마케팅(Continuous Operator) 재설계 공용 타입 — 2026-06-27
 // proposal_json = orchestrate() 결과 전체(OrchestratorResult)가 저장된다(continuous-operator.ts).
 // 화면은 그 전부를 위계로 렌더한다 — 버리는 데이터 0.
+import type { CopyReview } from '../../utils/copy-review';
 
 // ★ 2026-07-05: 'yearly' 신설 — 마케팅 캘린더 시즌 캠페인(연 1회, scheduleMonth 월 + scheduleDayOfMonth 일)
 export type Schedule = 'daily' | 'weekly' | 'monthly' | 'yearly';
@@ -235,12 +236,8 @@ export interface ProposalJson {
     rejectNumber?: string | null;
   };
   schedule?: { recommendedTime?: string };
-  compliance?: {
-    passed?: boolean;
-    riskLevel?: string;
-    warnings?: string[];
-    suggestions?: string[];
-  };
+  /** ★ 2026-12-04 C177(R122) 판정 결과 그대로(검수한 글 · 종류 · 광고 포함) — 화면은 utils/copy-review.ts reviewOf 로만 읽는다 */
+  compliance?: CopyReview;
   cost?: { estimated?: number; unitCost?: number; breakdown?: string };
   performance?: ProposalPerformance;
   meta?: {

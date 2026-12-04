@@ -42,7 +42,7 @@ describe('1. 한 줄 = 미리보기 · 문안 직접 쓰기', () => {
 describe('2. 창 편집 · 시작 · 다음 승인', () => {
   it('처음 시작 = 서버 보관본 편집 · 시작 = 창 바닥 한 곳(금액 · 잔액) → preview_id · 판 · 본 탭', () => {
     expect(page).toContain("fetch('/api/ai/operator/continuous/preview/update', {");
-    expect(page).toContain('body: JSON.stringify({ preview_id: cur.data.previewId, revision: cur.data.revision, ...patch }),');
+    expect(page).toContain('body: JSON.stringify({ preview_id: cur.data.previewId, revision: cur.data.revision, window: cur.mode, ...patch }),');   // window = 만료 안내를 그 창에 맞춤(C177 구현 4R)
     expect(page).toContain("onStart={(vi) => (preview?.mode === 'renewal' ? approveRenewal() : startFromPreview(vi))}");
     expect(page).toContain('body: JSON.stringify({ preview_id: id, revision: preview?.data?.revision, variant_index: variantIndex }),');
     // 결과 모름 = 새로 시작하지 않고 확인만

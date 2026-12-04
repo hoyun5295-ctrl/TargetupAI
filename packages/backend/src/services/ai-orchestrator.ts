@@ -153,6 +153,15 @@ export interface ComplianceResult {
   riskLevel: 'low' | 'medium' | 'high';
   warnings: string[];
   suggestions: string[];
+  /**
+   * ★ 2026-12-04 C177(R122) 검수한 조건 그대로(글 · 문자 종류 · 광고) — 화면은 보이는 글 · 종류 · 광고가 셋 다 같은 결과만 그린다
+   *   (frontend utils/copy-review.ts reviewOf · 판정 프롬프트가 셋을 다 읽는다)
+   */
+  text: string;
+  channel: string;
+  isAd: boolean;
+  /** false = 판정하지 못함(AI 실패 · 미실행) — 자동발송은 불통과로 보류 · 화면은 판정으로 그리지 않고 「다시 검수」(C177 설계 2R #2) */
+  completed: boolean;
 }
 
 export interface OrchestratorResult {
@@ -291,6 +300,26 @@ ${memoryContext}`;
 // Sub-agent: Compliance (Opus — 스팸 + 카카오 정책 검수)
 // ============================================================
 
+/**
+ * ★ 2026-12-04 C177(R122 · 설계 3R · 구현 1R #2) 판정 형식 한 곳 — passed = 참거짓 · riskLevel = 세 값 글자(대소문자 · 공백 무시) · 아니면 null(판정 못함).
+ *   checkCompliance 판정과 AI 캐시 넣기(callAIWithFallback cacheIf)가 이 함수 하나를 쓴다.
+ *   (fail-closed · 옛: 글자 "false" 를 !! 로 통과 · 없는 위험도를 low 로 읽어 화면 · 자동 실행이 통과로 봄)
+ *   JSON 추출 = CT 하나(ai-json · 머리말 · 코드펜스 · 문자열 안 제어문자 복구).
+ */
+export function readComplianceVerdict(text: string): Pick<ComplianceResult, 'passed' | 'riskLevel' | 'warnings' | 'suggestions'> | null {
+  let parsed: any;
+  try { parsed = extractJsonFromAiText(text); } catch { return null; }
+  const rawRisk = typeof parsed?.riskLevel === 'string' ? parsed.riskLevel.trim().toLowerCase() : '';   // 글자만(배열 · 숫자 = 형식 아님)
+  const riskLevel = (['low', 'medium', 'high'] as const).find((r) => r === rawRisk);
+  if (typeof parsed?.passed !== 'boolean' || !riskLevel) return null;
+  return {
+    passed: parsed.passed,
+    riskLevel,
+    warnings: Array.isArray(parsed.warnings) ? parsed.warnings.slice(0, 5).map(String) : [],
+    suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 5).map(String) : [],
+  };
+}
+
 export async function checkCompliance(
   message: string,
   channel: string,
@@ -299,7 +328,7 @@ export async function checkCompliance(
 ): Promise<ComplianceResult> {
   // 본문 비어있으면 검수 skip
   if (!message || message.trim().length < 5) {
-    return { passed: false, riskLevel: 'high', warnings: ['메시지 본문이 비어있습니다.'], suggestions: [] };
+    return { passed: false, riskLevel: 'high', warnings: ['메시지 본문이 비어있습니다.'], suggestions: [], text: message, channel, isAd, completed: true };
   }
 
   const system = `당신은 한국 SMS/LMS/MMS/알림톡 발송 규정 검수 전문가입니다.
@@ -349,22 +378,16 @@ passed=true 이면 warnings/suggestions 빈 배열 가능. 사소한 issue는 me
       model: 'opus',
       companyId,
       source: 'compliance-check', // ★ D227+ 종량제: orchestrate 묶음 sub — 차감 0(집계만)
+      cacheIf: (t) => readComplianceVerdict(t) !== null,   // ★ C177(구현 1R #2) 판정 형식인 답만 5분 캐시(옛: 형식 아닌 답이 캐시돼 「다시 검수」가 5분 동안 같은 실패)
     });
 
-    // ★ 2026-09-30 WP4 — JSON 추출은 CT 하나(ai-json · 머리말 · 코드펜스 · 문자열 안 제어문자 복구). 옛 코드펜스만 벗기는 인라인은 모델이 앞에 한 줄만 붙여도 실패했다.
-    const parsed: any = extractJsonFromAiText(text);
-    return {
-      passed: !!parsed.passed,
-      riskLevel: (parsed.riskLevel === 'high' || parsed.riskLevel === 'medium' || parsed.riskLevel === 'low')
-        ? parsed.riskLevel
-        : 'low',
-      warnings: Array.isArray(parsed.warnings) ? parsed.warnings.slice(0, 5).map(String) : [],
-      suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 5).map(String) : [],
-    };
+    const verdict = readComplianceVerdict(text);
+    if (!verdict) throw new Error(`판정 형식 아님: ${String(text).slice(0, 120)}`);
+    return { ...verdict, text: message, channel, isAd, completed: true };
   } catch (err) {
     // ★ 자동발송 fail-closed: 검수를 완료하지 못하면 passed=false → 자동발송 자격 제외(수동 검토는 가능).
     console.warn('[Compliance Sub-agent] 검수 실패 → passed=false(자동발송 보류):', err);
-    return { passed: false, riskLevel: 'medium', warnings: ['자동 검수를 완료하지 못해 자동발송을 보류합니다.'], suggestions: [] };
+    return { passed: false, riskLevel: 'medium', warnings: ['자동 검수를 완료하지 못해 자동발송을 보류합니다.'], suggestions: [], text: message, channel, isAd, completed: false };
   }
 }
 
@@ -822,7 +845,7 @@ async function _orchestrateWithAIImpl(ctx: AgentContext): Promise<OrchestratorRe
   let hubTargetEmpty = false;   // ★ 2026-10-15 B-1015-1 허브 빈 조건(전체 선언 없음) — 카드 사유 · allCustomers 판정
   let normalizedMessages: OrchestratorResult['messages'] = [];
   let messagesResult: any = null;
-  let compliance: ComplianceResult = { passed: false, riskLevel: 'high', warnings: ['Compliance 미실행'], suggestions: [] };
+  let compliance: ComplianceResult = { passed: false, riskLevel: 'high', warnings: ['Compliance 미실행'], suggestions: [], text: '', channel: '', isAd: false, completed: false };
   // ★ Orchestrator AI 최종 통합 분석(end_turn 텍스트) — 결과 meta.aiSynthesis로 전달(토큰 낭비 방지)
   let aiSynthesis = '';
 

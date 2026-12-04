@@ -49,7 +49,7 @@ import { operatorCapPolicy, operatorCapPathOf, autoSendLeadMinutesSql, type Oper
 import { NOTICE_MAX_ATTEMPTS } from './journey-notice-once';   // ★ 2026-11-02 안내 시도 상한(한 정책 · 회차 안내도 같은 값)   // ★ 2026-11-02 상한 갈래 CT(설계서 3-0 CT-O2)
 import { resolveAutoSendLeadMinutes, computeScheduledSendAt, decideSendOutcome, decideStuckSendingRecovery, decideBudgetGuard, decideBudgetAlert, isSendableHourKst, validateScheduleTimeSendable, buildAutoSendPrepInfoBody, buildPendingReviewNoticeBody, computeNextOccurrence, computeNextGenerationRun, normalizeSendTimeMode, SendTimeMode, normalizeCopyStyle, buildCopyStylePromptBlock, CopyStyle, wrapOperatorNoticeBody, normalizeTargetHint, TargetHint, applyBenefitToBody, hasUneditedBenefitPlaceholder, detectMissedOperatorRound , computeApprovalWindow, buildRenewalNoticeBody, countEmptyRounds, isWithinApprovalWindow, approvalSummarySince } from './autosend-policy';
 import { stableJson } from './agent-protocol';
-import { operatorFinalCopy, operatorFinalCopyAt, proposalSendIndex, finalCopyCleared, copyFingerprint, type OperatorFinalCopy, type OperatorCopyContext } from './operator-final-copy';
+import { operatorFinalCopy, operatorFinalCopyAt, operatorTypedMsgType, proposalSendIndex, finalCopyCleared, copyFingerprint, type OperatorFinalCopy, type OperatorCopyContext } from './operator-final-copy';
 import { objectiveForRounds } from './automarketing-interview';
 import { buildLineEventText } from './one-line-facts';
 import { getOpt080Number, buildAdMessage } from './messageUtils';
@@ -1586,7 +1586,7 @@ async function generateProposalForOperatorRound(operatorId: string, opts?: { pre
 
   // 6. 자동 발송 자격 체크 (ENT 옵션)
   let costEstimate = orchestratorResult.cost?.estimated || 0;
-  // ★ 2026-12-04 C177(R121) 빈 칸 = 불통과(통과를 지어내지 않는다 · 세 갈래 모두 검수 결과를 채우므로 닿는 값 0)
+  // ★ 2026-12-04 C177(R122) 빈 칸 = 불통과(통과를 지어내지 않는다 · 세 갈래 모두 검수 결과를 채우므로 닿는 값 0)
   const compliance = orchestratorResult.compliance || { passed: false, riskLevel: 'medium', warnings: [], suggestions: [], text: '', channel: '', isAd: false, completed: false };
   // ★ 2026-07-02 (Harold 명시): 자동마케팅 = 무조건 광고. orchestrate에 forcedIsAd로 고정했지만
   //   이 파일 안 판정도 상수로 고정(이중 안전) — 스팸테스트·080 가드·발송 전부 광고 기준.
@@ -2191,6 +2191,18 @@ const PROPOSAL_COPY_ROW_SQL = `o.created_by, o.benefit_content, to_jsonb(o) ->> 
  *   멈춤 링크 화면 · 담당자 정지 학습 기록이 쓴다(옛: 둘 다 1안 원문 · 혜택 치환 전).
  */
 export async function loadProposalFinalCopy(companyId: string, proposalId: string): Promise<OperatorFinalCopy | null> {
+  const c = await loadProposalCopy(companyId, proposalId);
+  return c ? operatorFinalCopy(c.pj, c.ctx) : null;
+}
+
+/** ★ 2026-12-04 C177(R122 · 구현 1R #1) 이 제안에서 사람이 고친 글의 나가는 종류(카드 문안 검수 조건) — 회차 · 승인과 같은 문맥 · 같은 확정 함수 · 없음 = null */
+export async function proposalTypedMsgType(companyId: string, proposalId: string, body: string): Promise<'SMS' | 'LMS' | 'MMS' | null> {
+  const c = await loadProposalCopy(companyId, proposalId);
+  return c ? operatorTypedMsgType(body, c.pj?.channel?.recommended, c.ctx) : null;
+}
+
+/** 제안 하나의 문안 재료(proposal_json · 문맥) — 회사 범위 · 없음 = null */
+async function loadProposalCopy(companyId: string, proposalId: string): Promise<{ pj: any; ctx: OperatorCopyContext } | null> {
   const r = await query(
     `SELECT p.proposal_json, ${PROPOSAL_COPY_ROW_SQL}
        FROM operator_proposals p JOIN continuous_operators o ON o.id = p.operator_id
@@ -2200,7 +2212,7 @@ export async function loadProposalFinalCopy(companyId: string, proposalId: strin
   const row = r.rows[0];
   if (!row) return null;
   const pj = typeof row.proposal_json === 'string' ? JSON.parse(row.proposal_json) : row.proposal_json;
-  return operatorFinalCopy(pj, await proposalCopyContext(companyId, row));
+  return { pj, ctx: await proposalCopyContext(companyId, row) };
 }
 
 /** ★ 2026-10-24 안마다 나가는 문안(화면 · 목록 응답 · 승인 지문) */
@@ -4331,7 +4343,7 @@ function withMeasuredCount(precomputed: any, count: number): any {
 
 /**
  * 직접 쓴 문안 회차 결과 — 문안 생성 AI 없이 오케스트레이터 결과와 같은 모양(제안 저장 · 화면 · 발송이 그대로 읽는다)
- * ★ 2026-12-04 C177(B-1202-1 · R121) 검수 = 실제 판정(옛: 통과 고정) · AI 회차와 같은 기준으로 자동 실행 판정에 들어간다
+ * ★ 2026-12-04 C177(B-1202-1 · R122) 검수 = 실제 판정(옛: 통과 고정) · AI 회차와 같은 기준으로 자동 실행 판정에 들어간다
  */
 async function buildFixedCopyRoundResult(operator: ContinuousOperator, loaded: OperatorCompanyContext, count: number): Promise<any> {
   const channel = operator.channel.toUpperCase();

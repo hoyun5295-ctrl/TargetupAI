@@ -15,7 +15,9 @@ import StatusBadge from './StatusBadge';
 import TargetRecipientsModal, { arrayPager, TargetRecipient } from '../TargetRecipientsModal';
 import SmsCharsetNotice from '../SmsCharsetNotice';
 import { hasUnsupportedSmsChars, SMS_CHARSET_BLOCK_MESSAGE } from '../../utils/smsSafeChars';
-import { isSendRejectionText } from '../../utils/ai-line';
+import { isSendRejectionText, type AiLineChannel } from '../../utils/ai-line';
+import { useCopyReview, CopyReviewView, postCopyReview } from '../check/CopyReview';
+import { reviewTone } from '../../utils/copy-review';
 
 // [타겟확인] 응답 — 1회 로드(LIMIT 100) 후 클라 페이징(서버 재호출 0)
 interface TargetListInfo {
@@ -43,6 +45,11 @@ interface Props {
 
 const CONFIDENCE_LABEL: Record<string, string> = { high: '높음', medium: '보통', low: '낮음' };
 const RISK_LABEL: Record<string, string> = { low: '낮음', medium: '보통', high: '높음' };
+const REVIEW_CHIP = {
+  pass: { text: '통과', cls: 'bg-emerald-50 text-emerald-700' },
+  warn: { text: '검토 필요', cls: 'bg-amber-50 text-amber-700' },
+  block: { text: '발송 차단 권장', cls: 'bg-rose-50 text-rose-700' },
+} as const;
 const variantLetter = (i: number) => String.fromCharCode(65 + i);
 /** ★ 2026-10-03 안별 스팸 검사 결과 표기(서버 판정값 → 고객 말 · 정책 사유와 같은 말) */
 const SPAM_RESULT_CHIP: Record<string, { text: string; cls: string }> = {
@@ -86,7 +93,6 @@ export default function ProposalDecisionCard({
   const basis = perf.basis || {};
   const insight = perf.insight;
   const grades = basis.gradeBreakdown || [];
-  const compliance = pj.compliance;
   const channelName = (pj.channel?.recommended || 'SMS').toUpperCase();
   // LMS/MMS = 제목이 발송되는 채널 — 제목 표시·편집 UI 노출 기준
   const isLongType = channelName === 'LMS' || channelName === 'MMS';
@@ -190,6 +196,18 @@ export default function ProposalDecisionCard({
   const effectiveSubject = editedSubject != null ? editedSubject : (effectiveFinal?.subject ?? (effectiveMsg?.subject || ''));
   const edited = (editedBody != null && editedBody !== (effectiveFinal?.body ?? '')) || (editedSubject != null && editedSubject !== (effectiveFinal?.subject ?? ''));
   const finalMissing = canApprove && !effectiveFinal;
+  // ★ 2026-12-04 C177(R122) 기능3 문안 검수 = 지금 보이는 글 · 나가는 종류 · 광고 그대로(서버 결과는 같은 조건일 때만 · 고치면 다시 검수)
+  //   서버 나가는 글과 다른 글(고친 글 · 나가는 글 없음) = 종류를 서버가 정한다(구현 1R #1 · 90바이트 넘으면 장문 승격 = 승인 · 재검사와 같은 확정 함수)
+  const reviewChannel = effectiveFinal?.msgType ?? channelName;
+  const typedCopy = !effectiveFinal || effectiveBody !== effectiveFinal.body;
+  const review = useCopyReview({
+    text: effectiveBody,
+    channel: typedCopy ? null : (reviewChannel as AiLineChannel),
+    isAd: true,   // 자동마케팅 = 무조건 광고(continuous-operator forcedIsAd)
+    seed: pj.compliance,
+    enabled: (featured || expanded) && ['SMS', 'LMS', 'MMS'].includes(reviewChannel),
+    request: typedCopy ? { key: proposal.id, run: (body) => postCopyReview(`/api/ai/operator/proposals/${proposal.id}/review`, { body }) } : undefined,
+  });
   // 실발송 제목이 비면 승인 차단(여정 LMS/MMS 필수 규칙과 동일) — Codex 지적: 편집값만 검사하면 AI 제목 부재 제안이 빈 제목으로 발송됨.
   const subjectInvalid = isLongType && canApprove && !effectiveSubject.trim();
   // ★ 2026-09-10 발송할 문안에 문자로 보낼 수 없는 글자가 남아 있으면 승인 차단(설계 D2 · 문안 아래 안내에서 바꾼다)
@@ -282,10 +300,10 @@ export default function ProposalDecisionCard({
 
   const chips = (
     <div className="mt-4 flex flex-wrap gap-1.5">
-      {compliance && (
-        <span className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full ${compliance.passed ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+      {review.review && (
+        <span className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full ${REVIEW_CHIP[reviewTone(review.review)].cls}`}>
           <ShieldCheck className="w-3 h-3" />
-          {compliance.passed ? '발송 안전' : '검토 필요'} · 위험도 {RISK_LABEL[compliance.riskLevel || 'low'] || compliance.riskLevel}
+          문안 검수 {REVIEW_CHIP[reviewTone(review.review)].text} · 위험도 {RISK_LABEL[review.review.riskLevel] || review.review.riskLevel}
         </span>
       )}
       {channelReason && (
@@ -327,6 +345,7 @@ export default function ProposalDecisionCard({
       {finalMissing && <div className="mt-1.5 text-[11px] text-rose-700">문안을 다시 불러와야 승인할 수 있어요. 목록을 새로 고쳐 주세요.</div>}
     </div>
   );
+  const reviewPanel = <CopyReviewView state={review} className="mt-3" />;
 
   const actions = (showToggle: boolean) => (
     <div className="mt-4 flex items-center gap-2 flex-wrap">
@@ -520,9 +539,6 @@ export default function ProposalDecisionCard({
       {insight?.risks && insight.risks.length > 0 && (
         <DetailRow label="리스크"><DetailList items={insight.risks} tone="amber" /></DetailRow>
       )}
-      {compliance?.warnings && compliance.warnings.length > 0 && (
-        <DetailRow label="컴플라이언스 경고"><DetailList items={compliance.warnings} tone="amber" /></DetailRow>
-      )}
       {pj.cost?.breakdown && cost === storedCost && <DetailRow label="비용 산출">{pj.cost.breakdown}</DetailRow>}
       {pj.meta?.aiSynthesis && <DetailRow label="AI 통합 분석">{pj.meta.aiSynthesis}</DetailRow>}
       {proposal.autoExecuteReason && <DetailRow label="자동 실행 판정">{proposal.autoExecuteReason}</DetailRow>}
@@ -575,6 +591,7 @@ export default function ProposalDecisionCard({
         {gradeBlock}
         {chips}
         {messagePreview}
+        {reviewPanel}
         {actions(true)}
         {expanded && detail}
         {targetModal}
@@ -636,6 +653,7 @@ export default function ProposalDecisionCard({
               {gradeBlock}
               {chips}
               {messagePreview}
+              {reviewPanel}
               {actions(false)}
               {detail}
             </div>

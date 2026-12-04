@@ -24,7 +24,6 @@ import {
   MessageSquare,
   RefreshCw,
   Send,
-  ShieldCheck,
   Sparkles,
   Star,
   Target,
@@ -1476,46 +1475,6 @@ export default function AiLinePage() {
                   </div>
                 </div>
               </div>
-            )}
-
-            {/* ★ D170: Compliance Sub-agent 경고 표시 — high/medium만 노출, low는 ShieldCheck 작은 표시 */}
-            {!isZeroTarget && proposal.compliance && (
-              <>
-                {(proposal.compliance.riskLevel !== 'low' || !proposal.compliance.passed) && (
-                  <div className={`mb-5 p-4 rounded-xl border backdrop-blur-xl ${
-                    proposal.compliance.riskLevel === 'high'
-                      ? 'bg-rose-50 border-rose-300'
-                      : 'bg-amber-50 border-amber-300'
-                  }`}>
-                    <div className="flex items-center gap-2 mb-2.5">
-                      <AlertTriangle className={`w-4 h-4 ${proposal.compliance.riskLevel === 'high' ? 'text-rose-700' : 'text-amber-700'}`} />
-                      <p className={`text-sm font-semibold ${proposal.compliance.riskLevel === 'high' ? 'text-rose-900' : 'text-amber-900'}`}>
-                        Compliance Check · {proposal.compliance.riskLevel === 'high' ? '발송 차단 권장' : '검토 필요'}
-                      </p>
-                    </div>
-                    {proposal.compliance.warnings.length > 0 && (
-                      <ul className="text-xs text-slate-600 space-y-1 mb-2">
-                        {proposal.compliance.warnings.map((w, i) => (
-                          <li key={i} className="flex gap-1.5"><span className="opacity-60">·</span><span>{w}</span></li>
-                        ))}
-                      </ul>
-                    )}
-                    {proposal.compliance.suggestions.length > 0 && (
-                      <ul className="text-xs text-slate-500 space-y-1 mt-2 pt-2 border-t border-slate-200">
-                        {proposal.compliance.suggestions.map((s, i) => (
-                          <li key={i} className="flex gap-1.5"><span className="opacity-60">→</span><span>{s}</span></li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-                {proposal.compliance.riskLevel === 'low' && proposal.compliance.passed && (
-                  <div className="mb-5 flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                    <span className="text-emerald-800">Compliance Check 통과</span>
-                  </div>
-                )}
-              </>
             )}
 
             {/* ★ 2026-10-18 AI 한줄로 결과 카드(고른 종류만 · 스팸 칩 · 칼럼 더 넣기 1 · 직접 고치기 · 보낼 문안 고르기) */}

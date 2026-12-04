@@ -8,6 +8,7 @@
  * ⛔ 모델명 0 · 줄표 0.
  */
 import type { AskReadResult, AskSegments, AskPlan, AskCount, AskBenefitMode, AskComposeResult, AskAnswer, AskPlace, AskCopyType } from './ai-ask';
+import type { CopyReview } from './copy-review';
 
 export type AiLineBranch = 'sms' | 'alimtalk' | 'ask_kakao';
 export type AiLineCopyType = 'emo' | 'benefit' | 'mz';
@@ -347,6 +348,8 @@ const SPAM_READ_TIMEOUT_MS = 10000;
 
 export const aiLineApi = {
   read: (line: string) => call<AiLineReadResult>('/read', { line }),
+  /** ★ 2026-12-04 C177 기능3 문안 검수(보이는 글 그대로 · 차감 0 · 결과에 검수한 글이 실린다 · 화면 = components/check/CopyReview) */
+  review: (body: { body: string; channel: AiLineChannel; isAd: boolean }) => call<{ success: true; review: CopyReview }>('/review', body),
   intake: (line: string) => call<AiLineIntake & { success: true }>('/intake', { line }),
   recount: (filters: Record<string, unknown>, allCustomers: boolean) =>
     call<{ count: number; empty: boolean; blocked: boolean; unresolved: boolean }>('/recount', { filters, allCustomers }),

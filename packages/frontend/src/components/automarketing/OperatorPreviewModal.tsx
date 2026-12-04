@@ -15,6 +15,8 @@ import ZoneQuestion, { type ZoneQuestionModel } from '../zone/ZoneQuestion';
 import { useCreditBalance } from '../../hooks/useCreditBalance';
 import { ProposalJson, won, type OperatorFinalCopyView } from './types';
 import GradeOrderUnlockButton from '../journey/GradeOrderUnlockButton';   // ★ 2026-11-17 C142 등급 순서 잠금 풀기
+import { CopyReviewBox, postCopyReview } from '../check/CopyReview';   // ★ 2026-12-04 C177 기능3 문안 검수
+import type { AiLineChannel } from '../../utils/ai-line';
 
 export interface AudienceConditionView {
   term: string; field: string; label: string; operator: string; value: any;
@@ -195,6 +197,10 @@ export default function OperatorPreviewModal({
   const longType = channel === 'LMS' || channel === 'MMS';
   const sel = messages[Number(tab)] || messages[0];
   const selFinal = data?.finalCopies?.[Number(tab)] || null;
+  // ★ 2026-12-04 C177(R122) 고른 안의 본문 = 화면에 그리는 안과 같은 고르기(나가는 글 · 없으면 AI 원문) · 검수도 이 글 · 이 종류로
+  const selBody = selFinal ? selFinal.body : (sel?.body || sel?.message || '');
+  const selChannel = selFinal ? selFinal.msgType : channel;
+  const reviewable = (c: string) => ['SMS', 'LMS', 'MMS'].includes(c);
   const conds = d?.audience.conditions || [];
   const rounds = daily ? 7 : 1;
   const expectedPeople = d?.forecast ? d.forecast.reduce((s, x) => s + x.count, 0) : (d?.count ?? 0) * rounds;
@@ -604,8 +610,11 @@ export default function OperatorPreviewModal({
                         <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 max-h-72 overflow-y-auto">
                           {/* ★ 1024 받는 사람이 보는 그대로(서버 나가는 글 · 혜택 · (광고) · 080) — 없으면(옛 서버) AI 원문 */}
                           {(selFinal ? selFinal.sentSubject : longType ? sel?.subject : '') && <div className="text-[13.5px] font-bold text-slate-900 mb-2 break-words">{selFinal ? selFinal.sentSubject : sel?.subject}</div>}
-                          <div className="text-[13.5px] text-slate-800 whitespace-pre-wrap break-words leading-relaxed">{selFinal ? selFinal.sent : (sel?.body || sel?.message || '')}</div>
+                          <div className="text-[13.5px] text-slate-800 whitespace-pre-wrap break-words leading-relaxed">{selFinal ? selFinal.sent : selBody}</div>
                         </div>
+                        {!d.copyStale && reviewable(selChannel) && (
+                          <CopyReviewBox className="mt-2" text={selBody} channel={selChannel as AiLineChannel} isAd seed={d.proposal?.compliance} />
+                        )}
                         <p className="text-[12px] text-slate-500 mt-2">
                           {mode === 'new' ? `위는 ${dayLabel(d.window.startAt)} 첫 회차 문안이에요. 지금 고른 안으로 첫 회차를 보내고, 다음 회차부터는 그날에 맞게 새로 만들어 스팸 검사를 통과한 안만 보내요.` : '문안은 회차마다 그날에 맞게 새로 만들고, 스팸 검사를 통과한 안만 나가요.'}
                         </p>
@@ -631,6 +640,12 @@ export default function OperatorPreviewModal({
                         ))}
                         <span className="text-[12px] text-slate-500 ml-auto tabular-nums">{calculateSmsBytes(body).toLocaleString()}바이트 · {channel}</span>
                       </div>
+                      {/* ★ C177(구현 1R #1) 직접 쓰는 글 = 종류를 서버가 정한다(창 보관본 문맥 · 90바이트 넘으면 장문 승격 = 나가는 문안 확정 함수)
+                          · 열쇠에 창 판 번호(구현 2R #1 · 종류 · 혜택을 고치면 같은 글도 지금 문맥으로 다시 검수) */}
+                      {reviewable(channel) && d.previewId && (
+                        <CopyReviewBox text={body} channel={null} isAd
+                          request={{ key: `${d.previewId}:${d.revision ?? 0}`, run: (b) => postCopyReview('/api/ai/operator/continuous/preview/review', { preview_id: d.previewId, body: b, window: mode }) }} />
+                      )}
                       {d.reason && d.kind === 'proposal' && !fixedDirty && <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[12.5px] text-amber-900">{d.reason}</div>}
                       {fixedDirty && (
                         <div className="flex justify-end">

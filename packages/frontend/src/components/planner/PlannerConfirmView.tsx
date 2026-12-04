@@ -13,6 +13,7 @@ import SharedPreviewFrame from '../make/PreviewFrame';
 import { AlarmClock, Check, ChevronDown, Info, Lock, Maximize2, Pencil, RotateCcw, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { PLANNER_SEND_KIND, plannerDay } from '../../constants/planner-status';
 import type { AudienceCount, ConfirmSend, ConfirmView } from './planner-api';
+import { CopyReviewBox } from '../check/CopyReview';   // ★ 2026-12-04 C177 기능3 문안 검수
 import { won } from './planner-api';
 
 /** 승인 전 DM 링크 자리(서버 PLANNER_DM_LINK_SENTINEL) — 실주소는 승인 때 정해진다 */
@@ -194,6 +195,10 @@ export function ConfirmTimeline({ view, mode, onEditCopy, onEditDm, onEditEmail 
                     <div className="space-y-2">
                       {s.sms.text ? <SmsBubble text={s.sms.text} linkPending={s.sms.linkPending} maxWidth={pc ? 300 : 320} /> : null}
                       <div style={{ maxWidth: pc ? 300 : undefined }}><SpamLine sms={s.sms} /></div>
+                      {/* ★ 2026-12-04 C177(R122) 문안 검수 = 조립 전 본문 그대로(DM 자리 표시 뺌) · 플래너 문자 = 늘 LMS 광고(planner-executor) · 누른 것만 · 공개 휴대폰 확인 화면(phone) = 로그인 없음이라 그리지 않음 */}
+                      {pc && s.sms.rawText && (
+                        <div style={{ maxWidth: 300 }}><CopyReviewBox lazy text={s.sms.rawText.split(DM_LINK_SENTINEL).join('')} channel="LMS" isAd /></div>
+                      )}
                     </div>
                     {s.dm && (
                       <div className={pc ? 'w-[375px] max-w-full' : 'mt-3'}>

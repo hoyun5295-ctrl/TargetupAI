@@ -25,6 +25,8 @@ import {
   type AiLineViewer,
 } from '../services/ai-line';
 import { startLineSpamTest, readLineSpamTest } from '../services/ai-line-spam';
+import { checkCompliance } from '../services/ai-orchestrator';   // ★ C177 기능3 문안 검수(판정 한 곳)
+import { copyReviewText, rejectCopyReview, respondCopyReview } from '../utils/copy-review';   // ★ C177 검수 주소 입력 · 응답 한 벌
 import { respondUserError } from '../utils/http-error';
 import { findUneditedSendPlaceholder } from '../utils/send-placeholder-gate';
 import {
@@ -216,6 +218,23 @@ router.post('/compose', async (req: Request, res: Response) => {
     return res.json({ success: true, ...out });
   } catch (err: any) {
     return fail(res, err, 'compose');
+  }
+});
+
+// POST /review — ★ 2026-12-04 C177(R122 · 설계서 docs/2026-12-04-c177-copy-review-feature3-design.md §3-2) 기능3 문안 검수
+//   보이는 글 그대로(다듬지 않음) 판정 · 결과에 그 글이 실린다 · 차감 0(compliance-check 단가 없음) · 같은 글 = AI 캐시
+router.post('/review', async function reviewCopy(req: Request, res: Response) {
+  try {
+    const v = await lineGate(req, res);
+    if (!v) return;
+    const b = req.body || {};
+    const body = copyReviewText(b.body);
+    const channel = typeof b.channel === 'string' ? readChannel(b.channel) : null;
+    if (body == null || !channel || typeof b.isAd !== 'boolean') return rejectCopyReview(res);
+    // 판정하지 못함(AI 실패) = 판정 결과로 주지 않는다(503) → 화면 「검수 결과를 받지 못했어요 · 다시 검수」
+    return respondCopyReview(res, await checkCompliance(body, channel, b.isAd, v.companyId));
+  } catch (err: any) {
+    return fail(res, err, 'review');
   }
 });
 

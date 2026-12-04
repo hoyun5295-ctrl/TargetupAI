@@ -363,7 +363,7 @@ export default function ContinuousOperatorPage() {
       const res = await fetch('/api/ai/operator/continuous/preview/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...auth() },
-        body: JSON.stringify({ preview_id: cur.data.previewId, revision: cur.data.revision, ...patch }),
+        body: JSON.stringify({ preview_id: cur.data.previewId, revision: cur.data.revision, window: cur.mode, ...patch }),   // window = 만료 때 그 창의 다시 여는 안내(C177)
       });
       const data = await res.json().catch(() => ({ success: false }));
       if (gen !== previewGen.current) return;

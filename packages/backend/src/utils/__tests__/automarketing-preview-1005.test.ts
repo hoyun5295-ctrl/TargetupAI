@@ -29,6 +29,7 @@ const opt080Mock = vi.fn();
 
 vi.mock('../../config/database', () => ({ query: vi.fn(async () => ({ rows: [] })) }));
 vi.mock('../../config/defaults', () => ({ getCompanyCosts: () => ({ sms: 10, lms: 30, mms: 60 }), SEND_HOURS: { start: 8, end: 21 } }));
+vi.mock('../operator-final-copy', () => ({ operatorTypedMsgType: () => 'SMS' }));   // ★ C177 직접 쓴 글 검수 종류(이 파일은 나가는 문안을 continuous-operator 가짜로 본다)
 vi.mock('../../services/ai-orchestrator', () => ({ orchestrate: (...a: any[]) => orchestrateMock(...a) }));
 vi.mock('../../services/ai', () => ({
   extractVarCatalog: () => ({ fieldMappings: { 이름: {}, 등급: {}, 포인트: {} }, availableVars: ['이름', '등급', '포인트'] }),

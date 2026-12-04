@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Loader2, PencilLine, ShieldCheck, ShieldAlert, Wand2, Clock3, RotateCw } from 'lucide-react';
 import { creditCost } from '../../constants/credit';
+import { CopyReviewBox } from '../check/CopyReview';
 import {
   type AiLineRun, type AiLineType, type AiLineChannel, type AiLineSpamChip, type AiLineColumn,
   aiLineApi, spamFp, audienceOf, missingVarsIn, sendRejectionReasonOf,
@@ -271,6 +272,8 @@ export default function LineResultCards(p: LineResultCardsProps) {
                   <button type="button" onClick={() => p.onPick(t)} className="h-8 px-2.5 rounded-lg border border-violet-300 text-violet-800 font-semibold ml-auto hover:bg-violet-50">이 문안 보기 · 보내기</button>
                 )}
               </div>
+              {/* ★ 2026-12-04 C177(R122) 기능3 문안 검수 = 보낼 문안의 지금 글 · 종류 · 광고 그대로(고치면 다시 검수) */}
+              {picked && <CopyReviewBox text={body} channel={cardChannel(p, t)} isAd={p.isAd} />}
               {decoOpen === t && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
                   <p className="text-[12px] text-slate-600">이 문안 하나에만 넣어요. 글이 실제로 바뀌었을 때만 크레딧이 빠져요.</p>

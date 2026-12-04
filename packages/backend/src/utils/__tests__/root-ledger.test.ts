@@ -1829,6 +1829,7 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   "utils/dm/dm-ai.ts|JSON 배열 형식이 아닙니다": "AI 응답 해석 실패(다시 시도 · 고객에게는 라우트 안내 문장)",
   "services/ai-orchestrator.ts|OrchestratorAI: target_a": "AI 응답 해석 실패(다시 시도 · 고객에게는 라우트 안내 문장)",
   "services/ai-orchestrator.ts|OrchestratorAI: message_": "AI 응답 해석 실패(다시 시도 · 고객에게는 라우트 안내 문장)",
+  "services/ai-orchestrator.ts|판정 형식 아님: …": "AI 응답 해석 실패(★C177 R122 · checkCompliance 같은 함수 catch 가 받아 판정 못함 · completed false · 고객에게는 고정 안내 문장 · 로그만)",
   "utils/inapp-bake.ts|장 수 다름(기대 … · 그림 …)": "내부 굽기 일꾼 실패(★C116 · 로그만 · 10분 쉼 · 고객 노출 0 · 옛 앱은 대체 서빙)",
   "utils/inapp-bake.ts|그리기 …": "내부 굽기 일꾼 실패(★C116 · 로그만 · 10분 쉼 · 고객 노출 0 · 옛 앱은 대체 서빙)",
   "utils/inapp-bake.ts|그림 도착 시간 초과": "내부 굽기 일꾼 실패(★C116 · 로그만 · 10분 쉼 · 고객 노출 0 · 옛 앱은 대체 서빙)",
@@ -5493,7 +5494,7 @@ describe('R120 사람이 보는 목록의 정렬 열쇠 = 배경 일꾼이 쓰�
   });
 });
 
-describe('R121 기능3 문안 검수 결과 = 검수한 글 · 종류 · 광고에 묶는다 — 흐름마다 따로 배선하면 새 흐름 · 고친 글 · 사람 글에 검수가 없거나 통과가 고정된다(C177)', () => {
+describe('R122 기능3 문안 검수 결과 = 검수한 글 · 종류 · 광고에 묶는다 — 흐름마다 따로 배선하면 새 흐름 · 고친 글 · 사람 글에 검수가 없거나 통과가 고정된다(C177)', () => {
   const fe = (rel: string) => stripComments(read(join(FE, rel)));
 
   it('T1 판정 checkCompliance 의 객체 반환 전부 = text · channel · isAd · completed 를 싣는다', () => {
@@ -5549,12 +5550,16 @@ describe('R121 기능3 문안 검수 결과 = 검수한 글 · 종류 · 광고�
     expect(lrc).toMatch(/<CopyReviewBox text=\{body\} channel=\{cardChannel\(p, t\)\} isAd=\{p\.isAd\} \/>/);
     const pdc = fe('components/automarketing/ProposalDecisionCard.tsx');
     expect(pdc).toMatch(/const reviewChannel = effectiveFinal\?\.msgType \?\? channelName;/);
-    expect(pdc).toMatch(/useCopyReview\(\{\s*text: effectiveBody,\s*channel: reviewChannel as AiLineChannel,/);
+    // 서버 나가는 글과 다른 글(고친 글 · 나가는 글 없음) = 종류를 서버가 정한다(구현 1R #1 · 장문 승격 = 나가는 문안 확정 함수)
+    expect(pdc).toMatch(/const typedCopy = !effectiveFinal \|\| effectiveBody !== effectiveFinal\.body;/);
+    expect(pdc).toMatch(/useCopyReview\(\{\s*text: effectiveBody,\s*channel: typedCopy \? null : \(reviewChannel as AiLineChannel\),/);
+    expect(pdc).toMatch(/request: typedCopy \? \{ key: proposal\.id, run: \(body\) => postCopyReview\(`\/api\/ai\/operator\/proposals\/\$\{proposal\.id\}\/review`, \{ body \}\) \}/);
     const opm = fe('components/automarketing/OperatorPreviewModal.tsx');
     expect(opm).toMatch(/const selBody = selFinal \? selFinal\.body : \(sel\?\.body \|\| sel\?\.message \|\| ''\);/);
     expect(opm).toMatch(/\{selFinal \? selFinal\.sent : selBody\}/);   // 그림도 같은 고르기
     expect(opm).toMatch(/<CopyReviewBox [^>]*text=\{selBody\} channel=\{selChannel as AiLineChannel\}/);
-    expect(opm).toMatch(/<CopyReviewBox text=\{body\} channel=\{channel as AiLineChannel\} isAd \/>/);   // 직접 쓴 문안 입력칸
+    // 직접 쓴 문안 입력칸 = 종류를 서버가 정한다(창 보관본 문맥 · 구현 1R #1)
+    expect(opm).toMatch(/<CopyReviewBox text=\{body\} channel=\{null\} isAd\s*request=\{\{ key: `\$\{d\.previewId\}:\$\{d\.revision \?\? 0\}`, run: \(b\) => postCopyReview\('\/api\/ai\/operator\/continuous\/preview\/review', \{ preview_id: d\.previewId, body: b, window: mode \}\) \}\} \/>/);
     const pcv = fe('components/planner/PlannerConfirmView.tsx');
     expect(pcv).toMatch(/<CopyReviewBox lazy text=\{s\.sms\.rawText\.split\(DM_LINK_SENTINEL\)\.join\(''\)\} channel="LMS" isAd \/>/);
   });

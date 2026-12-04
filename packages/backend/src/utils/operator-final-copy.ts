@@ -102,6 +102,14 @@ export function operatorFinalCopyAt(pj: any, index: number, ctx: OperatorCopyCon
   };
 }
 
+/**
+ * ★ 2026-12-04 C177(R122 · 구현 1R #1) 사람이 쓰는 중인 글의 나가는 종류(문안 검수 조건) — 이 글을 안 하나로 넣어 위 확정 함수 그대로 잰다.
+ *   자동마케팅 카드 편집 · 미리보기 창 직접 쓴 문안(화면은 90바이트 장문 승격을 모른다 · 옛: 화면이 고르기 전 종류로 검수).
+ */
+export function operatorTypedMsgType(body: string, channel: unknown, ctx: OperatorCopyContext): 'SMS' | 'LMS' | 'MMS' {
+  return operatorFinalCopyAt({ messages: [{ body }], channel: { recommended: String(channel || 'SMS') } }, 0, ctx)!.msgType;
+}
+
 /** 보낼 안의 나가는 문안 */
 export function operatorFinalCopy(pj: any, ctx: OperatorCopyContext): OperatorFinalCopy | null {
   return operatorFinalCopyAt(pj, proposalSendIndex(pj), ctx);

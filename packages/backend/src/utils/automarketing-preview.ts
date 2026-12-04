@@ -32,7 +32,7 @@ import {
   OperatorCallbackError, OperatorRegisterConflictError, OperatorChargeError, OperatorPairingError, OperatorScheduleChangedError, operatorScheduleShape, type OperatorScheduleShape,
   checkOperatorCallback, listOperatorCallbackChoices, finalCopiesOf, approvalWindowSummary,
 } from './continuous-operator';
-import type { OperatorFinalCopy } from './operator-final-copy';
+import { operatorTypedMsgType, type OperatorFinalCopy, type OperatorCopyContext } from './operator-final-copy';
 import {
   computeApprovalWindow, countEmptyRounds, parseScheduleFromText, parseTimeFromText, clampToSendableTime, koreanTimeLabel, approvalSummarySince,
 } from './autosend-policy';
@@ -200,6 +200,10 @@ export class PreviewStaleError extends Error {
 }
 export const PREVIEW_STALE_MESSAGE = '창이 최신 상태가 아니었어요. 지금 상태로 바꿨으니 확인하고 다시 눌러 주세요.';
 export const APPROVAL_EXPIRED_MESSAGE = '승인 창이 만료됐어요. 실행 중 목록에서 다시 열어 주세요.';
+/** 창 보관본이 지워진 뒤 410 안내 = 그 창을 다시 여는 길(★ C177 구현 3R #2 · 4R · 보관본이 없어 서버는 창 종류를 모른다 → 화면이 보낸 창 종류 · renewal = 실행 중 목록 · 그 밖 = [제안 받기]) */
+export function previewExpiredMessage(window: unknown): string {
+  return window === 'renewal' ? APPROVAL_EXPIRED_MESSAGE : PREVIEW_EXPIRED_MESSAGE;
+}
 export const PREVIEW_WINDOW_MOVED_MESSAGE = '발송 시각이 지나 승인 기간이 바뀌었어요. 바뀐 기간을 확인하고 다시 눌러 주세요.';
 
 /**
@@ -245,6 +249,23 @@ function putPreview(entry: PreviewEntry): string {
   previews.set(id, entry);
   if (entry.screenKey) previewByKey.set(keyRef(entry.companyId, entry.userId, entry.screenKey), id);
   return id;
+}
+
+/**
+ * 창 보관본의 문안 문맥(주인 080 · 혜택 · 회신번호) — 나가는 문안(finalsOf) · 직접 쓴 글의 나가는 종류가 같은 값(★ C177 구현 1R #1 한 곳으로)
+ *   strict = 080 조회 실패를 던진다(검수 종류 = 회차 발송처럼 · 빈 번호로 짧게 재지 않는다 · 구현 2R #1) · 아니면 종전(그림 = 빈 번호로 계속)
+ */
+async function previewCopyContext(e: PreviewEntry, strict = false): Promise<OperatorCopyContext> {
+  const owner = e.input.createdBy || e.userId;
+  const cb = e.input.callback?.callbackNumber || (await listOperatorCallbackChoices(e.companyId, owner).catch(() => ({ defaultNumber: null }))).defaultNumber || '';
+  const opt080 = strict ? await getOpt080Number(owner, e.companyId) : await getOpt080Number(owner, e.companyId).catch(() => '');
+  return { benefit: e.input.benefitContent ?? null, opt080, callback: cb };
+}
+
+/** ★ 2026-12-04 C177(R122 · 구현 1R #1) 창에서 직접 쓰는 글의 나가는 종류(문안 검수 조건) — 창 보관본 문맥 · 나가는 문안 확정 함수 · 없음 · 남의 것 · 만료 = null */
+export async function previewTypedMsgType(previewId: string, companyId: string, userId: string, body: string): Promise<'SMS' | 'LMS' | 'MMS' | null> {
+  const e = peekPreview(previewId, companyId, userId);
+  return e ? operatorTypedMsgType(body, e.input.channel, await previewCopyContext(e, true)) : null;
 }
 
 /** 꺼내는 순간 지운다(같은 미리보기로 두 번 등록 금지). 없음 · 남의 것 · 만료 = null(남의 것은 지우지 않는다) */
@@ -555,10 +576,7 @@ async function refreshEntry(
   // 보여 줄 문안 = 나가는 글(혜택 · (광고) · 080) — 결과가 있을 때만 080 · 회신번호를 읽는다
   const finalsOf = async (result: any): Promise<Array<OperatorFinalCopy | null> | null> => {
     if (!result || !Array.isArray(result.messages)) return null;
-    const owner = e.input.createdBy || e.userId;
-    const cb = e.input.callback?.callbackNumber || (await listOperatorCallbackChoices(e.companyId, owner).catch(() => ({ defaultNumber: null }))).defaultNumber || '';
-    const opt080 = await getOpt080Number(owner, e.companyId).catch(() => '');
-    return finalCopiesOf(result, { benefit: e.input.benefitContent ?? null, opt080, callback: cb });
+    return finalCopiesOf(result, await previewCopyContext(e));
   };
   // 직접 쓴 문안 = 문안이 있고 값 없는 %칸% 이 없어야 시작 · 승인(기준 축도 같다)
   const fixedText = e.input.fixedCopy?.body || '';

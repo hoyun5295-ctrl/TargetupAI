@@ -118,6 +118,8 @@ export async function callAIWithFallback(params: {
   images?: Array<{ media_type: string; data: string }>;
   // ★ 2026-09-27 한줄로 V2 R246 — 이 호출의 응답을 5분 캐시에 넣지도 꺼내지도 않는다(호출부가 응답을 검증한 뒤에만 쓰는 경우 · 기본 = 종전)
   noCache?: boolean;
+  // ★ 2026-12-04 C177(R122 · 구현 1R #2) 이 답을 5분 캐시에 넣어도 되는가(호출부의 형식 판정 · 거짓 = 넣지 않음 · 없으면 종전 = 넣음)
+  cacheIf?: (text: string) => boolean;
 }): Promise<string> {
   const system = withCopyRules(params.system);  // ★ 2026-08-21 공통 문장 부호 규칙(캐시키·Claude·GPT 폴백 전부 같은 system)
   // ★ 2026-11-01 §16-3(P1) — 이 호출의 금액 = 크레딧 CT 한 곳(묶음 안 · 따로 걷지 않는 사실 = 0 · 아니면 원천 단가)
@@ -168,7 +170,7 @@ export async function callAIWithFallback(params: {
         aiCallLogId: aiCallLogId ?? null, createdBy: params.userId || currentUserId() || null,
       });
     }
-    if (!skipCache) {
+    if (!skipCache && (params.cacheIf ? params.cacheIf(out.text) : true)) {
       try {
         const { setCachedResponse } = await import('../utils/ai-cache');
         setCachedResponse(cacheKey, out.text, params.companyId);
