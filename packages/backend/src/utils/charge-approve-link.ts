@@ -20,8 +20,7 @@
  * ⛔ 토큰 소지 = 그 번호의 폰 소지로 간주(대행발송과 같은 수용 위험 · 감사는 승인 기록의 via·번호가 진다).
  */
 import jwt from 'jsonwebtoken';
-import { getPlatformNoticeCallback } from './sms-queue';
-import { insertNoticeSms } from './sms-notice';   // ★ 2026-11-06 C109 D6 안내 적재 CT
+import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 import { createShortUrl } from './short-url';
 import { sanitizeSmsText } from './auto-notify-message';
 
@@ -159,7 +158,6 @@ export async function notifyChargeApproved(input: {
   try {
     const phones = getChargeApprovalPhones();
     if (phones.length === 0) return;
-    const callback = getPlatformNoticeCallback();
     const body = sanitizeSmsText([
       '[한줄로] 충전 승인 완료',
       '',
@@ -169,12 +167,10 @@ export async function notifyChargeApproved(input: {
       `끝자리 ${String(input.approvedByPhone).slice(-4)} 번호의 링크로 승인되었습니다.`,
       '본인이나 동료의 승인이 아니면 즉시 확인해 주세요.',
     ].join('\n'));
-    const rows = phones.map((phone) => ([
-      phone, callback, body, 'L', '[한줄로] 충전 승인 완료', null, '', 'charge-approve', '', '', '',
-    ]));
-    const inserted = await insertNoticeSms(rows as any[][], true);   // ★ 2026-11-06 C109 D6 — 안내 적재 CT(본문 · 제목 글자 정리 · 인증 라인)
-    if (inserted < rows.length) {
-      console.error(`[charge-approve-link] 승인 통보 일부 미적재: ${inserted}/${rows.length}`);
+    const notices = phones.map((phone) => ({ to: phone, text: body, title: '[한줄로] 충전 승인 완료', companyId: 'charge-approve' }));
+    const inserted = await sendPlatformNotice(notices);
+    if (inserted < notices.length) {
+      console.error(`[charge-approve-link] 승인 통보 일부 미적재: ${inserted}/${notices.length}`);
     }
   } catch (err: any) {
     console.error('[charge-approve-link] 승인 통보 발송 오류:', err?.message || err);
@@ -198,10 +194,8 @@ export async function notifyChargeApprovers(input: {
       return 0;
     }
     // ★Codex 1R high 수용 — phones[0] 발신은 발신자=수신자가 되어 번호도용 차단에 걸린다(미수신).
-    //   플랫폼 대표번호 CT를 쓴다(campaign-sync-worker·continuous-operator와 같은 규약).
-    //   같은 결함이 system-alert.ts에도 있다 = 범위 밖 기록(BUGS).
-    const callback = getPlatformNoticeCallback();
-    const rows: any[][] = [];
+    //   발신 = 한줄로 문자 CT 의 대표번호(★ 2026-12-04 C176 · system-alert 의 같은 결함도 그 CT 로 닫음).
+    const notices: Array<{ to: string; text: string; title: string; companyId: string }> = [];
     for (const phone of phones) {
       // 단축 = 비추적 가드(short-url.ts 승인류 cdp 기록 생략)와 짝(★0829 재도입 · 함수 주석 참조)
       const url = await buildShortChargeApproveUrl(input.companyId, input.kind, input.targetId, phone);
@@ -217,25 +211,15 @@ export async function notifyChargeApprovers(input: {
         '입금을 확인하셨다면 아래 주소에서 승인해 주세요.',
         url,
       ].join('\n'));
-      rows.push([
-        phone,                    // dest_no
-        callback,                 // call_back
-        body,                     // msg_contents
-        'L',                      // msg_type (LMS)
-        '[한줄로] 충전 승인 요청', // title_str
-        null,                     // sendreq_time (useNow=true)
-        '',                       // app_etc1
-        'charge-approve',         // app_etc2
-        '', '', '',               // file_name1~3
-      ]);
+      notices.push({ to: phone, text: body, title: '[한줄로] 충전 승인 요청', companyId: 'charge-approve' });
     }
     // ★Codex 1R high 수용 — 적재 실패를 삼키면 아무도 문자를 못 받았는데 로그는 정상이 된다
-    const inserted = await insertNoticeSms(rows, true);   // ★ 2026-11-06 C109 D6 — 안내 적재 CT(본문 · 제목 글자 정리 · 인증 라인)
-    if (inserted < rows.length) {
-      console.error(`[charge-approve-link] 승인 안내 일부 미적재: ${inserted}/${rows.length} — 대기 건은 관리 화면에서 처리 필요`);
+    const inserted = await sendPlatformNotice(notices);
+    if (inserted < notices.length) {
+      console.error(`[charge-approve-link] 승인 안내 일부 미적재: ${inserted}/${notices.length} — 대기 건은 관리 화면에서 처리 필요`);
     }
-    console.log(`[charge-approve-link] 승인 안내 ${inserted}/${rows.length}명 적재 — ${CHARGE_KIND_LABEL[input.kind]} ${input.companyName} ${Number(input.amount).toLocaleString()}원`);
-    return rows.length;
+    console.log(`[charge-approve-link] 승인 안내 ${inserted}/${notices.length}명 적재 — ${CHARGE_KIND_LABEL[input.kind]} ${input.companyName} ${Number(input.amount).toLocaleString()}원`);
+    return notices.length;
   } catch (err: any) {
     // 알림 실패가 충전 요청 접수를 죽이면 안 된다
     console.error('[charge-approve-link] 안내 문자 발송 오류:', err?.message || err);

@@ -11,7 +11,8 @@ import crypto from 'crypto';
 import { omitCompanySecrets } from '../utils/secret-hash';
 import { isMissingSchemaError, migrationPendingBody } from '../utils/db-errors';
 import { Request, Response, Router } from 'express';
-import { mysqlQuery, query, pool } from '../config/database';
+import { query, pool } from '../config/database';
+import { sendTempPasswordSms } from '../utils/sms-notice';
 import { parseWonAmount } from '../utils/normalize';
 import type { PoolClient } from 'pg';
 import { authenticate, requireSuperAdmin, requireUuidId, requireBestLayoutViewer, requireAdminArea } from '../middlewares/auth';
@@ -579,17 +580,7 @@ router.post('/users/:id/reset-password', authenticate, requireSuperAdmin, async 
     let smsSent = false;
     if (user.phone) {
       try {
-        const phone = user.phone.replace(/-/g, '');
-        const message = `[Target-UP] 임시 비밀번호: ${tempPassword}\n최초 로그인 시 비밀번호 변경이 필요합니다.`;
-
-        const callback = process.env.SYSTEM_SMS_CALLBACK;
-        if (!callback) throw new Error('SYSTEM_SMS_CALLBACK 환경변수가 설정되지 않았습니다');
-        const testTables = await getTestSmsTables();
-        const targetTable = testTables[0]; // SMSQ_SEND_10 (담당자 테스트 라인)
-        await mysqlQuery(
-          `INSERT INTO ${targetTable} (dest_no, call_back, msg_contents, msg_type, sendreq_time, status_code, rsv1) VALUES (?, ?, ?, 'S', NOW(), 100, '1')`,
-          [phone, callback, message]
-        );
+        await sendTempPasswordSms(user.phone, tempPassword);   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 테스트 라인 · 관리 화면과 한 벌)
         smsSent = true;
       } catch (smsError) {
         console.error('SMS 발송 실패:', smsError);
@@ -7021,7 +7012,6 @@ router.post('/agency-send/:id/cancel', authenticate, requireSuperAdmin, async (r
         companyId,
         requestId: req.params.id,
         phones: agencyManagerPhones(row),
-        callback: String(row.callback_number || ''),
         title: '[대행발송] 취소 안내',
         text: buildStaffCancelledNotify({
           label: shortLabel(String(row.file_name || row.current_content || '')),

@@ -21,7 +21,7 @@
 
 import { execFile } from 'child_process';
 import fs from 'fs';
-import { insertNoticeSms } from './sms-notice';   // ★ 2026-11-06 C109 D6 안내 적재 CT
+import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 import { sanitizeSmsText } from './auto-notify-message';
 import { query } from '../config/database';
 import { isAlertOnCooldown } from './system-alert-cooldown';
@@ -472,30 +472,19 @@ export async function sendSystemAlert(params: SystemAlertParams): Promise<number
       if (phones.length === 0) return 0;
     }
 
-    const callback = phones[0]; // 운영자 본인 번호 — 회신 안전
-    const rows: any[][] = phones.map((p) => [
-      p,                        // dest_no
-      callback,                 // call_back
-      body,                     // msg_contents
-      'L',                      // msg_type (LMS)
-      '[한줄로 시스템 알림]',   // title_str
-      null,                     // sendreq_time (useNow=true)
-      '',                       // app_etc1
-      'system-alert',           // app_etc2
-      '', '', '',               // file_name1~3
-    ]);
-
+    // ★ 2026-12-04 C176 — 발신 = 한줄로 문자 CT 의 대표번호. 옛: phones[0](운영자 본인 번호) = 받는 사람과 같은 번호라
+    //   번호도용차단 가입자는 받지 못했다(charge-approve-link Codex 1R 이 같은 결함으로 기록했던 자리).
     // ★ 2026-09-28 한줄로 V2 m132 — 적재 함수는 MySQL 오류를 던지지 않고 적재 건수를 돌려준다. 0건인데 쿨다운을 찍으면
     //   장애 중 경보(돈 불변식 포함)가 한 통도 안 나간 채 쿨다운 동안 억제됐다 → 적재가 된 때만 보냄으로 기록한다.
-    const loaded = await insertNoticeSms(rows, true);   // ★ 2026-11-06 C109 D6 — 안내 적재 CT(본문 · 제목 글자 정리 · 인증 라인)
+    const loaded = await sendPlatformNotice(phones.map((p) => ({ to: p, text: body, title: '[한줄로 시스템 알림]', companyId: 'system-alert' })));
     if (loaded === 0) {
       console.error(`[system-alert] 적재 0건, 쿨다운을 찍지 않는다(다음 호출에 다시 시도): ${params.dedupKey}`);
       return 0;
     }
     await markSentNow(params.dedupKey);                 // PG 영속 (재시작에도 유지)
     cooldownMap.set(params.dedupKey, now + cooldownMs); // 메모리 보조 (DB 폴백 시 사용)
-    log(`발송 ${rows.length}명 — ${params.dedupKey}: ${buildSystemAlertBody(params).slice(0, 80)}`);
-    return rows.length;
+    log(`발송 ${phones.length}명 — ${params.dedupKey}: ${buildSystemAlertBody(params).slice(0, 80)}`);
+    return phones.length;
   } catch (err: any) {
     // 알림 실패가 호출 워커/라우트를 죽이면 안 된다
     console.error('[system-alert] 발송 오류:', err?.message || err);

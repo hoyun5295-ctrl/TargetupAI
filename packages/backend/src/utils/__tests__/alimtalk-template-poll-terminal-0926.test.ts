@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const imcGet = vi.fn();
 const queryMock = vi.fn();
-const bulkInsert = vi.fn(async () => undefined);
+const bulkInsert = vi.fn(async (_t: string[], rows: any[][]) => rows.length);   // ★ C176 D7 — 「보냄」 표시 = 적재 건수 > 0
 
 vi.mock('../../config/database', () => ({ query: (...a: any[]) => (queryMock as any)(...a) }));
 vi.mock('../alimtalk-api', () => ({ getAlimtalkTemplate: (...a: any[]) => (imcGet as any)(...a) }));
@@ -83,7 +83,6 @@ describe('syncPendingTemplatesJob', () => {
     routeQueries([
       { match: isTerminalSelect, rows: [{ ...terminalRow, status: 'KREJ', reject_reason: '광고 문구 포함' }] },
       { match: (s) => s.includes('SELECT name, phone_number') && s.includes('FROM kakao_alarm_users'), rows: [{ name: '담당', phone_number: '01000000000' }] },
-      { match: (s) => s.includes('SELECT admin_phone_number FROM kakao_sender_profiles'), rows: [{ admin_phone_number: '0212345678' }] },
     ]);
     await syncPendingTemplatesJob();
     expect(imcGet).not.toHaveBeenCalled();

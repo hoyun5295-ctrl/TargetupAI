@@ -6,13 +6,12 @@
  *   꼴 = invite → LMS('L') · 제목 고정 「[Team 한줄로] 초대」 · 본문 1,000바이트 안 · 주소 = 초대 주소 하나
  *        그 밖 → SMS('S') · 글 머리 「[Team 한줄로] 」 · 90바이트 안(넘으면 400 · 자르지 않음) · 주소 = Team 호스트 둘(경로 0)만
  *   상한 = 번호당 분당 3 · 번호당 하루 20 · 전체 하루 1,000(team_notice_sends · 하루 = 한국 날짜) · urgent = 번호 상한을 넘겨 받음(전체 상한 안)
- *   적재 = insertNoticeSms(인증 라인 · 발신 = 플랫폼 대표번호 · 행 꼴 = charge-approve-link 와 같은 열한 칸 · 회사 칸 = 'team-notice' = 회사 차감 · 청구 집계 밖)
+ *   적재 = sendPlatformNotice(한줄로 문자 CT · 인증 라인 · 발신 = 대표번호(CT 가 정함) · 회사 칸 = 'team-notice' = 회사 차감 · 청구 집계 밖)
  * 키를 아는 쪽이 할 수 있는 최악 = Team 호스트로 가는 「[Team 한줄로]」 문자(번호 · 전체 상한 안 · 설계서 §25-6).
  */
 import { createHash } from 'crypto';
 import { pool } from '../config/database';
-import { insertNoticeSms } from './sms-notice';
-import { getPlatformNoticeCallback } from './sms-queue';
+import { sendPlatformNotice } from './sms-notice';
 import { eucKrByteLength, SMS_MAX_BYTES } from './message-byte';
 import { cleanSmsTextAll } from './message-sanitizer';
 
@@ -34,7 +33,7 @@ export interface TeamNoticeInput { phone: string; text: string; audience: TeamNo
 
 /**
  * 몸 꼴 판정(순수) — 맞으면 적재할 값 · 틀리면 고객 문장(400).
- * 판정 대상 = 적재 CT 가 실제로 큐에 넣는 글(cleanSmsTextAll 정리본 · insertNoticeSms 와 같은 함수) — 원문에서 끊긴 주소가 정리 뒤 이어지는 틈 0.
+ * 판정 대상 = 적재 CT 가 실제로 큐에 넣는 글(cleanSmsTextAll 정리본 · sendPlatformNotice 와 같은 함수) — 원문에서 끊긴 주소가 정리 뒤 이어지는 틈 0.
  */
 export function checkTeamNotice(raw: unknown): TeamNoticeInput | { error: string } {
   const b = (raw ?? {}) as Record<string, unknown>;
@@ -107,7 +106,7 @@ export async function sendTeamNotice(raw: unknown): Promise<TeamNoticeReply> {
   } finally {
     client.release();
   }
-  const inserted = await insertNoticeSms([[v.phone, getPlatformNoticeCallback(), v.text, v.type, v.title, null, '', 'team-notice', '', '', '']], true);
+  const inserted = await sendPlatformNotice([{ to: v.phone, text: v.text, type: v.type, title: v.title, companyId: 'team-notice' }]);
   if (inserted < 1) throw new Error('Team 안내 문자 적재 0건');
   return { status: 200, body: { inserted } };
 }

@@ -52,8 +52,8 @@ import { buildSlotPlan, toSlotValues } from './agency-send-vars';
 import { buildRenderedSample as buildSample } from './agency-send-preview';
 import { agencySmsBytesOver } from './agency-send-preview';   // ★ C142 SMS 길이(뿌리 R68 길이 축)
 import { campaignMayHaveSent, classifyAttemptCampaign, inspectAttemptCampaign, neutralizeCampaign } from './agency-send-campaign';
-import { insertTestSmsQueue, toKoreaTimeStr } from './sms-queue';
-import { insertNoticeSms } from './sms-notice';   // ★ 2026-11-06 C109 D6 안내 적재 CT
+import { insertTestSmsQueue } from './sms-queue';
+import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 import { countStagingFiltered, createDirectSendCampaign } from './direct-send-core';
 import { resolveAdGateMode, gateStaging, sendSpanOf, AdHold } from './ad-send-gate';   // ★ 2026-11-06 C110 광고 관문 · ★ C113 두 길
 import { adGateNotice, totalExcluded } from './ad-send-gate-core';
@@ -242,12 +242,13 @@ async function withNotifyTimeout<T>(work: Promise<T>): Promise<T | 'timeout'> {
  * 담당자에게 문자를 보낸다. 안내와 테스트 문자 모두 이 함수를 지난다.
  * 인증 라인으로 보내는 이유 = 담당자 1명에게 가는 건이라 대량 라인을 점유하지 않는다(옛 워커와 같은 규칙).
  * ★2026-08-26(3) export — 슈퍼관리자 운영 취소(routes/admin.ts)의 담당자 안내도 같은 함수를 쓴다.
+ * ★2026-12-04 C176 — 발신 = 한줄로 대표번호(한줄로 문자 CT). 옛: 접수 발신번호(callback 매개) = 고객 번호로 한줄로 안내가 나갔다 → 매개를 지움.
+ *   실제 테스트 발송(sendManagerTest)은 고객 문안 · 고객 번호 · 계정 청구 그대로(다른 길).
  */
 export async function notifyManager(opts: {
   companyId: string;
   requestId: string;
   phones: string[];
-  callback: string;
   text: string;
   title: string;
   msgType?: 'S' | 'L' | 'M';
@@ -265,15 +266,11 @@ export async function notifyManager(opts: {
   try {
     // ★2026-09-13(3) 적재 대기에 상한을 둔다(withNotifyTimeout 주석). 넘기면 기록만 남기고 돌아간다
     const inserted = await withNotifyTimeout((async () => {
-      const images = opts.mmsImages || [];
-      return insertNoticeSms(   // ★ 2026-11-06 C109 D6 — 안내 적재 CT(본문 · 제목 글자 정리 · 인증 라인)
-        entries.map(({ phone, text }) => ([
-          phone, opts.callback, text, opts.msgType || 'L', opts.title,
-          toKoreaTimeStr(new Date()), null, opts.companyId,
-          images[0] || '', images[1] || '', images[2] || '',
-        ])),
-        true,
-        { companyId: opts.companyId, source: 'agency-send' } as any,
+      return sendPlatformNotice(
+        entries.map(({ phone, text }) => ({
+          to: phone, text, type: opts.msgType || 'L', title: opts.title, companyId: opts.companyId, images: opts.mmsImages,
+        })),
+        { ctx: { companyId: opts.companyId, source: 'agency-send' } as any },
       );
     })());
     if (inserted === 'timeout') {
@@ -332,7 +329,7 @@ async function notifyTestFailed(row: any, version: number, label: string, sum: {
   const base = { label, carriers: sum.carriers, resultLine: sum.resultLine, rewrite };
   await notifyManager({
     companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(linkable ? linkRow : row),
-    callback: row.callback_number, title: '[대행발송] 문안 확인 요청',
+    title: '[대행발송] 문안 확인 요청',
     text: buildTestFailedNotify(base),
     ...(linkable ? {
       perPhoneTexts: await buildApproveTexts(managerPhonesOf(linkRow), (approveUrl) => buildTestFailedNotify({ ...base, approveUrl }),
@@ -663,7 +660,7 @@ async function settleSpamCheckError(row: any, token: string, backTo: 'received' 
     await logEvent(row.id, 'test_failed', { reason: 'spam_check_error', count: settled.n, phase });
     await notifyManager({
       companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-      callback: row.callback_number, title: phase === 'final' ? '[대행발송] 예약 취소 안내' : '[대행발송] 검사 확인 필요',
+      title: phase === 'final' ? '[대행발송] 예약 취소 안내' : '[대행발송] 검사 확인 필요',
       text: buildTestErrorNotify({ label: shortLabel(row.file_name || row.original_content) }),
     });
     return;
@@ -710,7 +707,7 @@ async function settleSmsBytesOver(row: any, token: string, phase: 'first' | 'fin
   await logEvent(row.id, 'test_failed', { reason: 'sms_bytes', bytes, phase, version: Number(row.content_version || 0) });
   await notifyManager({
     companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-    callback: row.callback_number, title: phase === 'final' ? '[대행발송] 예약 취소 안내' : '[대행발송] 문안 확인 필요',
+    title: phase === 'final' ? '[대행발송] 예약 취소 안내' : '[대행발송] 문안 확인 필요',
     text: buildSmsBytesNotify({ label: shortLabel(row.file_name || row.original_content), bytes, stopped: phase === 'final' }),
   });
 }
@@ -727,7 +724,7 @@ async function settleSpamRejected(row: any, token: string, phase: 'first' | 'fin
   await logEvent(row.id, 'test_failed', { reason: chars ? 'unsupported_chars' : 'send_rejected', phase });
   await notifyManager({
     companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-    callback: row.callback_number, title: phase === 'final' ? '[대행발송] 예약 취소 안내' : '[대행발송] 문안 확인 필요',
+    title: phase === 'final' ? '[대행발송] 예약 취소 안내' : '[대행발송] 문안 확인 필요',
     text: chars
       ? buildUnsupportedCharsNotify({ label, places: spamRejectionPlaces(message) })
       : buildSendRejectedNotify({ label, reason: reason || '' }),
@@ -1197,7 +1194,7 @@ async function runFirstTest(onlyRequestId?: string): Promise<void> {
         await logEvent(row.id, 'approval_window_missed', { rounds, requestedAt: row.requested_at });
         await notifyManager({
           companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-          callback: row.callback_number, title: '[대행발송] 시각 확인 요청',
+          title: '[대행발송] 시각 확인 요청',
           text: buildTooTightNotify({ label, whenText }),
         });
         continue;
@@ -1244,7 +1241,7 @@ async function runFirstTest(onlyRequestId?: string): Promise<void> {
       const rewrite = await rewriteNoticeOf(row.id);
       await notifyManager({
         companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(linkRow),
-        callback: row.callback_number, title: '[대행발송] 승인 요청',
+        title: '[대행발송] 승인 요청',
         text: buildPassedNotify({ label, whenText, count, originalWhenText, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite }),
         perPhoneTexts: await buildApproveTexts(managerPhonesOf(linkRow), (approveUrl) =>
           buildPassedNotify({ label, whenText, count, originalWhenText, approveUrl, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite }),
@@ -1386,7 +1383,7 @@ async function finalTestRow(row: any, now: Date): Promise<void> {
 
       await notifyManager({
         companyId: target.company_id, requestId: target.id, phones: managerPhonesOf(target),
-        callback: target.callback_number, title: '[대행발송] 예약 취소 안내',
+        title: '[대행발송] 예약 취소 안내',
         text: buildFinalBlockedNotify({ label }),
       });
       if (await reapprovalWindowMissed(target, label)) return;   // ★ 1019 보낼 시각 15분 전 = 승인 못 하는 재승인 문자 0
@@ -1407,7 +1404,7 @@ async function finalTestRow(row: any, now: Date): Promise<void> {
       const reappRewrite = await rewriteNoticeOf(target.id);   // ★ 2026-11-27 C167-C 무엇이 막혔는지 · 그대로 승인 길(화면 · 링크와 같은 판정)
       await notifyManager({
         companyId: target.company_id, requestId: target.id, phones: managerPhonesOf(reappRow),
-        callback: target.callback_number, title: '[대행발송] 재승인 요청',
+        title: '[대행발송] 재승인 요청',
         text: buildReapprovalNotify({ label, whenText: formatWhen(new Date(target.requested_at)), count: reappCount, optOutLine: reappOptOut, rewrite: reappRewrite }),
         perPhoneTexts: await buildApproveTexts(managerPhonesOf(reappRow), (approveUrl) =>
           buildReapprovalNotify({ label, whenText: formatWhen(new Date(reappRow.requested_at)), count: reappCount, approveUrl, optOutLine: reappOptOut, rewrite: reappRewrite }),
@@ -1436,7 +1433,7 @@ async function finalTestRow(row: any, now: Date): Promise<void> {
     await logEvent(target.id, 'final_test_failed', { rounds });
     await notifyManager({
       companyId: target.company_id, requestId: target.id, phones: managerPhonesOf(target),
-      callback: target.callback_number, title: '[대행발송] 예약 취소 안내',
+      title: '[대행발송] 예약 취소 안내',
       text: buildFinalBlockedNotify({ label }),
     });
     const sumB = await agencyBlockSummary(target, lastSpamTestId(detail), blockedCarriersOf(detail));   // ★ 2026-11-24 M2
@@ -1470,7 +1467,7 @@ async function dispatchToPipeline(row: any, content: string, token: string): Pro
     await logEvent(row.id, kind, payload);
     await notifyManager({
       companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-      callback: row.callback_number, title: '[대행발송] 확인 요청',
+      title: '[대행발송] 확인 요청',
       text: buildQueueFailedNotify({ label }),
     });
   };
@@ -1762,7 +1759,7 @@ async function dispatchAttempt(
     const unappRewrite = await rewriteNoticeOf(row.id);   // ★ 2026-11-27 C167-C 이 버전 표식이 남아 있으면 그대로 승인 길도 알린다
     await notifyManager({
       companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(unappRow),
-      callback: row.callback_number, title: '[대행발송] 재승인 요청',
+      title: '[대행발송] 재승인 요청',
       text: buildReapprovalNotify({ label, whenText: formatWhen(new Date(row.requested_at)), count: unappCount, optOutLine: unappOptOut, rewrite: unappRewrite }),
       perPhoneTexts: await buildApproveTexts(managerPhonesOf(unappRow), (approveUrl) =>
         buildReapprovalNotify({ label, whenText: formatWhen(new Date(unappRow.requested_at)), count: unappCount, approveUrl, optOutLine: unappOptOut, rewrite: unappRewrite }),
@@ -1790,7 +1787,7 @@ async function dispatchAttempt(
     await logEvent(row.id, 'test_failed', { reason: 'sms_bytes', bytes: overBytes, phase: 'dispatch', version: Number(row.content_version || 0) });
     await notifyManager({
       companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-      callback: row.callback_number, title: '[대행발송] 예약 취소 안내',
+      title: '[대행발송] 예약 취소 안내',
       text: buildSmsBytesNotify({ label, bytes: overBytes, stopped: true }),
     });
     return;
@@ -1878,7 +1875,7 @@ async function dispatchAttempt(
     await logEvent(row.id, 'dispatch_zero_after_gate', { staged: stagedCount, adGateExcluded });
     await notifyManager({
       companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-      callback: row.callback_number, title: '[대행발송] 확인 요청',
+      title: '[대행발송] 확인 요청',
       text: buildAdGateAllExcludedNotify({ label }),
     });
     return;
@@ -1971,7 +1968,7 @@ async function dispatchAttempt(
       if (adGateExcluded > 0) {
         await notifyManager({
           companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-          callback: row.callback_number, title: '[대행발송] 발송 안내',
+          title: '[대행발송] 발송 안내',
           text: buildAdGateExcludedNotify({ label, total: stagedCount, line: adGateLine }),
         });
       }
@@ -2051,7 +2048,7 @@ async function reapprovalWindowMissed(row: any, label: string): Promise<boolean>
   await logEvent(row.id, 'approval_window_missed', { status: 'reapproval', requestedAt: cur.requested_at });
   await notifyManager({
     companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-    callback: row.callback_number, title: '[대행발송] 시각 확인 요청',
+    title: '[대행발송] 시각 확인 요청',
     text: buildTooTightNotify({ label, whenText: formatWhen(new Date(cur.requested_at)) }),
   });
   return true;
@@ -2122,7 +2119,7 @@ async function runExpire(): Promise<void> {
         const linkRow = (await freshLinkFields(row.id)) || row;
         await notifyManager({
           companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(linkRow),
-          callback: row.callback_number, title: '[대행발송] 미발송 안내',
+          title: '[대행발송] 미발송 안내',
           text: buildApprovalTimeoutNotify({ label, whenText }),
           perPhoneTexts: await buildApproveTexts(managerPhonesOf(linkRow), (approveUrl) =>
             buildApprovalTimeoutNotify({ label, whenText, approveUrl }),
@@ -2131,7 +2128,7 @@ async function runExpire(): Promise<void> {
       } else {
         await notifyManager({
           companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-          callback: row.callback_number, title: '[대행발송] 미발송 안내',
+          title: '[대행발송] 미발송 안내',
           // 승인한 담당자에게 "승인이 없어서"라고 보내면 사실과 다르다. 사유대로 나눈다.
           text: wasApproved ? buildApprovedExpiredNotify({ label }) : buildExpiredNotify({ label }),
         });
@@ -2272,7 +2269,7 @@ async function runReconcile(): Promise<void> {
           await logEvent(row.id, 'queue_failed', { campaignId: found.id });
           await notifyManager({
             companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-            callback: row.callback_number, title: '[대행발송] 확인 요청',
+            title: '[대행발송] 확인 요청',
             text: buildQueueFailedNotify({ label: shortLabel(row.file_name || row.original_content) }),
           });
         }
@@ -2312,7 +2309,7 @@ async function notifyLinkCancelOutcome(requestId: string, cancelReason: unknown,
     const row = r.rows[0];
     if (!row) return;
     await notifyManager({
-      companyId: String(row.company_id), requestId, phones: agencyManagerPhones(row), callback: String(row.callback_number || ''),
+      companyId: String(row.company_id), requestId, phones: agencyManagerPhones(row),
       title: alreadySent ? '[대행발송] 취소 실패 안내' : '[대행발송] 취소 안내',
       text: buildLinkActionNotify({
         label: String(row.file_name || row.current_content || ''), action: 'cancel', tail, alreadySent,
@@ -2723,7 +2720,7 @@ export async function sendAgencyApprovalRequest(requestId: string, opts: { withT
       row.final_test_at ? new Date(row.final_test_at) : null, row.approval_requested_at ? new Date(row.approval_requested_at) : null)) {
       await notifyManager({
         companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
-        callback: row.callback_number, title: '[대행발송] 시각 확인 요청',
+        title: '[대행발송] 시각 확인 요청',
         text: buildTooTightNotify({ label, whenText, overridden }),
       });
       return;
@@ -2755,7 +2752,7 @@ export async function sendAgencyApprovalRequest(requestId: string, opts: { withT
     const blankLine = agencyBlankApprovalLine(findAgencyBlanks(row.current_content));
     await notifyManager({
       companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(linkRow),
-      callback: row.callback_number, title: '[대행발송] 승인 요청',
+      title: '[대행발송] 승인 요청',
       text: buildPassedNotify({ label, whenText, count, spellCount, charLines, optOutLine, overridden, blankLine, rewrite }),
       perPhoneTexts: await buildApproveTexts(managerPhonesOf(linkRow), (approveUrl) =>
         buildPassedNotify({ label, whenText, count, approveUrl, spellCount, charLines, optOutLine, overridden, blankLine, rewrite }),

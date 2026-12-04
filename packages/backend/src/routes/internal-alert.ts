@@ -14,13 +14,12 @@
 // ============================================================
 
 import { Router, Request, Response } from 'express';
-import { getTestSendTable, bulkInsertSmsQueue } from '../utils/sms-queue';
+import { sendPlatformNotice } from '../utils/sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 테스트 라인 첫 표 · 본문 정리)
 import { isInternalAlertCallerAllowed } from '../utils/internal-alert-access';
 
 const router = Router();
 
 const ADMIN_PHONE = (process.env.ADMIN_ALERT_PHONE || '01052958517').replace(/\D/g, '');
-const SYSTEM_CALLBACK = (process.env.SYSTEM_SMS_CALLBACK || '18008125').replace(/\D/g, '');
 
 /**
  * 시스템 알림 SMS 발송 (localhost + 허용 주소 전용)
@@ -45,34 +44,15 @@ router.post('/dist-alert', async (req: Request, res: Response) => {
     }
     const message = rawMessage.slice(0, 1500); // LMS 안전 한도
 
-    // 3. 발송 라인 (사전테스트 라인그룹의 적재 테이블 하나)
-    const table = await getTestSendTable();
-    if (!table) {
-      console.error('[internal-alert] 테스트 SMS 라인 없음');
-      return res.status(500).json({ error: 'no test sms tables configured' });
-    }
-
-    // 4. 메시지 본문 (LMS — 길이 안전)
+    // 3. 메시지 본문 (LMS — 길이 안전)
     const ts = new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
     const fullMsg = `[한줄로AI 시스템 알림]\n${ts}\n\n${message}\n\n즉시 SSH 확인 필요`;
 
-    // 5. SMS row (msg_type='L' = LMS, title_str 필수)
-    const row = [
-      ADMIN_PHONE,                  // dest_no
-      SYSTEM_CALLBACK,              // call_back
-      fullMsg,                      // msg_contents
-      'L',                          // msg_type (LMS)
-      '한줄로AI 시스템 알림',       // title_str
-      null,                         // sendTime (useNow=true로 무시)
-      'system-dist-alert',          // app_etc1
-      null,                         // app_etc2
-      null,                         // file_name1
-      null,                         // file_name2
-      null,                         // file_name3
-    ];
-
-    // 6. 큐 INSERT (즉시발송)
-    const sent = await bulkInsertSmsQueue([table], [row], true);
+    // 4. 적재(즉시 · LMS · 테스트 라인 첫 표 = 사전테스트 라인 · 발신 = CT 대표번호)
+    const sent = await sendPlatformNotice(
+      [{ to: ADMIN_PHONE, text: fullMsg, title: '한줄로AI 시스템 알림', tag: 'system-dist-alert' }],
+      { line: 'test' },
+    );
     if (sent > 0) {
       console.log(`[internal-alert] 시스템 알림 발송 완료 → ${ADMIN_PHONE} (${sent}건)`);
       return res.json({ success: true, sentCount: sent });

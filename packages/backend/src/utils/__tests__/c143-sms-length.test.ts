@@ -154,28 +154,32 @@ describe('E3 테스트 적재 CT(insertTestSmsQueue) = 방어 · 부르는 자�
 });
 
 describe('E4 · K5 시스템 단문(직접 INSERT \'S\') = 실제 글 ≤ 90 · 원시 적재 전수', () => {
-  it('K1 칸 목록에 msg_type 이 있는 원시 INSERT = sms-queue CT 안 + S 고정 넷(새 자리 = 빨간불)', () => {
+  it('K1 칸 목록에 msg_type 이 있는 원시 INSERT = sms-queue CT 안 + S 고정 한 자리(새 자리 = 빨간불)', () => {
     const hits: Record<string, number> = {};
     for (const f of sourceFiles(BACKEND_SRC)) {
       const n = (readFileSync(f, 'utf8').match(/INSERT INTO \$\{[^}]+\}\s*\(([^)]*)\)/g) || []).filter((m) => /\bmsg_type\b/.test(m)).length;
       if (n > 0) hits[rel(f)] = n;
     }
     // sms-queue 여섯 = CT 안(문자 배치 두 꼴 = bulkInsertSmsQueue · loadQueueUnit 이 판정 뒤 부름 · 테스트 두 꼴 = insertTestSmsQueue 판정 뒤 · 알림톡 K · 브랜드 F)
-    expect(hits).toEqual({ 'routes/admin.ts': 1, 'routes/manage-users.ts': 1, 'utils/account-action.ts': 1, 'utils/mfa.ts': 1, 'utils/sms-queue.ts': 6 });
+    // S 고정 = sms-notice sendPlatformShortSms 한 자리(★ C176 · 옛 넷 = admin · manage-users · account-action · mfa 를 합침 · 발신 = 대표번호 CT)
+    expect(hits).toEqual({ 'utils/sms-notice.ts': 1, 'utils/sms-queue.ts': 6 });
   });
   it('조치 안내 = 사유 전부(소스에서 뽑음) · 임시 비밀번호(소스의 자리 수) · 인증번호 · 발신 인증', () => {
     const aa = read('utils/account-action.ts');
-    const tpl = /const message = `([^`]*)`;/.exec(fnBody(aa, 'export async function sendRestrictionNotice('))![1];
+    const tpl = /sendPlatformShortSms\(phone, `([^`]*)`, 'auth'\)/.exec(fnBody(aa, 'export async function sendRestrictionNotice('))![1];
     const keys = [...aa.slice(aa.indexOf('const REASON_MESSAGE'), aa.indexOf('};', aa.indexOf('const REASON_MESSAGE'))).matchAll(/^\s+([a-z_]+):/gm)].map((m) => m[1]);
     expect(keys).toEqual(expect.arrayContaining(['mfa_failure', 'spam_report', 'admin_action', 'contract_end']));
     for (const k of [...keys, 'unknown_reason']) {
       const text = tpl.replace('${reasonText}', restrictionReasonMessage(k)).replace(/\\n/g, '\n');
       expect(eucKrByteLength(text), k).toBeLessThanOrEqual(SMS_MAX_BYTES);
     }
+    // 임시 비밀번호 글 = sms-notice sendTempPasswordSms 한 곳(★ C176) · 자리 수 = 두 화면 소스
+    const tempTpl = /`(\[Target-UP\] 임시 비밀번호: [^`]*)`/.exec(read('utils/sms-notice.ts'))![1];
     for (const p of ['routes/admin.ts', 'routes/manage-users.ts']) {
       const src = read(p);
+      expect(src, p).toContain('sendTempPasswordSms(');
       const len = Number(/for \(let i = 0; i < (\d+); i\+\+\) \{\s*\n\s*tempPassword \+=/.exec(src)![1]);
-      const t = /const message = `(\[Target-UP\] 임시 비밀번호: [^`]*)`;/.exec(src)![1].replace('${tempPassword}', 'X'.repeat(len)).replace(/\\n/g, '\n');
+      const t = tempTpl.replace('${tempPassword}', 'X'.repeat(len)).replace(/\\n/g, '\n');
       expect(eucKrByteLength(t), p).toBeLessThanOrEqual(SMS_MAX_BYTES);
     }
     const mfa = read('utils/mfa.ts');

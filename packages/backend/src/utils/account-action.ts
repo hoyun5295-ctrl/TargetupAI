@@ -14,9 +14,9 @@
  *   문자가 안 나갔다고 정지를 취소하면 위험한 계정이 살아난다. 고지 실패는 이력에 남기고 조치는 유지한다.
  */
 
-import { query, mysqlQuery } from '../config/database';
+import { query } from '../config/database';
 import { invalidateUserSessions } from './session-manager';
-import { getAuthSmsTable } from './sms-queue';
+import { sendPlatformShortSms } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호)
 
 /** 제한 상태 — users.status가 쓰는 값 중 접근이 막히는 것들 */
 export type RestrictedStatus = 'locked' | 'dormant' | 'suspended';
@@ -118,14 +118,7 @@ export async function restrictAccount(params: {
 
 /** 조치 안내 문자 — 인증 라인(운영 발송 라인을 점유하지 않는다) · ★2026-10-21 해지 CT 도 쓴다 */
 export async function sendRestrictionNotice(phone: string, reasonText: string): Promise<void> {
-  const table = await getAuthSmsTable();
-  const callback = process.env.SYSTEM_SMS_CALLBACK;
-  if (!callback) throw new Error('SYSTEM_SMS_CALLBACK 환경변수가 설정되지 않았습니다');
-  const message = `[한줄로] ${reasonText}\n문의는 담당자에게 연락해주세요.`;
-  await mysqlQuery(
-    `INSERT INTO ${table} (dest_no, call_back, msg_contents, msg_type, sendreq_time, status_code, rsv1) VALUES (?, ?, ?, 'S', NOW(), 100, '1')`,
-    [phone, String(callback).replace(/\D/g, ''), message]
-  );
+  await sendPlatformShortSms(phone, `[한줄로] ${reasonText}\n문의는 담당자에게 연락해주세요.`, 'auth');
 }
 
 /** 제한 상태인가 — 호출부가 "이 변경이 조치인가"를 판정할 때 쓴다 */

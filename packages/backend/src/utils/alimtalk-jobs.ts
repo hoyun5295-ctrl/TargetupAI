@@ -15,7 +15,7 @@
 
 import { query } from '../config/database';
 import * as imc from './alimtalk-api';
-import { insertNoticeSms } from './sms-notice';   // ★ 2026-11-06 C109 D6 안내 적재 CT
+import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 // ★ 2026-06-13: 검수 진입 시 발급되는 IMC 템플릿코드를 상태 동기화 때 함께 반영 (반려 템플릿 코드 미반영 구멍 fix)
 import { syncSingleTemplateCode } from './kakao-template-sync';
 import { imcTemplateStateOf, imcTemplateStateSet, withImcStateColumns, imcSenderStateOf, imcSenderStateSql, senderChannelColumnReady } from './kakao-template-state';
@@ -327,16 +327,24 @@ async function pollInProgressTemplates(): Promise<void> {
       //   비교용 param을 분리 + 명시 캐스트 (0701 ensureSystemSyncUser와 동일 처방).
       const reviewedAtExprFor = (p: string) => `CASE WHEN ${p}::text IN ('APPROVED','REJECTED','KREJ','HREJ')
                                    THEN COALESCE(reviewed_at, now()) ELSE reviewed_at END`;
+      // ★ 2026-12-04 C176 D7-2 — 「이번 종결의 안내가 아직 안 갔다」 = alarm_notified_status NULL 한 가지. 상태 저장과 **같은 문장**에서 만든다.
+      //   새 종결(toTerminalStatus · JS 한 곳 판정 · 매개로 넘김)이 지금 표시와 다르면 NULL → 안내가 적재돼야만 종결 값이 찍힌다(아래).
+      //   옛: 재검수(이전 표시 REJECTED)가 승인되고 안내가 실패하면 REJECTED 가 남아 종결 재시도(IS NULL)에서 빠졌다.
+      const terminal = toTerminalStatus(latestStatus);
+      const unnotifiedOnNewTerminal = (p: string) => `alarm_notified_status = CASE WHEN ${p}::text IS NOT NULL AND alarm_notified_status IS DISTINCT FROM ${p}::text THEN NULL ELSE alarm_notified_status END`;
       // 칸 없음 처리 = CT 한 곳(실패 기반 기억 · 칸 없으면 기존 컬럼만 = 기능 저하 없이 동작 유지)
       await withImcStateColumns(
         async () => {
           const params: any[] = [latestStatus, rejectReason, row.id, latestStatus];
           const st = imcTemplateStateSet(params, null, imcState);
+          params.push(terminal);
+          const tp = `$${params.length}`;
           await query(
             `UPDATE kakao_templates
                 SET status              = $1,
                     reject_reason       = $2,
                     ${st.sql},
+                    ${unnotifiedOnNewTerminal(tp)},
                     reviewed_at         = ${reviewedAtExprFor('$4')},
                     last_synced_at      = now(),
                     updated_at          = now()
@@ -349,11 +357,12 @@ async function pollInProgressTemplates(): Promise<void> {
             `UPDATE kakao_templates
                 SET status          = $1,
                     reject_reason   = $2,
+                    ${unnotifiedOnNewTerminal('$5')},
                     reviewed_at     = ${reviewedAtExprFor('$4')},
                     last_synced_at  = now(),
                     updated_at      = now()
               WHERE id = $3`,
-            [latestStatus, rejectReason, row.id, latestStatus],
+            [latestStatus, rejectReason, row.id, latestStatus, terminal],
           );
         },
       );
@@ -371,7 +380,6 @@ async function pollInProgressTemplates(): Promise<void> {
       // ★ D135+: 검수 상태 종결 전환 감지 → 담당자 SMS 자동 알림
       //   IMC createAlarmUser 권한 없음(4032) → 한줄로가 직접 kakao_alarm_users + QTmsg 인증 라인으로 발송.
       //   alarm_notified_status 컬럼으로 중복 알림 차단 (동일 상태 재발송 X).
-      const terminal = toTerminalStatus(latestStatus);
       if (terminal && row.alarm_notified_status !== terminal) {
         try {
           const count = await notifyTemplateInspectionResult({
@@ -382,11 +390,8 @@ async function pollInProgressTemplates(): Promise<void> {
             status: terminal,
             rejectReason,
           });
-          // ★ D188 (2026-05-21) 영업팀장 신고 #1 추가 fix: count > 0 시에만 alarm_notified_status UPDATE.
-          //   기존 = callback 빈 영역(admin_phone_number 미등록 + sender_registrations 0건)에서 return 0 됐는데
-          //   UPDATE는 강제 실행 → alarm_notified_status='APPROVED' 영구 잔존 + 다음 cron 재시도 0 사고.
-          //   영구 정합 = count > 0 시에만 UPDATE 실행 → callback 미등록 회사가 admin_phone_number 등록한 직후
-          //   5분 cron에서 재시도 가능 + SMS 발화 정합.
+          // ★ D188 (2026-05-21) count > 0(= 안내가 큐에 들어감 · ★ C176 D7 적재 건수) 일 때만 「보냄」을 찍는다.
+          //   0 = 받을 사람 없음 · 적재 0 → 표시는 위 상태 저장이 만든 NULL 그대로 → 종결 재시도(6시간)가 다시 본다.
           if (count > 0) {
             await query(
               `UPDATE kakao_templates SET alarm_notified_status = $1 WHERE id = $2`,
@@ -400,7 +405,7 @@ async function pollInProgressTemplates(): Promise<void> {
           } else {
             log(
               'pendingTemplateSync',
-              `alarmNotify skip ${terminal} ${row.template_name} — count=0 (callback 미등록 가능성, alarm_notified_status 유지 = 다음 cron 재시도)`,
+              `alarmNotify skip ${terminal} ${row.template_name} — count=0 (받을 사람 없음 또는 적재 0 · 종결 재시도가 6시간 뒤 다시)`,
             );
           }
         } catch (notifyErr) {
@@ -555,11 +560,11 @@ export function normalizeImcTemplateStatus(status: string): string {
  * 동작:
  *   1) kakao_alarm_users에서 해당 회사의 active_yn='Y' 수신자 조회
  *   2) 한 명도 없으면 0 반환 (정상 종료)
- *   3) 발송 callback은 해당 발신프로필의 admin_phone_number 사용
- *      (관리자가 카톡 인증으로 본인확인한 번호 — 회신 들어와도 본인에게 감)
- *   4) getAuthSmsTable() 인증 라인에 bulkInsertSmsQueue로 LMS 발송
+ *   3) 발신 = 한줄로 대표번호(★ 2026-12-04 C176 · 한줄로 문자 CT sendPlatformNotice · 인증 라인 · LMS)
+ *      옛: 발신프로필 admin_phone_number → 승인 발신번호 최신 → 알림 수신자 첫 번호(고객 번호) — 1204 이새 접수 =
+ *      관리자 번호가 비어 승인 발신번호 최신(매장 번호)으로 반려 안내가 나갔다.
  *
- * 반환: 실제 발송 대상 수신자 수.
+ * 반환: 큐에 실제로 들어간 건수(★ C176 D7 · 옛 = 만든 행 수 → 적재 0 이어도 「알림 보냄」이 찍혔다).
  */
 async function notifyTemplateInspectionResult(params: {
   companyId: string;
@@ -579,77 +584,6 @@ async function notifyTemplateInspectionResult(params: {
   const users = usersRes.rows || [];
   if (users.length === 0) return 0;
 
-  // 2) 해당 발신프로필 관리자 번호 조회 (callback으로 사용)
-  // ★ D188 (2026-05-21) 영업팀장 신고 #1: 인비토 채널 검수 알림 0건 사고 영구 종결.
-  //   기존 admin_phone_number 빈 영역 → return 0 = 영영 알림 X. 인비토 같이 발신프로필 등록 시 admin_phone_number 누락된 회사의
-  //   알림 영구 발화 0 사고. 영구 정합 = sender_registrations 첫 approved.phone fallback 적용.
-  //   회신 사고 위험 최소화 = 회사 본인 검증된 phone 영역만 사용 (외부 phone 사용 X).
-  const profRes = await query(
-    `SELECT admin_phone_number FROM kakao_sender_profiles WHERE profile_key = $1 LIMIT 1`,
-    [params.profileKey],
-  );
-  let callback = String(profRes.rows[0]?.admin_phone_number || '').replace(/\D/g, '');
-
-  // Fallback 1: 회사의 첫 approved sender_registrations.phone (회사 검증된 발신번호 = 회신 안전)
-  if (!callback) {
-    try {
-      const srRes = await query(
-        `SELECT phone FROM sender_registrations
-          WHERE company_id = $1 AND status = 'approved'
-          ORDER BY reviewed_at DESC NULLS LAST, id DESC
-          LIMIT 1`,
-        [params.companyId],
-      );
-      callback = String(srRes.rows[0]?.phone || '').replace(/\D/g, '');
-      if (callback) {
-        log(
-          'notifyTemplateInspectionResult',
-          `admin_phone_number 빈 영역 → sender_registrations fallback 사용 (profile_key=${params.profileKey}, callback=${callback})`,
-        );
-      }
-    } catch (fallbackErr) {
-      logErr('notifyTemplateInspectionResult-fallback', fallbackErr);
-    }
-  }
-
-  // Fallback 2: 회사의 첫 활성 kakao_alarm_users.phone_number (회사 검증 phone — 회신 안전)
-  // ★ D218+ (2026-05-26) PDF 신고 #1 사고 영구 차단: 인비토 발신프로필 admin_phone_number 누락 +
-  //   sender_registrations approved 0건 회사도 알림 발화 정합. kakao_alarm_users는
-  //   회사 admin이 직접 등록한 본인 검증 수신자 phone — 회신 안전 + 회사당 3명 제한.
-  if (!callback) {
-    try {
-      const auRes = await query(
-        `SELECT phone_number FROM kakao_alarm_users
-          WHERE company_id = $1 AND COALESCE(active_yn, 'Y') = 'Y'
-          ORDER BY created_at ASC
-          LIMIT 1`,
-        [params.companyId],
-      );
-      callback = String(auRes.rows[0]?.phone_number || '').replace(/\D/g, '');
-      if (callback) {
-        log(
-          'notifyTemplateInspectionResult',
-          `admin_phone_number + sender_registrations 둘 다 비어있어 kakao_alarm_users fallback 사용 (profile_key=${params.profileKey}, callback=${callback})`,
-        );
-      }
-    } catch (fallback2Err) {
-      logErr('notifyTemplateInspectionResult-fallback2', fallback2Err);
-    }
-  }
-
-  if (!callback) {
-    // 모든 fallback 실패 시 발송 불가. 로그만 남기고 스킵 (기간계 안정성 우선)
-    logErr(
-      'notifyTemplateInspectionResult',
-      new Error(
-        `admin_phone_number + sender_registrations + kakao_alarm_users fallback 모두 비어있음 — ` +
-          `profile_key=${params.profileKey}, company_id=${params.companyId}. ` +
-          `회사 admin에게 발신프로필 admin_phone_number 등록 또는 발신번호 승인 또는 검수 알림 수신자 등록 안내 필요.`,
-      ),
-    );
-    return 0;
-  }
-
   // 3) 메시지 빌드
   const notifyMessage = buildTemplateInspectionNotifyMessage({
     templateName: params.templateName,
@@ -659,29 +593,13 @@ async function notifyTemplateInspectionResult(params: {
   });
   const titleStr = `[알림톡 ${params.status === 'APPROVED' ? '승인' : '반려'}] ${params.templateName}`.slice(0, 40);
 
-  // 4) 인증 라인 bulk INSERT (LMS, useNow=true) ★ 2026-11-06 C109 D6 — 안내 적재 CT(본문 · 제목 글자 정리 · 인증 라인)
-  const rows: any[][] = [];
-  for (const u of users) {
-    const cleanPhone = String(u.phone_number || '').replace(/\D/g, '');
-    if (!/^01\d{8,9}$/.test(cleanPhone)) continue;
-    rows.push([
-      cleanPhone,        // dest_no
-      callback,          // call_back
-      notifyMessage,     // msg_contents
-      'L',               // msg_type (LMS)
-      titleStr,          // title_str
-      null,              // sendreq_time (useNow=true로 NOW() 사용)
-      '',                // app_etc1
-      params.companyId,  // app_etc2
-      '',                // file_name1
-      '',                // file_name2
-      '',                // file_name3
-    ]);
-  }
-  if (rows.length === 0) return 0;
-
-  await insertNoticeSms(rows, true);
-  return rows.length;
+  // 4) 적재 = 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인 · LMS) · 반환 = 적재 건수
+  const notices = users
+    .map((u: any) => String(u.phone_number || '').replace(/\D/g, ''))
+    .filter((to: string) => /^01\d{8,9}$/.test(to))
+    .map((to: string) => ({ to, text: notifyMessage, title: titleStr, companyId: params.companyId }));
+  if (notices.length === 0) return 0;
+  return sendPlatformNotice(notices);
 }
 
 // ════════════════════════════════════════════════════════════

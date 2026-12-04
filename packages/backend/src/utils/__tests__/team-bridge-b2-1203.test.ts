@@ -185,7 +185,7 @@ describe('라우트 계약', () => {
   it('Team 안내 문자 적재 = team-notice.ts 한 곳(team-notice 식별 칸을 쓰는 파일 하나)', () => {
     const n = src('utils/team-notice.ts');
     expect(TOKEN).toHaveLength(43);
-    expect(n.match(/await insertNoticeSms\(/g)).toHaveLength(1);
+    expect(n.match(/await sendPlatformNotice\(/g)).toHaveLength(1);   // ★ C176 한줄로 문자 CT
     expect(n).toContain("'team-notice'");
   });
 });

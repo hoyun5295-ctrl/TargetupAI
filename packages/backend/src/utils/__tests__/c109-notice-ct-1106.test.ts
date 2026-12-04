@@ -1,7 +1,8 @@
 /**
- * C109 K6(P6) — 안내 문자 적재 CT insertNoticeSms(★ 2026-11-06 설계서 docs/2026-11-06-b1106-1-unsupported-char-design.md §3 D6 · §9 K6)
- *   표 = CT 안에서 고른다 · 본문 · 제목 정리 뒤 적재 · 실행 함수(상한 연결) 그대로 넘긴다 · 호출부 행은 바꾸지 않는다.
- *   기계 추출 = 인증 라인 표를 고르는 곳(getAuthSmsTable 호출) = sms-queue(정의 · 내부) · sms-notice · 예외 account-action(인증번호)뿐.
+ * C109 K6(P6) — 안내 문자 적재 CT(★ 2026-11-06 설계서 docs/2026-11-06-b1106-1-unsupported-char-design.md §3 D6 · §9 K6)
+ *   ★ 2026-12-04 C176 — 입구 = sendPlatformNotice(발신번호 칸 없음 · 대표번호 CT · 옛 insertNoticeSms 는 지움).
+ *   표 = CT 안에서 고른다 · 본문 · 제목 정리 뒤 적재 · 실행 함수(상한 연결) 그대로 넘긴다.
+ *   기계 추출 = 인증 라인 표를 고르는 곳(getAuthSmsTable 호출) = sms-queue(정의 · 내부) · sms-notice 뿐(옛 예외 account-action = C176 sendPlatformShortSms).
  */
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'fs';
@@ -18,19 +19,19 @@ vi.mock('../../config/database', () => ({
   withBoundedMysql: async (ms: number, work: (run: any) => Promise<any>) => { order.push(`bounded:${ms}`); return work(boundedRun); },
 }));
 
-import { insertNoticeSms } from '../sms-notice';
+import { sendPlatformNotice } from '../sms-notice';
 import { unsupportedSmsCharCodes } from '../sms-charset';
 
-describe('K6 insertNoticeSms', () => {
+describe('K6 sendPlatformNotice', () => {
   it('표 = 인증 라인(CT 안) · 본문 · 제목 정리 · 행 순서 · 다른 칸 그대로 · 상한 연결 = 표 조회 뒤 CT 안 · 반환 = 적재 건수', async () => {
     bulk.mockClear();
     order.length = 0;
-    const rows = [
-      ['01000000000', '0212345678', "여름 세일😊 café\n'캠페인​' 안내", 'L', '[결과] 세일🎉', null, '', 'c1', '', '', ''],
-      ['01000000001', '0212345678', '보낼 수 있는 글', 'S', null, null, '', 'c1', '', '', ''],
+    const items = [
+      { to: '01000000000', text: "여름 세일😊 café\n'캠페인​' 안내", title: '[결과] 세일🎉', companyId: 'c1' },
+      { to: '01000000001', text: '보낼 수 있는 글', type: 'S' as const, title: '', companyId: 'c1' },
     ];
-    const original = JSON.stringify(rows);
-    const n = await insertNoticeSms(rows, true, undefined, { boundedMs: 20000 });
+    const original = JSON.stringify(items);
+    const n = await sendPlatformNotice(items, { boundedMs: 20000 });
     expect(n).toBe(2);
     // ★ Codex 구현 1R #4 — 표 조회(PG 캐시)를 끝낸 뒤에 상한 연결을 받는다(연결을 쥔 채 PG 를 기다리지 않는다)
     expect(order).toEqual(['table', 'bounded:20000', 'bulk']);
@@ -42,13 +43,13 @@ describe('K6 insertNoticeSms', () => {
     expect(sent[0][2]).toBe("여름 세일 caf\n'캠페인' 안내");
     expect(sent[0][4]).toBe('[결과] 세일');
     expect(sent[1][2]).toBe('보낼 수 있는 글');
-    expect(sent[1][4]).toBeNull();
+    expect(sent[1][3]).toBe('S');
     for (const r of sent) expect(unsupportedSmsCharCodes(String(r[2]), String(r[4] ?? ''))).toEqual([]);
-    expect(sent[0].slice(5)).toEqual(rows[0].slice(5));
-    expect(JSON.stringify(rows)).toBe(original);   // 호출부 행을 바꾸지 않는다(사본)
+    expect(sent[0]).toEqual(['01000000000', '18008125', "여름 세일 caf\n'캠페인' 안내", 'L', '[결과] 세일', null, '', 'c1', '', '', '']);
+    expect(JSON.stringify(items)).toBe(original);   // 호출부 값을 바꾸지 않는다
     // 상한 없는 호출(대행 · 자동발송 · 운영 경보 등) = 공용 풀 · run 없음
     bulk.mockClear(); order.length = 0;
-    await insertNoticeSms([rows[1]], true);
+    await sendPlatformNotice([items[1]]);
     expect(order).toEqual(['table', 'bulk']);
     expect(bulk.mock.calls[0][4]).toBeUndefined();
   });
@@ -57,11 +58,11 @@ describe('K6 insertNoticeSms', () => {
     for (const f of ['journey-pretest-notifier', 'journey-result-notice', 'manager-weekly-digest']) {
       const s = readFileSync(join(__dirname, '..', `${f}.ts`), 'utf8');
       expect(s, f).toContain('{ boundedMs: NOTICE_ENQUEUE_TIMEOUT_MS }');
-      expect(s, f).not.toMatch(/withBoundedMysql\([^)]*insertNoticeSms/);
+      expect(s, f).not.toMatch(/withBoundedMysql\([^)]*sendPlatformNotice/);
     }
   });
 
-  it('기계 추출 — getAuthSmsTable( 을 부르는 곳 = sms-queue · sms-notice · account-action(인증번호 예외)뿐', () => {
+  it('기계 추출 — getAuthSmsTable( 을 부르는 곳 = sms-queue · sms-notice 뿐', () => {
     const root = join(__dirname, '..', '..');
     const hits: string[] = [];
     const walk = (dir: string) => {
@@ -74,15 +75,15 @@ describe('K6 insertNoticeSms', () => {
       }
     };
     walk(root);
-    expect(hits.sort()).toEqual(['utils/account-action.ts', 'utils/sms-notice.ts', 'utils/sms-queue.ts']);
+    expect(hits.sort()).toEqual(['utils/sms-notice.ts', 'utils/sms-queue.ts']);
   });
 
-  it('안내 아홉 파일 = insertNoticeSms 를 부르고 인증 라인 표로 bulkInsertSmsQueue 를 직접 부르지 않는다', () => {
+  it('안내 아홉 파일 = sendPlatformNotice 를 부르고 인증 라인 표로 bulkInsertSmsQueue 를 직접 부르지 않는다', () => {
     const files = ['agency-send-worker', 'auto-campaign-worker', 'continuous-operator', 'journey-pretest-notifier', 'journey-result-notice',
       'manager-weekly-digest', 'alimtalk-jobs', 'charge-approve-link', 'system-alert'];
     for (const f of files) {
       const s = readFileSync(join(__dirname, '..', `${f}.ts`), 'utf8');
-      expect(s, f).toContain('insertNoticeSms(');
+      expect(s, f).toContain('sendPlatformNotice(');
       expect(s, f).not.toMatch(/bulkInsertSmsQueue\(\[(authTable|table)\]/);
       expect(s, f).not.toMatch(/companyTables = \[await getAuthSmsTable\(\)\]/);
     }

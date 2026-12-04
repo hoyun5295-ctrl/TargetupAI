@@ -1632,7 +1632,6 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   // ★1028 자사몰 대비 K8 · M24 — 사용자 조건이 아닌 운영 · 위조 갈래(라우트가 고객 문장으로 따로 답한다)
   "utils/oauth-pending.ts|승인 상태가 없습니다(만료 또는 변조).": "몰 콜백 위조 · 만료(콜백이 오류 화면으로 답함 · 코드 잘못 아님 · 고객 조건 아님)",
   "utils/secret-box-reseal.ts|CDP_SECRET_BOX_KEY 가 없거나": "운영 스크립트 전제(키 없음 = 서버 설정 · 화면 경로 없음)",
-  "utils/account-action.ts|SYSTEM_SMS_CALLBACK 환경변수": "서버 설정 누락(운영 설정 · 고객에게는 라우트 안내 문장)",
   "utils/agency-send-intake.ts|수신자 적재 불일치: 기대 … 실제 …": "내부 처리 실패(로그 · 경보 · 고객에게는 라우트 안내 문장)",
   "utils/agency-send-link.ts|JWT_SECRET 미설정: 승인 토큰을 서": "서버 설정 누락(운영 설정 · 고객에게는 라우트 안내 문장)",
   "utils/agent-charge-core.ts|주문 원복 불일치: …/…": "내부 처리 실패(로그 · 경보 · 고객에게는 라우트 안내 문장)",
@@ -1744,7 +1743,6 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   "utils/makeshop-client.ts|메이크샵 자격(client_id/secret": "축 밖 모듈(정산 · 결제 · 연동 · 관리) · 다음 구조체크에서 사용자 조건을 가른다",
   "utils/mall-consent.ts|consentSql: 고객 id 열은 표(별": "내부 불변식(SQL 조각 안전)",
   "utils/mall-consent.ts|consentCountTrue: 전화 열은 ": "내부 불변식(SQL 조각 안전)",
-  "utils/mfa.ts|SYSTEM_SMS_CALLBACK 환경변수": "서버 설정 누락(운영 설정 · 고객에게는 라우트 안내 문장)",
   "utils/multi-goal-decisioning.ts|AI 응답에서 JSON 찾을 수 없음": "AI 응답 해석 실패(다시 시도 · 고객에게는 라우트 안내 문장)",
   "utils/naver-commerce-client.ts|네이버 커머스 토큰 발급 응답에 access": "외부 연동 · 조회 실패 원문(로그 · 고객에게는 라우트 안내 문장)",
   "utils/naver-commerce-client.ts|네이버 커머스 API 호출 실패 (…): …": "외부 연동 · 조회 실패 원문(로그 · 고객에게는 라우트 안내 문장)",
@@ -5180,7 +5178,6 @@ describe('R108 받는 값을 칸에 넣는 자리는 칸 폭을 본다 — 번�
     'routes/campaigns.ts': [7, '테스트 번호(테스트 연락처 표) · 캠페인 발송(고객 표) · 옛 동기 · 브랜드 입구 판정(R108-3)'],
     'routes/dm.ts': [1, 'DM 테스트 = 10 ~ 11자 번호만'],
     'routes/spam-filter.ts': [1, '스팸 검사 기기 번호 표'],
-    'routes/internal-alert.ts': [1, '운영 알림 받는 번호(설정 값 · 한 건)'],
     'utils/agency-send-worker.ts': [1, '대행 담당자(접수 코어 판정) · 대행 명단 표'],
     'utils/spam-probe.ts': [2, '스팸 검사 기기 번호 표'],
     'utils/spam-test-queue.ts': [2, '스팸 검사 기기 번호 표'],
@@ -5188,7 +5185,7 @@ describe('R108 받는 값을 칸에 넣는 자리는 칸 폭을 본다 — 번�
     'utils/direct-send-processor.ts': [3, '적재 표(R108-3 판정 · 칸 폭 안)'],
     'utils/auto-campaign-worker.ts': [2, '고객 표'],
     'utils/system-alimtalk.ts': [1, '인증번호 받는 번호 = 계정 2차 인증 번호(users.mfa_phone varchar(20)) · 발신 인증 번호(sender-auth.ts 가 sender_auth_challenges.phone varchar(20) 에 먼저 넣는다)'],
-    'utils/sms-notice.ts': [2, '알림 문자 CT · 받는 번호 = 각 기능 설정 값(대행 담당자 = agencyManagerPhones 판정 · 승인 · 운영자 번호 등 한 건 자리 · 자동발송 알림 번호는 서버 상한 없음 = 설계서 §8 한 건 자리 목록)'],
+    'utils/sms-notice.ts': [2, '한줄로 문자 CT(C176) · 받는 번호 = 각 기능 설정 값(운영 경보 = 설정 값 한 건 · 대행 담당자 = agencyManagerPhones 판정 · 승인 · 운영자 번호 등 한 건 자리 · 자동발송 알림 번호는 서버 상한 없음 = 설계서 §8 한 건 자리 목록)'],
   };
 
   it('5 발송 큐 넣기 호출(소스 추출) = 파일마다 호출 수까지 분류 · 새 호출 · 없어진 분류 = 실패', () => {
@@ -5493,5 +5490,72 @@ describe('R120 사람이 보는 목록의 정렬 열쇠 = 배경 일꾼이 쓰�
     }
     expect(scanned).toBeGreaterThan(0);   // 브랜드 템플릿 목록 등 = 일꾼이 안 쓰는 표의 updated_at 정렬(정상)
     expect(hits).toEqual([]);
+  });
+});
+
+describe('R121 기능3 문안 검수 결과 = 검수한 글 · 종류 · 광고에 묶는다 — 흐름마다 따로 배선하면 새 흐름 · 고친 글 · 사람 글에 검수가 없거나 통과가 고정된다(C177)', () => {
+  const fe = (rel: string) => stripComments(read(join(FE, rel)));
+
+  it('T1 판정 checkCompliance 의 객체 반환 전부 = text · channel · isAd · completed 를 싣는다', () => {
+    const sf = ts.createSourceFile('ai-orchestrator.ts', be('services/ai-orchestrator.ts'), ts.ScriptTarget.Latest, true);
+    const fns = declarationsNamed(sf, 'checkCompliance').filter(ts.isFunctionDeclaration);
+    expect(fns).toHaveLength(1);
+    const returns: string[][] = [];
+    const walk = (n: ts.Node): void => {
+      if (ts.isReturnStatement(n) && n.expression && ts.isObjectLiteralExpression(n.expression)) {
+        returns.push(n.expression.properties.map((p) => (p.name && ts.isIdentifier(p.name) ? p.name.text : '')));
+      }
+      if (n === fns[0] || !ts.isFunctionLike(n)) ts.forEachChild(n, walk);   // 안쪽 콜백의 return 은 판정 반환이 아니다
+    };
+    walk(fns[0]);
+    expect(returns.length).toBeGreaterThanOrEqual(3);   // 5자 미만 · 성공 · 실패
+    for (const names of returns) expect(names).toEqual(expect.arrayContaining(['text', 'channel', 'isAd', 'completed']));
+  });
+
+  it('T2 통과를 지어내는 자리 0 = backend 소스에서 passed: true 와 riskLevel 이 한 객체', () => {
+    const fabricated = (code: string) => [...code.matchAll(/\{[^{}]*\}/g)].filter((m) => /\bpassed\s*:\s*true\b/.test(m[0]) && /\briskLevel\b/.test(m[0]));
+    expect(fabricated("x = { passed: true, riskLevel: 'low', warnings: [] }")).toHaveLength(1);   // 아는 양성(옛 직접 쓴 문안 줄)
+    const hits = sourceFiles(BE, /\.ts$/).flatMap((f) => fabricated(stripComments(be(f))).map((m) => `${f} ${m[0].slice(0, 60)}`));
+    expect(hits).toEqual([]);
+  });
+
+  it('T3 화면이 검수 결과 칸을 직접 읽는 자리 0(읽기 = utils/copy-review.ts reviewOf · reviewTone 경유)', () => {
+    const hits = sourceFiles(FE, /\.tsx?$/).flatMap((f) =>
+      [...fe(f).matchAll(/\bcompliance\s*\??\.\s*(passed|riskLevel|warnings|suggestions)\b/g)].map((m) => `${f} ${m[1]}`));
+    expect(hits).toEqual([]);
+  });
+
+  // 기능2 문안을 만드는 서버 파일 → 그 문안을 사람이 보는 화면(검수 CT 를 그려야 한다)
+  const PRODUCER_SCREENS: Record<string, string[]> = {
+    'routes/ai-line.ts': ['components/ai-line/LineResultCards.tsx'],   // AI 한줄로 · 한 줄로 묻기(같은 카드 부품)
+    'utils/continuous-operator.ts': ['components/automarketing/ProposalDecisionCard.tsx'],
+    'utils/automarketing-preview.ts': ['components/automarketing/OperatorPreviewModal.tsx'],
+    'utils/planner-copy.ts': ['components/planner/PlannerConfirmView.tsx'],
+    'routes/ai.ts': [],   // 옛 /operator/propose — 화면에서 닿는 길 0(AiLinePage 글 없으면 새 흐름 · 설계서 §10)
+  };
+
+  it('T4 문안을 만드는 서버 파일(기계 추출) = 표 열쇠 · 표 화면마다 검수 CT 를 그린다', () => {
+    const DEF = new Set(['services/ai-orchestrator.ts', 'services/ai-line.ts']);
+    const noStrings = (code: string) => code.replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, "''");   // 안내 글 · 단가 열쇠('orchestrate')는 부르는 자리가 아니다
+    const producers = sourceFiles(BE, /\.ts$/).filter((f) => !DEF.has(f)
+      && /(?<![\w.])(?:orchestrate|orchestrateWithAI|runLineCompose)\b/.test(noStrings(stripComments(be(f)))));
+    expect(producers.sort()).toEqual(Object.keys(PRODUCER_SCREENS).sort());
+    for (const s of Object.values(PRODUCER_SCREENS).flat()) expect(fe(s), s).toMatch(/<CopyReviewBox\b|\buseCopyReview\(/);
+  });
+
+  it('T4 글 식 = 화면마다 검수에 넘기는 글 · 종류가 그 화면이 그리는 글(고른 안 · 고친 글) · 나가는 종류', () => {
+    const lrc = fe('components/ai-line/LineResultCards.tsx');
+    expect(lrc).toMatch(/const body = p\.bodyAt\(t\);/);
+    expect(lrc).toMatch(/<CopyReviewBox text=\{body\} channel=\{cardChannel\(p, t\)\} isAd=\{p\.isAd\} \/>/);
+    const pdc = fe('components/automarketing/ProposalDecisionCard.tsx');
+    expect(pdc).toMatch(/const reviewChannel = effectiveFinal\?\.msgType \?\? channelName;/);
+    expect(pdc).toMatch(/useCopyReview\(\{\s*text: effectiveBody,\s*channel: reviewChannel as AiLineChannel,/);
+    const opm = fe('components/automarketing/OperatorPreviewModal.tsx');
+    expect(opm).toMatch(/const selBody = selFinal \? selFinal\.body : \(sel\?\.body \|\| sel\?\.message \|\| ''\);/);
+    expect(opm).toMatch(/\{selFinal \? selFinal\.sent : selBody\}/);   // 그림도 같은 고르기
+    expect(opm).toMatch(/<CopyReviewBox [^>]*text=\{selBody\} channel=\{selChannel as AiLineChannel\}/);
+    expect(opm).toMatch(/<CopyReviewBox text=\{body\} channel=\{channel as AiLineChannel\} isAd \/>/);   // 직접 쓴 문안 입력칸
+    const pcv = fe('components/planner/PlannerConfirmView.tsx');
+    expect(pcv).toMatch(/<CopyReviewBox lazy text=\{s\.sms\.rawText\.split\(DM_LINK_SENTINEL\)\.join\(''\)\} channel="LMS" isAd \/>/);
   });
 });

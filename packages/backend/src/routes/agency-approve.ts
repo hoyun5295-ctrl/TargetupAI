@@ -164,7 +164,6 @@ router.post('/approve', async (req: Request, res: Response) => {
       companyId: String(approved.company_id),
       requestId: String(approved.id),
       phones: agencyManagerPhones(approved),
-      callback: String(approved.callback_number || ''),
       title: '[대행발송] 승인 완료',
       text: buildLinkApprovedNotify({
         label: String(approved.file_name || approved.current_content || ''),
@@ -229,7 +228,7 @@ router.post('/spam-override', async (req: Request, res: Response) => {
         perPhoneTexts.push({ phone, text: buildLinkApprovedNotify({ ...doneCtx, ...(url ? { approveUrl: url } : {}) }) });
       }
       await notifyManager({
-        companyId: String(approved.company_id), requestId: String(approved.id), phones, callback: String(approved.callback_number || ''),
+        companyId: String(approved.company_id), requestId: String(approved.id), phones,
         title: '[대행발송] 승인 완료', text: buildLinkApprovedNotify(doneCtx), perPhoneTexts,
       });
     })().catch(() => {});
@@ -260,7 +259,7 @@ function afterLinkAction(req: Request, resolved: { row: any; phone: string; cont
   // ★ Codex D 3R — 워커 F 가 먼저 확정한 취소는 결과 문자도 워커가 보냈다(cancel_reason 표지) · 여기서 또 보내지 않는다
   if (extra.finalizedElsewhere === true) return;
   void notifyManager({
-    companyId: String(row.company_id), requestId: String(row.id), phones: agencyManagerPhones(row), callback: String(row.callback_number || ''),
+    companyId: String(row.company_id), requestId: String(row.id), phones: agencyManagerPhones(row),
     title: op === 'cancel' ? '[대행발송] 취소 안내' : op === 'reschedule' ? '[대행발송] 시각 변경 안내' : '[대행발송] 문안 고침 안내',
     text: buildLinkActionNotify({
       label: String(row.file_name || row.current_content || ''), action: op, tail: resolved.phone.slice(-4),

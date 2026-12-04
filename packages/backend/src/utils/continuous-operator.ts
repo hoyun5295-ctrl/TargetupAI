@@ -36,7 +36,7 @@ import { pickOwnerContact } from './owner-contact';   // ★ 2026-10-28 B-1028-1
 import { aiOperatorAllowedForWorker } from './plan-guard';
 import { KST_TODAY_START_SQL, KST_MONTH_START_SQL } from './stats-aggregation';
 import { query, pool, withTransaction, type TxRun } from '../config/database';
-import { orchestrate, type AgentContext } from '../services/ai-orchestrator';
+import { orchestrate, checkCompliance, type AgentContext } from '../services/ai-orchestrator';
 import { getCompanyCosts, SEND_HOURS, TIMEOUTS } from '../config/defaults';
 import { shouldSkipProposalGeneration } from './operator-proposal-dedup';
 // ★ D177 (2026-05-19): Self-Optimizing Bandit — message variants 생성 + Thompson Sampling
@@ -65,8 +65,8 @@ import { markCalendarRegistrationWith, isMissingTable as isMissingTableError } f
 import { getCreditCost, resultSettled } from './ai-credit-calc';
 import { runInCreditBundle } from './ai-credit-context';
 // ★ 2026-08-04 변화 축 settle — 캠페인 종결 후 실수신 번호를 발송 큐에서 되읽는다(보호 영역은 읽기만).
-import { getPlatformNoticeCallback, getCampaignSmsTables, smsSelectAll } from './sms-queue';
-import { insertNoticeSms } from './sms-notice';   // ★ 2026-11-06 C109 D6 안내 적재 CT
+import { getCampaignSmsTables, smsSelectAll } from './sms-queue';
+import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 // ★ 2026-08-04 리마인드 코호트 — 성공 코드 판정은 결과값 CT 하나만 소유한다.
 import { SUCCESS_CODES } from './sms-result-map';
 import { randomUUID } from 'crypto';
@@ -1516,7 +1516,7 @@ async function generateProposalForOperatorRound(operatorId: string, opts?: { pre
     //   없으면 지금과 같다(같은 문맥 · 같은 무과금).
     // ★ 2026-10-05 문안 분기(Q15) — 직접 쓴 문안 = AI 0 · 미리보기 결과 = 대상 수 · 비용만 방금 센 값으로 · 그 밖 = 오케스트레이터
     if (operator.copyMode === 'fixed' && operator.fixedCopy?.body) {
-      orchestratorResult = buildFixedCopyRoundResult(operator, loaded, measuredCount);
+      orchestratorResult = await buildFixedCopyRoundResult(operator, loaded, measuredCount);
     } else if (opts?.precomputed) {
       orchestratorResult = withMeasuredCount(opts.precomputed, measuredCount);
     } else {
@@ -1586,7 +1586,8 @@ async function generateProposalForOperatorRound(operatorId: string, opts?: { pre
 
   // 6. 자동 발송 자격 체크 (ENT 옵션)
   let costEstimate = orchestratorResult.cost?.estimated || 0;
-  const compliance = orchestratorResult.compliance || { passed: true, riskLevel: 'low' };
+  // ★ 2026-12-04 C177(R121) 빈 칸 = 불통과(통과를 지어내지 않는다 · 세 갈래 모두 검수 결과를 채우므로 닿는 값 0)
+  const compliance = orchestratorResult.compliance || { passed: false, riskLevel: 'medium', warnings: [], suggestions: [], text: '', channel: '', isAd: false, completed: false };
   // ★ 2026-07-02 (Harold 명시): 자동마케팅 = 무조건 광고. orchestrate에 forcedIsAd로 고정했지만
   //   이 파일 안 판정도 상수로 고정(이중 안전) — 스팸테스트·080 가드·발송 전부 광고 기준.
   const isAd = true;
@@ -4328,8 +4329,11 @@ function withMeasuredCount(precomputed: any, count: number): any {
   };
 }
 
-/** 직접 쓴 문안 회차 결과 — AI 없이 오케스트레이터 결과와 같은 모양(제안 저장 · 화면 · 발송이 그대로 읽는다) */
-function buildFixedCopyRoundResult(operator: ContinuousOperator, loaded: OperatorCompanyContext, count: number): any {
+/**
+ * 직접 쓴 문안 회차 결과 — 문안 생성 AI 없이 오케스트레이터 결과와 같은 모양(제안 저장 · 화면 · 발송이 그대로 읽는다)
+ * ★ 2026-12-04 C177(B-1202-1 · R121) 검수 = 실제 판정(옛: 통과 고정) · AI 회차와 같은 기준으로 자동 실행 판정에 들어간다
+ */
+async function buildFixedCopyRoundResult(operator: ContinuousOperator, loaded: OperatorCompanyContext, count: number): Promise<any> {
   const channel = operator.channel.toUpperCase();
   const costs = getCompanyCosts(loaded.companyInfo as any) as Record<string, number>;
   const unitCost = Number(costs[operator.channel]) || Number(costs.sms) || 0;
@@ -4345,7 +4349,7 @@ function buildFixedCopyRoundResult(operator: ContinuousOperator, loaded: Operato
     recommendation: 'A',
     recommendationReason: '직접 쓰신 문안을 그대로 보냅니다.',
     channel: { recommended: channel, reason: '직접 쓴 문안', isAd: true },
-    compliance: { passed: true, riskLevel: 'low', warnings: [], suggestions: [] },
+    compliance: await checkCompliance(body, channel, true, operator.companyId),
     cost: { estimated: Math.round(unitCost * count), unitCost, breakdown: `${count.toLocaleString()}건 × ${unitCost.toLocaleString()}원` },
     meta: { copyMode: 'fixed' },
   };
@@ -4842,22 +4846,12 @@ export async function notifyOperatorAdmins(
   // TODO(알림톡 템플릿 등록 후): 1순위 알림톡(insertAlimtalkQueue) → 실패 시 아래 문자(2순위)로 fallback.
   // ★ Harold 2026-07-02: 모든 담당자 안내 문자 첫 줄 = [한줄로 AI 자동마케팅 안내문자] (중앙 1곳 부착)
   const wrappedBody = wrapOperatorNoticeBody(body, opts?.noticeHeader);
-  // ★ 2026-07-09 발신번호 = 한줄로 대표번호. 옛: call_back에 수신자 본인 번호 → 발신=수신 → 번호도용차단 가입 담당자 미수신.
-  const noticeCallback = getPlatformNoticeCallback();
-  const rows = unique.map((phone) => [
-    phone,                  // dest_no
-    noticeCallback,         // call_back (한줄로 대표번호)
-    wrappedBody,            // msg_contents
-    'L',                    // msg_type (LMS)
-    title.slice(0, 40),     // title_str
-    null,                   // sendreq_time (useNow)
-    '',                     // app_etc1
-    operator.companyId,     // app_etc2
-    '', '', '',             // file_name 1/2/3
-  ]);
-  // ⛔ 2R 정정: bulkInsertSmsQueue는 적재 건수를 돌려주고 내부 오류를 삼켜 0을 낼 수 있다.
+  // ★ 2026-07-09 발신번호 = 한줄로 대표번호(★ 2026-12-04 C176 = 한줄로 문자 CT 가 정한다). 옛: 수신자 본인 번호 → 번호도용차단 가입 담당자 미수신.
+  // ⛔ 2R 정정: 적재 함수는 적재 건수를 돌려주고 내부 오류를 삼켜 0을 낼 수 있다.
   //   반환값을 버리고 true를 주면 "한 통도 안 나갔는데 보냈다"가 된다. 실제 적재 건수로만 판정한다.
-  const inserted = await insertNoticeSms(rows as any, true);   // ★ 2026-11-06 C109 D6 — 안내 적재 CT(본문 · 제목 글자 정리 · 인증 라인)
+  const inserted = await sendPlatformNotice(
+    unique.map((phone) => ({ to: phone, text: wrappedBody, title: title.slice(0, 40), companyId: operator.companyId })),
+  );
   return Number(inserted) > 0;
 }
 

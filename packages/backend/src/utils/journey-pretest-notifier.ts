@@ -25,8 +25,7 @@ import { query, withTransaction } from '../config/database';
 import { buildJourneyPauseShortUrl, generatePauseToken } from './journey-pause-handler';
 import { KST_TODAY_START_SQL } from './stats-aggregation';
 import { pickOwnerContact } from './owner-contact';
-import { getPlatformNoticeCallback } from './sms-queue';
-import { insertNoticeSms } from './sms-notice';   // ★ 2026-11-06 C109 D6 안내 적재 CT
+import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 import { runStepSpamTest, mergeSpamVerdicts } from './journey-pretest-validator';
 import { isSpamHold, isCharsRejection } from './spam-test-queue';
 import { candidatesReady, readCandidate, claimCandidate, candidateStillMine, saveCandidate, moveCandidate, regenChargeKey, sweepPretestCandidates, CANDIDATE_GENERATING_TTL_MINUTES } from './journey-pretest-candidate';
@@ -769,20 +768,8 @@ async function buildManagerNotice(b: PretestBundle, messagePreview: string, mode
 
 /** 안내 한 통 적재 = 상한 있는 연결(★ 1031 §2-8 · 스캐너가 MySQL 에 묶여 멈추지 않게). 반환 = 큐에 한 건 들어갔는가. */
 export async function enqueueManagerNotice(notice: ManagerNotice, companyId: string): Promise<boolean> {
-  const inserted = await insertNoticeSms(   // ★ 2026-11-06 C109 D6 — 안내 적재 CT(본문 · 제목 글자 정리 · 인증 라인 · 상한 연결 = CT 안 · 표 조회 뒤)
-    [[
-      notice.phone,                // dest_no
-      getPlatformNoticeCallback(), // call_back — ★ 2026-07-09 한줄로 대표번호(옛: 수신자 본인 번호=번호도용차단 미수신)
-      notice.body,                 // msg_contents
-      'L',                         // msg_type (LMS)
-      notice.title,                // title_str
-      null,                        // sendreq_time (useNow)
-      '',                          // app_etc1
-      companyId,                   // app_etc2
-      '', '', '',                  // file_name1~3
-    ]],
-    true,
-    undefined,
+  const inserted = await sendPlatformNotice(   // 상한 연결 = CT 안 · 표 조회 뒤
+    [{ to: notice.phone, text: notice.body, title: notice.title, companyId }],
     { boundedMs: NOTICE_ENQUEUE_TIMEOUT_MS },
   );
   return inserted === 1;

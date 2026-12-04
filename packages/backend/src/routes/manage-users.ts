@@ -2,9 +2,10 @@ import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { authenticate, requireCompanyAdmin } from '../middlewares/auth';
-import pool, { mysqlQuery } from '../config/database';
+import pool from '../config/database';
 import { getCompanyScope } from '../utils/permission-helper';
-import { getAuthSmsTable, getTestSmsTables } from '../utils/sms-queue';
+import { getAuthSmsTable } from '../utils/sms-queue';
+import { sendTempPasswordSms } from '../utils/sms-notice';
 // ★ 2026-10-02 계정 발급 축(전송자격인증 2.1 · 4.1 ②) — 발급 기록 · 고객사 관리자 추가 차단 안내
 import { ACCOUNT_ISSUE_NOTICE, recordAccountIssued } from '../utils/account-issue';
 import { recordUserAccountDeleted } from '../utils/change-audit';
@@ -294,20 +295,8 @@ router.post('/:id/reset-password', async (req: Request, res: Response) => {
     let smsSent = false;
     if (user.phone) {
       try {
-        const phone = user.phone.replace(/-/g, '');
-        const message = `[Target-UP] 임시 비밀번호: ${tempPassword}\n최초 로그인 시 비밀번호 변경이 필요합니다.`;
-
-        // ★ D182 (2026-05-19): 내부 발송(비밀번호 초기화)이므로 운영 라인 점유 X → 담당자 테스트 라인 사용
-        //   Harold 명시 — 스팸테스트와 동일한 발송라인(targetai10/SMSQ_SEND_10)으로 분리
-        //   (이전 CT-04 auth 라인 사용에서 변경 — auth(SMSQ_SEND_11)는 인증번호 전용, test(SMSQ_SEND_10)는 담당자 테스트 전용)
-        const testTables = await getTestSmsTables();
-        const targetTable = testTables[0];
-        const callback = process.env.SYSTEM_SMS_CALLBACK;
-        if (!callback) throw new Error('SYSTEM_SMS_CALLBACK 환경변수가 설정되지 않았습니다');
-        await mysqlQuery(
-          `INSERT INTO ${targetTable} (dest_no, call_back, msg_contents, msg_type, sendreq_time, status_code, rsv1) VALUES (?, ?, ?, 'S', NOW(), 100, '1')`,
-          [phone, callback, message]
-        );
+        // ★ D182 (2026-05-19): 내부 발송(비밀번호 초기화)이므로 운영 라인 점유 X → 담당자 테스트 라인 사용(Harold 명시)
+        await sendTempPasswordSms(user.phone, tempPassword);   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 테스트 라인 · 슈퍼관리자 화면과 한 벌)
         smsSent = true;
       } catch (smsError) {
         console.error('SMS 발송 실패:', smsError);

@@ -39,7 +39,7 @@ import { resolveAlimtalkFallback } from './alimtalk-fallback';
 import { convertButtonsToQTmsg } from './alimtalk-button';
 import { buildAlimtalkEtcJson } from './alimtalk-emphasize';
 import { toKoreaTimeStr, toQtmsgType, getCompanySmsTables, hasCompanyLineGroup, bulkInsertSmsQueue, AlimtalkQueueInsertError } from './sms-queue';
-import { insertNoticeSms } from './sms-notice';   // ★ 2026-11-06 C109 D6 안내 적재 CT
+import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 import { prepaidDeduct, prepaidRefund, REFUND_KEYS } from './prepaid';
 import { markRefundPending, settleZeroLoadAsObligation } from './refund-pending';
 import { normalizePhone } from './normalize-phone';
@@ -420,8 +420,6 @@ async function generateMessageForAutoCampaign(ac: any): Promise<void> {
     const phones: string[] = ac.notify_phones || [];
     if (phones.length > 0) {
       try {
-        const sendTime = toKoreaTimeStr(new Date());
-
         const scheduledDate = new Date(ac.next_run_at);
         const scheduledDateStr = scheduledDate.toLocaleString('ko-KR', {
           timeZone: 'Asia/Seoul',
@@ -476,20 +474,13 @@ async function generateMessageForAutoCampaign(ac: any): Promise<void> {
           opt080Number: genOpt080,
         });
 
-        const genNotifyRows: any[][] = [];
-        for (const phone of phones) {
-          const cleanPhone = normalizePhone(phone);
-          if (!cleanPhone) continue;
-          genNotifyRows.push([
-            cleanPhone, ac.callback_number, genNotifyMsg, 'L',
-            `[AI문안생성] ${ac.campaign_name}`, sendTime, null, ac.company_id,
-            '', '', ''
-          ]);
-        }
+        // ★ 2026-12-04 C176 — 발신 = 한줄로 대표번호(CT). 옛: 캠페인 발신번호(ac.callback_number) = 고객 번호로 한줄로 안내가 나갔다.
+        const genNotices = phones.map((p) => normalizePhone(p)).filter((v): v is string => !!v)
+          .map((to) => ({ to, text: genNotifyMsg, title: `[AI문안생성] ${ac.campaign_name}`, companyId: ac.company_id }));
 
-        if (genNotifyRows.length > 0) {
-          await insertNoticeSms(genNotifyRows, true);   // ★ 2026-11-06 C109 D6 — 안내 적재 CT(본문 · 제목 글자 정리 · 인증 라인)
-          console.log(`${logPrefix} AI 문안 생성 알림 → ${genNotifyRows.length}명`);
+        if (genNotices.length > 0) {
+          await sendPlatformNotice(genNotices);
+          console.log(`${logPrefix} AI 문안 생성 알림 → ${genNotices.length}명`);
 
           // ★ D123 P8: AI 문안 생성 알림도 이력에 기록 (이전에는 INSERT 누락 → 이력 탭에 안 나옴)
           //   status='ai_generated_notified' / target=sent=success=phones.length (알림류 run은 sync 대상 아님 → 즉시 기록)
@@ -509,7 +500,7 @@ async function generateMessageForAutoCampaign(ac: any): Promise<void> {
                 generatedContent,
                 generatedSubject || null,
                 aiGenerationStatus,
-                genNotifyRows.length,
+                genNotices.length,
               ]
             );
           } catch (runInsertErr) {
@@ -571,7 +562,6 @@ async function sendPreNotification(ac: any): Promise<void> {
 
   try {
     // ★ D106: 담당자 알림은 테스트 라인으로 발송 (대량발송 Agent 차단 시에도 발송 가능)
-    const sendTime = toKoreaTimeStr(new Date());
 
     // ★ D105: 발송 예정 시각 — "내일 XX시 XX분" 형식
     const scheduledDate = new Date(ac.next_run_at);
@@ -633,19 +623,12 @@ async function sendPreNotification(ac: any): Promise<void> {
     const phones: string[] = ac.notify_phones || [];
     if (phones.length === 0) return;
 
-    const notifyRows: any[][] = [];
-    for (const phone of phones) {
-      const cleanPhone = normalizePhone(phone);
-      if (!cleanPhone) continue;
-      notifyRows.push([
-        cleanPhone, ac.callback_number, notifyMessage, 'L',  // 알림은 LMS로 (본문이 길어서)
-        `[사전알림] ${ac.campaign_name}`, sendTime, null, ac.company_id,
-        '', '', ''
-      ]);
-    }
+    // 알림은 LMS(본문이 길어서) · ★ 2026-12-04 C176 발신 = 한줄로 대표번호(CT · 옛 = 캠페인 발신번호)
+    const notices = phones.map((p) => normalizePhone(p)).filter((v): v is string => !!v)
+      .map((to) => ({ to, text: notifyMessage, title: `[사전알림] ${ac.campaign_name}`, companyId: ac.company_id }));
 
-    if (notifyRows.length > 0) {
-      await insertNoticeSms(notifyRows, true);   // ★ 2026-11-06 C109 D6 — 안내 적재 CT(본문 · 제목 글자 정리 · 인증 라인)
+    if (notices.length > 0) {
+      await sendPlatformNotice(notices);
     }
 
     // auto_campaign_runs에 notified 기록
@@ -1590,8 +1573,6 @@ async function executePreSendSpamTest(ac: any): Promise<void> {
     // ★ D106: 담당자 알림은 테스트 라인으로 발송
     const phones: string[] = ac.notify_phones || [];
     if (phones.length > 0) {
-      const sendTime = toKoreaTimeStr(new Date());
-
       const scheduledTimeStr = new Date(ac.next_run_at).toLocaleString('ko-KR', {
         timeZone: 'Asia/Seoul',
         hour: '2-digit', minute: '2-digit', hour12: false,
@@ -1611,20 +1592,13 @@ async function executePreSendSpamTest(ac: any): Promise<void> {
         copyIssue: preSendCopyIssue?.error ?? null,
       });
 
-      const notifyRows: any[][] = [];
-      for (const phone of phones) {
-        const cleanPhone = normalizePhone(phone);
-        if (!cleanPhone) continue;
-        notifyRows.push([
-          cleanPhone, ac.callback_number, notifyMsg, 'L',
-          `[스팸테스트] ${ac.campaign_name}`, sendTime, null, ac.company_id,
-          '', '', ''
-        ]);
-      }
+      // ★ 2026-12-04 C176 — 발신 = 한줄로 대표번호(CT · 옛 = 캠페인 발신번호 · 스팸 테스트 문자 자체는 고객 번호 그대로 = 다른 길)
+      const notices = phones.map((p) => normalizePhone(p)).filter((v): v is string => !!v)
+        .map((to) => ({ to, text: notifyMsg, title: `[스팸테스트] ${ac.campaign_name}`, companyId: ac.company_id }));
 
-      if (notifyRows.length > 0) {
-        await insertNoticeSms(notifyRows, true);   // ★ 2026-11-06 C109 D6 — 안내 적재 CT(본문 · 제목 글자 정리 · 인증 라인)
-        console.log(`${logPrefix} 스팸테스트 결과 알림 → ${notifyRows.length}명`);
+      if (notices.length > 0) {
+        await sendPlatformNotice(notices);
+        console.log(`${logPrefix} 스팸테스트 결과 알림 → ${notices.length}명`);
       }
     }
   } catch (err: any) {

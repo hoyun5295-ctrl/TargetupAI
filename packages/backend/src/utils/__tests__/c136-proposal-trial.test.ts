@@ -372,14 +372,14 @@ describe('소스 계약 — 문 순서 · 소개 글은 서버에만 · 발송 �
       expect(back(f), f).not.toMatch(/proposal-trial|proposal_trials|proposalRoutes|ProposalKit/);
     }
     expect(ct).not.toMatch(/insertSmsQueue|bulkInsertSmsQueue|prepaid|deductCredit|ai_credit|credit_ledger|from '\.\.\/routes\//i);
-    expect(ct.match(/insertNoticeSms\(/g)).toHaveLength(1);
-    // 안내 문자의 행 꼴 = 다른 안내와 같다(시각 칸은 비우고 지금 보낸다 · app_etc2 = 회사)
-    expect(ct).toContain("[[phone, getPlatformNoticeCallback(), text, 'L', '[한줄로] 완성본 안내', null, '', companyId, '', '', '']],");
+    expect(ct.match(/sendPlatformNotice\(/g)).toHaveLength(1);
+    // 안내 문자 = 한줄로 문자 CT 한 길(★ C176 · 발신 = 대표번호 · 지금 보냄 · app_etc2 = 회사)
+    expect(ct).toContain("[{ to: phone, text, title: '[한줄로] 완성본 안내', companyId }],");
     // DM 발행 = 발행 코어 하나 · 그 앞에 첫 발행 잠금 · 발행비를 걷는 길(publishDmCore · 차감 함수)은 부르지 않는다
     expect(ct.indexOf('await dmPublishBlockOf(companyId, id)')).toBeGreaterThan(0);
     expect(ct.indexOf('await dmPublishBlockOf(companyId, id)')).toBeLessThan(ct.indexOf('await publishDmWithPrizes(id, companyId)'));
     expect(ct).not.toMatch(/\bpublishDm\(|publishDmCore|settleOrUndo|checkCredit\(companyId/);
-    expect(routes).not.toMatch(/insertNoticeSms|SmsQueue|prepaid|campaigns/i);
+    expect(routes).not.toMatch(/sendPlatformNotice|SmsQueue|prepaid|campaigns/i);
   });
 
   it('⛔ AI 크레딧 원장 무접촉 — 제작 전체가 크레딧 묶음 안 · DM 조립에는 묻지도 걷지도 않는 deps', () => {

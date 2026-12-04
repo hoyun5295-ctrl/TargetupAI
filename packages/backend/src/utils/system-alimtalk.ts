@@ -17,7 +17,8 @@
  *   SYSTEM_ALIMTALK_LINE_GROUP = 내보낼 라인그룹 이름(sms_line_groups.group_name · 예: 한줄로01) — 코드에 라인을 적지 않는다
  */
 import { query } from '../config/database';
-import { insertAlimtalkQueue, getBitoSmsTables, getPlatformNoticeCallback } from './sms-queue';
+import { insertAlimtalkQueue, getBitoSmsTables } from './sms-queue';
+import { platformSmsCallback } from './sms-notice';   // ★ 2026-12-04 C176 발신번호 = 한줄로 문자 CT 한 곳
 import { isValidSmsTable } from './sms-table-validator';
 import { fillAlimtalkVarMap, findUnfilledAlimtalkVars } from './alimtalk-vars';
 import { resolveAlimtalkFallback } from './alimtalk-fallback';
@@ -86,7 +87,7 @@ export async function trySendAuthCodeAlimtalk(kind: AuthAlimtalkKind, phone: str
 
     const inserted = await insertAlimtalkQueue([table], [{
       phone: String(phone).replace(/\D/g, ''),
-      callback: getPlatformNoticeCallback(),
+      callback: platformSmsCallback(),
       message,
       templateCode,
       nextType: fallback.nextType,

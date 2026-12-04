@@ -38,8 +38,7 @@ import { getRegisteredCallbackSet } from './callback-filter';
 import { deleteDm } from './dm/dm-builder';
 import { dmShortUrlOf, dmPublishBlockOf, publishDmWithPrizes } from './dm/dm-publish-core';
 import { getBrandBasicInfo } from './brand-basic-info';
-import { insertNoticeSms } from './sms-notice';
-import { getPlatformNoticeCallback } from './sms-queue';
+import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 import { sendSystemAlert } from './system-alert';
 import { PROPOSAL_PAGE_CSS, PROPOSAL_INTRO_HTML } from '../content/gated/proposal-page';
 
@@ -714,10 +713,9 @@ export interface DeliverDeps {
 }
 export function defaultDeliverDeps(): DeliverDeps {
   return {
-    sendNotice: (companyId, phone, text) => insertNoticeSms(
-      // 행 꼴 = 다른 안내 문자와 같다(받는 번호 · 발신 · 본문 · 종류 · 제목 · 시각(지금 = 쓰지 않음) · app_etc1 · app_etc2 = 회사 · 그림 셋)
-      [[phone, getPlatformNoticeCallback(), text, 'L', '[한줄로] 완성본 안내', null, '', companyId, '', '', '']],
-      true, { companyId, source: 'proposal-trial' }, { boundedMs: PROPOSAL_NOTICE_WAIT_MS },
+    sendNotice: (companyId, phone, text) => sendPlatformNotice(
+      [{ to: phone, text, title: '[한줄로] 완성본 안내', companyId }],
+      { ctx: { companyId, source: 'proposal-trial' }, boundedMs: PROPOSAL_NOTICE_WAIT_MS },
     ),
     collect: (companyId) => collectProposalGarbage(companyId, defaultProduceDeps()),
   };

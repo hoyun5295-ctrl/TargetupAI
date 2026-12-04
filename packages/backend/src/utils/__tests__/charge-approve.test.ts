@@ -290,9 +290,10 @@ describe('Codex 적대 1R 정정 계약 (이어서)', () => {
   });
 
   it('H3: 발신번호는 플랫폼 대표번호 CT · 적재 건수를 검증한다', () => {
-    expect(linkCt).toMatch(/getPlatformNoticeCallback\(\)/);
+    // ★ C176 — 발신번호 = 한줄로 문자 CT 가 정한다(입구에 발신 칸이 없다)
+    expect(linkCt).toMatch(/sendPlatformNotice\(notices\)/);
     expect(linkCt, 'phones[0] 발신 = 발신자와 수신자가 같아 번호도용 차단에 걸린다').not.toMatch(/callback = phones\[0\]/);
-    expect(linkCt).toMatch(/inserted < rows\.length/);
+    expect(linkCt).toMatch(/inserted < notices\.length/);
   });
 
   it('H4: 고객 입력(입금자명 등)은 단일 행으로 접히고 URL이 제거된다 (행동 검증)', () => {

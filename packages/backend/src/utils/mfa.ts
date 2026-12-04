@@ -24,7 +24,7 @@
  *   지금 전 계정에 번호가 없다. 전면 적용하면 배포 즉시 전 고객이 못 들어온다.
  *   슈퍼관리자가 순차 등록하고, 전량 등록 후에 "번호 없으면 로그인 불가"로 전환한다.
  *
- * 발송 = 담당자 테스트 라인(`getTestSmsTables()` 첫 테이블 · 기본 SMSQ_SEND_10) + `SYSTEM_SMS_CALLBACK`(1800-8125).
+ * 발송 = 담당자 테스트 라인(테스트 그룹 첫 테이블 · 기본 SMSQ_SEND_10) · 발신 = 한줄로 문자 CT 대표번호(★ 2026-12-04 C176 · utils/sms-notice.ts).
  *   ★ 2026-09-11 인증 라인 → 담당자 테스트 라인(Harold 확정 · 앞으로도 이 라인). 비밀번호 초기화 문자와 같은 라인·같은 적재 형태다.
  * 인증번호 발송분은 고객사 청구에 잡히지 않는다 — 식별 컬럼(app_etc1·app_etc2·bill_id)을 싣지 않아
  *   테스트발송 청구 조건(`app_etc1='test' AND app_etc2=회사`)에 걸리지 않는다. 식별 컬럼을 붙이면 그 순간 청구된다.
@@ -34,8 +34,8 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import type { Request } from 'express';
-import { query, mysqlQuery, pool } from '../config/database';
-import { getTestSmsTables } from './sms-queue';
+import { query, pool } from '../config/database';
+import { sendPlatformShortSms } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 7칸 문장 · 식별 칸 0)
 import { restrictAccount, type RequestOrigin } from './account-action';
 import { isEnforcedFrom, isPilotTarget } from './rollout-gate';
 import { trySendAuthCodeAlimtalk } from './system-alimtalk';
@@ -383,13 +383,7 @@ async function sendMfaCode(phone: string, code: string): Promise<void> {
  * ⛔ 식별 컬럼 금지 규율은 위 주석과 동일 — 이 함수 하나가 그 규율을 소유한다.
  */
 export async function sendAuthCodeSms(phone: string, message: string): Promise<void> {
-  const [table] = await getTestSmsTables();
-  const callback = process.env.SYSTEM_SMS_CALLBACK;
-  if (!callback) throw new Error('SYSTEM_SMS_CALLBACK 환경변수가 설정되지 않았습니다');
-  await mysqlQuery(
-    `INSERT INTO ${table} (dest_no, call_back, msg_contents, msg_type, sendreq_time, status_code, rsv1) VALUES (?, ?, ?, 'S', NOW(), 100, '1')`,
-    [String(phone).replace(/\D/g, ''), String(callback).replace(/\D/g, ''), message]
-  );
+  await sendPlatformShortSms(phone, message, 'test');
 }
 
 export type ChallengeVerdict =
