@@ -34,6 +34,12 @@ const STORED_EVENTS: Array<[string, string | null]> = [
   ['custom', null],
   ['customer.grade_changed', 'grade'],            // ★ §11-5 신설(#7)
   ['purchase.product', 'product'],                // ★ 0930 V2 3차 상품 재구매
+  ['custom_order_paid', 'paid'],                  // ★ 1205 C178 카페24 주문 · CS 알림
+  ['custom_order_deposit_pending', 'deposit'],
+  ['custom_order_return_requested', 'return_request'],
+  ['custom_order_refunded', 'refunded'],
+  ['custom_restock_interest', 'restock_interest'],
+  ['custom_member_joined', 'member_joined'],       // ★ 1205 C178 D6 카페24 가입 즉시
   ['customer.made_up_thing', null],
 ];
 
@@ -108,6 +114,7 @@ describe('예약은 구조적으로 잠긴다', () => {
       canJudgeNewCustomer: true, hasRecentPurchaseDate: true, hasBirthday: true, hasPoints: true, hasGrade: true, hasGradeOrder: true,
       hasPurchaseEvents: true, hasCartEvents: true, hasBrowseEvents: true, hasShippedEvents: true,
       hasProductPurchases: true,   // ★ 0930 V2 3차 — 상품 단위 구매(상품 재구매 여정 근거)
+      hasCafe24Mall: true,         // ★ 1205 C178 — 카페24 주문 · CS 알림 다섯의 근거
     };
     expect(map(all).reservation.available).toBe(false);
     // 나머지는 전부 열려야 한다(예약만 막는 것이지 전부 막는 게 아니다).

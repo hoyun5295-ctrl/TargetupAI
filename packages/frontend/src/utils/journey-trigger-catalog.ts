@@ -28,6 +28,13 @@ export const TRIGGERS_WITH_EVENT_PROPS = [
   'purchase.product',
   'cdp.reservation_created',
   'custom_order_shipped',
+  // ★ 2026-12-05 C178 카페24 주문 · CS 알림(커서 경로 · 진입 사건 속성 = 판정 CT 속성 이름)
+  'custom_order_paid',
+  'custom_order_deposit_pending',
+  'custom_order_return_requested',
+  'custom_order_refunded',
+  'custom_restock_interest',
+  'custom_member_joined',   // ★ C178 D6 가입 즉시
   'cdp.cart_abandon',
 ] as const;
 
@@ -133,6 +140,47 @@ export const TRIGGER_EVENTS: TriggerDef[] = [
     key: 'shipped', triggerEvent: 'custom_order_shipped', templateCode: 'cart', group: 'tx', lane: 'moment',
     label: '배송 시작', desc: '배송이 시작되면',
     eventFields: [{ key: 'tracking_no', label: '운송장번호' }, { key: 'carrier', label: '택배사' }],
+    filters: {}, gated: true,
+  },
+  // ★ 2026-12-05 C178 카페24 주문 · CS 알림(설계서 docs/2026-12-05-c178-cafe24-order-cs-alimtalk-design.md §5-4 · 변수 key = 판정 CT cafe24-order-signal 속성 이름)
+  {
+    key: 'paid', triggerEvent: 'custom_order_paid', templateCode: 'cart', group: 'tx', lane: 'moment',
+    label: '결제 완료', desc: '주문 결제가 끝나면',
+    eventFields: [{ key: 'order_id', label: '주문번호' }, { key: 'product_name', label: '상품명' }, { key: 'order_amount', label: '결제금액' }, { key: 'payment_method', label: '결제수단' }],
+    filters: {}, gated: true,
+  },
+  {
+    key: 'deposit', triggerEvent: 'custom_order_deposit_pending', templateCode: 'cart', group: 'tx', lane: 'moment',
+    label: '입금 안내', desc: '무통장 · 가상계좌 주문이 들어오면',
+    eventFields: [
+      { key: 'order_id', label: '주문번호' }, { key: 'product_name', label: '상품명' }, { key: 'order_amount', label: '결제금액' },
+      { key: 'bank_name', label: '은행' }, { key: 'bank_account_no', label: '계좌번호' }, { key: 'account_holder', label: '예금주' }, { key: 'depositor', label: '입금자명' },
+    ],
+    filters: {}, gated: true,
+  },
+  {
+    key: 'return_request', triggerEvent: 'custom_order_return_requested', templateCode: 'cart', group: 'tx', lane: 'moment',
+    label: '반품 신청', desc: '반품 신청이 들어오면',
+    eventFields: [{ key: 'order_id', label: '주문번호' }, { key: 'product_name', label: '상품명' }, { key: 'claim_reason', label: '반품 사유' }],
+    filters: {}, gated: true,
+  },
+  {
+    key: 'refunded', triggerEvent: 'custom_order_refunded', templateCode: 'cart', group: 'tx', lane: 'moment',
+    label: '환불 완료', desc: '환불이 끝나면',
+    eventFields: [{ key: 'order_id', label: '주문번호' }, { key: 'product_name', label: '상품명' }, { key: 'refund_amount', label: '환불금액' }],
+    filters: {}, gated: true,
+  },
+  {
+    key: 'restock_interest', triggerEvent: 'custom_restock_interest', templateCode: 'cart', group: 'tx', lane: 'moment',
+    label: '관심 상품 재입고', desc: '관심 보인 상품이 다시 입고되면',
+    eventFields: [{ key: 'product_name', label: '상품명' }, { key: 'product_url', label: '상품 주소' }],
+    filters: {}, gated: true,
+  },
+  // ★ 2026-12-05 C178 D6 가입 즉시(90032 가입 원문 · 회원마다 한 번 · 신규 가입(하루 묶음)과 별개)
+  {
+    key: 'member_joined', triggerEvent: 'custom_member_joined', templateCode: 'custom', group: 'tx', lane: 'moment',
+    label: '가입 즉시', desc: '쇼핑몰에 회원이 가입하면 바로',
+    eventFields: [],
     filters: {}, gated: true,
   },
   {

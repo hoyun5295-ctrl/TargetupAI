@@ -196,7 +196,7 @@ describe('K1-2 여정 중복 진입 두 겹(실제 진입 기록 = __entry.src t
   });
   it('② 잠금 안 — 교체 닫기 · 쿨다운보다 먼저 같은 조각으로 건너뛴다', () => {
     const w = src('journey-trigger-watcher.ts');
-    const loop = w.slice(w.indexOf('for (const customerId of ids) {'), w.indexOf('await client.query(INSERT_EXECUTION_SQL'));
+    const loop = w.slice(w.indexOf('for (const customerId of batch.ids) {'), w.indexOf('await client.query(INSERT_EXECUTION_SQL'));
     const iUsed = loop.indexOf('triggerEntryUsedSql(');
     expect(iUsed).toBeGreaterThan(-1);
     expect(iUsed).toBeLessThan(loop.indexOf('CLOSE_ACTIVE_FOR_REPLACEMENT_SQL'));

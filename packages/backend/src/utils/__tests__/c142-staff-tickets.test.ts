@@ -155,6 +155,7 @@ describe('A 등급 순서 잠금 — 사유 한 벌 · unlock · 단추 · 라�
       'components/planner/PlannerConfirmView.tsx': '플래너 발송의 보류 상태(locked = 크레딧) = 잠금 사유가 아니다',
       'pages/PlannerEventDetailPage.tsx': '플래너 발송의 보류 상태 = 잠금 사유가 아니다',
       'pages/AiLinePage.tsx': '매장 미배정 막힘(blockedReason) = 등급 순서와 무관',
+      'components/journey/Cafe24OrderSetCard.tsx': '★1205 C178 카페24 주문 알림 세트 = 잠금은 카페24 미연동 하나(CAFE24_MALL_LOCK_REASON) · 등급 시작점이 없다',
     };
     const lockRenderers = front.filter((f) => LOCK_SHAPE.test(f.src)).map((f) => ({ rel: f.rel.replace(/\\/g, '/'), src: f.src }));
     expect(lockRenderers.length).toBeGreaterThanOrEqual(10);

@@ -37,7 +37,11 @@ export interface AttachJourneyRow {
  * 사건이 실어 주는 값 중 고객 칸이 없는 것(화면 카탈로그 eventFields 의 key · 매장명은 고객 칸 store_name 이 있어 제외).
  *   붙인 여정은 앞 여정을 마친 고객으로 들어와 이 값이 비어 나간다 → 이 값을 쓰는 여정은 붙이지 않는다(값만 빈 발송 0).
  */
-export const EVENT_ONLY_FIELD_KEYS = ['order_no', 'product_name', 'total_amount', 'tracking_no', 'carrier', 'reservation_no', 'reservation_date'];
+export const EVENT_ONLY_FIELD_KEYS = [
+  'order_no', 'product_name', 'total_amount', 'tracking_no', 'carrier', 'reservation_no', 'reservation_date',
+  // ★ 2026-12-05 C178 카페24 주문 · CS 알림 사건 값(카탈로그 eventFields 와 같은 글자)
+  'order_id', 'order_amount', 'payment_method', 'bank_name', 'bank_account_no', 'account_holder', 'depositor', 'claim_reason', 'refund_amount', 'product_url',
+];
 
 const RANK: Record<string, number> = { active: 0, paused: 1, draft: 2, ended: 3 };
 

@@ -87,7 +87,7 @@ import { isDemoCompany } from './demo-company';   // ★ 2026-10-09 시연 회�
 import { aiOperatorAllowedForWorker } from './plan-guard';
 import { lineageColumnsReady } from './journey-lineage';
 import { applyVariantToStep, latestSnapshotSql, stepSendVersions } from './journey-step-versions';   // ★ 2026-11-02 판 읽기 CT(설계서 3-0 CT-J1)
-import { purchasedSinceEntrySql, isSignupTrigger, ENTRY_PURCHASE_VOIDED_SQL } from './journey-goal-purchase';
+import { purchasedSinceEntrySql, isSignupTrigger, ENTRY_PURCHASE_VOIDED_SQL, ENTRY_EVENT_SUPERSEDED_SQL } from './journey-goal-purchase';
 // ★ 2026-10-31 칸 관문 — 「그날 검사를 마쳤다」 판정 조각 한 곳(설계서 docs/2026-10-31-journey-step-gate-notice-design.md §2-1 · §2-2 · 뿌리 R30)
 import { stepHeldSql, stepSendableSql, holdStepForCopyIssue } from './journey-pretest-notifier';
 import { journeyCopyIssue } from './send-placeholder-gate';   // ★ 2026-11-02 보낼 글 판정 CT(설계서 3-0 CT-J10)   // ★ 2026-11-02 보낼 판 판정 CT(설계서 3-0 CT-J1 · 3-18)
@@ -385,9 +385,25 @@ export async function runJourneyExecutor(): Promise<ExecutorSummary> {
     await resolveOrphanJourneyClaims().catch((e: any) => console.error('[JourneyExecutor] 남은 적재 중 표식 정리 실패:', e?.message || e));
   } finally {
     workerRunning = false;
+    // ★ 2026-12-05 C178 — 도는 동안 즉시 진입이 「한 번 더」를 표시했으면 끝난 직후 한 번 더(표시 하나 · 쌓이지 않음)
+    if (executorAgain) {
+      executorAgain = false;
+      setImmediate(() => { runJourneyExecutor().catch((err) => console.error('[JourneyExecutor] 이어 돌기 예외:', err)); });
+    }
   }
 
   return summary;
+}
+
+/** ★ 2026-12-05 C178 — 실행기가 도는 중에 들어온 즉시 진입 표시(하나) */
+let executorAgain = false;
+
+/**
+ * ★ 2026-12-05 C178 즉시 진입 뒤 실행기 한 회차(설계서 §5-6-1) — 돌고 있으면 끝난 직후 한 번 더 · 아니면 지금. 회차 함수 그대로(동시 실행 0).
+ */
+export function runJourneyExecutorSoon(): void {
+  if (workerRunning) { executorAgain = true; return; }
+  runJourneyExecutor().catch((err) => console.error('[JourneyExecutor] 즉시 회차 예외:', err));
 }
 
 function addSummary(sum: ExecutorSummary, b: BatchResult): void {
@@ -559,16 +575,21 @@ async function processStepBatch(input: ExecutionRow[]): Promise<BatchResult> {
 
   // ★ 2026-11-02 설계서 3-4 ② — 구매로 들어온 뒤 그 구매가 취소 · 환불되면 남은 칸 없이 끝(문자 · 대기 · 조건 칸 공통 · 발송 0).
   //   판정 = journey-goal-purchase 한 곳 · 조회 실패 = 던진다(묶음 실패 기록 · 다음 회차 · 취소된 주문에 보내지 않는 쪽).
-  if (getTriggerContract(String(head.trigger_event || ''))?.purchaseStream) {
-    const voided = await query(ENTRY_PURCHASE_VOIDED_SQL, [execs.map((e) => e.execution_id), head.company_id]);
+  // ★ 2026-12-05 C178 — 같은 자리 · 같은 끝내기: 계약 supersededBy(입금 대기 → 같은 주문의 결제 · 취소) = 사유 order_superseded(설계서 §5-4)
+  const contract = getTriggerContract(String(head.trigger_event || ''));
+  const voidGates: Array<{ sql: string; params: any[]; reason: string; label: string }> = [];
+  if (contract?.purchaseStream) voidGates.push({ sql: ENTRY_PURCHASE_VOIDED_SQL, params: [], reason: 'order_cancelled', label: '진입 구매 취소 · 환불' });
+  if (contract?.supersededBy?.length) voidGates.push({ sql: ENTRY_EVENT_SUPERSEDED_SQL, params: [contract.supersededBy], reason: 'order_superseded', label: '같은 주문 결제 · 취소' });
+  for (const gate of voidGates) {
+    const voided = await query(gate.sql, [execs.map((e) => e.execution_id), head.company_id, ...gate.params]);
     if (voided.rows.length > 0) {
       const ended = await query(
         `UPDATE journey_executions SET status = 'ended', completed_at = NOW() WHERE id = ANY($1::uuid[]) AND status = 'active' RETURNING id`,
         [voided.rows.map((x: any) => String(x.id))],
       );
       const endedIds = new Set<string>(ended.rows.map((x: any) => String(x.id)));
-      await logStepMany([...endedIds], step.id, 'skipped', 'order_cancelled');
-      console.log(`[JourneyExecutor] journey=${head.journey_id} 진입 구매 취소 · 환불 ${endedIds.size}명 → 발송 없이 끝`);
+      await logStepMany([...endedIds], step.id, 'skipped', gate.reason);
+      console.log(`[JourneyExecutor] journey=${head.journey_id} ${gate.label} ${endedIds.size}명 → 발송 없이 끝`);
       res.progressed = true;
       execs = execs.filter((e) => !voided.rows.some((x: any) => String(x.id) === e.execution_id));
       if (execs.length === 0) return res;
@@ -901,6 +922,7 @@ async function processMessageBatchBody(
         const r = await renderJourneySmsMessage({
           companyId: head.company_id, createdBy: head.created_by, template: rowStep.message_template || '', subject: rowStep.subject || '',
           channel: rowStep.channel || 'lms', isAd: rowStep.is_ad, customer: enriched[k] as Record<string, any>, shared: shared!, predictionsPreloaded: true,
+          eventProps,   // ★ 2026-12-05 C178 — 진입 사건 값 → {{ event.* }}(환불 재구매 · 관심 재입고 문자)
         }).catch((err) => { if (err instanceof RecoSlotLostError) return null; throw err; });
         rendered.push(r ? { q, message: r.message, subject: r.subject, variantId } : { q, message: '', subject: rowStep.subject || '', variantId, recoLost: true });
       }

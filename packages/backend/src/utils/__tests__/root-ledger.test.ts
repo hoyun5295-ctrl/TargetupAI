@@ -1840,6 +1840,12 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   // ★1203 Team 다리 묶음 2 — 부르는 쪽 = Team 서버(사람 화면 0)
   "utils/team-billing.ts|달 꼴은 YYYY-MM": "코드 잘못 방어(다리 문 /v1/billing 이 isTeamBillingMonth 로 먼저 400 · 이 줄은 라우트를 거치지 않은 호출만)",
   "utils/team-notice.ts|Team 안내 문자 적재 0건": "내부 처리 실패(상한 기록은 남김 · 다리 문 500 · Team 문자 일꾼이 다시 보냄 · 고객 응답 길 0)",
+  // ★1205 C178 카페24 주문 조회 — 부르는 쪽 = 웹훅 처리(사람 화면 0 · 던짐 = 그 전달 실패 · 재처리 워커 · 소진 경보)
+  "utils/cafe24-order-fetch.ts|카페24 일괄 주문 조회에서 …건 중 …건을": "외부 연동 · 조회 실패 원문(웹훅 전달 실패 기록 · 재처리 · 고객 응답 길 0)",
+  "utils/cafe24-order-fetch.ts|카페24 주문 상세 응답에 주문이 없습니다 ": "외부 연동 · 조회 실패 원문(웹훅 전달 실패 기록 · 재처리 · 고객 응답 길 0)",
+  "utils/cafe24-order-fetch.ts|카페24 환불 기록이 조회 상한(…건)을 넘": "외부 연동 · 조회 실패 원문(웹훅 전달 실패 기록 · 재처리 · 고객 응답 길 0)",
+  "utils/cafe24-order-handle.ts|카페24 연동 행이 없어 주문을 조회할 수 ": "외부 연동 · 조회 실패 원문(웹훅 전달 실패 기록 · 재처리 · 고객 응답 길 0)",
+  "utils/cafe24-restock-interest.ts|카페24 연동 행이 없어 관심 고객을 조회할": "외부 연동 · 조회 실패 원문(웹훅 전달 실패 기록 · 재처리 · 고객 응답 길 0)",
 };
 describe('R10 넓힘(1025) — 사용자 조건 = 오류 종류(UserFacingError) · 라우트 catch = 공용 응답', () => {
   const found: string[] = [];

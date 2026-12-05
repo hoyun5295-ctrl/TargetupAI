@@ -19,8 +19,13 @@ describe('3-1 트리거 계약 = 발송 갈래 강제(설계서 표 그대로)',
     'customer.created': 'daily', 'customer.dormant': 'daily', 'customer.cycle_lapsed': 'daily', 'customer.grade_changed': 'daily',
     'customer.birthday_approaching': 'daily', 'customer.points_expiring': 'daily', 'cdp.cart_abandon': 'daily', 'cdp.browse_no_purchase': 'daily',
     'custom': 'daily', 'journey.after': 'daily',
+    // ★ 2026-12-05 C178 설계서 §5-4 표 · D3 「즉시 보낸다」 — 주문 알림 셋 · 환불 재구매(대기는 칸) · 관심 재입고
+    'custom_order_paid': 'immediate', 'custom_order_deposit_pending': 'immediate', 'custom_order_return_requested': 'immediate',
+    'custom_order_refunded': 'immediate', 'custom_restock_interest': 'immediate',
+    // ★ 2026-12-05 C178 D6 「카페24 가입만 즉시」
+    'custom_member_joined': 'immediate',
   };
-  it('18종 전부 갈래가 있고 설계서 표와 같다', () => {
+  it('24종 전부 갈래가 있고 설계서 표와 같다', () => {
     expect(TRIGGER_CONTRACTS.map((c) => c.event).sort()).toEqual(Object.keys(EXPECT).sort());
     for (const c of TRIGGER_CONTRACTS) expect(c.sendTiming, c.event).toBe(EXPECT[c.event]);
   });

@@ -35,6 +35,7 @@ import { resolveNewCustomerJudgement, type CompanyIdentityCapability } from './j
 import { joinedAtEvidence } from './customer-joined-at';
 import { LEDGER_PURCHASES_SQL } from './two-door-purchase';   // ★ 2026-11-04 C102 G1 원장 구매 행(CT-D6)   // ★ 2026-11-02 가입 근거 CT(CT-J6) · ★ 2026-11-04 C99 T10 = 쓰는 길
 import type { CompanyJourneyFacts } from './journey-trigger-capability';
+import { receiveEligibleSql } from './integration-token';   // ★ 2026-12-05 C178 웹훅 받는 연동 행 조건(CT · 카페24 웹훅 수신과 같은 식)
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // 외부 노출 인터페이스
@@ -293,7 +294,10 @@ export async function getCompanyJourneyFacts(companyId: string): Promise<Company
        (EXISTS (SELECT 1 FROM cdp_events WHERE company_id = $1::uuid AND event_name = 'purchase'
                   AND jsonb_typeof(properties->'items') = 'array' AND jsonb_array_length(properties->'items') > 0)
         OR EXISTS (SELECT 1 FROM ${LEDGER_PURCHASES_SQL} lpg WHERE lpg.company_id = $1::uuid AND lpg.purchase_date IS NOT NULL AND lpg.customer_id IS NOT NULL
-                     AND (COALESCE(lpg.product_code, '') <> '' OR COALESCE(lpg.product_name, '') <> ''))) AS has_product_purchases`,
+                     AND (COALESCE(lpg.product_code, '') <> '' OR COALESCE(lpg.product_name, '') <> ''))) AS has_product_purchases,
+       -- ★ 2026-12-05 C178 — 카페24 주문 · CS 알림 다섯의 근거 = 웹훅을 받는 카페24 연동 행(웹훅 수신 판정과 같은 식)
+       EXISTS (SELECT 1 FROM company_integrations ci WHERE ci.company_id = $1::uuid AND ci.provider = 'cafe24'
+                 AND ${receiveEligibleSql('cafe24', 'ci')}) AS has_cafe24_mall`,
     [companyId],
   );
   const row = r.rows[0] || {};
@@ -312,6 +316,7 @@ export async function getCompanyJourneyFacts(companyId: string): Promise<Company
     hasGradeOrder,
     hasShippedEvents: row.has_shipped_events === true,
     hasProductPurchases: row.has_product_purchases === true,
+    hasCafe24Mall: row.has_cafe24_mall === true,
   };
 }
 

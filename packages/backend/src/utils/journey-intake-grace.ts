@@ -32,6 +32,7 @@
  *                               (journey-identity-signals — "전에도 고객이었다"를 걸러낸다).
  *   - customer.birthday_approaching : 생일은 실제 날짜라 적재 시점과 무관하게 정확하다.
  *   - cdp.* / custom_order_shipped  : 커서가 활성화 시점부터 흐르므로 과거 이벤트 소급이 없다.
+ *   - custom_order_* / custom_restock_interest · custom_member_joined(★ 2026-12-05 C178) : 같은 사건 커서 · 웹훅 신호라 이관 배치가 없다.
  *
  * NULL 안전
  *   customers.created_at이 NULL이면 비교가 NULL이라 그 행은 빠진다 — 덜 보내는 방향이다.

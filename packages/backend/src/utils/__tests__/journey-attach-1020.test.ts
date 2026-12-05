@@ -237,7 +237,7 @@ describe('3. 붙이기 · 떼기', () => {
     await expect(attachJourney(CO, B, A, 'any')).rejects.toThrow('사건 값을 써서');
     const ev = calls.find((c) => /alimtalk_variable_map::text/.test(c.text))!;
     expect(ev.text).toContain('LEFT JOIN journey_step_variants v ON v.step_id = s.id');
-    expect(ev.params?.[1]).toBe('@@(order_no|product_name|total_amount|tracking_no|carrier|reservation_no|reservation_date)@@');
+    expect(ev.params?.[1]).toBe('@@(order_no|product_name|total_amount|tracking_no|carrier|reservation_no|reservation_date|order_id|order_amount|payment_method|bank_name|bank_account_no|account_holder|depositor|claim_reason|refund_amount|product_url)@@');   // ★ 1205 C178 설계서 §5-9 사건에만 있는 값 열 개
     expect(at(calls, /UPDATE journeys SET trigger_event/)).toBe(-1);
   });
   it('붙이기 — DB 가 아직 시작 사건을 받지 않으면(CHECK 교체 전) 연결 전에 503 오류', async () => {
@@ -376,9 +376,10 @@ describe('5. 만들기 길 차단 · 켜기 검사 · 감시 배선', () => {
     expect(w).toContain("let sql = ` AND ${a}trigger_event = $${params.length - 1} AND COALESCE((${a}trigger_filters->>'start_gen')::int, 0) = $${params.length}::int`;");
     expect((w.match(/if \(!fresh\.open \|\| !\(await startStillSame\(client, j, expect\)\)\) \{/g) || []).length).toBe(2);
     // 커서 전진(후보 0건 · 넣은 뒤) = 같은 조각을 붙인 문장만
-    expect(w).toContain('const guardedCursorSql = cursorSql + startSameSql(guardedParams, expect);');
-    expect(w).toContain('await query(guardedCursorSql, guardedParams);');
-    expect(w).toContain('await client.query(guardedCursorSql, guardedParams);');
+    // ★ 2026-12-05 C178 — 커서 전진 = moveCursor 한 곳(즉시 진입 = 커서 없음 · 주문마다 = 배치를 다시 정한 뒤) · 같은 조각
+    expect(w).toContain('const moved = await run.query(cursor.sql + startSameSql(params, expect), params);');
+    expect(w).toContain('const advanced = await moveCursor({ query }, batch);');
+    expect(w).toContain('advanced = await moveCursor(client, batch);');
     expect(w).not.toContain('await query(cursorSql, cursorParams);');
     expect(w).not.toContain('await client.query(cursorSql, cursorParams);');
     expect((w.match(/WHERE id = \$1::uuid AND company_id = \$2::uuid AND status = 'active'\$\{startSameSql\(params, expect\)\}/g) || []).length).toBe(2);   // 멈춤 UPDATE · 잠금 안 확인 SELECT 가 같은 조각

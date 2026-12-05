@@ -185,6 +185,7 @@ describe('T1 R87 넓힘 — 진입을 막는 판정은 미완료 조각을 지�
       'utils/journey-executor.ts | setNextRunAt': '실행기',
       'utils/journey-executor.ts | stillActiveExecutions': '실행기',
       'utils/journey-goal-purchase.ts | ENTRY_PURCHASE_VOIDED_SQL': '실행기(진행 중 실행의 진입 구매 취소 판정)',
+      'utils/journey-goal-purchase.ts | ENTRY_EVENT_SUPERSEDED_SQL': '실행기(진행 중 실행의 진입 주문 무효 판정 · ★1205 C178 입금 대기 → 같은 주문 결제 · 취소)',
       'utils/journey-lifecycle-map.ts | buildLifecycleMap': '화면(생애주기 지도)',
       'utils/journey-lifecycle-map.ts | loadPendingGoalExits': '화면(생애주기 지도)',
       'utils/journey-lineage.ts | endDrainedVersions': '닫기(다 빠진 옛 판)',

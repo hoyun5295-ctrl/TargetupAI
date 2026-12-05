@@ -32,13 +32,14 @@ import { journeyListWhere, executionStatusFilter } from './journey-list-filter';
 import { StartKind, normalizeStartKind, classifyStartKind } from './journey-start-kind';
 import { validateAlimtalkFallback, AlimtalkFallbackError } from './alimtalk-fallback';
 // ★ 2026-08-01 여정 재설계 — 활성화가 발송이 시작되는 유일한 길목이라 게이트를 여기 둔다(Codex 4R).
-import { resolveTriggerAvailability, toAvailabilityMap, triggerKeyForEvent, isImplementedTriggerEvent, isCreatableTriggerEvent, getTriggerContract, reentryFloorDays, autoReentryFloorDays, goalKindForTrigger, defaultGoalExitFor, isProductPickTrigger, AFTER_JOURNEY_EVENT, sendTimingLine } from './journey-trigger-capability';
+import { resolveTriggerAvailability, toAvailabilityMap, triggerKeyForEvent, isImplementedTriggerEvent, isCreatableTriggerEvent, getTriggerContract, perEventShapeIssue, reentryFloorDays, autoReentryFloorDays, goalKindForTrigger, defaultGoalExitFor, isProductPickTrigger, AFTER_JOURNEY_EVENT, sendTimingLine } from './journey-trigger-capability';
 import { readAfterConfig } from './journey-after-config';
 // ★ 2026-09-30 여정 V2 3차 — 상품 재구매 필터 검증(상품 · 문) · 키 규칙은 journey-product 한 곳.
 import { normalizeProductFilters } from './journey-product';
 // ★ 2026-09-30 여정 V2 4차 — 활성화는 그래프 CT 의 구조 결함(닿지 않는 칸 · 첫 칸이 끝 칸)을 막는다(그림과 같은 규칙).
 import { buildJourneyGraph } from './journey-graph';
 // ★ 2026-09-30 여정 V2 5차 — 새 판을 켜면 같은 트랜잭션에서 같은 계보의 옛 판 진입을 닫는다(진행 중 고객만 마무리).
+import { EVENT_CURSOR_TRIGGERS } from './journey-cdp-cursor';
 import { lineageColumnsReady, lockLineageEntry, CLOSE_OTHER_VERSIONS_ENTRY_SQL, INHERIT_ENTRY_CURSORS_SQL, pauseJourneyLineage, endJourneyLineage, entryEndsColumnReady, oneShotColumnsReady } from './journey-lineage';
 import { activationCostOf } from './journey-activation-cost';
 import { pauseReasonView } from './journey-pause-reason';
@@ -894,6 +895,11 @@ async function activationBlockCore(companyId: string, journeyId: string, opts: {
     });
     if (entryIssue) return entryIssue;
   }
+  // ★ 2026-12-05 C178 「주문마다」 여정 = 발생 즉시 칸 하나(설계서 §5-6-2 · C22 · 판정 = 트리거 계약 한 곳)
+  {
+    const shapeIssue = perEventShapeIssue(triggerEvent, steps);
+    if (shapeIssue) return shapeIssue;
+  }
 
   // ★ 2026-06-30 여정 일반화 — date_anchor/one_shot 시작 방식 검증.
   const startKind = normalizeStartKind(row.start_kind);
@@ -1231,7 +1237,7 @@ export async function activateJourney(
       one_shot_dispatch_pending_at = CASE WHEN start_kind = 'one_shot' AND one_shot_dispatched_at IS NULL THEN NOW() ELSE one_shot_dispatch_pending_at END` : ''}
      WHERE id = $1::uuid AND company_id = $2::uuid AND status IN ('draft', 'paused')
        AND last_pretest_passed_at IS NOT NULL
-     RETURNING id, approved_at, approved_at::text AS approved_token${oneShotCols ? `,
+     RETURNING id, approved_at, approved_at::text AS approved_token, clock_timestamp()::text AS activated_clock${oneShotCols ? `,
        CASE WHEN COALESCE(start_kind, '') <> 'one_shot' THEN NULL WHEN one_shot_dispatched_at IS NOT NULL THEN 'dispatched' ELSE 'pending' END AS one_shot_state` : ''}`,
     // ★ 2026-11-02 E1-2 — 한 번 보내기 · 아직 안 넣은 판 = 같은 UPDATE 에서 넣기 대기를 찍는다(커밋 뒤 정산 전에 죽어도 회복이 원장으로 정산 · 적재)
     // ★ 2026-11-01 Harold — 한 번에 보낼 최대 인원 = 선택(옛 0801 Codex 5R 「상한 필수를 쓰기와 원자화」 조건을 지웠다 · 상한 없는 여정 = 한 회차 최대 10만까지 한꺼번에)
@@ -1264,6 +1270,17 @@ export async function activateJourney(
           WHERE id = $1::uuid AND trigger_event = 'journey.after' AND last_event_cursor IS NULL`,
         [journeyId, r.rows[0].approved_at],
       );
+      // ★1205 C178 Codex 구현 1R #5 · 2R #2 — 사건 커서 여정(EVENT_CURSOR_TRIGGERS = 분류와 한 목록)도 켜기 트랜잭션 안(이전 구매 · 예약 소급 0 그대로).
+      //   옛: 커밋 뒤 NOW() 를 손 목록 다섯에만 → 목록 밖(배송 · 카페24 주문 알림)은 커서 NULL = 첫 회차 빈 창 = 켠 뒤 ~ 첫 회차 사이 도착분 영구 누락
+      //   · 목록 안도 커밋 ~ NOW() 사이 도착분이 빠졌다.
+      //   시각 = 상태를 active 로 바꾼 그 문장의 실제 시각(activated_clock = clock_timestamp · 진입 잠금을 잡은 뒤).
+      //   approved_at(= 트랜잭션 시작 NOW())을 쓰면 잠금을 기다리는 동안 도착한 사건(켜기 전)이 첫 창에 들고(2R #2),
+      //   이 문장에서 새로 찍으면 켜는 문장 ~ 이 문장 사이 도착분(켠 뒤)이 첫 창 밖으로 빠진다(3R #3). 마이크로초 그대로 글자로 받아 넘긴다(드라이버 Date = 밀리초 절사).
+      await actClient.query(
+        `UPDATE journeys SET last_event_cursor = $3::timestamptz, last_event_cursor_id = NULL
+          WHERE id = $1::uuid AND trigger_event = ANY($2::text[]) AND last_event_cursor IS NULL`,
+        [journeyId, EVENT_CURSOR_TRIGGERS, r.rows[0].activated_clock],
+      );
     }
     await actClient.query(inheritConflict ? 'ROLLBACK' : 'COMMIT');
   } catch (txErr) {
@@ -1288,18 +1305,7 @@ export async function activateJourney(
     } catch (err: any) {
       console.warn('[activateJourney] snapshot 생성 실패 (skip):', err?.message);
     }
-    // ★ Phase 3: cdp 구매·예약 여정 첫 활성화 시 이벤트 커서=NOW (과거 이벤트 소급 발송 0).
-    try {
-      await query(
-        `UPDATE journeys SET last_event_cursor = NOW()
-          WHERE id = $1::uuid
-            AND trigger_event IN ('cdp.purchase', 'purchase.first', 'customer.dormant_return', 'purchase.product', 'cdp.reservation_created')
-            AND last_event_cursor IS NULL`,
-        [journeyId],
-      );
-    } catch (e: any) {
-      console.warn('[activateJourney] cdp 이벤트 커서 초기화 실패:', e?.message);
-    }
+    // (★ Phase 3 사건 커서 첫 켜기 = 켜기 트랜잭션 안으로 옮김 · ★1205 C178 Codex 구현 1R #5)
     // ★ 2026-08-01 §11-4: 구매 원장 커서를 **활성화 시각(approved_at)** 으로 잡는다.
     //   ⛔ NOW()를 쓰면 안 된다 — 활성화 UPDATE는 이미 커밋됐고 그 뒤로 여러 await가 지난다.
     //     그 사이에 적재된 구매는 `created_at > 커서` 엄격 비교에서 영구히 빠진다(Codex 지적, 내 판단이 깨진 자리).

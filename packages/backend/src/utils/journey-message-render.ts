@@ -19,6 +19,7 @@ import { latestSnapshotSql, loadStepVariantRows, stepSendVersions } from './jour
 import { hasRecoMark, maskRecoSlot, fillRecoSlot, RecoSlotLostError } from './reco-slot';   // ★ 2026-11-13 C133 F2 ① 추천 상품 자리
 import { recoTextFor } from './product-reco';
 import { v3LiveState } from './v3-stage';
+import { resolveCdpCursorEventName } from './journey-cdp-cursor';   // ★ 2026-12-05 C178 사건 커서 여정 = 진입 사건 값이 있다
 
 export type JourneySmsType = 'SMS' | 'LMS' | 'MMS';
 
@@ -42,6 +43,8 @@ export interface JourneySmsRenderInput {
   shared?: JourneyRenderShared;
   /** ★ 2026-11-02 묶음 발송 — 이 고객 예측 값을 미리 읽었으면(enrichCustomersWithPredictions) 그대로 쓴다 */
   predictionsPreloaded?: boolean;
+  /** ★ 2026-12-05 C178 — 그 실행의 진입 사건 속성(실행기가 넘긴다) → Liquid {{ event.* }} · 없으면 그 변수는 빈 값(켜기 전 판정이 사건 여정만 허용) */
+  eventProps?: Record<string, any> | null;
   /**
    * ★ 2026-11-13 C133 F2 ① — 추천 자리를 이 판으로 강제(검사 · 미리보기 · 0 ~ 후보 수 − 1 = 그 후보 · 후보 수 = 대체 문장).
    *   안 주면 그 고객으로 고른다(실발송 · product-reco pickRecoIndex). 자리가 없는 본문에는 아무 뜻이 없다.
@@ -73,11 +76,13 @@ export async function journeyCopyContext(
   bodies: Array<string | null | undefined>,
   /** ★ 2026-11-13 C133 F2 ① — 그 칸이 문안 A/B 를 쓰는가(켜기 관문 · 켜기 검증 · 칸 저장이 넘긴다 · 추천 자리 판정) */
   hasVariants: boolean = false,
-): Promise<{ knownVarNames: ReadonlySet<string>; cartJourney: boolean; recoAllowed: boolean; hasVariants: boolean }> {
+): Promise<{ knownVarNames: ReadonlySet<string>; cartJourney: boolean; eventJourney: boolean; recoAllowed: boolean; hasVariants: boolean }> {
   const hasVar = bodies.some((t) => findVarTokens(String(t || '')).length > 0);
   return {
     knownVarNames: hasVar ? new Set(Object.keys(await prepareFieldMappings(companyId))) : new Set<string>(),
     cartJourney: String(triggerEvent || '') === CART_TRIGGER_EVENT,
+    // ★ 2026-12-05 C178 — 사건 커서로 들어오는 여정만 실행에 진입 사건 값이 있다({{ event.* }} 을 채울 수 있다)
+    eventJourney: resolveCdpCursorEventName(String(triggerEvent || '')) !== null,
     // ★ 2026-11-13 C133 F2 ① — 추천 자리가 든 본문이 있을 때만 단계 개방을 읽는다(없으면 조회 0). 닫힘이 확인된 회사만 막는다:
     //   요금제를 못 읽은 순간(모름)에 이미 검사를 지난 글을 멈추지 않는다 — 나가는 것은 어느 갈래든 담당자가 본 후보 · 대체 문장이다.
     recoAllowed: bodies.some((t) => hasRecoMark(t)) ? (await v3LiveState('reco', companyId)) !== 'closed' : false,
@@ -140,6 +145,7 @@ export async function renderJourneySmsMessage(input: JourneySmsRenderInput): Pro
       console.warn('[journey-message-render] cart context skip:', err?.message);
     }
   }
+  if (input.eventProps && typeof input.eventProps === 'object') externalContext = { ...externalContext, event: input.eventProps };
 
   // 보낼 수 없는 글자만 정리(보낼 수 있는 글자는 바꾸지 않는다 · B-0910-5)
   const sanTemplate = sanitizeUnsendableForSms(template);

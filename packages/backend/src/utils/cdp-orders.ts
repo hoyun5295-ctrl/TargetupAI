@@ -81,6 +81,11 @@ export interface OrderInput {
   storeCode?: string;
   /** ★ 1028 Codex R1 #5 — 몰 서버가 비밀키로 보낸 주문(/order · /bulk-import) · 식별 연결에 서버 확인 표시 */
   serverVerified?: boolean;
+  /**
+   * ★ 2026-12-05 C178 — 몰이 알려 준 「최초 주문」(카페24 first_order T · F). 주문 사건 속성 first_order 로만 남는다(없으면 칸 없음 = 다른 몰 그대로).
+   * 첫 구매 판정(journey-trigger-watcher qualifyPurchaseTransition)이 F 를 「이전 구매 있음」으로 읽는다(연결 전 구매 이력이 한줄로에 없어서).
+   */
+  firstOrder?: 'T' | 'F';
 }
 
 export interface OrderResult {
@@ -161,26 +166,11 @@ function purchaseEventProperties(input: OrderInput, extra: Record<string, unknow
  * - status가 completed/paid일 때만 RFM 갱신
  * - 같은 order_id 두 번 호출되어도 customers RFM은 한 번만 박힘 (cdp_events properties.order_id 검증)
  */
-export async function syncOrder(
-  companyId: string,
-  input: OrderInput
-): Promise<OrderResult> {
-  if (!input.source || !input.orderId || !input.externalId) {
-    throw new UserFacingError(400, 'CDP_INPUT', 'source, orderId, externalId는 필수입니다.');
-  }
-  if (!input.orderedAt || isNaN(new Date(input.orderedAt).getTime())) {
-    throw new UserFacingError(400, 'CDP_INPUT', 'orderedAt 형식이 올바르지 않습니다 (ISO datetime).');
-  }
-  // ★ 2026-10-04 상태 글자는 앞뒤 공백·대소문자를 걷어 한 모양으로(매출 판정 CT-86 은 'paid'·'completed'·'cancelled'·'refunded' 정확 일치).
-  //   옛: 자체호스팅·/order API 가 'PAID'·'Completed' 로 보내면 결제 주문의 매출이 0이었다. 저장되는 이벤트 status 도 이 값이다.
-  input = { ...input, status: String(input.status ?? '').trim().toLowerCase() };
-  if (input.paidAt !== undefined && isNaN(new Date(input.paidAt).getTime())) {
-    throw new UserFacingError(400, 'CDP_INPUT', 'paidAt 형식이 올바르지 않습니다 (ISO datetime).');
-  }
-  // 스냅숏 원천 시각 — 비우면 지금(동기 API 호출의 받은 시각). 형식이 틀리면 받은 시각으로(판정만 쓰는 값 · 사건 시각 아님)
-  const srcAt = input.srcAt && !isNaN(new Date(input.srcAt).getTime()) ? new Date(input.srcAt).toISOString() : new Date().toISOString();
-
-  // 1. customer + link 보장
+/**
+ * 주문자 → 고객 · 연결 보장(주문 적재 1단계 · ★1205 C178 Codex 구현 1R #1 — syncOrder 에서 글자 그대로 옮김).
+ * 주문 원장을 쓰지 않는 주문 신호(카페24 반품)도 같은 규칙으로 고객을 붙인다. 고객을 못 붙이면 던진다.
+ */
+export async function identifyOrderCustomer(companyId: string, input: OrderInput, srcAt: string = new Date().toISOString()) {
   const identifyInput: IdentifyInput = {
     tier: 'order',   // ★ 1028 K4 — 주문자 정보 = 빈 칸만 · 전화 교체 0(R23)
     ...(input.serverVerified ? { serverVerified: true } : {}),   // ★ 1028 Codex R1 #5 몰 서버 비밀키 호출
@@ -203,6 +193,30 @@ export async function syncOrder(
     // identify 정정(2026-06-10) 후에는 도달 불가 경로지만, null로 0행 UPDATE를 침묵 진행하지 않도록 명시 차단
     throw new UserFacingError(400, 'CDP_INPUT', '주문 처리 중 고객 식별에 실패했습니다. phone 또는 email을 포함해 다시 호출해주세요.');
   }
+  return idResult;
+}
+
+export async function syncOrder(
+  companyId: string,
+  input: OrderInput
+): Promise<OrderResult> {
+  if (!input.source || !input.orderId || !input.externalId) {
+    throw new UserFacingError(400, 'CDP_INPUT', 'source, orderId, externalId는 필수입니다.');
+  }
+  if (!input.orderedAt || isNaN(new Date(input.orderedAt).getTime())) {
+    throw new UserFacingError(400, 'CDP_INPUT', 'orderedAt 형식이 올바르지 않습니다 (ISO datetime).');
+  }
+  // ★ 2026-10-04 상태 글자는 앞뒤 공백·대소문자를 걷어 한 모양으로(매출 판정 CT-86 은 'paid'·'completed'·'cancelled'·'refunded' 정확 일치).
+  //   옛: 자체호스팅·/order API 가 'PAID'·'Completed' 로 보내면 결제 주문의 매출이 0이었다. 저장되는 이벤트 status 도 이 값이다.
+  input = { ...input, status: String(input.status ?? '').trim().toLowerCase() };
+  if (input.paidAt !== undefined && isNaN(new Date(input.paidAt).getTime())) {
+    throw new UserFacingError(400, 'CDP_INPUT', 'paidAt 형식이 올바르지 않습니다 (ISO datetime).');
+  }
+  // 스냅숏 원천 시각 — 비우면 지금(동기 API 호출의 받은 시각). 형식이 틀리면 받은 시각으로(판정만 쓰는 값 · 사건 시각 아님)
+  const srcAt = input.srcAt && !isNaN(new Date(input.srcAt).getTime()) ? new Date(input.srcAt).toISOString() : new Date().toISOString();
+
+  // 1. customer + link 보장(★1205 C178 = identifyOrderCustomer 로 옮김 · 글자 그대로)
+  const idResult = await identifyOrderCustomer(companyId, input, srcAt);
 
   // ★ 2026-09-26 한줄로 V2 R1-34 — 같은 주문의 웹훅은 한 줄로 선다(조회 → 판정 → 반영 사이 끼어들기 금지).
   //   옛: 둘이 동시에 오면 둘 다 기존 이벤트를 못 보고 둘 다 매출을 더할 수 있었다. PM2 fork 단일 프로세스 전제(공용 잠금 CT).
@@ -241,9 +255,13 @@ export async function syncOrder(
   });
   const cancel = isCancelStatus(input.status);
   // 모르는 상태 표식 = 받아들인 쓰기마다 다시 쓴다(알려진 상태로 바뀌면 지운다 · 원문 글자 · 본 시각 · Codex 1R)
-  const extra = input.statusKnown === false
-    ? { status_known: false, status_raw: String(input.statusRaw ?? input.status).slice(0, 60), status_unknown_at: srcAt }
-    : {};
+  // ★1205 C178 Codex 구현 1R #4 — 몰이 알려 준 최초 주문(first_order)도 이 값으로 = 새 구매 · 승격 · 되살림 · 상태 갱신이 같은 규칙(원문에 없으면 기존 값 유지)
+  const extra = {
+    ...(input.firstOrder ? { first_order: input.firstOrder } : {}),
+    ...(input.statusKnown === false
+      ? { status_known: false, status_raw: String(input.statusRaw ?? input.status).slice(0, 60), status_unknown_at: srcAt }
+      : {}),
+  };
   const UNKNOWN_KEYS = `- 'status_known' - 'status_raw' - 'status_unknown_at'`;
   // ★ C102 G9 — 미래 결제 시각 = 지금(사건 기록 경로 clampOccurredAt 와 같은 규칙 · 옛: 승격 · 되살림 · 요약 최근일만 날것 = 미래 시각이 「진입 뒤에 샀다」 · 요약 최근일을 미래로)
   const paidAt = clampOccurredAt(orderPaidAt(input), new Date()).toISOString();

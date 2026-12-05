@@ -35,7 +35,9 @@ import {
   cafe24Adapter,
   saveCafe24ByoCredentials,
   getCafe24ByoCredentials,
+  cafe24HasPrivacy,
 } from '../utils/cafe24-client';
+import { cafe24MemberImportView } from '../utils/cafe24-member-import';   // ★ 2026-12-05 C178 §5-9 가져오기 진행
 import { ensureCafe24ScriptTag, removeCafe24ScriptTag } from '../utils/cafe24-scripttag';
 import { signCafe24InstallState, verifyCafe24InstallState } from '../utils/cafe24-install-state';
 
@@ -292,6 +294,9 @@ router.get('/status', async (req: Request, res: Response) => {
       status: integration.status,
       token_expires_at: integration.tokenExpiresAt,
       scope: integration.scope,
+      // ★ 2026-12-05 C178 §5-9 — 개인정보 권한(가입 알림 · 광고 문자 동의 · 관심상품 회원) · 기존 회원 가져오기 진행(연동 카드 한 줄)
+      privacy: cafe24HasPrivacy(integration),
+      member_import: await cafe24MemberImportView(integration.id),
     });
   } catch (err: any) {
     console.error('[Cafe24 /status] 오류:', err);

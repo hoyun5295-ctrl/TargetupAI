@@ -45,6 +45,7 @@ describe('R54 ② 원장과 몰 결제를 한 문장에서 같이 읽는 SQL = �
   const CT = /purchaseFactsSql\(|ledgerDupOfMallSql\(|mallDupOfLedgerSql\(|purchaseAfterSql\(|purchaseWithinDaysSql\(/;
   /** 파일 → [수, 이유] — 실측과 같아야 한다(늘거나 줄면 빨간불 · 줄었으면 이 표도 줄인다) */
   const ALLOW: Record<string, [number, string]> = {
+    'utils/cafe24-restock-interest.ts': [1, '★ 1205 C178 관심 재입고 대상 = 장바구니 뒤 주문 시도 · 원장 구매가 없나(NOT EXISTS · 있나만 · 장바구니 포기 제외 판정과 같은 꼴 · 더하지 않는다)'],
     'utils/automarketing-roi.ts': [1, '관문 = 구매 데이터가 있나(있나만 · 귀속 숫자는 CT-D1 을 지난 두 문장)'],
     'utils/campaign-response-attribution.ts': [1, '관문 = 구매 데이터가 있나(있나만 · 귀속 숫자는 CT-D2)'],
     'utils/cdp-orders.ts': [1, '몰만 갈래 차감의 최근일 되돌림(원장 행이 있는 회사 = 두 문 갈래 = CT-D3 · 이 문장 앞에서 돌아간다)'],
@@ -143,7 +144,7 @@ describe('R54 ④ 진입 = 같은 날 다른 문 진입 소유(CT-D5 · T3) · �
     expect(between(x, 'export async function selectPurchaseLedgerRowsForCursor(', 'export async function selectLastPriorPurchase(')).toContain("crossDoorEntryOwnedSql(`$${params.length}`, 'p.customer_id', `'ledger'`, ledgerEntryDaySql('p'))");
     expect(w).toContain("ownsPurchaseDay(j) && eventName === 'purchase',");
     expect(w).toContain('ownsPurchaseDay(j) ? (j.lineageIds || [j.id]) : undefined,');
-    const loop = between(w, 'for (const customerId of ids) {', 'await client.query(INSERT_EXECUTION_SQL');
+    const loop = between(w, 'for (const customerId of batch.ids) {', 'await client.query(INSERT_EXECUTION_SQL');
     expect(loop.indexOf("crossDoorEntryOwnedSql('$1', '$2::uuid', '$3::text', '$4::text')")).toBeGreaterThan(loop.indexOf('triggerEntryUsedSql('));
     expect(w).toMatch(/return usesPurchaseLedger\(j\.trigger_event\) && j\.trigger_event !== PRODUCT_TRIGGER_EVENT;/);
   });

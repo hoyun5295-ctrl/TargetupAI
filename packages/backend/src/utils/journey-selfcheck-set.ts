@@ -119,6 +119,13 @@ export const SELFCHECK_SET: readonly SetDef[] = [
 export const SELFCHECK_SET_EXCLUDED: Readonly<Record<string, string>> = {
   'customer.grade_changed': '합성 회사는 등급 순서를 정하지 않아 켜기 관문이 막는다(합성 회사 설계서 §9 · ★1117 C142 이후 등급 순서 창은 잠금 자리마다 열린다)',
   'custom_order_shipped': '합성 데이터가 배송 사건을 보내지 않는다',
+  // ★ 2026-12-05 C178 — 카페24 웹훅 신호로만 생기는 사건(합성 회사는 카페24 몰이 없어 잠겨 있다)
+  'custom_order_paid': '합성 데이터가 카페24 주문 사건을 보내지 않는다',
+  'custom_order_deposit_pending': '합성 데이터가 카페24 주문 사건을 보내지 않는다',
+  'custom_order_return_requested': '합성 데이터가 카페24 주문 사건을 보내지 않는다',
+  'custom_order_refunded': '합성 데이터가 카페24 주문 사건을 보내지 않는다',
+  'custom_restock_interest': '합성 데이터가 카페24 관심 상품 사건을 보내지 않는다',
+  'custom_member_joined': '합성 데이터가 카페24 회원 가입 사건을 보내지 않는다',
   'cdp.reservation_created': '예약 연동이 없어 모든 회사에서 잠겨 있다',
   'custom': '고른 고객에게 · 날짜 예약 · 한 번 보내기 = 매일 돌지 않거나 대상 조건을 따로 정해야 한다',
 };

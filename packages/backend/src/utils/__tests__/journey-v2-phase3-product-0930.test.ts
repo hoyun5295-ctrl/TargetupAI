@@ -250,6 +250,8 @@ describe('겹침 해소: 주문 완료 여정에서 첫 구매 고객 빼기', (
     const w = SRC('journey-trigger-watcher.ts');
     const fn = w.slice(w.indexOf('async function qualifyPurchaseTransition'), w.indexOf('async function finishCursorBatch'));
     expect(fn).toContain("j.trigger_event === 'cdp.purchase' && (j.trigger_filters || {}).exclude_first_purchase === true");
-    expect(fn).toMatch(/if \(excludeFirst\) \{\s*batch\.ids = batch\.ids\.filter\(\(id\) => prior\.has\(id\)\);/);
+    // ★ 1205 C178 §5-11 — 「이전 구매 있음」 = 양 문 이력 또는 판정 기준 행의 카페24 first_order F(hasPrior · 같은 뜻 넓힘)
+    expect(fn).toMatch(/if \(excludeFirst\) \{\s*batch\.ids = batch\.ids\.filter\(\(id\) => hasPrior\(id, prior\)\);/);
+    expect(fn).toContain('const hasPrior = (id: string, prior: Map<string, unknown>) => prior.has(id) || firstOrderF.has(id);');
   });
 });

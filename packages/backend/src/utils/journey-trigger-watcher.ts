@@ -31,7 +31,7 @@ import { pausedSetSql } from './journey-pause-reason';   // ★ 2026-11-02 여�
 import { getJourneyOwnerScopeSql } from './store-scope';
 import { journeyOwnerConsent } from './mall-consent';
 import { selectJourneyTargetCustomerIds, selectAfterJourneyCandidates, selectCdpEventRowsForCursor, selectPurchaseLedgerRowsForCursor, selectLastPriorPurchase, triggerEntryUsedSql, JOURNEY_COUNT_CAP, entryPropsFor, journeyEntryInputs } from './journey-target-extractor';
-import { planCdpCursorBatch, buildEntryPropsArray, resolveCdpCursorEventName, usesPurchaseLedger, type CdpCursorBatch, type CdpEventRow } from './journey-cdp-cursor';
+import { planCdpCursorBatch, buildEntryPropsArray, resolveCdpCursorEventName, usesPurchaseLedger, applyPurchaseBasis, type CdpCursorBatch, type CdpEventRow, type CdpCursorAxis, type CdpCursorPosition } from './journey-cdp-cursor';
 import { isFirstImportRunning } from './mall-import';
 import { clampInt, resolvePointsExpiringConfig } from './journey-points-trigger';
 // ★ 2026-08-01 §11-4 — 싱크 구매는 원장(purchases)이 문이다. 어느 회사에서 그 문을 열지·창 길이 판정.
@@ -41,7 +41,7 @@ import { crossDoorEntryOwnedSql } from './two-door-purchase';   // ★ 2026-11-0
 import { resolveNewCustomerJudgement } from './journey-identity-signals';
 import { getCompanyIdentityCapability } from './company-data-profile';
 import { firstRunAtFor, isNightExemptStep } from './send-time-util';
-import { sendTimingForTrigger, reentryFloorDays, entersOncePerCustomer } from './journey-trigger-capability';
+import { sendTimingForTrigger, reentryFloorDays, entersOncePerCustomer, getTriggerContract } from './journey-trigger-capability';
 import { reentryHoldSql, reentryWaitDays, openExecutionSql, recentlyEndedSql } from './journey-safety-filter';   // ★ 2026-11-10 C123 · 1111 C126 재진입 조각(뽑기 안티조인과 같은 판정 · 미완료 · 끝난 뒤 기준)
 import { getJourneyHoldoutPct, syncGradeStateWithClient, observeGradeStateForJourney } from './journey-entry-ledger';
 // ★ 2026-09-30 여정 V2 3차 — 상품 재구매(상품 자격 · 문 확인) · 진입 교체(새 주기면 옛 실행을 닫고 새로 넣는다).
@@ -55,6 +55,7 @@ import { JourneyInputError, backfillPerDayOf, entryCapExceeded, ENTERED_TODAY_KS
 import { readAfterConfig, startGenOf } from './journey-after-config';
 import { interleaveByCompany } from './concurrency';
 import { sendSystemAlert } from './system-alert';
+import { runJourneyExecutorSoon } from './journey-executor';   // ★ 2026-12-05 C178 즉시 진입 뒤 실행기 한 회차
 
 // ════════════════════════════════════════════════════════════════════
 // 타입
@@ -356,7 +357,7 @@ async function runJourneyTriggerRound(j: ActiveJourney): Promise<TriggerRunResul
 
 async function processJourneyTrigger(j: ActiveJourney, ctx: DateScanCtx): Promise<TriggerRunResult> {
   j.lineageIds = await lineageJourneyIds(j.id);
-  // ★ Phase 3: 구매·예약·배송(custom_order_shipped)은 이벤트 커서 경로(누락 0 + 정확히 1회 + properties 동봉). 그 외는 공유 컨트롤타워 추출.
+  // ★ Phase 3: 구매·예약·배송(custom_order_shipped) · ★ C178 카페24 주문 · CS 다섯은 이벤트 커서 경로(누락 0 + 정확히 1회 + properties 동봉). 그 외는 공유 컨트롤타워 추출.
   const cursorEvent = resolveCdpCursorEventName(j.trigger_event);
   // ★ 2026-09-30 V2 3차 — 상품 재구매: 상품이 없으면 영영 0건이다 — 조용히 0건으로 두지 않고 사유를 남겨 멈춘다(판정 불가 = 멈춤).
   // ★ 2026-11-04 C99 T7 — 상품 키는 문마다 다르다(자사몰 상품 id ↔ 매장 상품 코드) → 저장한 문 하나만 돌린다(다른 문 커서는 건너뜀).
@@ -571,22 +572,20 @@ async function qualifyPurchaseTransition(j: ActiveJourney, batch: CdpCursorBatch
   if (batch.ids.length === 0) return;
   // 도착 역순 배치(늦게 온 옛 구매가 앞에)에서 첫 등장 행이 최신 구매일 수 있다(Codex 지적) —
   // 자격 판정 기준은 그 고객 배치 행들 중 **가장 이른 발생 시각**으로 잡는다.
-  const enteredAt = new Map<string, Date | string>();
-  for (const r of rows) {
-    const cur = enteredAt.get(r.customerId);
-    if (!cur || new Date(r.occurredAt).getTime() < new Date(cur).getTime()) enteredAt.set(r.customerId, r.occurredAt);
-  }
+  // ★ 2026-12-05 C178 §5-11 — 기준 행 = 진입 행(사건 id · 속성 · 날짜를 그 행으로) · 그 행의 카페24 first_order F = 이전 구매 있음(옛 회원)
+  const { enteredAt, firstOrderF } = applyPurchaseBasis(batch, rows);
+  const hasPrior = (id: string, prior: Map<string, unknown>) => prior.has(id) || firstOrderF.has(id);
   const prior = await selectLastPriorPurchase(
     j.company_id,
     batch.ids.map((id) => ({ customerId: id, enteredAt: enteredAt.get(id) ?? new Date() })),
   );
   if (j.trigger_event === 'purchase.first') {
     // 이전 구매가 하나라도 있으면 첫 구매가 아니다 — 3년 단골에게 "첫 구매 감사"가 나가는 경로 차단.
-    batch.ids = batch.ids.filter((id) => !prior.has(id));
+    batch.ids = batch.ids.filter((id) => !hasPrior(id, prior));
     return;
   }
   if (excludeFirst) {
-    batch.ids = batch.ids.filter((id) => prior.has(id));
+    batch.ids = batch.ids.filter((id) => hasPrior(id, prior));
     if (excludeDormantDays == null) return;
   }
   if (excludeDormantDays != null) {
@@ -631,26 +630,44 @@ async function loadDormantReturnDays(companyId: string): Promise<number | null> 
   return Math.min(...r.rows.map((x: any) => clampInt(x.days, 30, 1, 100000)));
 }
 
+/** 커서 쓰기 — 문장 하나 + 넣을 배치에서 값을 뽑는 함수(「주문마다」는 잠금 안에서 배치를 다시 정하므로 값이 그 결과를 따른다) */
+interface CursorWrite { sql: string; paramsOf: (b: CdpCursorBatch) => any[] }
+/**
+ * ★ 2026-12-05 C178 「주문마다」(설계서 §5-6-2) — 잠금 안에서 배치를 다시 정할 재료. 같은 고객의 열린 실행(들어온 지 이 분 안)이 있으면 그 고객 사건은 보류.
+ *   10분 = 즉시 알림 하나짜리 여정의 실행이 실행기 한 회차에 끝나는 시간 · 그보다 오래 열린 실행(발송 재시도)은 보류하지 않는다(커서가 오래 서지 않게).
+ */
+interface PerEventPlan { rows: CdpEventRow[]; windowEnd: Date; axis: CdpCursorAxis; currentCursor: CdpCursorPosition }
+export const PER_EVENT_HOLD_MINUTES = 10;
+const PER_EVENT_HELD_SQL =
+  `SELECT DISTINCT e.customer_id::text AS id FROM journey_executions e
+    WHERE e.journey_id = ANY($1::uuid[]) AND e.customer_id = ANY($2::uuid[]) AND ${openExecutionSql('e')}
+      AND e.entered_at > NOW() - INTERVAL '${PER_EVENT_HOLD_MINUTES} minutes'`;
+
 /**
  * 커서 배치 공통 뒷부분 — 대량 차단 → 첫 step → (진입 전부 + 커서 전진)을 한 트랜잭션.
  *
  * 구매는 문이 둘(자사몰 이벤트 / 싱크 원장)인데 커서 규약이 같다. 두 벌로 두면 한쪽만 고쳐지므로
  * 원천에 따라 달라지는 것(커서 컬럼·조회 SQL)만 호출부에 남기고 나머지는 여기 하나로 모은다.
+ * ★ C178 — cursor = null 이면 커서를 건드리지 않는다(즉시 진입 · enterJourneyEventsNow) · perEvent = 잠금 안에서 보류를 읽고 배치를 다시 정한다.
  */
 async function finishCursorBatch(
   j: ActiveJourney,
   batch: CdpCursorBatch,
-  cursorSql: string,
-  cursorParams: any[],
+  cursor: CursorWrite | null,
   sourceLabel: string,
+  perEvent?: PerEventPlan,
 ): Promise<CursorRunResult> {
   const ids = batch.ids;
   // ★ 2026-11-04 C99 CT-D5 — 구매 계열 진입의 문(사건 문 = 자사몰 · 원장 문 = 매장) · 날짜 단위 소유(넣기 전 잠금 안에서 다시 본다 · 표식에 문 · 날짜)
   const ownDoor: 'mall' | 'ledger' | null = ownsPurchaseDay(j) ? (sourceLabel === 'ledger' ? 'ledger' : 'mall') : null;
   // ★ V.3 §18(Codex 적대 A 3R) — 이 회차가 읽은 시작 설정(세대 포함). 커서 전진도 같은 조건을 붙여, 그사이 붙이기 · 떼기가 있었으면 0행(커서 보존).
   const expect = startExpectOf(j);
-  const guardedParams = [...cursorParams];
-  const guardedCursorSql = cursorSql + startSameSql(guardedParams, expect);
+  const moveCursor = async (run: { query: (text: string, params?: any[]) => Promise<any> }, b: CdpCursorBatch): Promise<boolean> => {
+    if (!cursor) return false;
+    const params = cursor.paramsOf(b);
+    const moved = await run.query(cursor.sql + startSameSql(params, expect), params);
+    return (moved.rowCount || 0) > 0;
+  };
 
   // 대량 차단기 — 후보 과다 시 정지+사유(커서 전진 안 함 → 재활성화 시 재평가).
   const cap = j.threshold_recipients_per_step;
@@ -672,8 +689,8 @@ async function finishCursorBatch(
   );
   // step 없거나 후보 0이어도 커서는 전진(이 창/chunk 처리 완료 표시 — 누락 방지).
   if (firstStepRes.rows.length === 0 || ids.length === 0) {
-    const moved = await query(guardedCursorSql, guardedParams);
-    return { matched: ids.length, enqueued: 0, skipped: ids.length, truncated: batch.truncated, advanced: (moved.rowCount || 0) > 0 };
+    const advanced = await moveCursor({ query }, batch);
+    return { matched: ids.length, enqueued: 0, skipped: ids.length, truncated: batch.truncated, advanced };
   }
 
   // ★ 정확히 1회: 진입 전부 + 커서 전진을 한 트랜잭션 (크래시 시 통째 롤백 → 다음 회차 동일 창 재처리, 중복 0).
@@ -709,7 +726,14 @@ async function finishCursorBatch(
     const liveFirst = liveFirstRes.rows[0] as FirstStepRow;
     // ★ 2026-11-02 Codex 구현 1R — 첫 칸 시각의 진입 시각 = 이 트랜잭션의 NOW()(넣는 entered_at 과 같은 값 · 자정 경계에서 하루 묶음 날짜가 갈리지 않게)
     const txNow: Date = (await client.query('SELECT NOW() AS now')).rows[0].now;
-    for (const customerId of ids) {
+    // ★ 2026-12-05 C178 「주문마다」 — 계보 잠금 뒤 보류 고객(열린 실행 · 들어온 지 10분 안)을 읽고 넣을 사건 · 커서를 다시 정한다(설계서 §5-6-2)
+    if (perEvent) {
+      const customers = Array.from(new Set(perEvent.rows.map((r) => r.customerId)));
+      const heldRes = await client.query(PER_EVENT_HELD_SQL, [j.lineageIds || [j.id], customers]);
+      const held = new Set<string>(heldRes.rows.map((x: any) => String(x.id)));
+      batch = planCdpCursorBatch(perEvent.rows, CDP_EVENT_CHUNK, perEvent.windowEnd, perEvent.axis, { perEvent: true, held, currentCursor: perEvent.currentCursor });
+    }
+    for (const customerId of batch.ids) {
       // ★ 2026-10-27 자사몰 대비 K1-2 ② — 잠금 안에서 그 고객의 대표 사건이 이 계보에 이미 진입에 쓰였으면 건너뛴다(교체 닫기 · 쿨다운보다 먼저 ·
       //   승격으로 커서를 다시 지나는 같은 사건이 교체 모드에서 옛 실행을 닫고 다시 들어가는 순서를 막는다).
       const entryKey = batch.eventIdByCustomer?.[customerId];
@@ -747,8 +771,8 @@ async function finishCursorBatch(
       await client.query(INSERT_EXECUTION_SQL, [j.id, customerId, nextRunAt, JSON.stringify(entryProps), holdoutPct]);
       enqueued++;
     }
-    const moved = await client.query(guardedCursorSql, guardedParams);
-    advanced = (moved.rowCount || 0) > 0;
+    // 첫 보류가 배치 첫 행 = 커서 그대로(쓰지 않는다 · 이어 읽기가 같은 행을 다시 잡아 돌지 않게 advanced = false)
+    if (!perEvent || batch.newCursor !== perEvent.currentCursor) advanced = await moveCursor(client, batch);
     if (enqueued > 0) {
       await client.query(
         `UPDATE journeys SET stats_total_entered = stats_total_entered + $2, updated_at = NOW() WHERE id = $1::uuid`,
@@ -763,7 +787,7 @@ async function finishCursorBatch(
     client.release();
   }
 
-  return { matched: ids.length, enqueued, skipped, truncated: batch.truncated, advanced };
+  return { matched: batch.ids.length, enqueued, skipped, truncated: batch.truncated, advanced };
 }
 
 /**
@@ -845,12 +869,14 @@ async function processPurchaseLedgerJourney(j: ActiveJourney): Promise<CursorRun
     j,
     batch,
     // 후진 금지 가드 — 이벤트 문 커서 쓰기와 같은 이유(밀리초 절사 windowEnd가 커서를 뒤로 물리는 것 차단).
-    `UPDATE journeys SET last_purchase_cursor = $2::timestamptz, last_purchase_cursor_id = $3::uuid
+    {
+      sql: `UPDATE journeys SET last_purchase_cursor = $2::timestamptz, last_purchase_cursor_id = $3::uuid
       WHERE id = $1::uuid
         AND (last_purchase_cursor IS NULL OR
              ($2::timestamptz, COALESCE($3::uuid, '00000000-0000-0000-0000-000000000000'::uuid))
              >= (last_purchase_cursor, COALESCE(last_purchase_cursor_id, '00000000-0000-0000-0000-000000000000'::uuid)))`,
-    [j.id, batch.newCursor.at, batch.newCursor.eventId],
+      paramsOf: (b) => [j.id, b.newCursor.at, b.newCursor.eventId],
+    },
     'ledger',
   );
 }
@@ -920,11 +946,105 @@ async function processCdpCursorJourney(j: ActiveJourney, eventName: string): Pro
     : `UPDATE journeys SET last_event_cursor = $2::timestamptz
         WHERE id = $1::uuid
           AND (last_event_cursor IS NULL OR $2::timestamptz >= last_event_cursor)`;
-  const cursorParams = arrivalAxis
-    ? [j.id, batch.newCursor.at, batch.newCursor.eventId]
-    : [j.id, batch.newCursor.at];
+  const paramsOf = (b: CdpCursorBatch) => (arrivalAxis ? [j.id, b.newCursor.at, b.newCursor.eventId] : [j.id, b.newCursor.at]);
+  // ★ 2026-12-05 C178 「주문마다」 트리거만 — 잠금 안에서 보류를 읽고 다시 정한다(그 밖 = 지금 그대로)
+  const perEvent: PerEventPlan | undefined = getTriggerContract(j.trigger_event)?.perEvent
+    ? { rows, windowEnd, axis, currentCursor: { at: cursorRaw ?? cursorStart, eventId: cursorEventId } }
+    : undefined;
 
-  return finishCursorBatch(j, batch, cursorSql, cursorParams, 'cdp');
+  return finishCursorBatch(j, batch, { sql: cursorSql, paramsOf }, 'cdp', perEvent);
+}
+
+/** 켜진 여정 행(정기 회차와 같은 칸 · 같은 조건) — 회사 · 시작 사건 하나 */
+async function activeJourneysFor(companyId: string, triggerEvent: string): Promise<ActiveJourney[]> {
+  const r = await query(
+    `SELECT id, company_id, template_code, trigger_event, trigger_filters,
+            allow_reentry, reentry_cooldown_days, stats_total_entered,
+            threshold_recipients_per_step, last_event_cursor
+       FROM journeys
+      WHERE company_id = $1::uuid AND trigger_event = $2 AND status = 'active'
+        AND COALESCE(start_kind, 'event') IN ('event', 'standing')${await entryOpenClause()}
+      ORDER BY created_at ASC`,
+    [companyId, triggerEvent],
+  );
+  return r.rows as ActiveJourney[];
+}
+
+/**
+ * ★ 2026-12-05 C178 즉시 진입(설계서 §5-6-1) — 방금 쓴 사건 id 로 그 회사의 켜진 그 트리거 여정에 바로 넣는다. **커서는 건드리지 않는다.**
+ *   사건 고르기 · 넣기 = 정기 회차와 같은 함수(3일 창 · 범위 · 동의 · 이미 그 사건으로 들어온 행 빼기 · 계보 잠금 · 재진입 · 진입 표식 = 사건 id).
+ *   정기 회차가 같은 사건을 나중에 읽으면 진입 표식으로 빠진다 · 동시에 돌면 계보 잠금이 한 줄로 세운다 → 한 사건 한 진입.
+ *   사건 이름 = 시작 사건인 트리거만(구매 계열 = 문 · 날짜 소유 · 첫 구매 판정이 있어 정기 회차만 넣는다).
+ *   실패 = 던지지 않고 남기기만(정기 회차가 그대로 줍는다 · 커서를 안 건드렸으므로). 반환 = 넣은 수.
+ */
+export async function enterJourneyEventsNow(companyId: string, triggerEvent: string, eventIds: string[]): Promise<number> {
+  const eventName = resolveCdpCursorEventName(triggerEvent);
+  if (!eventName || eventName !== triggerEvent || eventIds.length === 0) return 0;
+  let enqueued = 0;
+  for (const j of await activeJourneysFor(companyId, triggerEvent)) {
+    try {
+      j.lineageIds = await lineageJourneyIds(j.id);
+      const rows = await selectCdpEventRowsForCursor(
+        companyId, eventName, j.trigger_filters || {},
+        { at: '-infinity', eventId: null, axis: 'created_at' }, 'infinity',
+        PURCHASE_TRIGGER_MAX_AGE_HOURS, CDP_EVENT_CHUNK + 1,
+        await getJourneyOwnerScopeSql(companyId, j.id), await journeyOwnerConsent(companyId, j.id),
+        j.lineageIds, false, eventIds,
+      );
+      if (rows.length === 0) continue;
+      const windowEnd = new Date();
+      const batch = planCdpCursorBatch(rows, CDP_EVENT_CHUNK, windowEnd, 'created_at');
+      const perEvent: PerEventPlan | undefined = getTriggerContract(triggerEvent)?.perEvent
+        ? { rows, windowEnd, axis: 'created_at', currentCursor: batch.newCursor }
+        : undefined;
+      const r = await finishCursorBatch(j, batch, null, 'now', perEvent);
+      enqueued += r.enqueued;
+    } catch (err: any) {
+      console.warn(`[JourneyTrigger] 즉시 진입 실패(정기 회차가 이어 받음) journey=${j.id}:`, err?.message || err);
+    }
+  }
+  return enqueued;
+}
+
+/**
+ * ★ 2026-12-05 C178 — 웹훅 처리가 방금 쓴 신호들을 바로 넣고(사건 이름마다 enterJourneyEventsNow) 넣은 게 있으면 실행기 한 회차.
+ *   어댑터가 응답을 기다리지 않고 부른다 · 던지지 않는다(정기 회차가 그대로 줍는다).
+ */
+export async function enterSignalsNow(companyId: string, recorded: ReadonlyArray<{ eventName: string; eventId: string }>): Promise<void> {
+  try {
+    const byName = new Map<string, string[]>();
+    for (const r of recorded) byName.set(r.eventName, [...(byName.get(r.eventName) ?? []), r.eventId]);
+    let enqueued = 0;
+    for (const [name, ids] of byName) enqueued += await enterJourneyEventsNow(companyId, name, ids);
+    if (enqueued > 0) runJourneyExecutorSoon();
+  } catch (err: any) {
+    console.warn(`[JourneyTrigger] 즉시 진입 실패(정기 회차가 이어 받음) company=${companyId}:`, err?.message || err);
+  }
+}
+
+/** ★ 2026-12-05 C178 — 새 가입 직후 그 회사 신규 가입 여정 감시 한 회차 + 넣었으면 실행기 한 회차(던지지 않음) */
+export async function enterSignupNow(companyId: string): Promise<void> {
+  try {
+    if ((await runCompanyTriggerNow(companyId, 'customer.created')) > 0) runJourneyExecutorSoon();
+  } catch (err: any) {
+    console.warn(`[JourneyTrigger] 가입 즉시 감시 실패(정기 회차가 이어 받음) company=${companyId}:`, err?.message || err);
+  }
+}
+
+/**
+ * ★ 2026-12-05 C178 — 그 회사의 켜진 그 시작(상태형 · 신규 가입 등) 여정 감시 한 회차를 지금 돌린다(설계서 §5-6-1 가입).
+ *   정기 회차 함수 그대로(넣기 = 계보 잠금 · 재진입 판정) · 실패 = 남기기만(정기 회차가 이어 받음). 반환 = 넣은 수.
+ */
+export async function runCompanyTriggerNow(companyId: string, triggerEvent: string): Promise<number> {
+  let enqueued = 0;
+  for (const j of await activeJourneysFor(companyId, triggerEvent)) {
+    try {
+      enqueued += (await runJourneyTriggerRound(j)).enqueued;
+    } catch (err: any) {
+      console.warn(`[JourneyTrigger] 즉시 감시 실패(정기 회차가 이어 받음) journey=${j.id}:`, err?.message || err);
+    }
+  }
+  return enqueued;
 }
 
 // ════════════════════════════════════════════════════════════════════

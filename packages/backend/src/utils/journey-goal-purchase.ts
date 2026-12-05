@@ -54,5 +54,23 @@ export const ENTRY_PURCHASE_VOIDED_SQL =
       AND e.entry_event_properties->'__entry'->>'src' = 'trigger'
       AND ev.event_name = 'purchase' AND NOT ${netPurchaseSql('ev')}`;
 
+/**
+ * ★ 2026-12-05 C178 진입 무효(설계서 §5-4 · 트리거 계약 supersededBy) — 진입 사건과 같은 주문(같은 회사 · 출처 · 속성 order_key)에
+ *   무효로 만드는 사건(입금 대기 → 결제 완료 · 취소)이 이미 저장된 실행 · $1 실행 id 들 · $2 회사 · $3 무효 사건 이름들.
+ *   order_key = 몰 범위 주문 번호(신호 기록 CT cafe24-order-handle.recordOrderSignal 이 싣는다 · 한 회사 두 몰의 같은 주문 번호가 섞이지 않게).
+ *   진입 표식(src = 'trigger')만 본다 · 판정 실패 = 던진다(부르는 쪽 = 다음 회차 · 보내지 않는 쪽).
+ */
+export const ENTRY_EVENT_SUPERSEDED_SQL =
+  `SELECT e.id FROM journey_executions e
+     JOIN cdp_events ev ON ev.company_id = $2::uuid
+      AND ev.id = CASE WHEN e.entry_event_properties->'__entry'->>'key' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                       THEN (e.entry_event_properties->'__entry'->>'key')::uuid END
+    WHERE e.id = ANY($1::uuid[]) AND e.status = 'active'
+      AND e.entry_event_properties->'__entry'->>'src' = 'trigger'
+      AND COALESCE(ev.properties->>'order_key', '') <> ''
+      AND EXISTS (SELECT 1 FROM cdp_events sx
+                   WHERE sx.company_id = $2::uuid AND sx.source = ev.source AND sx.event_name = ANY($3::text[])
+                     AND sx.properties->>'order_key' = ev.properties->>'order_key')`;
+
 /** 여정 시작 사건이 가입인가(가입 묶음 신호를 켜는 조건 · 실행기 · 조건 칸 · 지도가 같은 규칙). */
 export const isSignupTrigger = (triggerEvent: string | null | undefined): boolean => String(triggerEvent || '') === 'customer.created';

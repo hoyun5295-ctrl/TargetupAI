@@ -49,6 +49,9 @@ const SERVER_TRIGGER_KEYS = new Set([
   'first_purchase', 'dormant_return', 'cycle_lapsed', 'browse', 'grade',
   // ★ 2026-09-30 V2 3차 — 카탈로그 parity 용. 화면은 상품 재구매를 추천 후보로 보내지 않는다(PICKER_TRIGGERS).
   'product',
+  // ★ 2026-12-05 C178 카페24 주문 · CS 알림
+  'paid', 'deposit', 'return_request', 'refunded', 'restock_interest',
+  'member_joined',   // ★ C178 D6 가입 즉시
 ]);
 
 /**

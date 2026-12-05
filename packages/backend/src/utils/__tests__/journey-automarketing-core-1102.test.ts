@@ -250,10 +250,12 @@ describe('CT-J3 결제된 구매 — 구매 사건 판정은 CT 밖 0(설계서 
     expect(ENTRY_PURCHASE_VOIDED_SQL).toContain("e.entry_event_properties->'__entry'->>'src' = 'trigger'");
     const ex = codeLines(readFileSync(join(SRC_ROOT, 'utils', 'journey-executor.ts'), 'utf8')).map((l) => l.line).join('\n');
     const fn = ex.slice(ex.indexOf('async function processStepBatch('), ex.indexOf('\n}\n', ex.indexOf('async function processStepBatch(')));
-    const at = fn.indexOf('const voided = await query(ENTRY_PURCHASE_VOIDED_SQL,');
+    // ★ 2026-12-05 C178 — 같은 자리 · 같은 끝내기의 무효 관문 목록(구매 취소 · 환불 = 그대로 · 입금 대기 → 같은 주문 결제 · 취소 = supersededBy)
+    const at = fn.indexOf('const voided = await query(gate.sql, [execs.map((e) => e.execution_id), head.company_id, ...gate.params]);');
     expect(at).toBeGreaterThan(-1);
-    expect(fn).toContain("if (getTriggerContract(String(head.trigger_event || ''))?.purchaseStream) {");
-    expect(fn).toContain("await logStepMany([...endedIds], step.id, 'skipped', 'order_cancelled');");
+    expect(fn).toContain("const contract = getTriggerContract(String(head.trigger_event || ''));");
+    expect(fn).toContain("if (contract?.purchaseStream) voidGates.push({ sql: ENTRY_PURCHASE_VOIDED_SQL, params: [], reason: 'order_cancelled',");
+    expect(fn).toContain("await logStepMany([...endedIds], step.id, 'skipped', gate.reason);");
     expect(fn).toContain("`UPDATE journey_executions SET status = 'ended', completed_at = NOW() WHERE id = ANY($1::uuid[]) AND status = 'active' RETURNING id`");
     for (const go of ['return processWaitBatch(', 'return processConditionBatch(', 'return processMessageBatch(']) expect(at).toBeLessThan(fn.indexOf(go));
     // 조회 실패 = 던진다(취소된 주문에 보내지 않는 쪽) — 그 문장에 catch 를 달지 않는다

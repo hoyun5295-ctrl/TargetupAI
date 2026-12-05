@@ -39,16 +39,19 @@ import {
   ProviderIntegration,
   registerProvider,
 } from './provider-registry';
-import { identifyCustomer } from './cdp-identity';
-import { syncOrder } from './cdp-orders';
+import { identifyCustomer, parseConsentValue } from './cdp-identity';
+import { handleCafe24Order } from './cafe24-order-handle';   // ★ 2026-12-05 C178 주문 갈래 처리 한 곳
+import { isCafe24BulkOrderBody } from './cafe24-order-signal';   // ★ 2026-12-05 C178 일괄 원문 판정(멱등키 · 처리 같은 함수)
+import { recordRestockInterest } from './cafe24-restock-interest';   // ★ 2026-12-05 C178 관심 고객 재입고(90075 · 90150)
 import type { WebhookCtx, WebhookProcessResult } from './cdp-webhook-delivery';
-import { mallScopedIds } from './integration-row';
+import { mallScopedIds, type MallScope } from './integration-row';
 import { registerMallAllowedOrigins, mallPlatformOrigins } from './mall-origins';
 import { openSecret } from './secret-box';   // ★1028 K8 자격 읽기 이중(암호문 · 평문)
 import { trackEvent } from './cdp-events';
+import { cdpEventNameMatchSql } from './cdp-order-revenue';
+import { withKeyedLock } from './keyed-lock';
 import { buildWebhookIdempotencyKey } from './cdp-idempotency';
 import { buildCafe24AuthorizeUrl as buildCafe24Url } from './provider-oauth-url';
-import { firstPositiveAmount } from './normalize';
 import { resolveProviderOAuthCredentials, type ProviderOAuthCredentials } from './provider-credentials';
 import { type MallProduct, normalizeCafe24Product } from './mall-product-normalize';
 import { sendSystemAlert } from './system-alert';   // ★1028 K10 2단 M36
@@ -65,7 +68,80 @@ const DEFAULT_SCOPE = [
   // ★ 2026-07-03 B-1: scripttags(SDK 자동삽입 — 행동 수집 개통)는 앱(Application) 쓰기 권한 필요.
   //   개발자센터 앱 권한은 이미 앱 읽기+쓰기 확보 상태 → scope만 추가. 기존 연동 몰은 재동의 필요.
   'mall.write_application',
+  // ★ 2026-12-05 C178 §5-9 — 개인정보(가입 알림 90032 · 회원 수신동의 · 관심상품 회원) = 카페24 승인 뒤 ENV CAFE24_PRIVACY_SCOPE=1 일 때만
+  //   (승인 전에 넣으면 연결 동의 화면이 권한 없음으로 거절된다) · 기존 연결 몰은 다시 동의.
+  ...(process.env.CAFE24_PRIVACY_SCOPE === '1' ? ['mall.read_privacy', 'mall.read_personal'] : []),
 ].join(',');
+
+/**
+ * ★ 2026-12-05 C178 §5-9 개인정보 권한 판정 한 곳 — 연동 행 권한 범위에 read_privacy 가 있는가.
+ *   가입 알림 · 회원 가져오기 · 관심상품 회원 조회가 같은 함수를 읽는다.
+ */
+export function cafe24HasPrivacy(integration: { scope?: string | null }): boolean {
+  return String(integration.scope || '').split(/[\s,]+/).some((x) => x.trim() === 'mall.read_privacy');
+}
+
+/**
+ * ★ 2026-12-05 C178 §5-9 카페24 회원 원문 → 식별 CT 한 곳 — 회원 웹훅(customer.*)과 회원 가져오기(customersprivacy 한 줄)가 같은 칸 매핑을 쓴다.
+ *   동의 = 부르는 쪽이 정한다(웹훅 = 원문 sms 해석 · 가져오기 = 읽은 갈래 sms=T/F) · 동의 시계 = 받은 시각 · 읽은 시각.
+ */
+export async function identifyCafe24Member(
+  companyId: string,
+  member: Record<string, any>,
+  at: { storeCode: string | null; idScope: MallScope; smsOptIn: boolean | undefined; consentAt: string },
+) {
+  return identifyCustomer(companyId, {
+    ...(at.storeCode ? { storeCode: at.storeCode } : {}),   // ★ 1027 K9 — 연동 행 분류코드(소속 행 · 몰 동의)
+    source: 'cafe24',
+    externalId: mallScopedIds(at.idScope, { memberId: member.member_id || member.customer_id }).memberExternalId,
+    email: member.email,
+    phone: member.cellphone || member.phone,
+    name: member.name,
+    birthDate: member.birthday,
+    gender: member.gender,
+    grade: member.group_no ? `group_${member.group_no}` : undefined,
+    address: [member.address1, member.address2].filter(Boolean).join(' '),
+    joinedAt: member.created_date || null,   // ★ 2026-11-02 몰 회원 가입 시각 = 가입 근거(설계서 3-6 · CT-J6)
+    smsOptIn: at.smsOptIn,
+    consentAt: at.consentAt,
+    customFields: {
+      cafe24_group_no: member.group_no,
+      cafe24_member_grade: member.member_grade,
+      cafe24_join_date: member.created_date,
+    },
+  });
+}
+
+/** ★ 2026-12-05 C178 D6 가입 즉시 사건 이름(여정 트리거 = 같은 이름 · 몰 종류와 무관) */
+export const MEMBER_JOINED_EVENT = 'custom_member_joined';
+
+/**
+ * ★ 2026-12-05 C178 D6 가입 즉시(Harold 「카페24 가입만 즉시」) — 90032 가입 원문 하나 = 회원(몰 범위 회원 키)마다 가입 사건 한 번.
+ *   고객 행이 새로 생겼는지와 무관(비회원 주문 · 명단으로 같은 번호가 먼저 있던 고객의 가입도 한 번) · 재전송 · 보완 사본 = 같은 회원 키가 있으면 쓰지 않는다.
+ *   발생 시각 = 원문 가입 시각(없으면 받은 시각) → 보완으로 늦게 온 옛 가입은 사건 커서 3일 창이 뺀다. 반환 = 새로 쓴 사건 id · 이미 있으면 null.
+ */
+export async function recordCafe24MemberJoined(
+  companyId: string,
+  input: { memberKey: string; mallId: string | null; occurredAt: string },
+): Promise<string | null> {
+  return withKeyedLock('cdp-member-joined', `${companyId}:${input.memberKey}`, async () => {
+    const hit = await query(
+      `SELECT 1 AS one FROM cdp_events
+        WHERE company_id = $1::uuid AND source = 'cafe24' AND ${cdpEventNameMatchSql('cdp_events', '$2')} AND properties->>'member_key' = $3
+        LIMIT 1`,
+      [companyId, MEMBER_JOINED_EVENT, input.memberKey],
+    );
+    if (hit.rows.length > 0) return null;
+    const r = await trackEvent(companyId, {
+      source: 'cafe24',
+      eventName: MEMBER_JOINED_EVENT,
+      externalId: input.memberKey,
+      properties: { member_key: input.memberKey, ...(input.mallId ? { mall_id: input.mallId } : {}) },
+      occurredAt: input.occurredAt,
+    });
+    return r.eventId;
+  });
+}
 
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000; // 만료 5분 전 갱신
 
@@ -98,6 +174,8 @@ export interface Cafe24Integration {
   scope: string;
   webhookSecret: string | null;
   status: string;
+  /** ★ 2026-12-05 C178 — 연결 시각(환불 기록 조회 시작 바닥 · 연동 전에 끝난 환불 = 신호 0 · cafe24-order-fetch) */
+  connectedAt?: Date | null;
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -257,14 +335,14 @@ export async function registerCafe24AllowedOrigins(companyId: string, mallId: st
 export async function getCafe24Integration(companyId: string, mallId?: string): Promise<Cafe24Integration | null> {
   const result = mallId
     ? await query(
-        `SELECT id, company_id, mall_id, access_token, refresh_token, token_expires_at, token_expires_at::text AS token_expires_at_raw, scope, webhook_secret, status
+        `SELECT id, company_id, mall_id, access_token, refresh_token, token_expires_at, token_expires_at::text AS token_expires_at_raw, scope, webhook_secret, status, connected_at
          FROM company_integrations
          WHERE company_id = $1::uuid AND provider = 'cafe24' AND mall_id = $2
          LIMIT 1`,
         [companyId, mallId]
       )
     : await query(
-        `SELECT id, company_id, mall_id, access_token, refresh_token, token_expires_at, token_expires_at::text AS token_expires_at_raw, scope, webhook_secret, status
+        `SELECT id, company_id, mall_id, access_token, refresh_token, token_expires_at, token_expires_at::text AS token_expires_at_raw, scope, webhook_secret, status, connected_at
          FROM company_integrations
          WHERE company_id = $1::uuid AND provider = 'cafe24'
          ORDER BY connected_at DESC NULLS LAST
@@ -284,6 +362,7 @@ export async function getCafe24Integration(companyId: string, mallId?: string): 
     scope: r.scope || '',
     webhookSecret: openSecret(r.webhook_secret),
     status: r.status,
+    connectedAt: r.connected_at ? new Date(r.connected_at) : null,
   };
 }
 
@@ -294,7 +373,7 @@ export async function getCafe24Integration(companyId: string, mallId?: string): 
  */
 export async function getCafe24IntegrationsByMallId(mallId: string): Promise<Cafe24Integration[]> {
   const result = await query(
-    `SELECT id, company_id, mall_id, access_token, refresh_token, token_expires_at, token_expires_at::text AS token_expires_at_raw, scope, webhook_secret, status
+    `SELECT id, company_id, mall_id, access_token, refresh_token, token_expires_at, token_expires_at::text AS token_expires_at_raw, scope, webhook_secret, status, connected_at
      FROM company_integrations
      WHERE provider = 'cafe24' AND mall_id = $1 AND ${receiveEligibleSql('cafe24')}
      ORDER BY connected_at DESC NULLS LAST`,
@@ -311,6 +390,7 @@ export async function getCafe24IntegrationsByMallId(mallId: string): Promise<Caf
     scope: r.scope || '',
     webhookSecret: openSecret(r.webhook_secret),
     status: r.status,
+    connectedAt: r.connected_at ? new Date(r.connected_at) : null,
   }));
 }
 
@@ -517,6 +597,25 @@ export async function fetchCafe24ProductsByNoRaw(
   return Array.isArray(raw?.products) ? raw.products : [];
 }
 
+/**
+ * ★ 2026-12-05 C178 상품 품목 하나 raw(관심 재입고 품목 판정 · 분류 = mall-product-normalize cafe24VariantAvailability · scope = mall.read_product).
+ * ⚠ 미검증(U13) — 응답 꼴 { variant: {...} } = 첫 90075 처리 때 원문 대조.
+ */
+export async function fetchCafe24VariantRaw(
+  integration: Cafe24Integration,
+  productNo: string,
+  variantCode: string,
+  creds?: ProviderOAuthCredentials,
+): Promise<any | null> {
+  const raw = await cafe24ApiCall<{ variant?: any }>(
+    integration,
+    `/products/${encodeURIComponent(productNo)}/variants/${encodeURIComponent(variantCode)}`,
+    { method: 'GET' },
+    creds,
+  );
+  return raw?.variant ?? null;
+}
+
 /** 상품 목록 → 정규화 MallProduct[] (판매·전시중 + 품절 아님만). DM 상품 피커 소스. */
 export async function fetchCafe24Products(
   integration: Cafe24Integration,
@@ -599,9 +698,30 @@ const CAFE24_EVENT_NO_MAP: Record<number, string> = {
   90072: 'order.cancelled',    // 취소상태 변경(일괄)
   90029: 'order.refunded',     // 환불상태 변경
   90073: 'order.refunded',     // 환불상태 변경(일괄)
+  90027: 'order.returned',     // ★ 2026-12-05 C178 반품상태 변경(반품 신청 · 반품 완료 환불 · 일괄 90074 는 관리자 처리 단계라 받지 않음)
+  // 상품(★ 2026-12-05 C178 관심 고객 재입고)
+  90075: 'product.stock',      // 품목 재고 품절 · 품절 해제
+  90150: 'product.stock',      // 상품 품절상태 변경
   // 장바구니
   90084: 'cart.added',         // 상품이 장바구니에 담긴 경우
 };
+
+/**
+ * 카페24 웹훅 멱등키 한 곳 — 수신 라우트(어댑터 buildIdempotencyKey · 받은 시각 = 지금) · 빠진 웹훅 보완 워커(로그 requested_time)가 같은 함수.
+ * 전이 식별이 없는 원문(재고 product.stock · 일괄 주문 isCafe24BulkOrderBody)은 같은 글자가 다른 전이일 수 있다
+ *   (품절 → 해제가 다시 옴 · 같은 묶음의 취소 접수 → 취소 완료 · ★1205 C178 Codex 구현 1R #6 · 2R #1 #3) → 받은 시각(밀리초)을 붙여 전달마다 다른 키.
+ *   같은 전이 한 번 = 처리 쪽(일괄 주문 = 지금 주문 조회 원문 · 신호 열쇠 · 원장 같은 상태 / 재고 = cafe24-restock-interest 재입고 한 번 판정).
+ * 그 밖 = CT-85 그대로.
+ * ponytail: 수신 라우트가 받은 원문을 보완 워커가 한 번 더 넣는다(받은 시각 ↔ 로그 requested_time 이 달라 키가 갈림) · 처리 쪽 판정이 거른다(조회 · 쿼리 한 번 더) ·
+ *   줄이려면 수신 라우트가 로그 log_id 같은 전달 식별값을 받을 때.
+ */
+export function cafe24WebhookIdempotencyKey(event: string, resource: Record<string, any>, body: Record<string, any>, observedAt?: string): string {
+  const key = buildWebhookIdempotencyKey(event, resource, body);
+  const noTransitionId = event === 'product.stock' || (event.startsWith('order.') && isCafe24BulkOrderBody(resource));
+  if (!noTransitionId) return key;
+  const t = Date.parse(String(observedAt ?? ''));
+  return `${key}:${new Date(Number.isFinite(t) ? t : Date.now()).toISOString()}`;
+}
 
 export function mapCafe24EventNo(eventNo: unknown): string | null {
   const n = Number(eventNo);
@@ -609,40 +729,10 @@ export function mapCafe24EventNo(eventNo: unknown): string | null {
   return CAFE24_EVENT_NO_MAP[n] || null;
 }
 
-/**
- * ★ 2026-10-04 카페24 주문 상태 코드 → 주문 적재 CT 의 상태(cdp-orders · 매출 판정은 'paid'·'completed'·'cancelled'·'refunded' 만 안다).
- * 근거 = 카페24 Admin API 공식 문서 주문 상태 코드표(partners.cafe24.co.jp/docs/api/admin · 2026-10-04 원문 확인):
- *   N00 입금전 · N02 주문접수중/카드결제대기 · N10 상품준비중 · N20 배송준비중 · N21 배송대기 · N22 배송보류 · N30 배송중 ·
- *   N40 배송완료 · N50 구매확정 · C40~C43 취소완료 · C47~C49 입금전취소 · R40~R43 반품완료 · (C00·C10·C34~C36 = 취소 진행 ·
- *   R00~R36 = 반품 진행 · E** = 교환 진행/완료 · N01·N03 = 교환 관련).
- * 옛: `order_status === 'completed'` 만 알아봐서 카페24가 실제로 쓰는 코드(N10…)는 전부 'pending' 처럼 흘러 매출·구매이력이 0이었다.
- * 결제 뒤 진행 상태(N10~N50)만 'paid' 로 올린다. 진행 중 취소·반품·교환은 매출을 건드리지 않는다(취소 완료·반품 완료만 차감).
- * ⚠ 웹훅 resource.order_status 에 이 코드가 실린다는 것은 첫 실주문 원문으로 확인할 일이다(미검증) — 모르는 값은 원문 그대로(= 매출 변화 없음).
- */
-const CAFE24_PAID_STATUS = new Set(['N10', 'N20', 'N21', 'N22', 'N30', 'N40', 'N50']);
-const CAFE24_CANCELLED_STATUS = new Set(['C40', 'C41', 'C42', 'C43', 'C47', 'C48', 'C49']);
-const CAFE24_REFUNDED_STATUS = new Set(['R40', 'R41', 'R42', 'R43']);
-export function mapCafe24OrderStatus(raw: unknown): string {
-  return cafe24OrderStatusOf(raw).status;
-}
+// ★ 2026-12-05 C178 — 주문 상태 코드표 · 판정은 판정 CT(cafe24-order-signal.ts)로 옮겼다(옛 import 자리 그대로 쓰게 다시 내보냄).
+export { cafe24OrderStatusOf, mapCafe24OrderStatus } from './cafe24-order-signal';
 
-/** 공식 코드표에 있으나 매출을 건드리지 않는 진행 코드(입금전 · 접수 · 교환 · 취소 · 반품 진행) — 「아는 상태」 판정용(K10 SC2) */
-const CAFE24_PROGRESS_STATUS_RE = /^(N0[0-3]|C(00|10|3[4-6])|R([0-2]\d|3[0-6])|E\d\d)$/;
-
-/** ★ 2026-10-27 자사몰 대비 K10 SC2 — { 적재 상태, 코드표에 있는 글자인가 }. 모르는 글자 = 원문 그대로(매출 변화 없음) + known false */
-export function cafe24OrderStatusOf(raw: unknown): { status: string; known: boolean } {
-  const s = String(raw ?? '').trim();
-  if (!s) return { status: 'pending', known: false };
-  const code = s.toUpperCase();
-  if (CAFE24_PAID_STATUS.has(code)) return { status: 'paid', known: true };
-  if (CAFE24_CANCELLED_STATUS.has(code)) return { status: 'cancelled', known: true };
-  if (CAFE24_REFUNDED_STATUS.has(code)) return { status: 'refunded', known: true };
-  if (s.toLowerCase() === 'completed') return { status: 'completed', known: true };
-  return { status: s, known: CAFE24_PROGRESS_STATUS_RE.test(code) };
-}
-
-// 금액 파싱은 공용 CT normalize.firstPositiveAmount 사용 — "0.00" 문자열 truthy 함정 방어
-// (2026-07-03 gyunoo83 실주문 실측 — 순서: 실결제액 → 주문 총액(배송비 포함) → 상품 금액)
+// 금액 파싱 = 판정 CT cafe24OrderAmountOf(cafe24-order-signal.ts · 공용 normalize.firstPositiveAmount · 순서 그대로)
 
 // ════════════════════════════════════════════════════════════════════
 // 헬퍼
@@ -686,12 +776,6 @@ function toProviderTokenResponse(tokenRes: Cafe24TokenResponse): ProviderTokenRe
   };
 }
 
-/** 카페24 주문의 고객 열쇠 · 주문 번호(★ 1028 K9 — 그 연동 행의 몰 접두 · mallScopedIds 반환값) */
-function cafe24OrderIds(ctx: WebhookCtx, resource: Record<string, any>): { orderId: string; externalId: string } {
-  const ids = mallScopedIds(ctx.idScope, { memberId: resource.member_id || resource.customer_id, phone: resource.buyer_cellphone || resource.buyer_phone, orderId: resource.order_id });
-  return { orderId: ids.orderId, externalId: ids.externalId };
-}
-
 export const cafe24Adapter: IProviderAdapter = {
   provider: 'cafe24',
   displayName: '카페24',
@@ -721,90 +805,40 @@ export const cafe24Adapter: IProviderAdapter = {
     // 수신 CT(cdp-webhook-delivery)가 부른다 — 단일 진실. ★ 1027 K1-3 · K1-6 — 원천 시각이 없으면 받은 시각(ctx.observedAt) · 옛 스냅숏 = 'stale'
     switch (event) {
       case 'customer.created':
-      case 'customer.updated':
-        await identifyCustomer(companyId, {
-          ...(ctx.storeCode ? { storeCode: ctx.storeCode } : {}),   // ★ 1027 K9 — 연동 행 분류코드(소속 행 · 몰 동의)
-          source: 'cafe24',
-          externalId: mallScopedIds(ctx.idScope, { memberId: resource.member_id || resource.customer_id }).memberExternalId,
-          email: resource.email,
-          phone: resource.cellphone || resource.phone,
-          name: resource.name,
-          birthDate: resource.birthday,
-          gender: resource.gender,
-          grade: resource.group_no ? `group_${resource.group_no}` : undefined,
-          address: [resource.address1, resource.address2].filter(Boolean).join(' '),
-          joinedAt: resource.created_date || null,   // ★ 2026-11-02 몰 회원 가입 시각 = 가입 근거(설계서 3-6 · CT-J6)
-          customFields: {
-            cafe24_group_no: resource.group_no,
-            cafe24_member_grade: resource.member_grade,
-            cafe24_join_date: resource.created_date,
-          },
-        });
-        break;
-
-      case 'order.created':
-      case 'order.updated': {
-        // ★ 2026-07-03 실측 정정(gyunoo83 실주문 payload) — 상품 목록은 items가 아니라 extra_info로 온다.
-        const orderItems = Array.isArray(resource.items) ? resource.items
-          : (Array.isArray(resource.extra_info) ? resource.extra_info : undefined);
-        const st = cafe24OrderStatusOf(resource.order_status);
-        const placed = await syncOrder(companyId, {
-          ...(ctx.storeCode ? { storeCode: ctx.storeCode } : {}),   // ★ 1027 K9 — 연동 행 분류코드(소속 행 · 몰 동의)
-          source: 'cafe24',
-          ...cafe24OrderIds(ctx, resource),
-          email: resource.buyer_email,
-          phone: resource.buyer_cellphone || resource.buyer_phone,
-          name: resource.buyer_name,
-          status: st.status,
-          statusKnown: st.known,
-          totalAmount: firstPositiveAmount(resource.actual_payment_amount, resource.initial_total_amount_due, resource.order_price_amount),
-          itemCount: orderItems ? orderItems.length : undefined,
-          items: orderItems ? orderItems.map((it: any) => ({
-            productId: it.product_no ? String(it.product_no) : undefined,
-            productName: it.product_name,
-            price: it.product_price ? Number(it.product_price) : undefined,
-            quantity: it.quantity ? Number(it.quantity) : undefined,
-          })) : undefined,
-          orderedAt: resource.order_date || ctx.observedAt,
-          srcAt: ctx.observedAt,
-          currency: 'KRW',
-        });
-        if (placed.stale) return 'stale';
+      case 'customer.updated': {
+        // ★ 2026-12-05 C178 F6 — 회원 원문의 sms(T · F) = 광고 수신동의 · 칸 없음 · 모르는 글자 = undefined(기존 값 유지 · 판정 = 식별 CT) · 동의 시계 = 받은 시각
+        const who = await identifyCafe24Member(companyId, resource, { storeCode: ctx.storeCode, idScope: ctx.idScope, smsOptIn: parseConsentValue(resource.sms), consentAt: ctx.observedAt });
+        // ★ 2026-12-05 C178 즉시 진입(설계서 §5-6-1) — 고객이 새로 생긴 가입이면 가입 여정 감시 한 회차(응답을 기다리지 않음 · 실패 = 정기 회차)
+        if (who.wasCreated) void import('./journey-trigger-watcher').then((m) => m.enterSignupNow(companyId)).catch(() => undefined);
+        // ★ 2026-12-05 C178 D6 가입 즉시 — 가입 원문(90032)만 · 회원마다 사건 한 번 → 즉시 진입(응답을 기다리지 않음 · 실패 = 정기 회차)
+        const memberKey = mallScopedIds(ctx.idScope, { memberId: resource.member_id || resource.customer_id }).memberExternalId;
+        if (event === 'customer.created' && memberKey) {
+          const eventId = await recordCafe24MemberJoined(companyId, { memberKey, mallId: ctx.idScope.mallId || null, occurredAt: resource.created_date || ctx.observedAt });
+          if (eventId) void import('./journey-trigger-watcher').then((m) => m.enterSignalsNow(companyId, [{ eventName: MEMBER_JOINED_EVENT, eventId }])).catch(() => undefined);
+        }
         break;
       }
 
+      // ★ 2026-12-05 C178 — 주문 갈래 다섯 = 처리 한 곳(조회 → 판정 CT → 주문 적재 → 신호 기록 · cafe24-order-handle.ts)
+      //   옛: 결제 판정이 원문에 없는 order_status 만 봄(F1) · 일괄 원문 400(F2) · 취소 · 환불이 한 신호 이름(F3)
+      case 'order.created':
+      case 'order.updated':
       case 'order.cancelled':
       case 'order.refunded':
-        // 매출 차감은 syncOrder가 담당 (CT-86 revenue_reversed 멱등 마커 — 반영된 주문만 차감)
-        const reversed = await syncOrder(companyId, {
-          ...(ctx.storeCode ? { storeCode: ctx.storeCode } : {}),   // ★ 1027 K9 — 연동 행 분류코드(소속 행 · 몰 동의)
-          source: 'cafe24',
-          ...cafe24OrderIds(ctx, resource),
-          email: resource.buyer_email,
-          phone: resource.buyer_cellphone || resource.buyer_phone,
-          name: resource.buyer_name,
-          status: event === 'order.refunded' ? 'refunded' : 'cancelled',
-          totalAmount: firstPositiveAmount(resource.actual_payment_amount, resource.initial_total_amount_due, resource.order_price_amount),
-          orderedAt: resource.cancelled_date || resource.order_date || ctx.observedAt,
-          srcAt: ctx.observedAt,
-          currency: 'KRW',
-        });
-        if (reversed.stale) return 'stale';
-        // 여정/캠페인 trigger용 취소 신호 이벤트는 기존대로 기록
-        await trackEvent(companyId, {
-          source: 'cafe24',
-          eventName: 'custom_order_cancelled',
-          externalId: mallScopedIds(ctx.idScope, { memberId: resource.member_id || resource.customer_id }).memberExternalId,
-          properties: {
-            order_id: resource.order_id,
-            status: resource.order_status,
-            cancelled_amount: resource.actual_payment_amount,
-          },
-          occurredAt: resource.cancelled_date || ctx.observedAt,
-        }).catch((err) => {
-          console.log('[Cafe24 Adapter] 취소 신호 이벤트 기록 실패(차감은 완료):', err?.message || err);
-        });
+      case 'order.returned': {
+        const out = await handleCafe24Order(companyId, event, resource, ctx);
+        // ★ 2026-12-05 C178 즉시 진입(설계서 §5-6-1) — 방금 쓴 신호(커밋 뒤) · 응답을 기다리지 않음 · 실패 = 정기 회차가 줍는다
+        if (out.recorded.length > 0) void import('./journey-trigger-watcher').then((m) => m.enterSignalsNow(companyId, out.recorded)).catch(() => undefined);
+        if (out.stale) return 'stale';
         break;
+      }
+
+      // ★ 2026-12-05 C178 관심 고객 재입고(설계서 §5-8) — 품절 해제만 · 기록 뒤 즉시 진입(응답을 기다리지 않음)
+      case 'product.stock': {
+        const recorded = await recordRestockInterest(companyId, resource, ctx);
+        if (recorded.length > 0) void import('./journey-trigger-watcher').then((m) => m.enterSignalsNow(companyId, recorded)).catch(() => undefined);
+        break;
+      }
 
       case 'cart.added':
         // ★ 2026-07-03 — 장바구니 웹훅(90084). SDK 미설치 몰에서도 cart_add 신호 확보 (성과리포트 퍼널 축과 동일 이벤트명).
@@ -823,6 +857,8 @@ export const cafe24Adapter: IProviderAdapter = {
               product_no: resource.product_no,
               product_name: resource.product_name,
               quantity: resource.quantity,
+              // ★ 2026-12-05 C178 — 어느 몰의 장바구니인가(관심 고객 재입고가 이 몰의 상품 번호만 고른다 · cafe24-restock-interest)
+              ...(ctx.idScope.mallId ? { mall_id: ctx.idScope.mallId } : {}),
             },
             occurredAt: resource.created_date || ctx.observedAt,
           });
@@ -849,7 +885,7 @@ export const cafe24Adapter: IProviderAdapter = {
 
   buildIdempotencyKey(event: string, resource: Record<string, any>, body: Record<string, any>): string {
     // CT-85 — 엔티티(order_id·member_id) + 본문 해시. event_no는 이벤트 종류 번호라 전송 고유값으로 쓰지 않는다(★0925 C-12).
-    return buildWebhookIdempotencyKey(event, resource, body);
+    return cafe24WebhookIdempotencyKey(event, resource, body);   // 수신 = 받은 시각 = 지금
   },
 };
 

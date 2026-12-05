@@ -26,13 +26,19 @@ export type TriggerKey =
   // ★ §11-5 신설 — 구매 스트림 분기 2종(#2 첫 구매 · #5 휴면 복귀)
   | 'first_purchase' | 'dormant_return' | 'cycle_lapsed' | 'browse' | 'grade'
   // ★ 2026-09-30 여정 V2 3차 — 상품 재구매(고른 상품을 사면)
-  | 'product';
+  | 'product'
+  // ★ 2026-12-05 C178 카페24 주문 · CS 알림(설계서 docs/2026-12-05-c178-cafe24-order-cs-alimtalk-design.md §5-4)
+  | 'paid' | 'deposit' | 'return_request' | 'refunded' | 'restock_interest'
+  // ★ 2026-12-05 C178 D6 카페24 가입 즉시(Harold 「카페24 가입만 즉시」)
+  | 'member_joined';
 
 export const TRIGGER_KEYS: TriggerKey[] = [
   'purchase', 'reservation', 'cart', 'shipped',
   'signup', 'dormant', 'birthday', 'points',
   'first_purchase', 'dormant_return', 'cycle_lapsed', 'browse', 'grade',
   'product',
+  'paid', 'deposit', 'return_request', 'refunded', 'restock_interest',
+  'member_joined',
 ];
 
 /**
@@ -64,6 +70,8 @@ export interface CompanyJourneyFacts {
    *   없으면 상품 재구매 여정을 열지 않는다(고를 상품이 없다 = 영영 0건).
    */
   hasProductPurchases?: boolean;
+  /** ★ 2026-12-05 C178 — 카페24 몰 연동 행이 있는가(주문 · CS 알림 다섯은 카페24 웹훅 신호로만 생긴다 · 없으면 잠금 · 영영 0건 방지). */
+  hasCafe24Mall?: boolean;
 }
 
 export interface TriggerAvailability {
@@ -81,6 +89,9 @@ export interface TriggerAvailability {
  * facts를 보지 않고 잠근다. 지금은 화면에서 고를 수 있는데 만들면 영영 0건이 된다.
  */
 const RESERVATION_REASON = '예약 정보를 받는 연동이 아직 없어요. 준비되면 열립니다.';
+
+/** ★ 2026-12-05 C178 — 카페24 주문 · CS 알림 다섯의 잠금 사유(화면에 그대로 · 설계서 §5-4) */
+export const CAFE24_MALL_LOCK_REASON = '카페24 몰을 연결하면 열려요.';
 
 export function resolveTriggerAvailability(facts: CompanyJourneyFacts): TriggerAvailability[] {
   const f = facts || ({} as CompanyJourneyFacts);
@@ -147,6 +158,14 @@ export function resolveTriggerAvailability(facts: CompanyJourneyFacts): TriggerA
     f.hasProductPurchases
       ? yes('product', '고른 상품을 사면 발송하고, 같은 상품을 다시 사면 끝냅니다.')
       : no('product', '주문에 상품 정보가 아직 들어오지 않았어요. 자사몰 주문이나 매장 구매에 상품이 실려 오면 열립니다.'),
+
+    // ★ 2026-12-05 C178 — 카페24 주문 · CS 알림(카페24 웹훅 신호 · 연동 행이 없으면 영영 0건이라 잠근다)
+    f.hasCafe24Mall ? yes('paid', '주문 결제가 끝나면 주문마다 발송합니다.') : no('paid', CAFE24_MALL_LOCK_REASON),
+    f.hasCafe24Mall ? yes('deposit', '무통장 · 가상계좌 주문이 들어오면 주문마다 입금 안내를 발송합니다.') : no('deposit', CAFE24_MALL_LOCK_REASON),
+    f.hasCafe24Mall ? yes('return_request', '반품 신청이 들어오면 주문마다 발송합니다.') : no('return_request', CAFE24_MALL_LOCK_REASON),
+    f.hasCafe24Mall ? yes('refunded', '환불이 끝나면 발송합니다.') : no('refunded', CAFE24_MALL_LOCK_REASON),
+    f.hasCafe24Mall ? yes('restock_interest', '관심 보인 상품이 다시 입고되면 발송합니다.') : no('restock_interest', CAFE24_MALL_LOCK_REASON),
+    f.hasCafe24Mall ? yes('member_joined', '쇼핑몰에 회원이 가입하면 바로 발송합니다.') : no('member_joined', CAFE24_MALL_LOCK_REASON),
   ];
 }
 
@@ -242,6 +261,17 @@ export interface TriggerContract {
    *   사용자 · AI 가 고르지 않는다(여정 칸 0) · 필수 칸 = 빠지면 tsc 오류.
    */
   sendTiming: 'immediate' | 'daily';
+  /**
+   * ★ 2026-12-05 C178 「주문마다」(설계서 §5-6-2) — 같은 고객의 사건이 이어 와도 사건마다 한 번씩 넣는다(주문 안내 알림).
+   *   넣기가 같은 고객의 열린 실행(들어온 지 10분 안) · 같은 배치의 앞 사건 뒤에 그 고객 사건을 보류한다(planCdpCursorBatch opts).
+   *   이 트리거 여정은 첫 칸 「발생 즉시」 알림 하나만(대기 칸 = 활성화 관문이 막음 · journey-activate-gate).
+   */
+  perEvent?: boolean;
+  /**
+   * ★ 2026-12-05 C178 — 진입 사건과 같은 주문(속성 order_key)에 이 이름들의 사건이 생기면 그 실행은 발송 없이 끝난다
+   *   (실행기 진입 무효 관문 · journey-goal-purchase ENTRY_EVENT_SUPERSEDED_SQL · 입금 대기 → 결제 · 취소).
+   */
+  supersededBy?: string[];
 }
 
 /** ★ 2026-11-10 C123 — 휴면 전환의 진입 창 길이(일 · 기준일 ~ 기준일 + 이 값 · 대상 뽑기와 재진입 최솟값이 같은 상수 = 한 번의 휴면 전환에 한 번) */
@@ -276,6 +306,20 @@ export const TRIGGER_CONTRACTS: TriggerContract[] = [
   { event: 'cdp.cart_abandon',              key: 'cart',     label: '장바구니', desc: '장바구니에 담기면', lane: 'moment', cls: 'event',      implemented: true,  exit: 'purchase', cooldownMinDays: 1, templateCode: 'cart', sendTiming: 'daily' },  // §9-N1
   { event: 'custom_order_shipped',          key: 'shipped',  label: '배송 시작', desc: '배송이 시작되면', lane: 'moment', cls: 'event',      implemented: true,  exit: 'steps_done', templateCode: 'cart', cooldownMinDays: 0, sendTiming: 'immediate' },
   { event: 'cdp.browse_no_purchase',        key: 'browse',   label: '조회 후 미구매', desc: '상품을 보고 구매하지 않으면', lane: 'moment', cls: 'event',      implemented: true,  exit: 'purchase', cooldownMinDays: 1, templateCode: 'cart', sendTiming: 'daily' }, // #12
+  // ★ 2026-12-05 C178 카페24 주문 · CS 알림(설계서 §5-4) — 신호 = 카페24 웹훅 · 신호 기록 CT(cafe24-order-handle) · 관심 재입고 CT(cafe24-restock-interest).
+  //   주문 안내 셋 = 주문마다(perEvent) · 사건마다 다시 받음 · 재진입 최솟값 0(사건 커서 시작) · 즉시. 입금 대기는 같은 주문의 결제 · 취소로 무효.
+  //   환불 재구매 = 목표 구매(대기 중 다시 사면 남은 문자를 안 보냄) · 관심 재입고 = 끝까지 보냄.
+  //   환불 재구매 재진입 최솟값 7일 = 「7일 안 광고 한 통」(설계서 §5-4) — 재진입 허용 여정은 같은 여정의 열린 실행을 막지 않으므로(checkCooldown =
+  //   대기일만 본다 · 실 PG C12 실측) 대기 중 같은 고객의 다른 환불을 이 최솟값이 뺀다(끝난 지 7일 안도 같음).
+  { event: 'custom_order_paid',             key: 'paid',     label: '결제 완료', desc: '주문 결제가 끝나면', lane: 'moment', cls: 'event', implemented: true, exit: 'steps_done', templateCode: 'cart', reentryRequired: true, perEvent: true, cooldownMinDays: 0, sendTiming: 'immediate' },
+  { event: 'custom_order_deposit_pending',  key: 'deposit',  label: '입금 안내', desc: '무통장 · 가상계좌 주문이 들어오면', lane: 'moment', cls: 'event', implemented: true, exit: 'steps_done', templateCode: 'cart', reentryRequired: true, perEvent: true, supersededBy: ['custom_order_paid', 'custom_order_cancelled'], cooldownMinDays: 0, sendTiming: 'immediate' },
+  { event: 'custom_order_return_requested', key: 'return_request', label: '반품 신청', desc: '반품 신청이 들어오면', lane: 'moment', cls: 'event', implemented: true, exit: 'steps_done', templateCode: 'cart', reentryRequired: true, perEvent: true, cooldownMinDays: 0, sendTiming: 'immediate' },
+  { event: 'custom_order_refunded',         key: 'refunded', label: '환불 완료', desc: '환불이 끝나면', lane: 'moment', cls: 'event', implemented: true, exit: 'purchase', templateCode: 'cart', reentryRequired: true, cooldownMinDays: 7, sendTiming: 'immediate' },
+  { event: 'custom_restock_interest',       key: 'restock_interest', label: '관심 상품 재입고', desc: '관심 보인 상품이 다시 입고되면', lane: 'moment', cls: 'event', implemented: true, exit: 'steps_done', templateCode: 'cart', reentryRequired: true, cooldownMinDays: 0, sendTiming: 'immediate' },
+  // ★ 2026-12-05 C178 D6 가입 즉시 — 90032 가입 원문 = 회원(몰 범위 회원 키)마다 사건 한 번(cafe24-client recordCafe24MemberJoined) · 즉시 · 칸 = moment(신규 가입 칸 고르기 · 생애 지도는 그대로)
+  //   기존 신규 가입(customer.created) = 하루 묶음 그대로 · 이 사건 이름은 몰 종류와 무관(다른 몰 어댑터도 같은 이름으로 쓰면 된다)
+  //   사건마다(perEvent · ★Codex D6 1R #1) = 같은 고객의 두 몰 가입을 정기 회차가 함께 읽어도 둘째를 보류했다 넣는다(고객당 첫 사건만 넣고 커서를 넘기지 않음)
+  { event: 'custom_member_joined',          key: 'member_joined', label: '가입 즉시', desc: '쇼핑몰에 회원이 가입하면 바로', lane: 'moment', cls: 'event', implemented: true, exit: 'steps_done', templateCode: 'custom', reentryRequired: true, perEvent: true, cooldownMinDays: 0, sendTiming: 'immediate' },
   // §3-3 예약 (원장 §8 선행 — 착수 6번. 커서 경로는 있으나 데이터 문이 없어 capability가 잠근다)
   { event: 'cdp.reservation_created',       key: 'reservation', label: '예약 확인', desc: '예약이 등록되면', lane: 'moment', cls: 'reservation', implemented: true,  exit: 'reservation_closed', templateCode: 'reservation', cooldownMinDays: 0, sendTiming: 'immediate' },
   { event: 'reservation.visit_dn',          key: null,       label: '방문 전 안내', desc: '방문 며칠 전에', lane: 'moment', cls: 'reservation', implemented: false, exit: 'reservation_closed', cooldownMinDays: 1, sendTiming: 'immediate' }, // #14 — 착수 6번
@@ -335,6 +379,22 @@ export function sendTimingLine(triggerEvent: string | null | undefined, startKin
 /** 계약 조회 — 없으면 null(fail-closed는 호출부 몫). */
 export function getTriggerContract(triggerEvent: string): TriggerContract | null {
   return CONTRACT_BY_EVENT.get(triggerEvent) ?? null;
+}
+
+/**
+ * ★ 2026-12-05 C178 「사건마다」(주문 안내 셋 · 가입 즉시) 여정 모양(설계서 §5-6-2 · C22) — 발생 즉시 보내는 칸 하나(+ 끝 칸)만. 대기 · 조건 · 다음 문자 칸 · 지연 = 막는 문장.
+ *   보류가 「열린 실행 10분」으로 풀리려면 실행이 실행기 한 회차에 끝나야 한다. 「주문마다」가 아닌 트리거 = null(검사 안 함).
+ *   켜기 관문(journey-builder activationBlockCore)이 부른다.
+ */
+export function perEventShapeIssue(
+  triggerEvent: string,
+  steps: ReadonlyArray<{ type?: string | null; delay?: unknown; delayMode?: string | null }>,
+): string | null {
+  if (!getTriggerContract(triggerEvent)?.perEvent) return null;
+  const live = steps.filter((x) => String(x.type || 'message') !== 'end');
+  const one = live.length === 1 ? live[0] : null;
+  const immediate = one && String(one.type || 'message') === 'message' && Number(one.delay || 0) === 0 && String(one.delayMode || 'relative') === 'relative';
+  return immediate ? null : '주문 · 가입마다 보내는 알림은 그때 바로 한 번만 보내요. 기다리기 · 조건 · 다음 문자 칸 없이 첫 칸 하나로 두세요.';
 }
 
 /**

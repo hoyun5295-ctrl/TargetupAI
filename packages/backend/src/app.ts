@@ -193,6 +193,7 @@ import { startCdpWebhookRetryWorker } from './utils/cdp-webhook-retry-worker';
 import { startCdpProfileRecomputeWorker } from './utils/cdp-profile-recompute-worker';
 // ★ 2026-08-10: 고도몰 주기 수집 (30분) — 웹훅이 없는 몰이라 당겨오지 않으면 연결 후 신규 주문이 영영 안 들어온다
 import { startGodoSyncWorker } from './utils/godo-sync-worker';
+import { startCafe24ReconcileWorker } from './utils/cafe24-webhook-reconcile-worker';   // ★ 2026-12-05 C178 빠진 웹훅 보완 · 회원 가져오기(10분)
 import { startTokenKeepaliveWorker } from './utils/integration-token-worker';
 import { warnIfSecretBoxKeyMissing } from './utils/secret-box';
 import { startMallWatchWorker } from './utils/mall-watch-worker';
@@ -827,6 +828,8 @@ app.listen(PORT, () => {
   // ★ 2026-08-10: 고도몰 주기 수집 (30분) — 연결 시 백필 1회가 전부였던 것을 정정.
   //   소급분이 발송이 되지 않는 근거 = 여정 발생 시각 창(journey-target-extractor).
   startGodoSyncWorker();
+  // ★ 2026-12-05 C178: 카페24 빠진 웹훅 보완(웹훅 로그 API) · 기존 회원 가져오기 이어 가기(10분)
+  startCafe24ReconcileWorker();
 
   // ★ 2026-10-28 자사몰 대비 K6: 카페24 · 아임웹 토큰 유지(1시간) — 웹훅만 받는 몰의 갱신 토큰이 끊기기 전에 살린다
   startTokenKeepaliveWorker();

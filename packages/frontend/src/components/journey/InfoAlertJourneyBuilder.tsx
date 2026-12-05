@@ -10,7 +10,7 @@
 
 import { useSendPolicy, sendWindowText } from '../../utils/send-policy';
 import { useState, useRef, useEffect } from 'react';
-import { Bell, ShoppingBag, CalendarCheck, ShoppingCart, Truck, ArrowLeft, Zap, Clock, Users, MessageSquare, UserPlus, Moon, Cake, Coins } from 'lucide-react';
+import { Bell, ShoppingBag, CalendarCheck, ShoppingCart, Truck, ArrowLeft, Zap, Clock, Users, MessageSquare, UserPlus, Moon, Cake, Coins, CreditCard, Landmark, RotateCcw, Receipt, PackageCheck } from 'lucide-react';
 // ★ 2026-07-28 트리거 카탈로그 + 템플릿 호환 판정 — 백엔드 switch 8종과 1:1(단일 출처).
 import { TRIGGER_EVENTS, PICKER_TRIGGERS, resolveTriggerCompat, type TriggerDef } from '../../utils/journey-trigger-catalog';
 import AlimtalkChannelPanel, {
@@ -21,6 +21,7 @@ import AlimtalkChannelPanel, {
 } from '../alimtalk/AlimtalkChannelPanel';
 import { ModalShell, SummaryButton, AudienceModal, buildCustomerConditions, audienceSummary, type AudienceCondition } from './JourneyBuilderUi';
 import { DateTimeField, isoToLocalInput, localInputToIso } from '../DateTimeField';
+import Cafe24OrderSetCard from './Cafe24OrderSetCard';   // ★ 2026-12-05 C178 빠른 시작 카페24 주문 알림 세트
 
 export type InfoAlertStartKind = 'event' | 'one_shot' | 'standing';
 
@@ -52,6 +53,13 @@ const TRIGGER_DECOR: Record<string, { icon: typeof ShoppingBag; gradient: string
   dormant: { icon: Moon, gradient: 'from-slate-400 to-slate-600' },
   birthday: { icon: Cake, gradient: 'from-pink-400 to-rose-500' },
   points: { icon: Coins, gradient: 'from-yellow-400 to-amber-500' },
+  // ★ 2026-12-05 C178 카페24 주문 · CS 알림
+  paid: { icon: CreditCard, gradient: 'from-emerald-400 to-green-500' },
+  deposit: { icon: Landmark, gradient: 'from-sky-400 to-blue-500' },
+  return_request: { icon: RotateCcw, gradient: 'from-orange-400 to-amber-500' },
+  refunded: { icon: Receipt, gradient: 'from-rose-400 to-red-500' },
+  restock_interest: { icon: PackageCheck, gradient: 'from-teal-400 to-emerald-500' },
+  member_joined: { icon: UserPlus, gradient: 'from-cyan-400 to-sky-500' },
 };
 
 const START_KINDS: { key: InfoAlertStartKind; label: string; desc: string; icon: typeof Zap; gradient: string }[] = [
@@ -72,9 +80,11 @@ interface Props {
   embedded?: boolean;
   onBuild: (result: InfoAlertBuildResult) => void;
   onBack: () => void;
+  /** ★ 2026-12-05 C178 — 빠른 시작 세트로 여정을 만든 뒤(목록 다시 읽기) */
+  onSetCreated?: () => void;
 }
 
-export default function InfoAlertJourneyBuilder({ senders, templates, customerFieldOptions, hasMallIntegration = false, embedded = false, onBuild, onBack }: Props) {
+export default function InfoAlertJourneyBuilder({ senders, templates, customerFieldOptions, hasMallIntegration = false, embedded = false, onBuild, onBack, onSetCreated }: Props) {
   const sendPolicy = useSendPolicy();   // ★ 2026-10-25 원장 #40 발송 창 = 서버 값
   const [alimtalk, setAlimtalk] = useState<AlimtalkChannelState>(EMPTY_STATE);
   const [startKind, setStartKind] = useState<InfoAlertStartKind>('event');
@@ -264,6 +274,15 @@ export default function InfoAlertJourneyBuilder({ senders, templates, customerFi
             <p className="text-xs text-slate-500">카카오 승인 템플릿으로 알림톡 발송 (광고 아님)</p>
           </div>
         </div>
+      )}
+
+      {/* ★ 2026-12-05 C178 §5-12 빠른 시작 — 몰을 연동한 회사에만 보인다(몰 없는 회사 화면 그대로) · 카페24 아니면 결제 완료 트리거의 잠금 사유 */}
+      {hasMallIntegration && (
+        <Cafe24OrderSetCard
+          lockedReason={dataCap?.paid && !dataCap.paid.available ? dataCap.paid.reason : null}
+          senders={senders}
+          onCreated={onSetCreated}
+        />
       )}
 
       {/* 어떤 알림톡 — 요약 버튼 → 모달 */}

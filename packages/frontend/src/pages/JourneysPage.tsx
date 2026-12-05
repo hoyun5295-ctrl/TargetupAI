@@ -2773,6 +2773,7 @@ export default function JourneysPage() {
                 hasMallIntegration={hasMallIntegration}
                 onBuild={handleInfoAlertBuild}
                 onBack={() => setPurpose('marketing')}
+                onSetCreated={() => { void loadAll(); }}
               />
             </div>
           </div>

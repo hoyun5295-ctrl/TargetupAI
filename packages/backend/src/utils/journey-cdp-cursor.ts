@@ -71,11 +71,23 @@ export interface CdpCursorBatch {
   truncated: boolean;
 }
 
+/**
+ * ★ 2026-12-05 C178 「주문마다」 진입(설계서 docs/2026-12-05-c178-cafe24-order-cs-alimtalk-design.md §5-6-2) — 계약 perEvent 트리거만 넘긴다.
+ *   held = 그 여정 계보에 들어온 지 10분 안의 끝나지 않은 실행이 있는 고객(넣기 트랜잭션이 계보 잠금 뒤 읽는다) ·
+ *   currentCursor = 지금 커서(첫 보류가 배치 첫 행이면 그대로 둔다).
+ */
+export interface CdpCursorPlanOpts {
+  perEvent: true;
+  held: ReadonlySet<string>;
+  currentCursor: CdpCursorPosition;
+}
+
 export function planCdpCursorBatch(
   rows: CdpEventRow[],
   chunk: number,
   windowEnd: Date,
   axis: CdpCursorAxis = 'created_at',
+  opts?: CdpCursorPlanOpts,
 ): CdpCursorBatch {
   const truncated = rows.length > chunk;
   const usable = truncated ? rows.slice(0, chunk) : rows;
@@ -85,7 +97,16 @@ export function planCdpCursorBatch(
   const propertiesByCustomer: Record<string, Record<string, any>> = {};
   const eventIdByCustomer: Record<string, string | null> = {};
   const dayByCustomer: Record<string, string | null> = {};
-  for (const r of usable) {
+  // ★ C178 — 「주문마다」: 열린 실행이 있거나 이 배치에서 이미 넣은 고객의 사건 = 보류(그 고객의 뒤 사건도 모두) · 다른 고객은 계속 넣는다
+  const blocked = new Set<string>(opts?.held ?? []);
+  let firstHeld = -1;
+  for (let i = 0; i < usable.length; i++) {
+    const r = usable[i];
+    if (opts && (blocked.has(r.customerId) || seen.has(r.customerId))) {
+      blocked.add(r.customerId);
+      if (firstHeld < 0) firstHeld = i;
+      continue;
+    }
     if (!seen.has(r.customerId)) {
       seen.add(r.customerId);
       ids.push(r.customerId);
@@ -101,7 +122,10 @@ export function planCdpCursorBatch(
   // 커서 값은 축에 맞춰 고른다. 옛 축(occurred_at)에 도착 시각을 써 넣으면 다음 회차 비교가 어긋난다.
   // ★ 2026-08-02: DB 원문(raw)이 있으면 그것으로 전진한다 — JS Date는 마이크로초를 절사해
   //   마지막 밀리초 묶음이 매 회차 재진입한다(CdpEventRow.createdAtRaw 주석). Date 폴백은 테스트·구경로용.
-  const last = usable.length > 0 ? usable[usable.length - 1] : null;
+  // ★ C178 「주문마다」 — 보류가 있으면 첫 보류 사건 바로 앞 행까지만(첫 행이 보류면 커서 그대로) · 다음 회차가 첫 보류부터 다시 읽는다
+  //   (그 사이 넣은 다른 고객 사건은 selectCdpEventRowsForCursor 의 「이미 그 사건으로 들어온 행 빼기」로 빠진다).
+  if (opts && firstHeld === 0) return { ids, propertiesByCustomer, eventIdByCustomer, dayByCustomer, newCursor: opts.currentCursor, truncated };
+  const last = opts && firstHeld > 0 ? usable[firstHeld - 1] : (usable.length > 0 ? usable[usable.length - 1] : null);
   const newCursor: CdpCursorPosition = last
     ? {
         at: axis === 'occurred_at'
@@ -112,6 +136,38 @@ export function planCdpCursorBatch(
     : { at: windowEnd, eventId: null };
 
   return { ids, propertiesByCustomer, eventIdByCustomer, dayByCustomer, newCursor, truncated };
+}
+
+/**
+ * ★ 2026-12-05 C178 구매 전이 판정 기준 행(설계서 §5-11) — 고객마다 배치 행 중 **가장 이른 발생 시각 행**(같으면 먼저 본 행).
+ *   ① 진입 값(사건 id · 속성 · 날짜)을 그 행으로 덮어쓴다(자격과 진입이 같은 행 · 도착이 뒤집힌 배치에서 첫 구매 실행이 둘째 주문을 싣지 않게).
+ *   ② 그 행의 카페24 first_order 가 F 면 「이전 구매 있음」 표시(연결 전 구매 이력이 한줄로에 없는 옛 회원) · 다른 행의 F 는 보지 않는다.
+ *   구매 전이 판정이 도는 여정만 부른다(journey-trigger-watcher qualifyPurchaseTransition).
+ */
+export function applyPurchaseBasis(
+  batch: CdpCursorBatch,
+  rows: CdpEventRow[],
+): { enteredAt: Map<string, Date | string>; firstOrderF: Set<string> } {
+  const basis = new Map<string, CdpEventRow>();
+  for (const r of rows) {
+    const cur = basis.get(r.customerId);
+    if (!cur || new Date(r.occurredAt).getTime() < new Date(cur.occurredAt).getTime()) basis.set(r.customerId, r);
+  }
+  const enteredAt = new Map<string, Date | string>();
+  const firstOrderF = new Set<string>();
+  const eventIds = (batch.eventIdByCustomer ??= {});
+  const days = (batch.dayByCustomer ??= {});
+  for (const id of batch.ids) {
+    const b = basis.get(id);
+    if (!b) continue;
+    enteredAt.set(id, b.occurredAt);
+    eventIds[id] = b.eventId ?? null;
+    days[id] = b.entryDay ?? null;
+    if (b.properties && typeof b.properties === 'object') batch.propertiesByCustomer[id] = b.properties;
+    else delete batch.propertiesByCustomer[id];
+    if (String((b.properties as any)?.first_order ?? '').trim().toUpperCase() === 'F') firstOrderF.add(id);
+  }
+  return { enteredAt, firstOrderF };
 }
 
 /**
@@ -175,6 +231,13 @@ export function resolveCdpCursorEventName(triggerEvent: string): string | null {
     case 'purchase.product': return 'purchase';
     case 'cdp.reservation_created': return 'reservation_created';
     case 'custom_order_shipped': return 'custom_order_shipped';
+    // ★ 2026-12-05 C178 카페24 주문 · CS 신호(시작 사건 = 사건 이름 · 신호 기록 CT cafe24-order-handle · 관심 재입고 cafe24-restock-interest)
+    case 'custom_order_paid': return 'custom_order_paid';
+    case 'custom_order_deposit_pending': return 'custom_order_deposit_pending';
+    case 'custom_order_return_requested': return 'custom_order_return_requested';
+    case 'custom_order_refunded': return 'custom_order_refunded';
+    case 'custom_restock_interest': return 'custom_restock_interest';
+    case 'custom_member_joined': return 'custom_member_joined';   // ★ 1205 C178 D6 가입 즉시
     default: return null;
   }
 }
@@ -189,18 +252,14 @@ export type JourneyTriggerClass = 'event_cursor' | 'event_special' | 'state';
  * 새 이벤트성 트리거 추가 시 event_cursor면 resolveCdpCursorEventName도 함께 추가(verify 가드가 강제).
  * (옛: 수신자 상한 필수 판정도 이 분류를 썼다 — ★ 2026-11-01 상한 = 선택으로 판정 함수가 없어졌다)
  */
+/** 사건 커서 트리거 한 목록(★1205 C178 Codex 구현 1R #5 — 분류 · 첫 켜기 커서(journey-builder activateJourney)가 같은 목록을 읽는다) */
+export const EVENT_CURSOR_TRIGGERS: readonly string[] = [
+  'cdp.purchase', 'purchase.first', 'customer.dormant_return', 'purchase.product', 'cdp.reservation_created', 'custom_order_shipped',
+  'custom_order_paid', 'custom_order_deposit_pending', 'custom_order_return_requested', 'custom_order_refunded', 'custom_restock_interest',
+  'custom_member_joined',
+];
+
 export function classifyJourneyTrigger(triggerEvent: string): JourneyTriggerClass {
-  switch (triggerEvent) {
-    case 'cdp.purchase':
-    case 'purchase.first':
-    case 'customer.dormant_return':
-    case 'purchase.product':
-    case 'cdp.reservation_created':
-    case 'custom_order_shipped':
-      return 'event_cursor';
-    case 'cdp.cart_abandon':
-      return 'event_special';
-    default:
-      return 'state';
-  }
+  if (EVENT_CURSOR_TRIGGERS.includes(triggerEvent)) return 'event_cursor';
+  return triggerEvent === 'cdp.cart_abandon' ? 'event_special' : 'state';
 }

@@ -89,8 +89,10 @@ describe('R245 비회원 주문 외부 id (★1028 K9 — CT 가 mallScopedIds �
   });
   it('아임웹 · 카페24 · 고도몰 · 자체호스팅이 CT 를 쓴다(옛 CT 파일 없음)', () => {
     expect(src('imweb-client.ts')).toContain('const ids = mallScopedIds(ctx.idScope, { memberId: memberUid, phone, orderId: orderNo });');
-    expect(src('cafe24-client.ts')).toContain('const ids = mallScopedIds(ctx.idScope, { memberId: resource.member_id || resource.customer_id, phone: resource.buyer_cellphone || resource.buyer_phone, orderId: resource.order_id });');
-    expect((src('cafe24-client.ts').match(/\.\.\.cafe24OrderIds\(ctx, resource\),/g) || []).length).toBe(2);
+    // ★1205 C178 — 카페24 주문 갈래 다섯이 처리 한 곳(cafe24-order-handle.ts)으로 옮겨 감 · 고객 열쇠 · 주문 번호를 만드는 자리도 함께(어댑터에 주문 열쇠 조립 0)
+    expect(src('cafe24-order-handle.ts')).toContain('const ids = mallScopedIds(ctx.idScope, { memberId: resource.member_id || resource.customer_id, phone: resource.buyer_cellphone || resource.buyer_phone, orderId: resource.order_id });');
+    expect((src('cafe24-order-handle.ts').match(/= cafe24OrderIds\(ctx, r\);/g) || []).length).toBe(1);
+    expect(src('cafe24-client.ts')).not.toContain('cafe24OrderIds');
     expect(src('godo-parse.ts')).toContain('const ids = mallScopedIds(scope, { memberId: memId, phone, orderId: orderNo });');
     expect(src('custom-self-hosted-adapter.ts')).toContain('mallScopedIds(ctx.idScope,');
     expect(() => src('cdp-order-identity.ts')).toThrow();

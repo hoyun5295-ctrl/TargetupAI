@@ -66,6 +66,11 @@ export function hasCartLiquidVars(template: string): boolean {
   return /\{\{\s*cart\./.test(template || '');
 }
 
+/** ★ 2026-12-05 C178 — 진입 사건 값 변수({{ event.* }} · 문자 렌더가 그 실행의 진입 사건 속성으로 채운다) */
+export function hasEventLiquidVars(template: string): boolean {
+  return /\{\{\s*event\./.test(template || '');
+}
+
 export function detectLiquidSyntax(text: string): boolean {
   if (!text) return false;
   return LIQUID_DETECT_PATTERN.test(text);

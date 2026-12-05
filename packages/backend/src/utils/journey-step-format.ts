@@ -104,6 +104,13 @@ const TRIGGER_KO: Record<string, string> = {
   'cdp.browse_no_purchase': '상품을 보고 구매하지 않은 고객',
   // ★ 2026-09-30 여정 V2 3차
   'purchase.product': '고른 상품을 산 고객',
+  // ★ 2026-12-05 C178 카페24 주문 · CS 알림
+  'custom_order_paid': '주문 결제를 마친 고객',
+  'custom_order_deposit_pending': '입금을 기다리는 주문 고객',
+  'custom_order_return_requested': '반품을 신청한 고객',
+  'custom_order_refunded': '환불을 마친 고객',
+  'custom_restock_interest': '관심 상품이 다시 입고된 고객',
+  'custom_member_joined': '방금 회원가입한 고객',
   'custom': '지정 조건 매칭 고객',
 };
 

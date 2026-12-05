@@ -77,6 +77,10 @@ export interface Cafe24Status {
   status?: string;
   token_expires_at?: string;
   scope?: string;
+  /** ★ 2026-12-05 C178 — 카페24 개인정보 권한(가입 알림 · 광고 문자 동의 · 관심상품 회원) */
+  privacy?: boolean;
+  /** ★ 2026-12-05 C178 — 기존 회원 가져오기 진행(시작 전 = null) */
+  member_import?: { imported: number; finished: boolean } | null;
 }
 
 // 고객 self-app에 등록하는 한줄로 고정 콜백 (백엔드 CAFE24_CALLBACK_REDIRECT 기본값과 동일)
@@ -123,6 +127,16 @@ export function CdpCafe24ConnectForm(p: CdpCafe24ConnectFormProps) {
               <div className="text-sm font-medium text-emerald-900">{p.status.mall_id} 카페24 연동됨</div>
               <div className="text-xs text-emerald-700 mt-1">
                 status: {p.status.status} · 토큰 만료: {p.status.token_expires_at ? new Date(p.status.token_expires_at).toLocaleString('ko-KR') : '-'}
+              </div>
+              {/* ★ 2026-12-05 C178 §5-9 — 개인정보 권한이 열어 주는 것 · 기존 회원 가져오기 진행 */}
+              <div className="text-xs text-emerald-800 mt-2">
+                {!p.status.privacy
+                  ? '가입 알림 · 광고 문자 동의는 카페24 개인정보 권한 승인 뒤 열려요'
+                  : !p.status.member_import
+                    ? '기존 회원 가져오기를 곧 시작해요'
+                    : p.status.member_import.finished
+                      ? `기존 회원 ${p.status.member_import.imported.toLocaleString('ko-KR')}명을 가져왔어요`
+                      : `기존 회원을 가져오는 중이에요 · ${p.status.member_import.imported.toLocaleString('ko-KR')}명`}
               </div>
             </div>
           </div>

@@ -182,6 +182,7 @@ import { prepareInterview, designJourneyFromInterview, MAX_INTERVIEW_SENTENCE } 
 import { listJourneyCallbackNumbers, assertJourneyCallbackRegistered } from '../utils/journey-draft-save';
 import { isPurchaseDoor, listObservedProductsByDoor, suggestUsagePeriod, PRODUCT_TRIGGER_EVENT } from '../utils/journey-product';
 import { createProductJourneyDraft, dbAcceptsProductTrigger, productJourneyLockReason } from '../utils/journey-product-create';
+import { createCafe24OrderSet } from '../utils/journey-cafe24-set';   // ★ 2026-12-05 C178 빠른 시작 카페24 주문 알림 세트
 import { normalizeJourneyOptions } from '../utils/journey-options-validator';
 import { journeyOptionEditVerdict, JOURNEY_ENTRY_KEYS, STANDING_COUNT_TRIGGERS } from '../utils/journey-step-edit-policy';
 import { scheduleOptionEditInLock, scheduleViewPreview } from '../utils/journey-schedule';   // ★ 2026-12-01 C170 A 일정 고치기 판정
@@ -3190,6 +3191,19 @@ router.post('/operator/journeys-product/create', async (req: Request, res: Respo
       return res.status(402).json({ success: false, error: '여정 초안을 만드는 데 필요한 크레딧이 부족합니다. 크레딧을 충전해 주세요.', code: 'INSUFFICIENT_CREDIT' });
     }
     return journeyError(res, err, 'product create', '여정을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  }
+});
+
+// POST /api/ai/operator/journeys-cafe24-set — ★ 2026-12-05 C178 §5-12 빠른 시작 「카페24 주문 알림 세트」 = 여섯 여정을 꺼진 채로(AI 0 · 차감 0)
+router.post('/operator/journeys-cafe24-set', async (req: Request, res: Response) => {
+  try {
+    const gate = await journeyGate(req, res);
+    if (!gate) return;
+    if (!gate.userId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });
+    const out = await createCafe24OrderSet(gate.companyId, gate.userId);
+    return res.json({ success: true, ...out });
+  } catch (err: any) {
+    return journeyError(res, err, 'cafe24 set', '카페24 주문 알림 세트를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.');
   }
 });
 

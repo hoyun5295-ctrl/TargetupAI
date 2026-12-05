@@ -65,12 +65,22 @@ export async function deliverWebhookToCompanies(opts: {
   payload: any;
   /** 연동 행의 몰 식별자(서명 · 인증을 통과한 행 기준) — 원문에 `_mall_id` 로 남겨 재처리도 같은 행의 분류코드를 찾는다 */
   mallId?: string;
+  /**
+   * ★ 2026-12-05 C178 — 원래 받은 시각(빠진 웹훅 보완 워커만 넘긴다 · 카페24 웹훅 로그 requested_time) → 원문 `_observed_at`.
+   *   받은 원문에 같은 이름 칸이 있으면 지운다(요청 본문 값으로 받은 시각을 정하지 않는다 · 설계서 §3 단계 3).
+   */
+  observedAt?: string;
   logTag: string;
 }): Promise<WebhookDeliveryOutcome> {
   const outcome: WebhookDeliveryOutcome = { recorded: 0, duplicate: 0 };
-  const stored = opts.mallId && opts.payload && typeof opts.payload === 'object' && !Array.isArray(opts.payload) && opts.payload._mall_id === undefined
-    ? { ...opts.payload, _mall_id: opts.mallId }
-    : opts.payload;
+  const isObj = !!opts.payload && typeof opts.payload === 'object' && !Array.isArray(opts.payload);
+  let stored = opts.payload;
+  if (isObj) {
+    const { _observed_at: _dropped, ...rest } = opts.payload;
+    stored = rest;
+    if (opts.mallId && rest._mall_id === undefined) stored = { ...stored, _mall_id: opts.mallId };
+    if (opts.observedAt && Number.isFinite(Date.parse(opts.observedAt))) stored = { ...stored, _observed_at: new Date(opts.observedAt).toISOString() };
+  }
   const companyIds = Array.from(new Set(opts.companyIds.map((c) => String(c))));
   for (const companyId of companyIds) {
     const insertRes = await query(
@@ -207,8 +217,10 @@ export async function processClaimedDelivery(row: ClaimedDelivery, isRetry: bool
   try {
     // 분류코드 조회 실패도 그 전달의 실패로 남긴다(잡은 채 빠져나가 10분 뒤까지 아무 기록이 없지 않게)
     const scope = mallId ? await integrationRowScopeOf(row.company_id, row.source, mallId) : { storeCode: null, idPrefix: null };
+    // ★ 2026-12-05 C178 — 보완 워커가 실은 원래 받은 시각(_observed_at)이 있으면 그 값 · 없거나 시각 글자가 아니면 전달 행 created_at(종전)
+    const observedRaw = typeof row.payload?._observed_at === 'string' ? row.payload._observed_at : '';
     const ctx: WebhookCtx = {
-      observedAt: new Date(row.created_at).toISOString(),
+      observedAt: Number.isFinite(Date.parse(observedRaw)) ? new Date(observedRaw).toISOString() : new Date(row.created_at).toISOString(),
       storeCode: scope.storeCode,
       idScope: { provider: row.source, mallId, idPrefix: scope.idPrefix },
     };

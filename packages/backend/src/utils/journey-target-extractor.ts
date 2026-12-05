@@ -208,6 +208,14 @@ export async function buildJourneyTargetQuery(
     // ★ 2026-06-22: 배송 시작 = 자사몰 custom 이벤트(cdp_events.event_name='custom_order_shipped'). 라이브는 watcher가 커서 경로 호출, 여기는 미리보기·카운트 추정.
     case 'custom_order_shipped':
       return cdpEventTargetQuery(companyId, 'custom_order_shipped', filters, limit, undefined, undefined, scopeSql, consent);
+    // ★ 2026-12-05 C178 카페24 주문 · CS 알림 다섯(사건 이름 = 시작 사건 · 라이브 = 감시기 커서 경로 · 즉시 진입) — 여기는 미리보기 · 인원 추정
+    case 'custom_order_paid':
+    case 'custom_order_deposit_pending':
+    case 'custom_order_return_requested':
+    case 'custom_order_refunded':
+    case 'custom_restock_interest':
+    case 'custom_member_joined':   // ★ 1205 C178 D6 가입 즉시
+      return cdpEventTargetQuery(companyId, triggerEvent, filters, limit, undefined, undefined, scopeSql, consent);
 
     // 3. 휴면 (customers.recent_purchase_date < NOW - N일)
     case 'customer.dormant': {
@@ -797,12 +805,20 @@ export async function selectCdpEventRowsForCursor(
    *   (후보가 태어나는 자리에서 거른다 = 대량 차단 · 진입 · 커서가 같은 후보를 본다 · 거른 행도 커서는 지나간다 · 설계서 §4 T3).
    */
   crossDoorOwned = false,
+  /**
+   * ★ 2026-12-05 C178 즉시 진입(설계서 §5-6-1) — 창 대신 이 사건 id 들만 본다(부르는 쪽이 커서 '-infinity' · 창 끝 'infinity' 를 준다).
+   *   3일 창 · 소유자 범위 · 동의 · 이미 그 사건으로 들어온 행 빼기는 그대로.
+   */
+  eventIds?: string[],
 ): Promise<CdpEventRow[]> {
   // 축은 화이트리스트 두 값뿐 — 문자열이 그대로 SQL에 들어가므로 여기서 닫는다(주입 표면 0).
   const axis = cursor.axis === 'created_at' ? 'created_at' : 'occurred_at';
   const params: any[] = [companyId, eventName, cursor.at, windowEnd, String(maxAgeHours)];
   let cursorClause: string;
-  if (axis === 'created_at' && cursor.eventId) {
+  if (eventIds) {
+    params.push(eventIds);
+    cursorClause = `e.id = ANY($${params.length}::uuid[]) AND e.${axis} > $3::timestamptz`;
+  } else if (axis === 'created_at' && cursor.eventId) {
     params.push(cursor.eventId);
     cursorClause = `(e.created_at, e.id) > ($3::timestamptz, $${params.length}::uuid)`;
   } else {

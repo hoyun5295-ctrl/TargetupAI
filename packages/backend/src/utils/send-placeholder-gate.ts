@@ -18,7 +18,7 @@
 import { hasUneditedLinkPlaceholder, LINK_PLACEHOLDER } from './brand-link-core';
 import { findAiFillPlaceholder } from './copy-benefit-detector';
 import { findVarTokens, unknownVarNames, STEP0_VAR_NAMES } from './var-tokens';
-import { hasCartLiquidVars, detectLiquidSyntax } from './liquid-templating';
+import { hasCartLiquidVars, hasEventLiquidVars, detectLiquidSyntax } from './liquid-templating';
 import { scanSmsText, describeSmsCharFindings } from './message-sanitizer';   // ★ 2026-11-06 C109 D6 막음 글자 판정(글자 CT)
 import { recoSlotIssue, hasRecoMark } from './reco-slot';   // ★ 2026-11-13 C133 F2 ① 추천 상품 자리(순수)
 
@@ -80,7 +80,7 @@ export function hasUneditedJourneyPlaceholder(text: string | null | undefined): 
   return !!text && JOURNEY_PLACEHOLDER_PATTERN.test(text);
 }
 
-export type JourneyCopyIssueCode = 'PLACEHOLDER_UNEDITED' | 'UNSUPPORTED_CHARS' | 'UNKNOWN_VARIABLE' | 'CART_VARIABLE' | 'SUBJECT_VARIABLE' | 'RECO_SLOT';
+export type JourneyCopyIssueCode = 'PLACEHOLDER_UNEDITED' | 'UNSUPPORTED_CHARS' | 'UNKNOWN_VARIABLE' | 'CART_VARIABLE' | 'EVENT_VARIABLE' | 'SUBJECT_VARIABLE' | 'RECO_SLOT';
 export interface JourneyCopyIssue { code: JourneyCopyIssueCode; message: string }
 
 /**
@@ -99,6 +99,8 @@ export function journeyCopyIssue(
   copy: { bodies: Array<string | null | undefined>; subjects: Array<string | null | undefined> },
   ctx: {
     knownVarNames: ReadonlySet<string>; cartJourney: boolean;
+    /** ★ 2026-12-05 C178 — 사건 커서로 들어오는 여정(진입 사건 값이 있다 · journeyCopyContext · 없으면 아님) */
+    eventJourney?: boolean;
     /** 그 회사에 추천 상품이 열려 있는가(journeyCopyContext · 없으면 닫힘) */
     recoAllowed?: boolean;
     /** 그 칸이 문안 A/B 를 쓰는가(추천 자리 판정 · journeyCopyContext 의 넷째 인자 · 없으면 아님) */
@@ -136,6 +138,9 @@ export function journeyCopyIssue(
   }
   if (!ctx.cartJourney && bodies.some((t) => hasCartLiquidVars(t))) {
     return { code: 'CART_VARIABLE', message: '장바구니 상품 변수({{ cart.… }})는 장바구니 여정에서만 채워져요. 지우거나 다른 문구로 바꿔 주세요.' };
+  }
+  if (ctx.eventJourney !== true && bodies.some((t) => hasEventLiquidVars(t))) {
+    return { code: 'EVENT_VARIABLE', message: '사건 값 변수({{ event.… }})는 주문 · 재입고처럼 일이 생겨 시작하는 여정에서만 채워져요. 지우거나 다른 문구로 바꿔 주세요.' };
   }
   return null;
 }

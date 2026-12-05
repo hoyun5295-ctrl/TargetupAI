@@ -124,6 +124,20 @@ export function cafe24ProductAvailability(p: any): Cafe24Availability {
 }
 
 /**
+ * ★ 2026-12-05 C178 카페24 품목(variant) 가용성 — 상품 가용성이 ok 이고 품목이 판매 · 전시 중 · 재고 사용(use_inventory T)이면 수량 1 이상.
+ * 관심 재입고 품목 판정(90075 = 품목 재고 1→0 · 0→1)의 원천. 비객체 = hidden.
+ * ⚠ 미검증(U13) — 품목 조회 칸 display · selling · use_inventory · quantity = 첫 90075 처리 때 원문 대조.
+ */
+export function cafe24VariantAvailability(product: any, variant: any): Cafe24Availability {
+  const p = cafe24ProductAvailability(product);
+  if (p !== 'ok') return p;
+  if (!variant || typeof variant !== 'object') return 'hidden';
+  if (String(variant.use_inventory) === 'T' && !(Number(variant.quantity) > 0)) return 'sold_out';
+  if (String(variant.selling) !== 'T' || String(variant.display) !== 'T') return 'hidden';
+  return 'ok';
+}
+
+/**
  * ★ 2026-09-14 W5 우커머스 Store API 상품(GET /wp-json/wc/store/v1/products 항목 · 공개 · 키 불필요) → MallProduct.
  * 실측 확정(0914 ilbonimo.com): id · name · permalink · prices{price·regular_price·sale_price = 문자열 최소단위 · currency_minor_unit} ·
  *   images[].src · is_purchasable · is_in_stock. provider = "woocommerce:{mall}"(다몰 · 상품번호는 몰 안에서만 고유).

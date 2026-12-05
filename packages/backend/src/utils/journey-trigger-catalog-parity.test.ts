@@ -59,7 +59,13 @@ describe('여정 트리거 카탈로그 ↔ 백엔드 실동작', () => {
       'cdp.cart_abandon',
       'cdp.purchase',
       'cdp.reservation_created',
+      'custom_member_joined',   // ★ 1205 C178 D6 카페24 가입 즉시
+      'custom_order_deposit_pending',   // ★ 1205 C178 카페24 주문 · CS 알림 다섯
+      'custom_order_paid',
+      'custom_order_refunded',
+      'custom_order_return_requested',
       'custom_order_shipped',
+      'custom_restock_interest',
       'customer.birthday_approaching',
       'customer.created',
       'customer.cycle_lapsed',
