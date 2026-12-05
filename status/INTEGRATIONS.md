@@ -3,7 +3,7 @@
 > **소유 문서.** 자사몰 커넥터·CDP 파이프라인의 인증 방식·엔드포인트·코드 위치·연동 흐름·실측 상태를 한 곳에 모은다.
 > provider별 인증이 제각각(OAuth / client_credentials+bcrypt / Basic / 폴링키 / webhook)이라, 이 문서 없으면 매번 코드를 다시 뜯어야 한다.
 > 코드가 진실 — 이 문서와 코드가 다르면 코드가 맞다. 변경 시 이 문서 갱신.
-> 최종 갱신 2026-07-06 (네이버·메이크샵 신규 구현 + 전 provider 실측 확정).
+> 최종 갱신 2026-07-06 (네이버·메이크샵 신규 구현 + 전 provider 실측 확정) · 카페24 카드 2026-12-05(C178 · 운영 상세 피더 = [docs/FEATURE-CAFE24.md](../docs/FEATURE-CAFE24.md)).
 
 ---
 
@@ -11,7 +11,7 @@
 
 | Provider | 인증 방식 | connectMethod | 토큰 수명 | IP 등록 | 데이터 수신 | 실측 상태(2026-07-06) |
 |----------|-----------|---------------|-----------|---------|-------------|----------------------|
-| 카페24 | OAuth authorization_code | oauth | 2h / refresh 14d | 불요 | webhook + admin API | ★ active (gyunoo83, 실주문 수신) |
+| 카페24 | OAuth authorization_code | oauth | 2h / refresh 14d | 불요 | webhook + admin API | 연동 행 active 1 · 몰 데이터 없음(1205) · 상세 = [FEATURE-CAFE24.md](../docs/FEATURE-CAFE24.md) |
 | 네이버 스마트스토어 | client_credentials + **bcrypt 서명** | polling | 3h / refresh 없음 | **필수(화이트리스트)** | 주문 조회(polling) | ★ active (한줄로AI, 토큰 실측) |
 | 메이크샵 | client_credentials + **Basic 헤더** | polling | **5분** / refresh 없음 | 불요(실측) | 회원·주문 조회(polling) | ★ active (gyunoo83, 토큰+회원 실측) |
 | 고도몰 | 폴링 키 (partner_key + 몰별 key) | polling | 없음(키) | 불요 | 주문 조회(**30분 주기 수집** — 0810 신설) | ★ active (godo, 키 검증 — 연동 테스트용, 실주문 없음) |
@@ -62,7 +62,8 @@ polling/webhook 전용 provider는 OAuth 메서드를 throw, webhook 없는 prov
 - **인증**: authorization_code. authorize `https://{mall_id}.cafe24api.com/api/v2/oauth/authorize` · token `.../oauth/token` · API base `.../api/v2/admin/...`. 토큰 2h / refresh 14d.
 - **엔드포인트**: GET `/api/cafe24/oauth/authorize?mall_id=` → callback → status → disconnect / POST `/api/cafe24/webhook`
 - **연동 흐름**: mall_id 입력 → 한줄로 공식 앱 OAuth(또는 BYO 자격) → 동의 → 토큰. 카페24 앱스토어 설치 랜딩 `hanjul.ai/cafe24/launch`.
-- **CDP 매핑**(processWebhookEvent): customer.created/updated→identify / order.created/updated→syncOrder / order.cancelled/refunded→syncOrder+trackEvent(custom_order_cancelled) / cart.added→trackEvent(cart_add)
+- **CDP 매핑**(processWebhookEvent): customer.created/updated→identify(+ 90032 가입 = custom_member_joined) / 주문 다섯 갈래(created · updated · cancelled · refunded · returned)→handleCafe24Order(원장 + 신호 사건 custom_order_*) / product.stock→관심 재입고 / cart.added→trackEvent(cart_add · mall_id) — ★1205 C178 이후 상세는 피더로
+- **운영 상세(피더)**: 개발자센터 화면 경로 · 웹훅 구독 10 · 받은 뒤 처리 소유 함수 · 워커 · 개인정보 권한 · [test] 시험 절차 · 남은 일 = [docs/FEATURE-CAFE24.md](../docs/FEATURE-CAFE24.md)
 - **webhook 인증**: X-API-Key 헤더(실측) 또는 HMAC-SHA256(구형). 멱등 = event_no + 본문 해시.
 
 ### 네이버 스마트스토어 (client_credentials + bcrypt) — ★ 2026-07-06 신규

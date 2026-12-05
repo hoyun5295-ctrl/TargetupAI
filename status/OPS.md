@@ -991,6 +991,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3000/api/gateway-templ
 | `CAFE24_CLIENT_SECRET` | 설정됨 | 〃 |
 | `CAFE24_REDIRECT_URI` | 설정됨 | `https://app.hanjul.ai/api/cafe24/oauth/callback` |
 | `CAFE24_WEBHOOK_API_KEY` | 설정됨 | 2026-07-03 신규 — WebHook X-API-Key 인증(개발정보 관리 인증정보 값). 미설정 시 구형 HMAC 경로만 동작 |
+| `CAFE24_PRIVACY_SCOPE` | 박지 X | 2026-12-05 C178 — 카페24 개인정보 권한 승인 뒤에만 `1`(연결 권한에 mall.read_privacy · mall.read_personal 추가 · 모듈 적재 때 읽음 = restart --update-env) · 순서 = [FEATURE-CAFE24.md](../docs/FEATURE-CAFE24.md) §5 |
 | `NAVER_COMMERCE_CLIENT_ID` | 박지 X | 네이버 커머스 API 콘솔 박은 영역 |
 | `NAVER_COMMERCE_CLIENT_SECRET` | 박지 X | |
 | `NAVER_COMMERCE_REDIRECT_URI` | 박지 X | `https://app.hanjul.ai/api/naver-commerce/oauth/callback` |

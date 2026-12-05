@@ -226,5 +226,6 @@ provider 목록의 단일 출처는 화면의 `PROVIDER_CARDS`다. 검색 결과
 - 시점 설계 근거·구현 이력 = [2026-08-09-cdp-integration-redesign-design.md](2026-08-09-cdp-integration-redesign-design.md)
 - 화면 파일 분해(Phase 5) 규약·이력 = [2026-08-10-cdp-page-decomposition.md](2026-08-10-cdp-page-decomposition.md) (호출어 **자사몰 화면 분해**)
 - provider별 인증·API 스펙·실측값 = [`status/INTEGRATIONS.md`](../status/INTEGRATIONS.md)
+- 카페24 운영 상세(개발자센터 · 웹훅 구독 · 신호 · 워커 · 개인정보 권한 · 시험 절차) = [FEATURE-CAFE24.md](FEATURE-CAFE24.md)
 - 온보딩 런북 = 설계서 §7-1
 - 싱크에이전트 = [FEATURE-SYNC-AGENT.md](FEATURE-SYNC-AGENT.md)
