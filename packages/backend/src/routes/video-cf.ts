@@ -1,0 +1,139 @@
+/**
+ * ★ 2026-12-07 숏츠 CF 화면 라우트(설계서 = team-hanjullo docs/design.md §26-8 A · B-1 · D-1 · F) · /api/video-cf
+ *   판정 · 접수 · 일 = CT utils/video-cf.ts · utils/video-cf-jobs.ts(Team 다리가 같은 함수) · 라우트 = 꼴 받기 + 답만.
+ *   GET  /quote          → { ready, prices: { draft, final }, form: { industries, briefLimits, planLimits } }
+ *   POST /plan           { brief, hasProduct }                         → { plan, flags, syllables }(글 AI 한 번 · 0크레딧 · 문 = AI 존 + 엔진 준비)
+ *   POST /check          { brief, plan, hasProduct }                   → { flags, syllables }(고친 칸 다시 판정 · AI 0)
+ *   POST /draft          { brief, plan, productTempId?, attemptKey }   → 202 { jobId }(제품 사진 = /api/image-studio/upload-product 의 tempId)
+ *   POST /final          { draftJobId, heard, attemptKey }             → 202 { jobId }
+ *   GET  /jobs · /jobs/:id · /jobs/:id/file(재생 · 내려받기 = 화면이 같은 파일 하나를 받는다)
+ */
+import { Router, Response } from 'express';
+import { authenticate } from '../middlewares/auth';
+import { handleDbMigrationError } from '../utils/db-migration-error';
+import { respondUserError } from '../utils/http-error';
+import { resolveOwnerScope, canAccessOwnedRow } from '../utils/owner-scope';
+import { InsufficientCreditError } from '../utils/ai-credit';
+import { getCreditCost } from '../utils/ai-credit-calc';
+import { readCfBrief, readCfPlan, planCf, cfFlagsOf, cfLineSyllables, judgeCfDraft, cfFormOf } from '../utils/video-cf';
+import {
+  admitVideoJob, isVideoCfReady, videoCfGate, readVideoJob, listVideoJobs, videoJobFile, videoJobView, CF_PRICE_KEY, VIDEO_MSG,
+} from '../utils/video-cf-jobs';
+
+const videoCfRouter = Router();
+/** 이름 붙인 처리 함수(Team 다리가 callHandler 로 같은 함수를 부른다 · 설계 A-2 videoCfHandlers) */
+export const videoCfHandlers = {} as Record<'plan' | 'check', (req: any, res: any) => Promise<unknown>>;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const bad = (res: Response, code: string, error: string, status = 400) => res.status(status).json({ success: false, error, code });
+
+function sendError(res: Response, err: any): void {
+  if (respondUserError(res, err)) return;
+  if (err instanceof InsufficientCreditError) { res.status(402).json({ success: false, error: '크레딧이 부족합니다. 충전 후 다시 시도해주세요.', code: 'INSUFFICIENT_CREDIT' }); return; }
+  if (handleDbMigrationError(err, res, 'ai_video_jobs')) return;
+  console.error('[video-cf] 처리 오류:', err?.message || err);
+  res.status(500).json({ success: false, error: '처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.', code: 'VIDEO_CF_FAILED' });
+}
+
+videoCfRouter.use(authenticate);
+
+videoCfRouter.use((req: any, res: Response, next) => {
+  if (!req.user?.companyId) return bad(res, 'NO_COMPANY', '회사 권한이 필요합니다.', 403);
+  next();
+});
+
+videoCfRouter.get('/quote', async (_req: any, res: Response) => {
+  try {
+    res.json({
+      success: true, ready: await isVideoCfReady(), prices: { draft: getCreditCost(CF_PRICE_KEY.draft), final: getCreditCost(CF_PRICE_KEY.final) },
+      form: cfFormOf(),   // 칸 꼴 = 서버 표 하나
+    });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+videoCfRouter.post('/plan', videoCfHandlers.plan = async (req: any, res: Response) => {
+  const { companyId, userId } = req.user;
+  try {
+    if (await videoCfGate(companyId, req.user, res)) return;
+    const b = readCfBrief(req.body?.brief);
+    if (!b.ok) return bad(res, 'CF_BRIEF_INVALID', `${b.field} · ${b.message}`);
+    const out = await planCf(b.value, { hasProduct: req.body?.hasProduct === true, companyId, userId });
+    if (!out.ok) return bad(res, out.code, out.message);
+    res.json({ success: true, plan: out.plan, flags: out.flags, syllables: cfLineSyllables(out.plan) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+videoCfRouter.post('/check', videoCfHandlers.check = async (req: any, res: Response) => {
+  const b = readCfBrief(req.body?.brief);
+  if (!b.ok) return bad(res, 'CF_BRIEF_INVALID', `${b.field} · ${b.message}`);
+  const p = readCfPlan(req.body?.plan);
+  if (!p.ok) return bad(res, 'CF_PLAN_INVALID', `${p.field} · ${p.message}`);
+  res.json({ success: true, flags: cfFlagsOf(p.value, b.value, req.body?.hasProduct === true), syllables: cfLineSyllables(p.value) });
+});
+
+videoCfRouter.post('/draft', async (req: any, res: Response) => {
+  const { companyId, userId } = req.user;
+  const attemptKey = String(req.body?.attemptKey ?? '').toLowerCase();
+  if (!UUID_RE.test(attemptKey)) return bad(res, 'BAD_INPUT', '요청 꼴이 맞지 않아요.');
+  const productTempId = typeof req.body?.productTempId === 'string' && req.body.productTempId ? req.body.productTempId : null;
+  try {
+    if (await videoCfGate(companyId, req.user, res)) return;
+    const j = judgeCfDraft(req.body?.brief, req.body?.plan, !!productTempId);
+    if (!j.ok) return bad(res, j.code, j.message);
+    const { jobId } = await admitVideoJob({ companyId, userId, stage: 'draft', attemptKey, brief: j.brief, plan: j.plan, productTempId });
+    res.status(202).json({ success: true, jobId });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+videoCfRouter.post('/final', async (req: any, res: Response) => {
+  const { companyId, userId } = req.user;
+  const attemptKey = String(req.body?.attemptKey ?? '').toLowerCase();
+  const draftJobId = String(req.body?.draftJobId ?? '').toLowerCase();
+  if (!UUID_RE.test(attemptKey) || !UUID_RE.test(draftJobId)) return bad(res, 'BAD_INPUT', '요청 꼴이 맞지 않아요.');
+  try {
+    if (await videoCfGate(companyId, req.user, res)) return;
+    // 담당자 = 자기 시안만 마무리(관리자 = 회사 전체 · 판정 = 목록과 같은 함수)
+    const draft = await readVideoJob(companyId, draftJobId);
+    if (!draft || !canAccessOwnedRow(req, draft.user_id)) return bad(res, 'VIDEO_DRAFT_NOT_READY', VIDEO_MSG.DRAFT_NOT_READY, 409);
+    const { jobId } = await admitVideoJob({ companyId, userId, stage: 'final', attemptKey, draftJobId, heard: req.body?.heard === true });
+    res.status(202).json({ success: true, jobId });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+videoCfRouter.get('/jobs', async (req: any, res: Response) => {
+  try {
+    res.json({ success: true, jobs: (await listVideoJobs(req.user.companyId, resolveOwnerScope(req))).map(videoJobView) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+videoCfRouter.get('/jobs/:id', async (req: any, res: Response) => {
+  try {
+    const job = await readVideoJob(req.user.companyId, String(req.params.id));
+    if (!job || !canAccessOwnedRow(req, job.user_id)) return bad(res, 'NOT_FOUND', '영상을 찾지 못했어요.', 404);
+    res.json({ success: true, job: videoJobView(job) });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+videoCfRouter.get('/jobs/:id/file', async (req: any, res: Response) => {
+  try {
+    const f = await videoJobFile(req.user.companyId, String(req.params.id), { rejected: true });
+    if (!f || !canAccessOwnedRow(req, f.job.user_id)) return bad(res, 'NOT_FOUND', '영상을 찾지 못했어요.', 404);
+    res.type('video/mp4').sendFile(f.abs);
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+export default videoCfRouter;

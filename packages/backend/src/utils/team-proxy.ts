@@ -154,6 +154,7 @@ export const PROXY_RULES: Readonly<Record<string, { label: string; rules: readon
   '/api/admin/team-bridge': { label: '관리자 기능', rules: [] },
   '/api/admin/pitch': { label: '관리자 기능', rules: [] },
   '/api/admin/inbound': { label: '관리자 기능', rules: [] },
+  '/api/admin/viral': { label: '관리자 기능', rules: [] },   // ★ 2026-12-07 §26-9 바이럴 업체 원장(슈퍼관리자)
   '/api/internal': { label: '관리자 기능', rules: [] },
   '/internal/team-bridge': { label: '관리자 기능', rules: [] },
   '/api/sync': { label: '연동 설정', rules: [] },
@@ -256,6 +257,9 @@ export const PROXY_RULES: Readonly<Record<string, { label: string; rules: readon
   '/api/manage/scheduled': { label: '예약 관리', rules: [READ] },
   '/api/manage/stats': { label: '통계', rules: [READ] },
   '/api/spam-filter': { label: '스팸 검사', rules: [READ] },
+  // ★ 2026-12-07 §26-8 숏츠 CF · §26-9 바이럴 작업지시서 = 읽기만(시안 · 마무리 = 차감 · 짜기 = AI 호출 · PDF = 내려받기 · 대리 길에서 쓸 데 없음)
+  '/api/video-cf': { label: '숏츠 CF', rules: [READ] },
+  '/api/viral': { label: '바이럴 작업지시서', rules: [READ] },
 };
 
 /** 읽기라도 막는 꼴 — 내려받기 · 내보내기 · PDF · 외부 연동 승인 · 파일 묶음 */

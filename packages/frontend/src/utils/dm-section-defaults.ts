@@ -45,7 +45,8 @@ export type SectionType =
   | 'youtube_embed'
   | 'instagram_embed'
   | 'map_store_locator'
-  | 'reviews';
+  | 'reviews'
+  | 'tpl';
 
 export const SECTION_TYPES: readonly SectionType[] = [
   // 옛 11
@@ -56,6 +57,7 @@ export const SECTION_TYPES: readonly SectionType[] = [
   'poll', 'survey', 'email_capture', 'click_rewards',
   'lucky_draw', 'roulette', 'instant_coupon', 'limited_quantity',
   'youtube_embed', 'instagram_embed', 'map_store_locator', 'reviews',
+  'tpl',
 ] as const;
 
 /** ★ 2026-10-14 참여 8종(완료 문구 공용 칸 대상) — 백엔드 registry PARTICIPATION_TYPES 미러(테스트가 같음을 고정). */
@@ -253,10 +255,12 @@ export type ClickRewardsProps = { reward_type: 'like' | 'share' | 'scroll'; targ
 
 export type LuckyDrawFormField = { name: 'name' | 'phone' | 'email'; required: boolean; };
 export type LuckyDrawPrize = { rank: number; name: string; count: number; };
-export type LuckyDrawProps = { title: string; description?: string; form_fields: LuckyDrawFormField[]; draw_at: string; result_announce_url?: string; consent_text: string; prizes?: LuckyDrawPrize[]; success_text?: string; };
+// ★ 1206 §26-4 C-2 draw_mode(없음 = 마감 뒤 자동 추첨 · preset = 엑셀로 정한 당첨자) — backend 미러
+export type LuckyDrawProps = { title: string; description?: string; form_fields: LuckyDrawFormField[]; draw_at: string; result_announce_url?: string; consent_text: string; prizes?: LuckyDrawPrize[]; success_text?: string; draw_mode?: 'random' | 'preset'; };
 
 export type RouletteSegment = { id: string; label: string; probability: number; reward_description?: string; prize_count?: number; };
-export type RouletteProps = { segments: RouletteSegment[]; spin_animation_ms?: number; success_text?: string; };
+// ★ 1206 §26-4 C 즉석 놀이 넷(game) · 당첨 방식(win_mode) · 참여 자격(entry) — backend 미러(없음 = 지금 룰렛 그대로)
+export type RouletteProps = { segments: RouletteSegment[]; spin_animation_ms?: number; success_text?: string; game?: 'wheel' | 'scratch' | 'gift' | 'capsule'; win_mode?: 'random' | 'preset_only' | 'mixed'; entry?: 'anyone' | 'token_only'; };
 
 // ★ 2026-07-23 (임은지) button_bg_color/button_text_color = '쿠폰 받기' 버튼 배경/글씨색(미지정=primary/#fff·회귀 0). backend 미러.
 export type InstantCouponProps = { coupon_label: string; discount_description: string; expires_at?: string; conditions?: string; usage_instructions?: string; button_bg_color?: string; button_text_color?: string; success_text?: string; };
@@ -272,6 +276,9 @@ export type MapStoreLocatorProps = { stores: MapStore[]; default_zoom?: number; 
 
 export type ReviewItem = { rating: number; author: string; body: string; date?: string; };
 export type ReviewsProps = { title?: string; reviews: ReviewItem[]; show_average_rating?: boolean; show_more_link?: string; star_color?: string; };
+
+// ★ 1206 §26-4 템플릿 블록 — backend 미러(렌더 = 서버 dm-template-blocks 한 곳)
+export type TplProps = { block: string; age?: 'base' | 'senior'; palette?: Record<string, string>; fields: Record<string, unknown>; };
 
 export type SectionPropsMap = {
   // 옛 11
@@ -303,6 +310,7 @@ export type SectionPropsMap = {
   instagram_embed:   InstagramEmbedProps;
   map_store_locator: MapStoreLocatorProps;
   reviews:           ReviewsProps;
+  tpl:               TplProps;
 };
 
 export type SectionProps = SectionPropsMap[SectionType];
@@ -415,6 +423,7 @@ export const SECTION_DEFAULTS: { [K in SectionType]: SectionPropsMap[K] } = {
   instagram_embed: { post_url: '' },
   map_store_locator: { stores: [], default_zoom: 14 },
   reviews: { reviews: [], show_average_rating: true },
+  tpl: { block: 'hero_photo', fields: { title: '머리 글', cta_label: '자세히 보기' } },
 };
 
 // ────────────── 메타데이터 ──────────────
@@ -576,6 +585,7 @@ export const SECTION_META: Record<SectionType, SectionMeta> = {
   instagram_embed: { label: 'Instagram 임베드', description: 'Instagram post 공식 임베드', icon: '📷', maxCount: 2, defaultStyleVariant: 'default', supportsStyleVariants: ['default'], aiAware: false, category: 'embed' },
   map_store_locator: { label: '매장 찾기 지도', description: '지도 + 매장 다수 + 가까운 매장 정렬', icon: '🗺️', maxCount: 1, defaultStyleVariant: 'default', supportsStyleVariants: ['default'], aiAware: false, category: 'info' },
   reviews: { label: '리뷰', description: '별점 + 본문 + 평균 별점', icon: '⭐', maxCount: 1, defaultStyleVariant: 'default', supportsStyleVariants: ['default'], aiAware: true, category: 'info' },
+  tpl: { label: '템플릿 블록', description: '템플릿으로 만든 DM 의 디자인 블록(칸 표로 고침)', icon: '🧩', maxCount: 16, defaultStyleVariant: 'default', supportsStyleVariants: ['default'], aiAware: false, category: 'hero_visual' },
 };
 
 // ────────────── 헬퍼 ──────────────

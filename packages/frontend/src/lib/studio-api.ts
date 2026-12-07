@@ -36,6 +36,32 @@ export async function studioFetch(url: string, init: RequestInit = {}): Promise<
   }
 }
 
+/** 인증 붙인 파일 받기(<video> 는 머리글을 못 붙인다 · 숏츠 CF 재생 · 내려받기) — 실패 = null */
+export async function studioBlob(url: string): Promise<Blob | null> {
+  try {
+    const r = await fetch(url, { headers: authHeader() });
+    return r.ok ? await r.blob() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** ★ §26-9 POST 로 파일 받기(바이럴 지시서 PDF) — 성공 = blob · 실패 = 서버 JSON 오류(던지지 않는다) */
+export async function studioPostBlob(url: string, body: unknown): Promise<{ blob: Blob } | { blob: null; status: number; data: any }> {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), STUDIO_REQUEST_TIMEOUT_MS);
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify(body), signal: ac.signal });
+    if (r.ok) return { blob: await r.blob() };
+    return { blob: null, status: r.status, data: (await r.json().catch(() => ({}))) || {} };
+  } catch (e: any) {
+    const error = e?.name === 'AbortError' ? '응답이 늦어요. 잠시 뒤 다시 시도해주세요.' : '연결이 끊겼어요. 잠시 뒤 다시 시도해주세요.';
+    return { blob: null, status: 0, data: { error } };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function studioPost(url: string, body: unknown): Promise<StudioResponse> {
   return studioFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }

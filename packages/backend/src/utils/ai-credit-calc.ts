@@ -209,6 +209,11 @@ export const CREDIT_COST_MAP: Record<string, number> = {
   'image-studio-generate': 2,
   'image-studio-4k': 2,
   'image-studio-edit': 1,
+  // ★ 2026-12-07 §26-8 숏츠 CF(utils/video-cf-jobs.ts) — 시안(480p · 검사 통과 뒤) · 마무리(1080p · 저장 뒤) · 엔진 실패 · 검사 탈락 = 0.
+  //   값 0 = 엔진 꺼짐(isVideoCfReady = 두 값 > 0 일 때만 「준비」) · 설계 D-1 산식(원가 × 1600 × 3 ÷ 500 · 시안 34 · 마무리 94)은 실측 ① 원가로 다시 보고한 뒤 넣는다.
+  //   대본 · 컷 짜기(video-cf-plan) · 프롬프트 쓰기(video-cf-prompt) · 화면 판정(video-cf-frames) = 미등록 0(시안 단가에 포함).
+  'video-cf-draft': 0,
+  'video-cf-final': 0,
 };
 
 /**

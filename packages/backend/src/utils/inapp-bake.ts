@@ -273,7 +273,8 @@ let browser: any = null;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let chromeAlerted = false;
 
-function resolveChrome(): string | undefined {
+/** ★ §26-9 B-1 바이럴 작업지시서 PDF(utils/viral-order.ts)가 같은 크롬 경로를 쓴다(몸 그대로) */
+export function resolveChrome(): string | undefined {
   for (const c of [process.env.INAPP_BAKE_CHROME, process.env.OUTREACH_RENDER_CHROME, '/opt/hanjul-chrome/current/chrome-linux64/chrome']) {
     if (c && fs.existsSync(c)) return c;
   }

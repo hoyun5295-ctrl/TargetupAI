@@ -12,12 +12,30 @@
 import { findUneditedPlaceholder } from '../email-ai';
 import { webLinkReason } from '../normalize';
 import { isSmtpConfigured } from '../company-smtp-client';
+import { isTemplateEmail } from '../dm/dm-template-blocks';
+import { templateReleaseBlock } from '../dm/dm-template-build';
 
 export type EmailGateBlock = {
   status: 400;
-  code: 'UNEDITED_PLACEHOLDER' | 'LINK_DEFECT' | 'SMTP_NOT_CONFIGURED';
+  code: 'UNEDITED_PLACEHOLDER' | 'LINK_DEFECT' | 'SMTP_NOT_CONFIGURED' | 'TEMPLATE_FRAME_MISSING' | 'TEMPLATE_EVENT_DM';
   error: string;
 };
+
+/**
+ * ★ 1206 §26-5 D-2 관문 하나 — 효과(차감 · 선점 · 자식 만들기) 앞 본문 잠금 자리가 모두 이 함수를 부른다.
+ * 본문 잠금(emailContentBlocker) → 템플릿 메일 잠금(templateReleaseBlock 메일 · 머리 · 꼬리 꼭 칸 · 이벤트 DM).
+ * 템플릿 메일이 아니면 emailContentBlocker 와 같은 답(지금 메일 동작 0 변화) · sections = 필수 칸(판정 재료 빠짐 = tsc).
+ */
+export async function emailReleaseBlocker(
+  companyId: string,
+  campaign: { subject?: string | null; htmlBody?: string | null; textBody?: string | null; sections: unknown },
+): Promise<EmailGateBlock | null> {
+  const b = emailContentBlocker(campaign);
+  if (b) return b;
+  if (!isTemplateEmail(campaign.sections)) return null;
+  const t = await templateReleaseBlock(companyId, 'email', { sections: campaign.sections });
+  return t ? { status: 400, code: t.code as EmailGateBlock['code'], error: t.error } : null;
+}
 
 /** 본문 잠금(순수) — 채울 자리 → 링크 결함 순. 없으면 null. */
 export function emailContentBlocker(campaign: {

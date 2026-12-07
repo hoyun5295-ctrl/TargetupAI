@@ -28,8 +28,8 @@ import { authenticate } from '../middlewares/auth';
 import { query } from '../config/database';
 import { requirePlanFeature, isPlanControlRequest } from '../utils/plan-guard';
 import { resolveOwnerScope } from '../utils/owner-scope';
-import { listAssets, getAsset, getStorageUsage } from '../utils/assets';
-import { snsPublishEnabled, isSnsPlatform, SNS_OAUTH_STATE_TTL_MS, type SnsPlatform } from '../utils/sns-constants';
+import { listAssets, getAsset } from '../utils/assets';
+import { snsPublishEnabled, isSnsPlatform, isSnsWriteChannel, SNS_OAUTH_STATE_TTL_MS, type SnsPlatform, type SnsWriteChannel } from '../utils/sns-constants';
 import { signSnsState, verifySnsState } from '../utils/sns-auth-state';
 import { getSnsAdapter, listSnsAdapters, SnsAdapterError } from '../utils/sns';
 import {
@@ -39,18 +39,20 @@ import {
 import {
   storeSnsMedia, copyAssetToSnsMedia, snsMediaAbsPath, SnsMediaError, SNS_IMAGE_MAX_BYTES, SNS_MEDIA_KEEP_DAYS,
   startSnsVideoUpload, appendSnsVideoChunk, completeSnsVideoUpload, resolveSnsServeFile, SNS_UPLOAD_CHUNK_BYTES, snsMediaThumbnail,
+  snsStorageFull, saveSnsVideoMedia, copyCfToSnsMedia,
 } from '../utils/sns-media';
+import { handleDbMigrationError } from '../utils/db-migration-error';
 import { verifySnsMediaToken, isSnsMediaUrlLive } from '../utils/sns-signed-media';
 import { planSnsFit, planSnsVideoFit, type SnsVideoFacts } from '../utils/sns-media-fit';
 import { probeSnsVideoFile } from '../utils/sns-video-probe';
 import { snsChannelAvailable } from '../utils/sns-availability';
-import { normalizeSnsTags, type SnsCaptionSpec } from '../utils/sns-caption-rules';
+import { normalizeSnsTags, buildSnsCaption, type SnsCaptionSpec } from '../utils/sns-caption-rules';
 import { retrySnsTarget } from '../utils/sns-retry';
 import { listSnsPostsView, loadSnsPostsByIds, snsComposeDefaults } from '../utils/sns-posts';
 import { listSnsAttention } from '../utils/sns-attention';
-import { generateSnsCaption, loadSnsCaptionImages, splitTrailingTagLines, type SnsCaptionAction } from '../utils/sns-caption-ai';
+import { generateSnsCaption, generateSnsChannelSet, loadSnsCaptionImages, splitTrailingTagLines, type SnsCaptionAction } from '../utils/sns-caption-ai';
 import { snsMediaNeedsAiNotice, snsMediaAiNoticeMap } from '../utils/sns-ai-notice';
-import { readSnsTagSet, patchSnsTagSet, snsTagSeeds, SnsTagSetError } from '../utils/sns-tag-set';
+import { readSnsTagSet, patchSnsTagSet, snsTagSeeds, SnsTagSetError, readSnsChannelVoice, patchSnsChannelVoice } from '../utils/sns-tag-set';
 import { checkSnsSpelling } from '../utils/sns-spell-check';
 import { composeSnsPost, rescheduleSnsPost } from '../utils/sns-compose';
 import { restoreUploadFileName } from '../utils/mms-image-fit';
@@ -59,7 +61,8 @@ import { parseQueryInt, QUERY_PAGE_MAX } from '../utils/normalize';   // ★ C10
 const router = Router();
 
 /** ★ 2026-11-29 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 라우트 자리 그대로) — Team 다리 만들기(utils/team-produce.ts)가 같은 함수를 부른다(utils/reply-capture.ts) */
-export const snsHandlers = {} as Record<'caption' | 'media', (req: any, res: any) => Promise<unknown>>;
+// ★ 2026-12-06 Team §26-6 0-1 — 하람 다리 문이 부르는 처리 함수 이름(overview · posts · postsList · post · tagSet · channelSet · voice)
+export const snsHandlers = {} as Record<'caption' | 'media' | 'overview' | 'posts' | 'postsList' | 'post' | 'tagSet' | 'channelSet' | 'voice', (req: any, res: any) => Promise<unknown>>;
 export const snsPublicRouter = Router();
 
 /** 복귀 창이 `postMessage` 를 보낼 대상 origin — `'*'` 금지(§3-10). */
@@ -110,7 +113,7 @@ function specsPayload(companyId: string | null) {
  * 화면 1콜. **ENV 게이트를 여기서 막지 않는다** — 미개방 회사도 `준비 중` 화면을 그려야 하므로
  * `enabled:false` 를 실어 보낸다(§2-16 · 403 빈 화면 0).
  */
-router.get('/overview', async (req: Request, res: Response) => {
+router.get('/overview', snsHandlers.overview = async (req: Request, res: Response) => {
   const companyId = (req as any).user?.companyId as string;
   const enabled = snsPublishEnabled(companyId);
   if (!enabled) {
@@ -273,14 +276,7 @@ const snsUpload = multer({
   limits: SNS_UPLOAD_LIMITS,
 });
 
-/**
- * ★ 2026-10-26 S10 · D3 — SNS 원본도 회사 저장 공간을 쓴다(getStorageUsage = 라이브러리 + SNS 원본).
- *   넘치면 저장하지 않는다. 문장이 정리 길(라이브러리 정리 · SNS 원본 90일 자동 정리)을 함께 말한다.
- */
-async function snsStorageFull(companyId: string, addBytes: number): Promise<boolean> {
-  const u = await getStorageUsage(companyId);
-  return u.usedBytes + Math.max(0, addBytes) > u.limitBytes;
-}
+/** 저장 한도 넘침 응답(판정 = CT utils/sns-media.ts snsStorageFull · ★ 2026-12-07 숏츠 CF 복사와 같은 함수) · 문장이 정리 길을 함께 말한다 */
 function sendStorageFull(res: Response) {
   return res.status(409).json({
     success: false,
@@ -467,13 +463,7 @@ router.post('/media/uploads/:id/complete', async (req: Request, res: Response) =
   const userId = (req as any).user?.userId ?? null;
   try {
     const stored = await completeSnsVideoUpload({ companyId, uploadId: String(req.params.id) });
-    const r = await query(
-      `INSERT INTO sns_media (company_id, created_by, kind, path, format, bytes, width, height)
-       VALUES ($1::uuid, $2::uuid, 'video', $3, $4, $5, $6, $7)
-       RETURNING id, width, height`,
-      [companyId, userId, stored.relPath, stored.format, stored.bytes, stored.width, stored.height],
-    );
-    const row = r.rows[0];
+    const row = await saveSnsVideoMedia({ query }, { companyId, createdBy: userId, stored });
     const facts: SnsVideoFacts = {
       bytes: stored.bytes,
       durationSec: stored.probe.durationSec,
@@ -489,6 +479,25 @@ router.post('/media/uploads/:id/complete', async (req: Request, res: Response) =
     });
   } catch (err: any) {
     return sendMediaError(res, err, '업로드 마무리');
+  }
+});
+
+/**
+ * ★ 2026-12-07 §26-8 숏츠 CF 「SNS 로 게시」 — 마무리 영상 → SNS 원본(CT copyCfToSnsMedia · 받은 sha256 = 화면이 본 그 파일 · 담당자 = 자기 CF 만)
+ *   답 = mediaId(작성 칸은 쓰던 글에 그 id 를 붙여 여는 지금 복원 길 · utils/sns-draft attachToSnsDraft)
+ */
+router.post('/media/from-cf', async (req: Request, res: Response) => {
+  const companyId = (req as any).user?.companyId as string;
+  const videoJobId = String(req.body?.videoJobId ?? '').toLowerCase();
+  const sha256 = String(req.body?.sha256 ?? '').toLowerCase();
+  if (!isUuid(videoJobId) || !/^[0-9a-f]{64}$/.test(sha256)) return res.status(400).json({ success: false, error: '요청 꼴이 맞지 않아요.' });
+  try {
+    const r = await copyCfToSnsMedia({ companyId, videoJobId, sha256, ownerId: resolveOwnerScope(req) });
+    if (!r.ok) return res.status(r.status).json({ success: false, code: r.code, error: r.message });
+    return res.json({ success: true, mediaId: r.mediaId });
+  } catch (err: any) {
+    if (handleDbMigrationError(err, res, 'ai_video_jobs')) return;
+    return sendMediaError(res, err, '숏츠 CF 가져오기');
   }
 });
 
@@ -603,12 +612,12 @@ router.get('/media/:id', async (req: Request, res: Response) => {
 
 // ───────────────────────────────── 태그 세트 (S2) ─────────────────────────────────
 
-function sendTagSetError(res: Response, err: any, what: string) {
+function sendTagSetError(res: Response, err: any, what: string, fallback = '자주 쓰는 태그를 저장하지 못했어요.') {
   if (err instanceof SnsTagSetError) {
     return res.status(err.status).json({ success: false, code: err.code, error: err.message, invalid: err.invalid });
   }
   console.error(`[SNS tag-set] ${what} 오류:`, err);
-  return res.status(500).json({ success: false, error: '자주 쓰는 태그를 저장하지 못했어요.' });
+  return res.status(500).json({ success: false, error: fallback });
 }
 
 /**
@@ -630,13 +639,26 @@ router.get('/tag-set', async (req: Request, res: Response) => {
 });
 
 /** ★ 2026-09-24 더하기·빼기 1클릭(한 트랜잭션 · 회사 행 잠금). */
-router.patch('/tag-set', async (req: Request, res: Response) => {
+router.patch('/tag-set', snsHandlers.tagSet = async (req: Request, res: Response) => {
   const companyId = (req as any).user?.companyId as string;
   try {
     const set = await patchSnsTagSet(companyId, { add: req.body?.add, remove: req.body?.remove });
     return res.json({ success: true, tags: set.tags, invalid: set.invalid });
   } catch (err: any) {
     return sendTagSetError(res, err, '더하기·빼기');
+  }
+});
+
+/**
+ * ★ 2026-12-06 Team §26-6 0 ⑥ 채널 말투(회사 값 하나 · 채널 여섯 · 없는 채널 = 해요체) — 한줄로AI 화면 · Team 다리 같은 함수
+ * 읽기 = channel-set 답의 voices(화면) · snsContextRead(다리) · 요청 = { voices: { 채널 키: 'haeyo' | 'banmal' | 'hamnida' | null } } · 한 트랜잭션 · 이 키만
+ */
+router.patch('/voice', snsHandlers.voice = async (req: Request, res: Response) => {
+  const companyId = (req as any).user?.companyId as string;
+  try {
+    return res.json({ success: true, voices: await patchSnsChannelVoice(companyId, req.body?.voices) });
+  } catch (err: any) {
+    return sendTagSetError(res, err, '채널 말투', '채널 말투를 저장하지 못했어요.');
   }
 });
 
@@ -716,6 +738,53 @@ router.post('/caption', snsHandlers.caption = async (req: Request, res: Response
   }
 });
 
+/**
+ * ★ 2026-12-06 Team §26-6 A-1 채널마다 따로 쓰기 — 한줄로AI SNS 화면 · Team 하람 만들기 같은 함수.
+ * 요청 = { message, channels(⊆ 여섯 · 1 이상), mediaIds?, formats?: { instagram: 'single' | 'carousel' }, slideCount? }
+ * 말투 = 서버가 회사 값을 읽음(입력 0 · 진실 한 곳) · 단가 0(지금 캡션 AI 와 같음 · 단가표 키 0).
+ * 답 = { mode, channels, tagIdeas, imageText, notes, fit(연결 넷 = buildSnsCaption 재기 · 넘음 = 표시만) }
+ */
+router.post('/channel-set', snsHandlers.channelSet = async (req: Request, res: Response) => {
+  const companyId = (req as any).user?.companyId as string;
+  const userId = ((req as any).user?.userId as string) ?? null;
+  const message = String(req.body?.message ?? '');
+  const channels = [...new Set((Array.isArray(req.body?.channels) ? req.body.channels : []).filter(isSnsWriteChannel))] as SnsWriteChannel[];
+  if (!channels.length) return res.status(400).json({ success: false, code: 'CHANNELS_REQUIRED', error: '글을 쓸 채널을 하나 이상 골라 주세요.' });
+  const mediaIds: string[] = (Array.isArray(req.body?.mediaIds) ? req.body.mediaIds : []).map(String).filter(isUuid);
+  const instagramFormat = req.body?.formats?.instagram === 'carousel' ? 'carousel' : 'single';
+  try {
+    const photoDraft = !splitTrailingTagLines(message).head.trim();
+    const media = await loadSnsCaptionImages(companyId, mediaIds, photoDraft, resolveOwnerScope(req));
+    const [tagSet, voices] = await Promise.all([readSnsTagSet(companyId), readSnsChannelVoice(companyId)]);
+    let brandName = '';
+    if (photoDraft && media.images.length) {
+      const c = await query(`SELECT company_name, brand_name FROM companies WHERE id = $1::uuid`, [companyId]);
+      brandName = String(c.rows[0]?.brand_name || c.rows[0]?.company_name || '').trim();
+    }
+    const out = await generateSnsChannelSet({
+      companyId, userId, message, channels, instagramFormat,
+      slideCount: media.imageCount >= 2 ? media.imageCount : Number(req.body?.slideCount),
+      tagSet: tagSet.tags, voices, media, brandName,
+    });
+    if (out.mode === 'locked') return res.status(400).json({ success: false, code: 'CAPTION_AI_LOCKED', mode: out.mode, error: out.note });
+    if (!Object.keys(out.channels).length) return res.status(400).json({ success: false, code: 'CHANNEL_SET_EMPTY', error: out.note, notes: out.notes, imageText: out.imageText });
+    const aiNotice = await snsMediaNeedsAiNotice(companyId, mediaIds);
+    const fit: Record<string, { ok: boolean; overBy: number; droppedTags: string[] }> = {};
+    for (const [ch, f] of Object.entries(out.channels) as Array<[string, any]>) {
+      const adapter = isSnsPlatform(ch) ? getSnsAdapter(ch) : null;
+      if (!adapter) continue;
+      const r = buildSnsCaption({ body: String(ch === 'instagram' ? f.caption : f.text), tags: f.tags ?? [], aiNotice }, adapter.capabilities);
+      fit[ch] = { ok: r.ok, overBy: r.overBy, droppedTags: r.droppedTags };
+    }
+    return res.json({ success: true, mode: out.mode, channels: out.channels, tagIdeas: out.tagIdeas, imageText: out.imageText, notes: out.notes, fit, voices });
+  } catch (err: any) {
+    if (isMissingSnsTable(err)) return sendDbPending(res);
+    console.error('[SNS channel-set] 오류:', err);
+    if (respondUserError(res, err)) return;
+    return res.status(500).json({ success: false, error: '채널 글을 쓰지 못했습니다. 잠시 뒤 다시 시도해 주세요.' });
+  }
+});
+
 // ───────────────────────────────── 게시물 (S3) ─────────────────────────────────
 
 /**
@@ -725,7 +794,7 @@ router.post('/caption', snsHandlers.caption = async (req: Request, res: Response
  *   `publish` 가 오면 저장과 예약을 한 번에 한다(두 번 누름·끊김으로 글이 둘 되지 않게 composeId 로 대조).
  *   `publish` 없이 오면 예전처럼 초안만 만든다(배포 사이 옛 화면 호환 · 그 뒤 /publish).
  */
-router.post('/posts', async (req: Request, res: Response) => {
+router.post('/posts', snsHandlers.posts = async (req: Request, res: Response) => {
   const companyId = (req as any).user?.companyId as string;
   const userId = ((req as any).user?.userId as string) ?? null;
   const rawPublish = req.body?.publish;
@@ -828,7 +897,7 @@ router.post('/targets/:id/retry', async (req: Request, res: Response) => {
  *   폴링 한 번으로 새 실패·끊김이 띠에 뜨게 한다(0924 최종 검증 R3-10).
  * ★ 2026-09-25 기록은 `?page=N` 10개씩(카드 5 × 2). 띠 [보기]는 목록에 덧붙이지 않고 `GET /posts/:id` 로 그 글을 연다.
  */
-router.get('/posts', async (req: Request, res: Response) => {
+router.get('/posts', snsHandlers.postsList = async (req: Request, res: Response) => {
   const companyId = (req as any).user?.companyId as string;
   const page = parseQueryInt(req.query.page, { fallback: 1, min: 1, max: QUERY_PAGE_MAX, clamp: true });
   try {
@@ -854,7 +923,7 @@ router.get('/posts', async (req: Request, res: Response) => {
 });
 
 /** ★ 2026-09-25 글 하나(상세 창) — 띠 [보기]처럼 지금 페이지 밖의 글을 열 때. 회사 조건 직접. */
-router.get('/posts/:id', async (req: Request, res: Response) => {
+router.get('/posts/:id', snsHandlers.post = async (req: Request, res: Response) => {
   const companyId = (req as any).user?.companyId as string;
   const postId = String(req.params.id);
   if (!isUuid(postId)) return res.status(400).json({ success: false, error: '잘못된 요청입니다.' });

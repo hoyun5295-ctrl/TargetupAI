@@ -12,7 +12,7 @@
 import { query } from '../config/database';
 import { extractFlatSectionsFromDm } from './dm/dm-builder';
 import { normalizeSectionChain } from './dm/dm-section-layout';
-import { EMAIL_BLOCK_WHITELIST } from './email/email-blocks';
+import { EMAIL_BLOCK_WHITELIST, TEMPLATE_ONLY_TYPES } from './email/email-blocks';
 import { isIndustryCode } from './industry-codes';
 import {
   extractTypeSequence,
@@ -128,6 +128,8 @@ function rejectReasonOf(row: SourceRow, types: string[], channel: SkeletonChanne
   if (channel === 'EMAIL') {
     const outside = types.filter((t) => !(EMAIL_BLOCK_WHITELIST as readonly string[]).includes(t));
     if (outside.length) return `이메일에서 렌더되지 않는 구성 포함(${[...new Set(outside)].join(', ')})`;
+    // ★ 1206 §26-5 A-3 — 템플릿 블록은 마법사로만 넣는다(편집 팔레트 밖 = 골격으로 올리지 않는다)
+    if (types.some((t) => (TEMPLATE_ONLY_TYPES as readonly string[]).includes(t))) return '템플릿 메일(마법사 전용 블록 포함)';
   }
   return null;
 }

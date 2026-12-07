@@ -209,7 +209,7 @@ describe('목록 · 결과 · 청구 문', () => {
     expect(r.status).toBe(200);
     const byId = new Map(r.body.items.map((x: any) => [x.id, x]));
     expect([...byId.keys()].sort()).toEqual([ids.done, ids.alim, ids.mail, ids.dm].sort());
-    expect(byId.get(ids.done)).toEqual({ type: 'campaign', id: ids.done, head: '한빛 세일 오늘만', textHash: sha('한빛 세일\n오늘만'), channel: 'sms', sendAt: SCHED.toISOString(), recipients: 10, proxy: false });
+    expect(byId.get(ids.done)).toEqual({ type: 'campaign', id: ids.done, head: '한빛 세일 오늘만', textHash: sha('한빛 세일\n오늘만'), channel: 'sms', sendAt: SCHED.toISOString(), recipients: 10, proxy: false, floorAt: SCHED.toISOString() });   // floorAt = §26-10 D-1-2(끝난 예약 발송 = 예약 시각)
     expect(byId.get(ids.alim)).toMatchObject({ type: 'campaign', channel: 'kakao', textHash: sha('알림톡 안내'), recipients: 5 });
     expect(byId.get(ids.mail)).toMatchObject({ type: 'email', head: '12월 소식', textHash: sha('12월 소식\n본문'), channel: 'email', recipients: 5 });
     expect(byId.get(ids.dm)).toMatchObject({ type: 'dm', head: '겨울 DM', textHash: sha('겨울 DM'), channel: 'mobile_dm', recipients: 2 });

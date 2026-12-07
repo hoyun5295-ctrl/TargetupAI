@@ -21,6 +21,9 @@ const R24_EXEMPT: Record<string, string> = {
   'utils/sales-outreach-produce.ts#outreachTemplateOf': 'AI 영업 = 한줄로 자기 목소리(고객사 목소리 아님)',
   'utils/sales-outreach-produce.ts#generateSubjectIntro': 'AI 영업 = 한줄로 자기 목소리(고객사 목소리 아님)',
   'utils/one-line-ct/ai.ts#judgeLineWithAi': '한 줄 판단(구성 · 흐름 판정 · 문구는 writeLineRichCopy 가 목소리 CT 로 쓴다)',
+  // ★ 1207 §26-9 바이럴 작업지시서 = 외주 업체에게 주는 업무 문서(소비자에게 가는 글 아님) · 체험단 글은 쓰는 사람 말투라 회사 목소리를 싣지 않는다
+  'utils/viral-order.ts#planViralOrder': '바이럴 작업지시서(외주 업체 업무 문서 · 체험단 글은 쓰는 사람 말투 · 회사 목소리 아님)',
+  'utils/viral-order.ts#viralPlanFor': '바이럴 작업지시서 처리 함수(planViralOrder 를 부름 · 같은 이유)',
 };
 
 /** 미이관 래칫 — 옛 껍데기 이름을 부르는 단위(묶음 B 끝 = 0 · 껍데기 삭제 · 다시 생기면 실패) */

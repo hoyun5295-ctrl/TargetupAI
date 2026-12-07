@@ -83,6 +83,17 @@ export function isRecipientRejected(mailInfo: any, email: string): boolean {
 }
 
 /**
+ * (순수) ★ 2026-12-07 §26-9 — 받는 서버가 RCPT TO 에서 그 주소를 영구 거부(5xx)해 sendMail 이 reject 된 꼴.
+ *   받는 사람이 하나면 nodemailer 는 거부 목록을 반환값(info.rejected)이 아니라 오류(code EENVELOPE · command RCPT TO · rejected)로 준다.
+ *   4xx(잠시 거부) · 시간 초과 · 그 밖 오류 = 거짓(갔을 수 있음 또는 다시 해 볼 일).
+ */
+export function isRecipientRefusedError(err: any, email: string): boolean {
+  if (!err || typeof err !== 'object' || String(err.code || '') !== 'EENVELOPE' || String(err.command || '').toUpperCase() !== 'RCPT TO') return false;
+  const rc = Number(err.responseCode);
+  return rc >= 500 && rc < 600 && isRecipientRejected(err, email);
+}
+
+/**
  * (순수) ★ 2026-09-26 한줄로 V2 R1-46(Codex 6차 3R) — 메일이 **확실히 접수되지 않았는가**(발송 표시를 풀어 다시 보내도 되는가).
  *
  * 참 = 서버의 명시적 거절(4xx·5xx 응답) · 본문 전송 전 단계 실패(인사·TLS·인증·발신자·수신자 명령 · DNS·인증·봉투 오류) ·

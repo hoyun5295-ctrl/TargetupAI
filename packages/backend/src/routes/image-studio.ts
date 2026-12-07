@@ -45,6 +45,8 @@ import { readDiscountOffer, discountCheckLine, discountBrandColor, type Discount
 import { getCompanyBrandKitRaw } from '../utils/dm/dm-brand-kit';
 import { SUB_ORDER } from '../utils/image-studio-template-subs';
 import { createHash } from 'crypto';
+// ★ §26-7 의뢰서 → 장면 → 그림 · 같은 디자인 이어 가기 · 바탕 그림 다시 올리기(CT 한 곳)
+import { readDesignBrief, writeDesignScene, designTemplate, designReferenceScene, readReferenceImage, addDesignBase, designUseOfImage, designUsesPublic, imageSizeOf, type DesignBrief } from '../utils/studio-design';
 import { userErrorResponse, uploadErrorText } from '../utils/http-error';
 import { headlineTextSafe, LINE_HEADLINE_TITLE_MAX, LINE_HEADLINE_LABEL_MAX } from '../utils/line-headline';
 // ★ 2026-11-07 C112 브랜드 로고 층(설계서 docs/2026-11-07-c112-studio-brand-logo-design.md)
@@ -57,7 +59,7 @@ export const imageStudioRouter = Router();
  * ★ 2026-11-29 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 아래 라우트 자리 그대로) — Team 다리 만들기(utils/team-produce.ts)가
  *   같은 함수를 요청 · 응답 꼴(utils/reply-capture.ts)로 부른다 = 체험 문 · 요금제 문 · 시도 키 · 잠금 · 차감 · 저장 판정이 화면과 글자 그대로 같다.
  */
-export const studioHandlers = {} as Record<'generate' | 'save' | 'removeBg', (req: any, res: any) => Promise<unknown>>;
+export const studioHandlers = {} as Record<'generate' | 'save' | 'removeBg' | 'edit', (req: any, res: any) => Promise<unknown>>;
 
 // ── GET /template-sample/:id — 템플릿 예시 실샘플 서빙 (★인증 미들웨어 앞 = 공개) ──
 //   갤러리 카드가 <img src>로 직접 로드(인증 헤더 없음). 은닉 정보 없음(완성 목업 이미지뿐).
@@ -126,7 +128,8 @@ imageStudioRouter.get('/templates', async (req: any, res: Response) => {
   const companyId = req.user?.companyId;
   const industryCategories = companyId ? studioIndustryCategories(await resolveCompanyIndustry(companyId)) : null;
   // ★ 2026-10-06 subOrder = 카테고리별 세부 칩 순서(화면이 이 순서로 칩을 그린다)
-  return res.json({ success: true, templates, subOrder: SUB_ORDER, industryCategories });
+  // ★ §26-7 uses = 의뢰서 쓰임 표(이름 · 비율 · 채널 메모 · 프롬프트 0)
+  return res.json({ success: true, templates, subOrder: SUB_ORDER, industryCategories, uses: designUsesPublic() });
 });
 
 // ── POST /generate — 템플릿 + 누끼 + 지정 문구 → 완성 포스터 1장 (2크레딧 고정) ──
@@ -145,7 +148,9 @@ imageStudioRouter.post('/generate', studioHandlers.generate = async (req: any, r
   // ★ 2026-10-19 B-1016-3② 시도 키(화면이 보낼 때만) — 같은 시도 = 기억한 결과 · 이미 걷혔으면 다시 걷지 않는다
   //   ★ 2026-11-02 제품 자리 = 보낸 값 그대로(옛 화면 cutoutTempId 생략 · null · id 는 지금 키 그대로 · 새 화면 = 배열 · Codex 설계 1R ①)
   // ★ 2026-11-08 C114 B 할인 혜택 = 지문에(숫자가 다르면 다른 포스터) · 보내지 않은 요청 = undefined 라 JSON 에서 빠져 지금 키 그대로
-  const attemptKey = studioAttemptKey('gen', companyId, req.body?.attemptToken, { templateId, presetKey, userHint, texts, cutoutTempId: studioProductFingerprint(req.body), textPosition, offer: offerRaw });
+  // ★ §26-7 A-1 의뢰서 길 = templateId 없이 design 을 보낸 요청 · A-2 지문 = 그 길만 design 을 더한다(templateId 요청 = 지금 키 그대로)
+  const designPath = !templateId && req.body?.design !== undefined;
+  const attemptKey = studioAttemptKey('gen', companyId, req.body?.attemptToken, { templateId, presetKey, userHint, texts, cutoutTempId: studioProductFingerprint(req.body), textPosition, offer: offerRaw, ...(designPath ? { design: req.body.design } : {}) });
   // 회사당 동시 생성 1건 (fork 단일 = in-memory)
   // ★ Codex E2 — 같은 시도의 결과 돌려주기 · 납부 확인 = 이 잠금 안에서 · 새 작업 검사(입력 · 잔액 · 임시 용량)보다 먼저
   //   (옛: 잠금 밖 · 잔액 확인 앞이라, 원요청이 막 걷은 뒤의 재요청이 402 · 409 를 받고 다시 걷힐 수 있었다)
@@ -165,13 +170,20 @@ imageStudioRouter.post('/generate', studioHandlers.generate = async (req: any, r
       return res.status(503).json({ success: false, error: '크레딧 내역을 확인하지 못했어요. 잠시 뒤 다시 시도해주세요.', code: 'CREDIT_STATE_UNKNOWN' });
     }
   }
-  const template = getTemplate(String(templateId || ''));
-  if (!template) return res.status(400).json({ success: false, error: '템플릿을 선택해주세요.' });
-  const preset = resolvePreset(presetKey);
+  // ★ §26-7 A-1 의뢰서 읽기 = 할인 판정과 같은 자리(잠금 · 기억 · 납부 확인 뒤 · 크레딧 확인 · AI · 차감 전) · 쓰임이 프리셋을 정한다(presetKey 읽지 않음)
+  let design: DesignBrief | null = null;
+  if (designPath) {
+    const read = readDesignBrief(req.body.design);
+    if (!read.ok) return res.status(400).json({ success: false, error: read.error, code: 'DESIGN_INVALID', field: read.field });
+    design = read.brief;
+  }
+  const template = design ? null : getTemplate(String(templateId || ''));
+  if (!design && !template) return res.status(400).json({ success: false, error: '템플릿을 선택해주세요.' });
+  const preset = resolvePreset(design ? design.use.presetKey : presetKey);
 
   // ★ 2026-11-08 C114 B 할인 포스터 = 제품명 필수 · 혜택 숫자 검사(잠금 · 기억 확인 뒤 · 크레딧 확인 · 생성 · 차감 전 400 + 칸 이름)
   let discountOffer: DiscountOffer | null = null;
-  if (template.kind === 'discount') {
+  if (template?.kind === 'discount') {
     if (!String(texts?.title ?? '').trim()) return res.status(400).json({ success: false, error: '제품명을 넣어 주세요. 포스터 맨 위에 들어가요.', code: 'OFFER_INVALID', field: 'title' });
     const read = readDiscountOffer(offerRaw, template.offer);
     if (!read.ok) return res.status(400).json({ success: false, error: read.error, code: 'OFFER_INVALID', field: read.field });
@@ -191,6 +203,9 @@ imageStudioRouter.post('/generate', studioHandlers.generate = async (req: any, r
     }
     productFiles.push({ absPath: cf.absPath, mime: cf.mime });
   }
+  // ★ §26-7 B-1 기준 그림 = 이 회사 임시 · kind poster 만
+  const reference = design?.reference ? readReferenceImage(companyId, design.reference.tempId) : null;
+  if (design?.reference && !reference) return res.status(404).json({ success: false, error: '기준 그림을 찾을 수 없어요. 다시 준비해 주세요.' });
 
   // ★ 2026-09-27 한줄로 V2 R242 — 템플릿 예시 문구가 그대로면 만들지 않는다(포스터에 그려진 채 2크레딧이 빠졌다 · 화면은 미리 채워 둔다)
   const unfilledField = findUnfilledTemplateText(texts);
@@ -209,10 +224,12 @@ imageStudioRouter.post('/generate', studioHandlers.generate = async (req: any, r
     if (productFiles.length === 1) cutout = { base64: fs.readFileSync(productFiles[0].absPath).toString('base64'), mime: productFiles[0].mime };
     else if (productFiles.length > 1) cutout = await groupProductCutouts(productFiles.map((f) => f.absPath));
 
-    const benefitInHint = hasBenefitPattern(userHint);
+    // ★ §26-7 의뢰서 길 = 장면 힌트 칸 대신 의뢰서 장면 생각(혜택 낱말 = 읽을 때 버림 · 같은 안내)
+    const benefitInHint = design ? design.benefitDropped : hasBenefitPattern(userHint);
     // ★ 2026-08-09 문구 위치(행사 포스터 위/중앙/아래) — 화이트리스트 밖 값은 무시(템플릿 기본 배치)
     const textPos = textPosition === 'top' || textPosition === 'center' || textPosition === 'bottom' ? textPosition : null;
-    const prompt = buildPosterPrompt({
+    // 템플릿 길 = 지금 자리에서 프롬프트 · 의뢰서 길 = 체험 칸을 잡은 뒤 장면을 쓰고 프롬프트(장면 쓰기 실패 = 아래 catch 가 칸을 되돌린다)
+    let prompt = !template ? '' : buildPosterPrompt({
       template, preset,
       // ★ C114 Codex 구현 1R ③ 할인형 = 제품명 + 템플릿 기본 라벨만(보낸 라벨 · 부제는 쓰지 않는다)
       texts: discountOffer
@@ -238,7 +255,19 @@ imageStudioRouter.post('/generate', studioHandlers.generate = async (req: any, r
       trialHeld = trialKey;
       trialUse = { used: held.used, granted: held.granted, remaining: Math.max(0, held.granted - held.used) };
     }
-    const oks = [await generatePoster(prompt, preset, cutout, { engine: studioImageEngine() })];
+    if (design) {
+      const scene = design.reference
+        ? designReferenceScene(design.reference)
+        : await writeDesignScene({ brief: design, preset, hasProduct: !!cutout, productCount: productIds.length, textPosition: textPos, companyId, userId });
+      if (!scene) throw new StudioError('DESIGN_SCENE_FAILED', 400, true);
+      prompt = buildPosterPrompt({
+        template: designTemplate(scene, design.start), preset, scaffold: scene.scene,
+        texts: { label: texts?.label, title: texts?.title, subtitle: texts?.subtitle },
+        userHint: null, offer: null, hasProduct: !!cutout, productCount: productIds.length, textPosition: textPos,
+        reference: design.reference ? { mode: design.reference.mode, slide: design.reference.slide, withProduct: !!cutout } : null,
+      });
+    }
+    const oks = [await generatePoster(prompt, preset, cutout, { engine: studioImageEngine(), reference })];
 
     // temp 기록
     const images = oks.map((img) => {
@@ -277,6 +306,8 @@ imageStudioRouter.post('/generate', studioHandlers.generate = async (req: any, r
       benefitNotice: benefitInHint ? '혜택 문구는 문구 칸(라벨·헤드라인·부제)에 입력해주세요. 장면 힌트에는 장면 묘사만 들어가요.' : null,
       // ★ C114 D8 결과 카드 「포스터에 들어간 숫자」(보낸 값 그대로 · 숫자 판독 호출 0)
       discountCheck: discountOffer ? discountCheckLine(discountOffer) : null,
+      // ★ §26-7 A-5 의뢰서 길 = 쓰임 키
+      ...(design ? { use: design.use.key } : {}),
       // ★ C135 체험 길에서만 싣는다(화면의 「무료체험 n회 남음」)
       ...(trialUse ? { trial: trialUse } : {}),
     };
@@ -320,7 +351,7 @@ imageStudioRouter.post('/trial/request', async (req: any, res: Response) => {
 });
 
 // ── POST /edit (AI 수정 지시) ─────────────────────
-imageStudioRouter.post('/edit', async (req: any, res: Response) => {
+imageStudioRouter.post('/edit', studioHandlers.edit = async (req: any, res: Response) => {
   const companyId = req.user?.companyId;
   const userId = req.user?.userId;
   if (!companyId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });
@@ -398,6 +429,31 @@ imageStudioRouter.post('/edit', async (req: any, res: Response) => {
     return respondStudioError(res, err);
   } finally {
     releaseGenerateLock(companyId);
+  }
+});
+
+// ── POST /design-base {assetId} (★ §26-7 F · 라이브러리 그림 → 바탕 임시 · 0크레딧 · 누끼 0) ──
+//   같은 디자인 이어 가기(다른 규격 · 시리즈) · 수정의 바탕 = 다시 올린 임시 · 쓰임 = 그 그림의 채널 태그 · 실제 비율에서
+imageStudioRouter.post('/design-base', async (req: any, res: Response) => {
+  const companyId = req.user?.companyId;
+  if (!companyId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });
+  const assetId = String(req.body?.assetId || '');
+  if (!/^[0-9a-f-]{36}$/i.test(assetId)) return res.status(400).json({ success: false, error: '소재를 찾을 수 없습니다.' });
+  try {
+    const asset = await getAsset(companyId, assetId, resolveOwnerScope(req));
+    if (!asset) return res.status(404).json({ success: false, error: '소재를 찾을 수 없습니다.' });
+    const m = String(asset.url || '').match(/^\/api\/cdp\/inapp\/image\/([^/]+)\/([^/?#]+)$/);
+    if (!m || m[1] !== companyId) return res.status(400).json({ success: false, error: '이 소재는 바탕으로 쓸 수 없어요. 스튜디오 · 업로드 소재를 써 주세요.' });
+    const srcPath = path.join(INAPP_IMAGE_BASE, companyId, m[2]);
+    if (!fs.existsSync(srcPath)) return res.status(404).json({ success: false, error: '소재 원본 파일을 찾을 수 없습니다.' });
+    const buffer = fs.readFileSync(srcPath);
+    const size = await imageSizeOf(buffer);
+    const use = designUseOfImage(asset.channel_spec, size?.width ?? asset.width, size?.height ?? asset.height);
+    const r = await addDesignBase(companyId, { buffer, mimetype: 'image/*' }, use);
+    if (!r.ok) return res.status(r.status).json(r.body);
+    return res.json({ success: true, image: { tempId: r.tempId, url: `/api/image-studio/temp/${r.tempId}` }, use: use.key });
+  } catch (err) {
+    return respondStudioError(res, err);
   }
 });
 

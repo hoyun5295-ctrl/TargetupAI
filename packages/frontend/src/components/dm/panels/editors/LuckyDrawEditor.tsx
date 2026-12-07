@@ -2,10 +2,15 @@ import type { LuckyDrawProps, LuckyDrawFormField } from '../../../../utils/dm-se
 import { Field, TextInput, TextArea, Toggle, DateTimePicker } from '../FormControls';
 import { RepeatableList } from '../RepeatableList';
 import type { EditorProps } from '../SectionPropsEditor';
+import { useDmBuilderStore } from '../../../../stores/dmBuilderStore';
+import PresetListUpload from './PresetListUpload';
 
 const FIELD_LABELS: Record<LuckyDrawFormField['name'], string> = { name: '이름', phone: '전화번호', email: '이메일' };
 
-export default function LuckyDrawEditor({ props, onUpdate }: EditorProps<LuckyDrawProps>) {
+export default function LuckyDrawEditor({ props, onUpdate, sectionId }: EditorProps<LuckyDrawProps>) {
+  const dmId = useDmBuilderStore((s) => s.dmId);
+  const dirty = useDmBuilderStore((s) => s.isDirty);
+  const preset = props.draw_mode === 'preset';
   const fields = props.form_fields || [];
   const prizes = props.prizes || [];
   const hasField = (n: LuckyDrawFormField['name']) => fields.some((f) => f.name === n);
@@ -30,11 +35,11 @@ export default function LuckyDrawEditor({ props, onUpdate }: EditorProps<LuckyDr
 
       <Field label="추첨 마감일시"><DateTimePicker value={props.draw_at} onChange={(v) => onUpdate({ draw_at: v })} /></Field>
 
-      <Field label="경품 등급" hint="마감 후 등급별 인원만큼 자동 추첨">
+      <Field label="경품 등급" hint={preset ? '올린 명단의 고객이 당첨자예요(엑셀로 정한 당첨자)' : '마감 후 등급별 인원만큼 자동 추첨'}>
         <RepeatableList
           items={prizes}
           addLabel="+ 경품 등급 추가"
-          onAdd={() => onUpdate({ prizes: [...prizes, { rank: prizes.length + 1, name: '', count: 1 }] })}
+          onAdd={() => onUpdate({ prizes: [...prizes, { rank: prizes.reduce((m, p) => Math.max(m, Number(p.rank) || 0), 0) + 1, name: '', count: 1 }] })}
           onRemove={(i) => onUpdate({ prizes: prizes.filter((_, idx) => idx !== i) })}
           renderItem={(p, i) => (
             <>
@@ -48,6 +53,11 @@ export default function LuckyDrawEditor({ props, onUpdate }: EditorProps<LuckyDr
           )}
         />
       </Field>
+      {preset && sectionId && (
+        <Field label="당첨자 명단">
+          <PresetListUpload dmId={dmId} dirty={dirty} sectionId={sectionId} kind="draw" prizes={prizes.map((p) => ({ rank: Number(p.rank) || 1, name: p.name }))} />
+        </Field>
+      )}
 
       <Field label="개인정보 동의 문구"><TextArea value={props.consent_text} onChange={(v) => onUpdate({ consent_text: v })} placeholder="개인정보 수집 및 마케팅 정보 수신 동의" rows={2} /></Field>
     </>

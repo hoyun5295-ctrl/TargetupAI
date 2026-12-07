@@ -114,7 +114,7 @@ const MONEY_ROUTE_EXEMPT: Record<string, string> = {
 };
 
 /** 서버 요금제 문(공용 CT 하나 · 문 도우미는 안에서 같은 함수를 부른다 — 아래 시험이 그 사실을 확인한다) · 도우미를 { plan: false } 로 부르면 문이 아니다 */
-const AI_ZONE_GATE = /\baiZonePlanBlocked(?:For)?\(|\b(?:journeyGate|operatorGate|ensureEmailAccess|ensureEmailAdmin|lineGate)\((?![^)]*plan:\s*false)/;
+const AI_ZONE_GATE = /\baiZonePlanBlocked(?:For)?\(|\b(?:journeyGate|operatorGate|ensureEmailAccess|ensureEmailAdmin|lineGate|videoCfGate)\((?![^)]*plan:\s*false)/;
 /**
  * ★ 2026-10-25 R2 전 라우터 — 서버 요금제 문의 꼴 전부: AI 존 문 · 기능 칸 문(requirePlanFeature 미들웨어 · canUseFeature) · 유료 판정(isActivePaidPlan) ·
  *   대행 계약 판정(requireAgencySend · 캠페인 대행 자격) · AI 체험 판정(requireAiOperatorTrialActive). 전부 plan-guard 의 판정 함수를 부른다.
@@ -132,6 +132,7 @@ const GATE_HELPERS: Record<string, string> = {
   journeyGate: 'utils/journey-route.ts', operatorGate: 'utils/operator-route.ts',
   ensureEmailAccess: 'routes/email.ts', ensureEmailAdmin: 'routes/email.ts',
   lineGate: 'routes/ai-line.ts',
+  videoCfGate: 'utils/video-cf-jobs.ts',   // ★ 2026-12-07 §26-8 숏츠 CF(회사 id 꼴 · Team 다리 videoDoor 도 같은 문)
 };
 /**
  * ★ 2026-10-25 원장 R2 · #55 — 대상 = 전 라우터(공개 링크 포함 · 화면 PlanGate 손 표는 지웠다 · 옛: 표에 오른 라우터만 봐서 플래너 공개 링크가 밖이었다).
@@ -253,7 +254,7 @@ describe('R2 화면에만 있는 문 — PlanGate 화면의 돈 · 발송 주소
       const at = src.search(new RegExp(`async function ${name}\\(`));
       expect(at, name).toBeGreaterThan(-1);
       const body = src.slice(at, src.indexOf('\n}\n', at));
-      expect(body, name).toMatch(/\baiZonePlanBlocked\(/);
+      expect(body, name).toMatch(/\baiZonePlanBlocked(?:For)?\(/);
     }
   });
   it('요금제 판정은 공용 CT 한 곳 — 라우터 · 문 함수가 isAiOperatorAllowed 를 따로 부르지 않는다(세 벌 → 한 벌)', () => {
@@ -794,6 +795,9 @@ const R13_PAIR_EXEMPT: Record<string, string> = {
 };
 /** AI 를 부르지만 고객에게 나가는 글을 만들지 않는 자리(이유 필수 · 새 AI 호출은 분류 전까지 실패) */
 const R13_AI_NOT_COPY: Record<string, string> = {
+  'utils/video-cf.ts#writeCfPrompt': '영상 엔진에 넘기는 숨은 영어 프롬프트(대사 = 판정 통과한 대본 글자 그대로 · cfLineCheck 가 한 글자라도 다르면 던짐 · 고객 글 아님 · §26-8 B-3)',
+  'utils/video-cf-tools.ts#judgeFramesAI': '영상 화면 판정(장면마다 걸린 꼴 목록 · 글을 쓰지 않는다 · §26-8 C-5)',
+  'utils/studio-design.ts#writeDesignScene': '의뢰서 장면 · 서체 줄(그림 엔진에 넘기는 숨은 프롬프트 · 그림 속 글 = 사람이 확인한 문구 칸 셋만 · 고객 글 아님 · §26-7 A-3)',
   'routes/ai-memory.ts#POST /search-natural': '회사 메모리 검색 답(관리 화면)',
   'routes/ai-memory.ts#POST /brand-voice/extract-guideline': '브랜드 보이스 지침 추출(설정 값 · 고객 글 아님)',
   'routes/ai-usage.ts#POST /search-natural': '사용량 검색 답(관리 화면)',
@@ -824,7 +828,9 @@ const R13_AI_NOT_COPY: Record<string, string> = {
   'utils/performance-quick-action.ts#generateQuickAction': '성과 빠른 조치 제안(목표 · 말투 · 시각 · 문안은 생성기가 만든다)',
   'utils/sales-outreach-produce.ts#transcribeBannerLines': '배너 글 전사(원문 읽기 · 면허 출처 검사가 따로 본다)',
   'utils/sales-outreach-produce.ts#scoreOutreachPoster': '포스터 점수 판정(글을 쓰지 않는다)',
-  'utils/alimtalk-ai-matcher.ts#matchAlimtalkTemplate': '알림톡 승인 템플릿 고르기(승인된 글 그대로 · 새 글을 쓰지 않는다)',
+  // ★ 1206 Team §26-3 J-2 — 고르기 AI 가 matchAlimtalkTemplate 에서 두 단위(목적 고르기 · 순위)로 나뉨(같은 일 · 새 글 0)
+  'utils/alimtalk-ai-matcher.ts#pickPurpose': '알림톡 발송 목적 고르기(정해진 목록 값 하나 · 새 글을 쓰지 않는다)',
+  'utils/alimtalk-ai-matcher.ts#rankWithAi': '알림톡 승인 템플릿 순위 매기기(승인된 글 그대로 · 새 글을 쓰지 않는다)',
   'utils/cdp-fusion-explainer.ts#explainCdpDiagnostics': '고객 데이터 진단 설명(화면)',
   'utils/crm-agency-proposal.ts#analyzeAgencyIntakeImages': '대행 접수 이미지 판독(원문 읽기 · 제안서 문안 거름은 normalizeProposal)',
   'utils/journey-interview-ai.ts#parseJourneyIntent': '여정 의도 해석(값 뽑기)',
@@ -1431,6 +1437,8 @@ const ONE_LINE_ROUTERS = new Set([
   'campaign-split.ts',   // ★ 2026-11-14 C133 F4 나눠 보내기 — 같은 시험을 받는다
   'inbox.ts', 'inbound-sms.ts', 'admin-inbound.ts',   // ★ 2026-11-14 C133 F5 답장 상담(상담함 · 수신 입구 · 운영자) — 같은 시험을 받는다
   'team-proxy.ts',   // ★ 2026-12-03 Team 대신 작업 입장 · 띠 상태 · 소재 · 넘어온 명단(한줄로AI 화면 쪽 문) — 같은 시험을 받는다
+  'video-cf.ts',   // ★ 2026-12-07 §26-8 이미지 스튜디오 옆 숏츠 CF — 같은 시험을 받는다
+  'viral.ts',   // ★ 2026-12-07 §26-9 이미지 스튜디오 옆 바이럴 작업지시서(+ 슈퍼관리자 업체 원장) — 같은 시험을 받는다
 ]);
 const OUT_OF_AXIS = (reason: string, files: string[]) => Object.fromEntries(files.map((f) => [f, reason]));
 const OUT_OF_AXIS_ROUTERS: Record<string, string> = {
@@ -1840,6 +1848,10 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   // ★1203 Team 다리 묶음 2 — 부르는 쪽 = Team 서버(사람 화면 0)
   "utils/team-billing.ts|달 꼴은 YYYY-MM": "코드 잘못 방어(다리 문 /v1/billing 이 isTeamBillingMonth 로 먼저 400 · 이 줄은 라우트를 거치지 않은 호출만)",
   "utils/team-notice.ts|Team 안내 문자 적재 0건": "내부 처리 실패(상한 기록은 남김 · 다리 문 500 · Team 문자 일꾼이 다시 보냄 · 고객 응답 길 0)",
+  // ★1207 §26-8 숏츠 CF 일꾼 — 부르는 쪽 = 일꾼 걸음(catch = 운영 경보 alertPassFailures · 고객 문장은 일 줄 error_text = VIDEO_MSG)
+  "utils/video-cf-jobs.ts|엔진 거절 … …": "외부 엔진 거절 원문(일은 먼저 failed + 고객 문장 VIDEO_MSG · 원문은 운영 경보만 · 고객 응답 길 0)",
+  "utils/video-cf-jobs.ts|제출 10분 넘게 답 없음 …": "엔진 무응답 운영 경보(같은 키로 계속 묻는다 · 고객 화면 = 만드는 중 · 고객 응답 길 0)",
+  "utils/video-cf-jobs.ts|정규화 꼴 밖 …": "내부 처리 실패(일은 먼저 failed + 고객 문장 VIDEO_MSG · 꼴 원문은 운영 경보만 · 고객 응답 길 0)",
   // ★1205 C178 카페24 주문 조회 — 부르는 쪽 = 웹훅 처리(사람 화면 0 · 던짐 = 그 전달 실패 · 재처리 워커 · 소진 경보)
   "utils/cafe24-order-fetch.ts|카페24 일괄 주문 조회에서 …건 중 …건을": "외부 연동 · 조회 실패 원문(웹훅 전달 실패 기록 · 재처리 · 고객 응답 길 0)",
   "utils/cafe24-order-fetch.ts|카페24 주문 상세 응답에 주문이 없습니다 ": "외부 연동 · 조회 실패 원문(웹훅 전달 실패 기록 · 재처리 · 고객 응답 길 0)",
@@ -2358,6 +2370,7 @@ const SNS_SCOPE_EXEMPT: Record<string, string> = {
   'POST /media/uploads/:id/complete': '자기 업로드 마무리(created_by = 본인)',
   'GET /tag-set': '회사 공용 설정(brand_kit · 데이터 아님)',
   'PATCH /tag-set': '회사 공용 설정(brand_kit · 데이터 아님)',
+  'PATCH /voice': '회사 공용 설정(brand_kit.sns_channel_voice · 데이터 아님 · ★1206 §26-6)',
   'POST /typo-check': '데이터 0(보낸 글만 검사)',
 };
 /** AI 를 부르는 파일에서 JSON 해석 결과를 담는 변수(호출 꼴 · 제네릭 · 해석기 이름 무관) */
@@ -3342,6 +3355,9 @@ describe('R25 넓힘(1028 Codex R1) 회사 null = 이유 있는 목록 — 회�
     'routes/admin.ts `agent-charge-order-stuck:${requestId}`': '슈퍼관리자가 해소한 실행 단위(여러 발송 ID · 여러 회사) · 주문 되돌리기 실패 직후라 다시 읽지 않는다',
     'utils/agency-send-mail-worker.ts \'agency-mail-login-fail\'': '공용 메일함 로그인 · 회사 없음',
     'utils/agency-send-mail-worker.ts \'agency-mail-poll-fail\'': '공용 메일함 폴링 · 회사 없음',
+    'utils/viral-mail.ts \'viral-mail-login-fail\'': '★1207 §26-9 누리 공용 메일함 로그인 · 회사 없음',
+    'utils/viral-mail.ts \'viral-mail-poll-fail\'': '★1207 §26-9 누리 공용 메일함 받기 · 회사 없음',
+    'utils/alimtalk-jobs.ts \'kakao-category-unknown\'': '★1206 §26-3 J-1 카카오 템플릿 카테고리 사전 = 플랫폼 공통(목적 사전 코드) · 회사 무관',
     'utils/agency-send-worker.ts `agency-worker-stage-stall:${name}`': '처리기 단계 정체 · 회사 무관',
     'utils/agent-charge-core.ts `agent-charge-claim-stuck:${requestId}`': '슈퍼관리자 충전 실행 단위(여러 발송 ID) · 내부 통제 경보',
     'utils/agent-charge-core.ts `agent-charge-high:${requestId}`': '슈퍼관리자 고액 충전 · 내부 통제 경보(회사 무관하게 늘 보낸다)',
@@ -3476,6 +3492,9 @@ describe('R14 넓힘(1102 설계 docs/2026-11-01-credit-control-tower-design.md 
     "utils/inapp-bake.ts 'inapp-bake:chrome'": '★C116 크롬이 안 뜨는 동안 이어지는 상태(굽기 요청마다 다시 실패) · 6시간 쿨다운 안에서 한 번',
     "utils/agency-send-mail-worker.ts 'agency-mail-login-fail'": '메일함 로그인 실패 = 고칠 때까지 매 틱 다시',
     "utils/agency-send-mail-worker.ts 'agency-mail-poll-fail'": '메일함 폴링 실패 = 고칠 때까지 매 틱 다시',
+    "utils/viral-mail.ts 'viral-mail-login-fail'": '★1207 §26-9 누리 메일함 로그인 실패 = 받기를 멈춘 상태가 사람이 풀 때까지 이어짐',
+    "utils/viral-mail.ts 'viral-mail-poll-fail'": '★1207 §26-9 누리 메일 받기 실패 = 고칠 때까지 매 틱 다시',
+    "utils/alimtalk-jobs.ts 'kakao-category-unknown'": '★1206 §26-3 J-1 사전에 없는 코드 = 사전에 넣을 때까지 동기화마다 다시',
     "utils/cafe24-client.ts 'cafe24-api-version-rejected'": '고정한 API 판 거절 = 모든 호출이 다시 실패',
     "utils/cdp-webhook-retry-worker.ts 'cdp-webhook-exhausted'": '하루 창 집계(24시간) > 쿨다운(12시간) = 쿨다운 안 사건도 다음 경보 수에 다시',
     "utils/cdp-webhook-retry-worker.ts 'cdp-webhook-backlog'": '적체 수 = 남아 있는 동안 다시',

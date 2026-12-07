@@ -76,7 +76,8 @@ describe('S3 이메일 완성·발송 잠금', () => {
     expect(complete.indexOf('emailSmtpBlocker(')).toBeGreaterThan(-1);
     // ★ 1025 D1 = A — 차감 = settleCreditAfterSuccess(못 걷으면 완성 없음)
     expect(complete.indexOf('emailSmtpBlocker(')).toBeLessThan(complete.indexOf('settleCreditAfterSuccess({'));
-    expect(complete.indexOf('emailContentBlocker(')).toBeLessThan(complete.indexOf('settleCreditAfterSuccess({'));
+    expect(complete.indexOf('emailReleaseBlocker(')).toBeGreaterThan(-1);   // ★ 1206 §26-5 D-2 관문 하나
+    expect(complete.indexOf('emailReleaseBlocker(')).toBeLessThan(complete.indexOf('settleCreditAfterSuccess({'));
     expect(complete).not.toContain('deductCreditSafe(');
     const send = src.slice(src.indexOf("router.post('/campaigns/:id/send'"), src.indexOf("router.post('/campaigns/:id/test-send'"));
     expect(send.indexOf('emailSmtpBlocker(')).toBeGreaterThan(-1);

@@ -9,7 +9,7 @@
 import { query, pool, withTransaction } from '../../config/database';
 import { getDmByCode, extractFlatSectionsFromDm } from './dm-builder';
 import { PARTICIPATION_TYPES, SECTION_META } from './dm-section-registry';
-import { lookupDmRecipientToken } from './dm-recipient-token';
+import { lookupDmRecipientToken, liveDmTokenSql } from './dm-recipient-token';
 import {
   pickRouletteForParticipant,
   type RoulettePick,
@@ -18,7 +18,13 @@ import {
   type RankPrize,
   type DrawnWinner,
   type ParsedWinner,
+  planInstantPresets,
+  instantWinModeOf,
+  instantTokenOnly,
 } from './dm-interaction-core';
+import { UserFacingError } from '../http-error';
+
+type TxRun = (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -127,6 +133,11 @@ export async function submitEventResponse(input: SubmitInput): Promise<SubmitRes
       // 토큰 테이블 미마이그레이션 등 = phone 폴백
     }
   }
+  // ★ 1206 §26-4 C-3 참여 자격 — 즉석 놀이가 지정 방식이거나 「문자 · 메일로 받은 사람만」이면 토큰으로 확인된 참여만(참여 줄을 넣기 전 ·
+  //   링크만 연 사람이 전화번호를 적어 그 고객의 1인 1회 몫을 먼저 차지하는 길 0) · entry · win_mode 없음 = 판정 0(지금 그대로)
+  if (sectionType === 'roulette' && instantTokenOnly(props) && !tokenVerified) {
+    return { ok: false, status: 409, error: '문자 · 메일로 받은 링크에서 참여할 수 있어요.' };
+  }
   if (!customerId) customerId = await resolveCustomerIdByPhone(companyId, input.phone);
   const anonymousId = input.anonymousId || null;
   const dedupeKey = customerId || anonymousId;
@@ -160,6 +171,9 @@ export async function submitEventResponse(input: SubmitInput): Promise<SubmitRes
     sectionType === 'lucky_draw',
   ];
   let soldOut = false;
+  // ★ 1206 §26-4 C-1-2 즉석 놀이(룰렛 · 긁기 · 선물상자 · 캡슐) = 참여 줄 넣기 → 경품 행 잠금 → 뽑기 · 차감 → 당첨 줄 → 결과 저장을 한 트랜잭션
+  //   (옛: 따로 도는 쿼리라 중간 실패 = 수량만 줄고 참여는 「이미 참여」로 끝났다) · 정상 입력의 결과 = 지금과 같음
+  let instantResult: any = null;
   const ins = sectionType === 'limited_quantity'   // ★ G1 총 수량 0 = 마감(렌더 「남은 0개」와 같은 뜻 · 잘못된 값도 0)
     ? await withTransaction(async (run) => {
       await run(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`dm-lq:${campaignId}:${input.sectionId}`]);
@@ -167,7 +181,15 @@ export async function submitEventResponse(input: SubmitInput): Promise<SubmitRes
       if (Number(cnt.rows[0]?.n || 0) >= totalQuantity) { soldOut = true; return { rows: [] as any[] }; }
       return run(insertSql, insertParams);
     })
-    : await query(insertSql, insertParams);
+    : sectionType === 'roulette'
+      ? await withTransaction(async (run) => {
+        const r = await run(insertSql, insertParams);
+        if (r.rows.length > 0) {
+          instantResult = await runInstantDraw(run, companyId, campaignId, input.sectionId, r.rows[0].id, props, customerId, input.phone, input.data, tokenVerified, Math.random);
+        }
+        return r;
+      })
+      : await query(insertSql, insertParams);
 
   if (ins.rows.length === 0) {
     // 이미 참여 — 기존 응답
@@ -189,12 +211,7 @@ export async function submitEventResponse(input: SubmitInput): Promise<SubmitRes
     return { ok: false, status: 409, error: '이미 추첨이 끝난 이벤트예요. 다음 행사를 기다려 주세요.' };
   }
 
-  const responseId: string = ins.rows[0].id;
-
-  if (sectionType === 'roulette') {
-    const result = await runRouletteDraw(companyId, campaignId, input.sectionId, responseId, props, customerId, input.phone, input.data, tokenVerified);
-    return { ok: true, result };
-  }
+  if (sectionType === 'roulette') return { ok: true, result: instantResult };
   // ★ 2026-10-19 B-1014-3⑥ 클릭 리워드 = 목표 대비 참여 수를 서버가 센다(진행률 표시가 켜진 화면이 받아 그린다 · 옛: 목표 숫자만 보였다)
   if (sectionType === 'click_rewards' && Number(props.target_count) > 0) {
     const cnt = await query(`SELECT COUNT(*)::int AS n FROM dm_event_responses WHERE campaign_id = $1 AND section_id = $2`, [campaignId, input.sectionId]);
@@ -203,63 +220,106 @@ export async function submitEventResponse(input: SubmitInput): Promise<SubmitRes
   return { ok: true };
 }
 
-/** 룰렛 실시간 추첨 + 원자적 재고 차감 + 당첨자 기록. */
-async function runRouletteDraw(
+/**
+ * 즉석 놀이 추첨(룰렛 · 긁기 · 선물상자 · 캡슐 = 룰렛 섹션의 놀이 칸 game 하나 · §26-4 C-1) — 부르는 쪽 트랜잭션(run) 안에서
+ * 경품 행 잠금 → (지정 방식) 지정 줄 → 확률 뽑기 · 차감 → 당첨 줄 → 결과 저장. 확률은 서버만 읽는다(발행물 · 화면 0).
+ * 몫 표(C-3): 확률 뽑기의 수량 = max(0, 남은 수 − 몫을 붙잡은 지정 줄 수) · 붙잡은 줄 = 안 쓴 지정 줄 중 그 고객이 이 DM 의 살아 있는 토큰을 가진 줄.
+ * win_mode 없음(random) = 지정 줄을 보지 않는다(지금 룰렛과 같은 판정 · 같은 난수 = 같은 칸).
+ */
+async function runInstantDraw(
+  run: TxRun,
   companyId: string, campaignId: string, sectionId: string, responseId: string,
   props: any, customerId: string | null, phone: string | null, data: any,
   /** ★ 2026-09-26 R1-27 — 발송 토큰으로 확인된 수신자만 재고 경품 대상 */
   stockEligible: boolean,
+  rng: () => number,
 ): Promise<any> {
   const segments = Array.isArray(props.segments)
     ? props.segments.map((s: any) => ({ id: String(s.id), label: String(s.label || ''), probability: Number(s.probability) || 0 }))
     : [];
+  const save = async (spin: Record<string, unknown>) => {
+    await run(`UPDATE dm_event_responses SET response_data = response_data || $2::jsonb WHERE id = $1`, [responseId, JSON.stringify({ spin_result: spin })]);
+    return spin;
+  };
+  const digits = phone ? String(phone).replace(/[^0-9]/g, '') : null;
+  const winMode = instantWinModeOf(props);
 
-  const pr = await query(
+  const pr = await run(
     `SELECT id, roulette_segment_id, remaining FROM dm_prizes
-     WHERE campaign_id = $1 AND section_id = $2 AND win_method = 'roulette'`,
+     WHERE campaign_id = $1 AND section_id = $2 AND win_method = 'roulette'
+     ORDER BY id FOR UPDATE`,
     [campaignId, sectionId],
   );
-  const prizeBySegment: Record<string, { prizeId: string; remaining: number }> = {};
+  const segOfPrize = new Map<string, string>();
+  const remainingOf = new Map<string, number>();
   for (const row of pr.rows) {
-    if (row.roulette_segment_id) {
-      prizeBySegment[String(row.roulette_segment_id)] = { prizeId: row.id, remaining: row.remaining };
+    if (row.roulette_segment_id) segOfPrize.set(String(row.id), String(row.roulette_segment_id));
+    remainingOf.set(String(row.id), Number(row.remaining) || 0);
+  }
+  /** 꽝 칸(경품 없는 첫 칸) — 지정 꽝 · 소진 결과가 멈출 자리 */
+  const blank = segments.find((s: { id: string }) => ![...segOfPrize.values()].includes(s.id)) || null;
+  const blankSpin = (extra: Record<string, unknown> = {}) => ({ segment_id: blank?.id || '', label: blank?.label || '', won: false, ...extra });
+
+  if (winMode !== 'random' && customerId && stockEligible) {
+    const pre = await run(
+      `SELECT id, prize_id FROM dm_winners
+        WHERE campaign_id = $1 AND section_id = $2 AND win_method = 'preset' AND response_id IS NULL
+          AND customer_id = $3 AND prize_id IS NOT NULL
+        ORDER BY id LIMIT 1 FOR UPDATE`,
+      [campaignId, sectionId, customerId],
+    );
+    const row = pre.rows[0];
+    if (row) {
+      const dec = await run(`UPDATE dm_prizes SET remaining = remaining - 1 WHERE id = $1 AND remaining > 0 RETURNING id, name`, [row.prize_id]);
+      if (dec.rows.length === 0) return save(blankSpin({ sold_out: true })); // 지정 줄은 안 쓴 채 · 참여 줄은 남음(1인 1회)
+      await run(
+        `UPDATE dm_winners SET response_id = $2, winner_phone = COALESCE(winner_phone, $3), drawn_at = NOW() WHERE id = $1`,
+        [row.id, responseId, digits],
+      );
+      const segId = segOfPrize.get(String(row.prize_id)) || '';
+      const seg = segments.find((s: { id: string }) => s.id === segId);
+      return save({ segment_id: segId, label: seg?.label || '', won: true, reward: dec.rows[0].name });
     }
+    if (winMode === 'preset_only') return save(blankSpin());
   }
 
-  const firstPick = pickRouletteForParticipant(segments, prizeBySegment, stockEligible, Math.random);
-  if (firstPick.recipientsOnly) {
-    const spin = { segment_id: '', label: '', won: false, recipients_only: true };
-    await query(`UPDATE dm_event_responses SET response_data = response_data || $2::jsonb WHERE id = $1`, [responseId, JSON.stringify({ spin_result: spin })]);
-    return spin;
+  // 몫을 붙잡은 지정 줄(mixed 만 · 살아 있는 토큰 조건 = dm-recipient-token 한 곳)
+  const held = new Map<string, number>();
+  if (winMode === 'mixed') {
+    const h = await run(
+      `SELECT w.prize_id, COUNT(*)::int AS n FROM dm_winners w
+        WHERE w.campaign_id = $1 AND w.section_id = $2 AND w.win_method = 'preset' AND w.response_id IS NULL AND w.prize_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM dm_recipient_tokens t WHERE t.dm_id = w.campaign_id AND t.customer_id = w.customer_id AND ${liveDmTokenSql('t')})
+        GROUP BY w.prize_id`,
+      [campaignId, sectionId],
+    );
+    for (const r of h.rows) held.set(String(r.prize_id), Number(r.n) || 0);
   }
+  const prizeBySegment: Record<string, { prizeId: string; remaining: number }> = {};
+  for (const [prizeId, segId] of segOfPrize) {
+    prizeBySegment[segId] = { prizeId, remaining: Math.max(0, (remainingOf.get(prizeId) || 0) - (held.get(prizeId) || 0)) };
+  }
+
+  const firstPick = pickRouletteForParticipant(segments, prizeBySegment, stockEligible, rng);
+  if (firstPick.recipientsOnly) return save({ segment_id: '', label: '', won: false, recipients_only: true });
   let pick: RoulettePick = firstPick;
 
   if (pick.won && pick.prizeId) {
-    const dec = await query(
-      `UPDATE dm_prizes SET remaining = remaining - 1 WHERE id = $1 AND remaining > 0 RETURNING id, name`,
-      [pick.prizeId],
-    );
+    const dec = await run(`UPDATE dm_prizes SET remaining = remaining - 1 WHERE id = $1 AND remaining > 0 RETURNING id, name`, [pick.prizeId]);
     if (dec.rows.length === 0) {
-      // 동시성으로 소진 → 꽝 재판정
-      pick = { ...pick, won: false, prizeId: null };
+      pick = { ...pick, won: false, prizeId: null }; // 잠금 안이라 오지 않는 길 · 남겨 둔 안전판(꽝)
     } else {
-      const prizeName = dec.rows[0].name;
-      await query(
+      await run(
         `INSERT INTO dm_winners
            (company_id, campaign_id, section_id, prize_id, response_id, customer_id, rank, win_method, winner_name, winner_phone, is_member)
          VALUES ($1, $2, $3, $4, $5, $6, NULL, 'roulette', $7, $8, $9)
          ON CONFLICT (response_id) WHERE response_id IS NOT NULL DO NOTHING`,
-        [companyId, campaignId, sectionId, pick.prizeId, responseId, customerId, data?.name || null, phone ? String(phone).replace(/[^0-9]/g, '') : null, !!customerId],
+        [companyId, campaignId, sectionId, pick.prizeId, responseId, customerId, data?.name || null, digits, !!customerId],
       );
-      const spin = { segment_id: pick.segmentId, label: pick.label, won: true, reward: prizeName };
-      await query(`UPDATE dm_event_responses SET response_data = response_data || $2::jsonb WHERE id = $1`, [responseId, JSON.stringify({ spin_result: spin })]);
-      return spin;
+      return save({ segment_id: pick.segmentId, label: pick.label, won: true, reward: dec.rows[0].name });
     }
   }
-
-  const spin = { segment_id: pick.segmentId, label: pick.label, won: false };
-  await query(`UPDATE dm_event_responses SET response_data = response_data || $2::jsonb WHERE id = $1`, [responseId, JSON.stringify({ spin_result: spin })]);
-  return spin;
+  return save({ segment_id: pick.segmentId, label: pick.label, won: false });
 }
 
 // ────────────────── 회사 조회·집계 ──────────────────
@@ -356,7 +416,17 @@ export function buildResponseExportRows(responses: any[], winners: any[]): any[]
 
 // ────────────────── 사전 지정(엑셀) ──────────────────
 
-export async function importPresetWinners(companyId: string, dmId: string, sectionId: string | null, parsed: ParsedWinner[]): Promise<{ inserted: number; linked: number }> {
+export async function importPresetWinners(
+  companyId: string, dmId: string, sectionId: string | null, parsed: ParsedWinner[],
+  /** ★ 1206 §26-4 C-3 parseWinnerRows 오류 목록 — 즉석 지정 갈래만 읽는다(하나라도 있으면 통째 거절) */
+  parseErrors: { row: number; message: string }[] = [],
+): Promise<{ inserted: number; linked: number; skipped?: number }> {
+  // ★ 1206 §26-4 C-3 즉석 놀이 지정 갈래 = 그 섹션 win_mode 가 preset_only · mixed 일 때만 · 그 밖(응모 추첨 · win_mode 없는 룰렛 · 섹션 없음) = 아래 지금 줄 그대로
+  if (sectionId) {
+    const dmRow = await query(`SELECT sections, pages FROM dm_pages WHERE id = $1 AND company_id = $2`, [dmId, companyId]);
+    const sec = dmRow.rows[0] ? extractFlatSectionsFromDm(dmRow.rows[0]).find((s: any) => s?.id === sectionId) : null;
+    if (sec?.type === 'roulette' && instantWinModeOf(sec.props) !== 'random') return importInstantPresets(companyId, dmId, sectionId, sec.props || {}, parsed, parseErrors);
+  }
   let inserted = 0;
   let linked = 0;
   for (const w of parsed) {
@@ -393,6 +463,71 @@ export async function importPresetWinners(companyId: string, dmId: string, secti
     }
   }
   return { inserted, linked };
+}
+
+/** 룰렛 섹션 props → 경품 줄(발행 동기화와 같은 식 · 경품 칸 순서 = 순위) */
+function roulettePrizeInputs(props: any): PrizeInput[] {
+  const segs = Array.isArray(props?.segments) ? props.segments : [];
+  return segs
+    .filter((s: any) => s && Number(s.prize_count) > 0 && s.reward_description)
+    .map((s: any, idx: number) => ({ rank: idx + 1, name: String(s.reward_description), total_count: Number(s.prize_count), win_method: 'roulette', roulette_segment_id: String(s.id) }));
+}
+
+/**
+ * 즉석 놀이 지정 명단(§26-4 C-3) = 계획 먼저 · 쓰기는 계획 그대로 · 한 트랜잭션.
+ * 경품 행 잠금(놀이 · 다른 올리기와 줄 세움) → (아직 아무도 받지 않았으면) 경품을 섹션 값으로 맞춤 → 이미 참여한 고객 → planInstantPresets →
+ * 통째 거절 = 던짐(되돌림 = 지난 명단 · 경품 그대로) · 아니면 안 쓴 지정 줄 지우고 계획한 줄 넣기 · 응답 자동 연결 0(연결은 놀이 때 토큰으로만).
+ */
+async function importInstantPresets(
+  companyId: string, dmId: string, sectionId: string, props: any,
+  parsed: ParsedWinner[], parseErrors: { row: number; message: string }[],
+): Promise<{ inserted: number; linked: number; skipped: number }> {
+  return withTransaction(async (run) => {
+    await run(`SELECT id FROM dm_prizes WHERE campaign_id = $1 AND section_id = $2 ORDER BY id FOR UPDATE`, [dmId, sectionId]);
+    const used = await run(`SELECT 1 FROM dm_winners WHERE campaign_id = $1 AND section_id = $2 AND response_id IS NOT NULL LIMIT 1`, [dmId, sectionId]);
+    await run(`DELETE FROM dm_winners WHERE campaign_id = $1 AND section_id = $2 AND win_method = 'preset' AND response_id IS NULL`, [dmId, sectionId]);
+    if (used.rows.length === 0) {
+      // 아직 아무도 받지 않음 = 경품을 지금 섹션 값으로(발행 전 마법사 올리기 · 발행 동기화와 같은 식)
+      await run(`DELETE FROM dm_prizes WHERE company_id = $1 AND campaign_id = $2 AND section_id = $3`, [companyId, dmId, sectionId]);
+      for (const p of roulettePrizeInputs(props)) {
+        await run(
+          `INSERT INTO dm_prizes (company_id, campaign_id, section_id, rank, name, total_count, remaining, win_method, roulette_segment_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)`,
+          [companyId, dmId, sectionId, p.rank, p.name, p.total_count, p.win_method, p.roulette_segment_id],
+        );
+      }
+    }
+    const pr = await run(
+      `SELECT id, rank, name, remaining FROM dm_prizes WHERE campaign_id = $1 AND section_id = $2 AND win_method = 'roulette' ORDER BY id FOR UPDATE`,
+      [dmId, sectionId],
+    );
+    const phones = [...new Set(parsed.map((w) => w.phone))];
+    const cr = phones.length
+      ? await run(`SELECT id, phone FROM customers WHERE company_id = $1 AND phone = ANY($2::text[])`, [companyId, phones])
+      : { rows: [] as any[] };
+    const customerByPhone = new Map<string, string | null>(cr.rows.map((r: any) => [String(r.phone), String(r.id)]));
+    const pa = await run(
+      `SELECT DISTINCT customer_id FROM dm_event_responses WHERE campaign_id = $1 AND section_id = $2 AND customer_id IS NOT NULL`,
+      [dmId, sectionId],
+    );
+    const plan = planInstantPresets({
+      rows: parsed,
+      parseErrors,
+      customerByPhone,
+      prizes: pr.rows.map((p: any) => ({ id: String(p.id), rank: Number(p.rank), name: String(p.name), remaining: Number(p.remaining) || 0 })),
+      participated: new Set(pa.rows.map((r: any) => String(r.customer_id))),
+    });
+    if (!plan.ok) throw new UserFacingError(400, 'PRESET_PLAN_REJECTED', `${plan.error}. 명단을 고쳐 다시 올려 주세요(지난 명단은 그대로예요).`);
+    for (const r of plan.rows) {
+      await run(
+        `INSERT INTO dm_winners
+           (company_id, campaign_id, section_id, prize_id, customer_id, rank, win_method, winner_name, winner_phone, winner_email, is_member)
+         VALUES ($1, $2, $3, $4, $5, $6, 'preset', $7, $8, $9, true)`,
+        [companyId, dmId, sectionId, r.prizeId, r.customerId, r.rank, r.name || null, r.phone, r.email],
+      );
+    }
+    return { inserted: plan.rows.length, linked: 0, skipped: plan.skipped };
+  });
 }
 
 // ────────────────── 경품 설정(A editor·발행 공용) ──────────────────
@@ -442,13 +577,17 @@ export async function isInteractionCampaign(companyId: string, dmId: string): Pr
 
 /** 발행 시 lucky_draw/roulette 섹션 props → dm_prizes 동기화. 이미 당첨자 있으면 보존(재고 리셋 방지). */
 export async function syncPrizesFromSections(companyId: string, dmId: string): Promise<void> {
-  const hasWinners = await query(`SELECT 1 FROM dm_winners WHERE campaign_id = $1 LIMIT 1`, [dmId]);
-  if (hasWinners.rows.length > 0) return;
+  // ★ 1206 §26-4 C-3 당첨 줄 판정 = 섹션마다(옛: DM 에 당첨 줄이 하나라도 있으면 전부 건너뜀 · 즉석 지정 명단을 먼저 올린 DM 의
+  //   다른 섹션(응모 추첨)이 영영 동기화되지 않았다) · 당첨 줄이 있는 섹션 = 지금처럼 건너뜀(재고 리셋 방지)
+  const won = await query(`SELECT DISTINCT section_id FROM dm_winners WHERE campaign_id = $1`, [dmId]);
+  const wonSections = new Set(won.rows.map((r: any) => r.section_id === null ? '' : String(r.section_id)));
+  if (wonSections.has('')) return; // 섹션 없는 옛 당첨 줄 = 어느 섹션 것인지 모름 → 지금처럼 전부 건너뜀
   const dmRows = await query(`SELECT id, sections, pages FROM dm_pages WHERE id = $1 AND company_id = $2`, [dmId, companyId]);
   const dm = dmRows.rows[0];
   if (!dm) return;
   const sections = extractFlatSectionsFromDm(dm);
   for (const sec of sections) {
+    if (wonSections.has(String(sec?.id))) continue;
     if (sec?.type === 'lucky_draw') {
       const prizes = Array.isArray(sec.props?.prizes) ? sec.props.prizes : [];
       const list: PrizeInput[] = prizes
@@ -456,11 +595,7 @@ export async function syncPrizesFromSections(companyId: string, dmId: string): P
         .map((p: any) => ({ rank: Number(p.rank) || 1, name: String(p.name), total_count: Number(p.count), win_method: 'random' }));
       await replacePrizesForSection(companyId, dmId, sec.id, list);
     } else if (sec?.type === 'roulette') {
-      const segs = Array.isArray(sec.props?.segments) ? sec.props.segments : [];
-      const list: PrizeInput[] = segs
-        .filter((s: any) => s && Number(s.prize_count) > 0 && s.reward_description)
-        .map((s: any, idx: number) => ({ rank: idx + 1, name: String(s.reward_description), total_count: Number(s.prize_count), win_method: 'roulette', roulette_segment_id: String(s.id) }));
-      await replacePrizesForSection(companyId, dmId, sec.id, list);
+      await replacePrizesForSection(companyId, dmId, sec.id, roulettePrizeInputs(sec.props));
     }
   }
 }

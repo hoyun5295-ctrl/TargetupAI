@@ -232,8 +232,8 @@ describe('소스 계약', () => {
     expect(fn.slice(fn.indexOf("await actClient.query('BEGIN')"), iGate)).not.toContain("query('COMMIT')");
     const ja = read('utils/journey-activation.ts');
     expect(ja.replace(/\s+/g, ' ')).toContain(
-      'const result = opts.draftOnly ? await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap }, true)'
-      + ' : await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap });');
+      'const result = opts.draftOnly ? await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap, ...fp }, true)'
+      + ' : await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap, ...fp });');   // ★ 1206 §26-3 여정 지문 펼침(안 주면 빈 펼침)
     const batch = ja.slice(ja.indexOf('export async function activateJourneysInOrder('));
     expect(batch).toContain("if (opts.draftOnly && j.status !== 'draft') {");
     expect(batch.slice(batch.indexOf('await activateJourneyGuarded(companyId, j.id, userId, {'), batch.indexOf('items.push({ journeyId: j.id, name: j.name, result });')))

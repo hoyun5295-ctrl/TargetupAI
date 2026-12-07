@@ -112,6 +112,7 @@ import {
 import { listBatchJobs, pollBatch } from '../utils/batch-ai';
 // ★ D190 #3 (2026-05-22): 알림톡 자동 템플릿 매칭 + 변수 자동 매핑 (Opus 4.7)
 import { matchAlimtalkTemplate } from '../utils/alimtalk-ai-matcher';
+import { purposeOf } from '../utils/campaign-purpose';
 // ★ D181 (2026-05-19): Anthropic Citations (AI 응답 근거 박음 — 사용자 신뢰)
 import { runCompanyExplain } from '../services/ask-answer';   // ★ C152 수치 질문의 몸통 한 곳
 import { listInflowChannels, INFLOW_WINDOW_DAYS, INFLOW_LOOKBACK_DAYS } from '../utils/inflow-channel';   // ★ C152 E 유입 경로
@@ -201,7 +202,16 @@ import { parsePageParams, parseQueryInt, QUERY_LIMIT_NO_CAP, QUERY_PAGE_MAX } fr
 const router = Router();
 
 /** ★ 2026-11-29 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 라우트 자리 그대로) — Team 다리 만들기(utils/team-produce.ts)가 같은 함수를 부른다(utils/reply-capture.ts) */
-export const aiHandlers = {} as Record<'generateMessage', (req: any, res: any) => Promise<unknown>>;
+export const aiHandlers = {} as Record<
+  | 'generateMessage'
+  // ★ 2026-12-06 Team 다리 §26-3 C · D · J(utils/team-act.ts · team-msg-reads.ts 가 같은 함수를 부른다 · 몸은 라우트 자리 그대로)
+  | 'journeyParse' | 'journeyDesign' | 'journeyDetail' | 'journeyActivate' | 'journeyStep' | 'journeyPause'
+  | 'autoPreview' | 'autoFromPreview' | 'autoPreviewUpdate' | 'autoApprovalPreview' | 'autoApproveWindow'
+  | 'alimtalkMatch'
+  // ★ 2026-12-07 Team 다리 §26-10 0-1(utils/team-plan.ts 회의 자료가 같은 함수를 부른다 · 몸은 라우트 자리 그대로)
+  | 'operatorSelfDiagnosis',
+  (req: any, res: any) => Promise<unknown>
+>;
 
 router.use(authenticate);
 // ★ 2026-09-28 한줄로 V2 R290 — 아래 라우트에 authenticate 를 또 걸지 않는다(요청마다 세션 조회가 두 번 돌았다).
@@ -1901,7 +1911,7 @@ router.post('/operator/continuous', singleFlight('auto-marketing-create', async 
 
 // ★ 2026-10-05 자동 마케팅 [제안 받기] = 미리보기(설계서 docs/2026-10-05-automarketing-preview-design.md §2)
 //   ★ 2026-10-24 한 줄 → 모자란 것만 묻는다(질문이 있으면 0 · 없으면 첫 문안 5 · 대상 0명 0) · request_key = 화면 키.
-router.post('/operator/continuous/preview', async (req: Request, res: Response) => {
+router.post('/operator/continuous/preview', aiHandlers.autoPreview = async (req: Request, res: Response) => {
   try {
     const gate = await operatorGate(req, res, { plan: true });
     if (!gate) return;
@@ -1914,7 +1924,7 @@ router.post('/operator/continuous/preview', async (req: Request, res: Response) 
 
 // ★ 2026-10-05 미리보기 → 시작. 본문 = preview_id(= 운영자 행 id) + 지금 탭의 variant_index(화면이 본 안 = 첫 회차가 보내는 안).
 //   만료 · 남의 것 = 410(차감 0). 같은 시작의 재전송 = 409(처리 중) · 등록된 뒤의 재전송 = 그 행(차감 0).
-router.post('/operator/continuous/from-preview', async (req: Request, res: Response) => {
+router.post('/operator/continuous/from-preview', aiHandlers.autoFromPreview = async (req: Request, res: Response) => {
   try {
     const gate = await operatorGate(req, res, { plan: true });
     if (!gate) return;
@@ -1931,7 +1941,7 @@ router.post('/operator/continuous/from-preview', async (req: Request, res: Respo
 
 // ★ 2026-10-05 미리보기 창 편집(신뢰 설계 §5) · ★ 2026-10-24 질문 답(answers) · 다시 만들기(regenerate) · 주기 · 번호.
 //   문안은 답 · 다시 만들기에서만 만든다(5 · 대상 0명 0) · 그 밖은 다시 세기만(0).
-router.post('/operator/continuous/preview/update', async (req: Request, res: Response) => {
+router.post('/operator/continuous/preview/update', aiHandlers.autoPreviewUpdate = async (req: Request, res: Response) => {
   try {
     const gate = await operatorGate(req, res, { plan: true });
     if (!gate) return;
@@ -1961,7 +1971,7 @@ router.post('/operator/continuous/preview/review', async function reviewPreviewC
 });
 
 // ★ 2026-10-05 실행 중 자동 마케팅의 승인 창(다음 승인 · 조건 확인) — 지난 기간 요약 · 다음 7일 · 지금 계약의 근거(AI 문안 0 · 차감 0)
-router.post('/operator/continuous/:id/approval-preview', async (req: Request, res: Response) => {
+router.post('/operator/continuous/:id/approval-preview', aiHandlers.autoApprovalPreview = async (req: Request, res: Response) => {
   try {
     const gate = await operatorGate(req, res, { plan: true });
     if (!gate) return;
@@ -1975,7 +1985,7 @@ router.post('/operator/continuous/:id/approval-preview', async (req: Request, re
 });
 
 // ★ 2026-10-05 [다음 승인] · [조건 확인] — 계약 · 문안 분기 · 핵심 혜택을 서버가 다시 검증하고 승인 기간과 함께 한 문장에 저장(차감 0)
-router.post('/operator/continuous/:id/approve-window', async (req: Request, res: Response) => {
+router.post('/operator/continuous/:id/approve-window', aiHandlers.autoApproveWindow = async (req: Request, res: Response) => {
   try {
     const gate = await operatorGate(req, res, { plan: true });
     if (!gate) return;
@@ -3067,7 +3077,7 @@ router.get('/operator/journeys/lifecycle-map', async (req: Request, res: Respons
 // ★ 2026-09-30 여정 V2 2차 — 문장으로 여정 만들기(설계서 §5)
 //   ①해석(AI 1회 · 차감 0) → 질문(코드 질문표 · 추천 답 미리 선택) → ②여정마다 설계 요청 1회(AI 생성 단가 · 초안 저장) → ③이어붙이기 점검.
 //   설계는 여정 하나씩 요청한다(여러 개를 한 요청에 묶으면 응답 시간이 프록시 제한을 넘는다).
-router.post('/operator/journeys-interview/parse', async (req: Request, res: Response) => {
+router.post('/operator/journeys-interview/parse', aiHandlers.journeyParse = async (req: Request, res: Response) => {
   try {
     const gate = await journeyGate(req, res);
     if (!gate) return;
@@ -3104,7 +3114,7 @@ router.post('/operator/journeys-interview/preset', async (req: Request, res: Res
   }
 });
 
-router.post('/operator/journeys-interview/design', singleFlight('journey-generate', async (req: Request, res: Response) => {
+router.post('/operator/journeys-interview/design', aiHandlers.journeyDesign = singleFlight('journey-generate', async (req: Request, res: Response) => {
   try {
     const gate = await journeyGate(req, res);
     if (!gate) return;
@@ -3463,7 +3473,7 @@ router.post('/operator/journeys', async (req: Request, res: Response) => {
 });
 
 // GET /api/ai/operator/journeys/:id — 상세 (steps + 통계)
-router.get('/operator/journeys/:id', async (req: Request, res: Response) => {
+router.get('/operator/journeys/:id', aiHandlers.journeyDetail = async (req: Request, res: Response) => {
   try {
     const gate = await journeyGate(req, res);
     if (!gate) return;
@@ -3532,7 +3542,7 @@ router.post('/operator/journeys/preview-message', async (req: Request, res: Resp
 });
 
 // POST /api/ai/operator/journeys/:id/activate — 활성화
-router.post('/operator/journeys/:id/activate', async (req: Request, res: Response) => {
+router.post('/operator/journeys/:id/activate', aiHandlers.journeyActivate = async (req: Request, res: Response) => {
   try {
     const gate = await journeyGate(req, res);
     if (!gate) return;
@@ -3550,8 +3560,11 @@ router.post('/operator/journeys/:id/activate', async (req: Request, res: Respons
     if (unresolved.length > 0) {
       return res.status(409).json({ success: false, code: 'OVERLAP_UNRESOLVED', pairs: unresolved, error: `같은 구매로 함께 시작되는 여정 ${unresolved.length}쌍을 어떻게 할지 골라 주세요.` });
     }
+    // ★ 2026-12-06 Team 다리 §26-3 C-6 — 기대 지문(컨펌한 시안 판의 여정 · 화면은 안 보냄 = 종전)
+    const expectedFingerprint = typeof (req.body as any)?.expectedFingerprint === 'string' ? String((req.body as any).expectedFingerprint) : undefined;
     const r = await activateJourneyGuarded(companyId, journeyId, userId, {
       confirmCallbackExclusion: !!(req.body && (req.body as any).confirmCallbackExclusion),
+      ...(expectedFingerprint !== undefined ? { expectFingerprint: expectedFingerprint } : {}),
     });
     if (r.ok) {
       await persistOverlapAcks(companyId, [journeyId], requestAcks).catch((e: any) => console.warn('[Journeys activate] 고른 겹침 저장 실패(켜기는 유지):', e?.message));
@@ -3575,6 +3588,7 @@ router.post('/operator/journeys/:id/activate', async (req: Request, res: Respons
       case 'INSUFFICIENT_CREDIT': return res.status(402).json({ success: false, error: r.message, code: 'INSUFFICIENT_CREDIT' });
       case 'CREDIT_SETTLE_FAILED': return res.status(503).json({ success: false, error: r.message, code: r.code });
       case 'DISPATCH_FAILED': return res.status(503).json({ success: false, error: r.message, code: r.code });   // ★ 2026-11-01 Codex C92 3R — 한 번 보내기 적재 실패 = 멈춤 · 다시 켜면 다시 넣는다
+      case 'CHANGED': return res.status(409).json({ success: false, error: r.message, code: r.code });   // ★ 2026-12-06 §26-3 C-6 기대 지문 다름(상태 · 차감 0)
       default: return res.status(400).json({ success: false, error: r.message });
     }
   } catch (err: any) {
@@ -3619,7 +3633,7 @@ router.post('/operator/journeys-activate-batch', async (req: Request, res: Respo
 });
 
 // PATCH /api/ai/operator/journeys/:id/steps/:stepId — step 본문 갱신 (활성화 전 회사 admin 편집)
-router.patch('/operator/journeys/:id/steps/:stepId', async (req: Request, res: Response) => {
+router.patch('/operator/journeys/:id/steps/:stepId', aiHandlers.journeyStep = async (req: Request, res: Response) => {
   try {
     const gate = await journeyGate(req, res);
     if (!gate) return;
@@ -4505,7 +4519,7 @@ router.post('/operator/decorate-message', async (req: Request, res: Response) =>
 });
 
 // POST /api/ai/operator/journeys/:id/pause — 일시정지
-router.post('/operator/journeys/:id/pause', async (req: Request, res: Response) => {
+router.post('/operator/journeys/:id/pause', aiHandlers.journeyPause = async (req: Request, res: Response) => {
   try {
     const gate = await journeyGate(req, res, { plan: false });
     if (!gate) return;
@@ -4783,7 +4797,7 @@ router.patch('/operator/predictive/settings', async (req: Request, res: Response
 });
 
 // GET /api/ai/operator/self-diagnosis — AI 자율 진단 + 자동 추천 3건 (회사 admin dashboard 진입 시 호출)
-router.get('/operator/self-diagnosis', async (req: Request, res: Response) => {
+router.get('/operator/self-diagnosis', aiHandlers.operatorSelfDiagnosis = async (req: Request, res: Response) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });
@@ -5185,7 +5199,7 @@ router.post('/operator/journeys/steps/:stepId/variants/auto-generate', async (re
 //   - AI 추천만 — 회사 admin 검토 + 승인 후 발송 (영구 원칙 #1)
 //   - 정합 0건 시 회사 admin 안내 (자동완화 절대 금지)
 // ════════════════════════════════════════════════════════════════════
-router.post('/operator/alimtalk/match', async (req: Request, res: Response) => {
+router.post('/operator/alimtalk/match', aiHandlers.alimtalkMatch = async (req: Request, res: Response) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });
@@ -5194,15 +5208,20 @@ router.post('/operator/alimtalk/match', async (req: Request, res: Response) => {
     if (!planCtx) return res.status(404).json({ success: false, error: '회사 정보를 찾을 수 없습니다.' });
     if (await aiZonePlanBlocked(req, res, planCtx)) return;
 
-    const { campaignObjective, campaignType } = req.body || {};
+    const { campaignObjective, campaignType, purposeKey } = req.body || {};
     if (!campaignObjective || typeof campaignObjective !== 'string' || campaignObjective.trim().length < 3) {
       return res.status(400).json({ success: false, error: '캠페인 의도(자연어)를 입력해주세요 (3자 이상).' });
+    }
+    // ★ 2026-12-06 Team 다리 §26-3 J-2 — 목적 키(사전 CT · 화면은 안 보냄 = 문장 고르기) · 사전 밖 = 400
+    if (purposeKey !== undefined && purposeKey !== null && !purposeOf(purposeKey)) {
+      return res.status(400).json({ success: false, error: '캠페인 목적을 목록에서 다시 골라 주세요.', code: 'BAD_PURPOSE' });
     }
 
     const result = await matchAlimtalkTemplate({
       companyId,
       campaignObjective: campaignObjective.trim(),
       campaignType: typeof campaignType === 'string' ? campaignType : undefined,
+      ...(purposeKey ? { purposeKey: String(purposeKey) } : {}),
     });
 
     return res.json({ success: true, ...result });

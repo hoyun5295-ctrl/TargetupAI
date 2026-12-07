@@ -123,7 +123,8 @@ export type DmBrandKit = {
   font_en?: string;
   tone?: 'premium' | 'friendly' | 'urgent' | 'elegant' | 'playful';
   // ★ 2026-07-21 브랜드 학습 통합 — cs_phone(고객센터 번호, DM 푸터 cs_phone 대응)·address 추가.
-  contact?: { phone?: string; cs_phone?: string; email?: string; website?: string; address?: string };
+  // ★ 1206 §26-4 J-1 cs_hours(운영 시간) · mail_order_no(통신판매업 신고번호 · 관리자만) = DM 꼬리 칸
+  contact?: { phone?: string; cs_phone?: string; email?: string; website?: string; address?: string; cs_hours?: string; mail_order_no?: string };
   sns?: { instagram?: string; youtube?: string; kakao?: string; naver?: string; facebook?: string; x?: string };
   // ★ 2026-07-13 디자인 3.0 — DM 단위 아트디렉션 영속화. brand_kit JSONB 동승(dm_versions 스냅샷 포함, DDL 0).
   //   뷰어가 normalizeArtDirection으로 정규화해 주입. 미설정 = 중립 기본(현행과 동일).

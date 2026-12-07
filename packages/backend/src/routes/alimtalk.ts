@@ -56,6 +56,8 @@ import {
 import { publicErrorText, uploadGuard } from '../utils/http-error';
 import { parsePageParams, parseQueryInt, QUERY_PAGE_MAX } from '../utils/normalize';   // ★ C105 H4(R59) 주소 · SQL 숫자 값 CT
 const router = Router();
+/** ★ 2026-12-06 Team 다리(설계서 team-hanjullo §26-3 E-0 · J-3) — 화면 라우트 처리 함수에 이름만 붙여 내보냄(몸 0줄 변화) */
+export const alimtalkHandlers = {} as Record<'senders' | 'templates' | 'createTemplate' | 'inspect' | 'brandTemplates', (req: any, res: any) => Promise<unknown>>;
 
 // 메모리 스토리지 multer — 파일은 IMC로 즉시 스트림
 const ALIMTALK_UPLOAD_LIMITS = { fileSize: 5 * 1024 * 1024 }; // 5MB 기본 (ALIMTALK-DESIGN.md §3-7 규격 참조)
@@ -376,7 +378,7 @@ router.put(
   },
 );
 
-router.get('/senders', async (req: Request, res: Response) => {
+router.get('/senders', alimtalkHandlers.senders = async (req: Request, res: Response) => {
   try {
     const userType = req.user?.userType;
     let rows;
@@ -1192,7 +1194,7 @@ router.post(
  */
 const ALIMTALK_TEMPLATE_LIST_ORDER = 't.created_at DESC, t.id';
 
-router.get('/templates', async (req: Request, res: Response) => {
+router.get('/templates', alimtalkHandlers.templates = async (req: Request, res: Response) => {
   try {
     const companyId = requireCompany(req, res);
     if (!companyId) return;
@@ -1266,7 +1268,7 @@ router.get('/templates/export', async (req: Request, res: Response) => {
 router.post(
   '/templates',
   requireCompanyAdmin as any,
-  async (req: Request, res: Response) => {
+  alimtalkHandlers.createTemplate = async (req: Request, res: Response) => {
     try {
       const companyId = requireCompany(req, res);
       if (!companyId) return;
@@ -1927,7 +1929,7 @@ router.post(
 
 router.post(
   '/templates/:templateCode/inspect',
-  async (req: Request, res: Response) => {
+  alimtalkHandlers.inspect = async (req: Request, res: Response) => {
     try {
       const ctx = await requireTemplateAccess(req, res);
       if (!ctx) return;
@@ -2172,7 +2174,7 @@ router.patch(
 // 브랜드메시지 템플릿 — 5개
 // ──────────────────────────────────────────────────────────
 
-router.get('/brand-templates', async (req: Request, res: Response) => {
+router.get('/brand-templates', alimtalkHandlers.brandTemplates = async (req: Request, res: Response) => {
   try {
     const companyId = requireCompany(req, res);
     if (!companyId) return;

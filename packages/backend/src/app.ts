@@ -239,6 +239,10 @@ import { assetsRouter } from './routes/assets';
 
 // ★ 2026-07-19 P4 AI 이미지 스튜디오 — 상품 누끼 → AI 배경 → 서버 합성 → 라이브러리
 import imageStudioRouter from './routes/image-studio';
+import videoCfRouter from './routes/video-cf';   // ★ 2026-12-07 §26-8 숏츠 CF
+import { startVideoCfWorker } from './utils/video-cf-jobs';
+import { viralRouter, viralAdminRouter } from './routes/viral';   // ★ 2026-12-07 §26-9 바이럴 작업지시서 · 업체 원장
+import { startViralMailWorker } from './utils/viral-mail';
 
 // ★ D145 P0 (2026-05-07): 슈퍼관리자 로그인 차단 관리
 import loginBlocksRoutes from './routes/admin/login-blocks';
@@ -563,6 +567,7 @@ app.use('/api/admin/marketing-diagnosis', marketingDiagnosisAdminRoutes);
 app.use('/api/admin/companies/:id/plan-term', planTermAdminRoutes);
 app.use('/api/admin/team-bridge', teamBridgeAdminRoutes); // ★ 2026-11-26 Team 한줄로 데이터 주기 스위치 — /api/admin 보다 앞
 app.use('/api/admin/pitch', adminPitchRoutes); // ★ 2026-12-03 맞춤 제안 주소(업종 틀 + 업체 이미지 · AI 영업 허용 계정) — /api/admin 보다 앞
+app.use('/api/admin/viral', viralAdminRouter);   // ★ 2026-12-07 §26-9 바이럴 업체 원장(슈퍼관리자) — /api/admin 보다 앞
 app.use('/api/admin/inbound', adminInboundRoutes);   // ★ 2026-11-14 C133 F5 답장 상담 운영자(슈퍼관리자) — /api/admin 보다 앞
 app.use('/api/admin', adminRoutes);
 app.use('/api/test-contacts', testContactsRoutes);
@@ -611,6 +616,8 @@ app.use('/api/line-templates', lineTemplatesRouter);   // ★ 2026-10-17 템플�
 app.use('/api/mall-products', mallProductsRouter);
 app.use('/api/assets', assetsRouter); // ★ 2026-07-18 P3 에셋 라이브러리
 app.use('/api/image-studio', imageStudioRouter); // ★ 2026-07-19 P4 AI 이미지 스튜디오
+app.use('/api/viral', viralRouter); // ★ 2026-12-07 §26-9 바이럴 작업지시서(AI 존 문 · PDF 내려받기)
+app.use('/api/video-cf', videoCfRouter); // ★ 2026-12-07 §26-8 숏츠 CF(엔진 꺼짐 = 준비 중 · 일꾼은 살아 있는 줄만)
 
 // 공용 관리 라우트 (슈퍼관리자 + 고객사관리자)
 app.use('/api/manage/users', manageUsersRoutes);
@@ -733,6 +740,8 @@ app.listen(PORT, () => {
   // ★ 2026-08-26 대행발송 이메일 접수 워커 (1분 폴링 · POP3S) — 설계서 §18.
   //   AGENCY_MAIL_ENABLED + 계정 ENV가 없으면 부팅 로그 1회만 남기고 시작하지 않는다(회신 없는 접수 금지).
   startAgencySendMailWorker();
+  // ★ 2026-12-07 §26-9 누리 받은편지함(1분 POP3S · NURI_MAIL_ENABLED + 계정이 없으면 시작 0 · 업체 원장 주소만 받음)
+  startViralMailWorker();
   startAgentChargeReconciler(); // ★ 2026-08-29 링크 승인 건의 fulfilled 수렴을 서버가 소유(화면 폴링 의존 폐기)
   startAgentFillBalanceWorker(); // ★ 2026-11-20 C147 30초 · 62 읽기만 · 표 없음(DDL 전) · 62 미설정 = 조용히 건너뜀
 
@@ -858,6 +867,9 @@ app.listen(PORT, () => {
 
   // ★ 2026-06-14: DM 마감 추첨 (1분 주기) — lucky_draw draw_at 도래 시 응모자 풀 등급별 랜덤 추첨
   startDmDrawWorker();
+
+  // ★ 2026-12-07 §26-8 숏츠 CF 일꾼(15초 · 살아 있는 줄 · 보관 기한 지운다)
+  startVideoCfWorker();
 
   // ★ 2026-07-19: P4 이미지 스튜디오 temp 산출물 7일 스윕 (1일 주기)
   startStudioTempSweeper();

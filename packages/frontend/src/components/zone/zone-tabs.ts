@@ -5,7 +5,7 @@
  * AI 메모리 머리 버튼으로 옮긴 화면이다(Harold 확정). 이번 개편은 그 머리 버튼 셋을 **같은 탭 줄**로 바꾼다 —
  * 라우트는 그대로(주소가 탭을 소유 · 뒤로 가기가 탭을 되돌린다). 네 화면이 같은 목록을 import 해 탭이 갈라지지 않는다.
  */
-import { BarChart3, BrainCircuit, Gauge, Globe, LayoutList, Map as MapIcon, Radar, Smartphone, Target, Users } from 'lucide-react';
+import { BarChart3, BrainCircuit, Clapperboard, ClipboardList, Gauge, Globe, ImagePlus, LayoutList, Map as MapIcon, Radar, Smartphone, Target, Users } from 'lucide-react';
 import type { ZoneTab } from './ZoneHeader';
 
 export const AI_MEMORY_TABS: ZoneTab[] = [
@@ -13,6 +13,13 @@ export const AI_MEMORY_TABS: ZoneTab[] = [
   { id: 'predictive', label: '자율 예측', icon: Radar, to: '/predictive' },
   { id: 'segments', label: '세그먼트', icon: Target, to: '/segments' },
   { id: 'usage', label: 'AI 사용량', icon: Gauge, to: '/ai-usage' },
+];
+
+/** ★ 2026-12-07 §26-8 이미지 스튜디오 = 포스터 · 숏츠 CF · ★ §26-9 바이럴 작업지시서(세 화면이 같은 목록 · 주소가 탭을 소유) */
+export const IMAGE_STUDIO_TABS: ZoneTab[] = [
+  { id: 'poster', label: '포스터', icon: ImagePlus, to: '/image-studio' },
+  { id: 'shorts-cf', label: '숏츠 CF', icon: Clapperboard, to: '/image-studio/shorts-cf' },
+  { id: 'viral', label: '바이럴 작업지시서', icon: ClipboardList, to: '/image-studio/viral' },
 ];
 
 /** 인앱 메시지 채널(주소 없음 · 채널 상태가 탭을 소유 · 웹 표시 불가 판정은 화면이 한다) */

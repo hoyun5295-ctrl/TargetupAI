@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import SnsChannelLogo from './SnsChannelLogo';
 import SnsAssetPicker from './SnsAssetPicker';
+import SnsChannelSetModal from './SnsChannelSetModal';
 import ConfirmModal, { ConfirmState } from '../ConfirmModal';
 import { DateTimeField } from '../DateTimeField';
 import { useToast } from '../ToastProvider';
@@ -202,6 +203,8 @@ export default function SnsComposer({
   const [aiNote, setAiNote] = useState<string | null>(null);
   const [spell, setSpell] = useState<{ body: string; issues: SpellIssue[] } | null>(null);
   const [spellBusy, setSpellBusy] = useState(false);
+  /** ★ 1206 §26-6 채널마다 따로 쓰기 창 */
+  const [channelSetOpen, setChannelSetOpen] = useState(false);
 
   /** 처음 한 번만 — 복원·요청·기본값 중 먼저 온 것이 초기 상태를 정한다 */
   const initRef = useRef<{ restored: boolean; defaultsApplied: boolean; tagsApplied: boolean }>({ restored: false, defaultsApplied: false, tagsApplied: false });
@@ -1401,6 +1404,12 @@ ${req.text}` : req.text;
                   {aiBusy === 'write' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                   AI로 캡션 쓰기
                 </button>
+                {/* ★ 1206 §26-6 채널마다 따로 쓰기 — 누르면 바로 채널마다 쓴다(같은 처리 함수 = Team 하람) */}
+                <button onClick={() => setChannelSetOpen(true)} disabled={!!aiBusy || aiMode.mode === 'locked'}
+                  title={aiMode.reason ?? undefined} className={OUI_BTN_AI}>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  채널마다 따로 쓰기
+                </button>
                 <button onClick={() => void runSpell()} disabled={spellBusy || !body.trim() || !!aiBusy} className={OUI_BTN_OUTLINE}>
                   {spellBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <SpellCheck className="w-3.5 h-3.5" />}
                   맞춤법 검사
@@ -1772,6 +1781,16 @@ ${req.text}` : req.text;
 
       <SnsAssetPicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={pickFromLibrary} />
       <ConfirmModal state={confirmState} onClose={() => setConfirmState(null)} />
+      <SnsChannelSetModal
+        open={channelSetOpen}
+        onClose={() => setChannelSetOpen(false)}
+        message={body}
+        media={media.map((m) => ({ id: m.id, kind: m.kind, previewUrl: m.previewUrl, aiNotice: m.aiNotice }))}
+        accounts={usable}
+        specs={specs}
+        onTagSetSaved={(tags) => setSetTags(tags)}
+        onPublished={onPublished}
+      />
     </section>
   );
 }

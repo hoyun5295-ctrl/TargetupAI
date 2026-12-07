@@ -15,6 +15,7 @@ import { findLinkDefectDeep } from '../normalize';
 import { dmPublishBlocker, dmPublishFeeSourceOf, publishFeeDueStrict } from './dm-publish-gate';
 import { getDmDetail, isDmStopped, publishDm, revertFreshPublish } from './dm-builder';
 import { syncPrizesFromSections } from './dm-interaction';
+import { templateReleaseBlock } from './dm-template-build';
 
 export type DmPublishCoreResult =
   | { ok: true; shortCode: string; shortUrl: string; charged: boolean; cost: number; source: string }
@@ -50,6 +51,9 @@ export async function dmPublishBlockOf(companyId: string, dmId: string): Promise
     if (!dmBodyRow.short_code) {
       const block = await dmPublishBlocker(dmBodyRow);
       if (block) return { status: block.status, code: block.code, error: block.error, items: block.items || [] };
+      // ★ 1206 §26-4 템플릿 DM 잠금(꼬리 꼭 칸 · 지정 명단) · 템플릿 DM 이 아니면 판정 0(지금 DM 동작 무변경)
+      const tplBlock = await templateReleaseBlock(companyId, 'dm', dmBodyRow);
+      if (tplBlock) return { status: tplBlock.status, code: tplBlock.code, error: tplBlock.error, items: tplBlock.items || [] };
     } else {
       const dmLinkDefect = findLinkDefectDeep(
         { sections: dmBodyRow.sections, pages: dmBodyRow.pages, header_data: dmBodyRow.header_data, footer_data: dmBodyRow.footer_data },

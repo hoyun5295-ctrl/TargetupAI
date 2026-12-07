@@ -16,7 +16,7 @@ import { pausedSetSql } from './journey-pause-reason';   // ★ 2026-11-02 여�
 import { checkCredit, deductCreditOutcome, InsufficientCreditError, type DeductOutcome } from './ai-credit';
 import { getCreditCost } from './ai-credit-calc';
 import { storeCallbackExposure, journeyEntryInputs } from './journey-target-extractor';
-import { activateJourney } from './journey-builder';
+import { activateJourney, journeyFingerprint, JOURNEY_CHANGED_MESSAGE } from './journey-builder';
 import { dispatchOneShotJourney, settleAndDispatchOneShot, runAnchorJourneyNow } from './journey-anchor-scheduler';
 import { nextTriggerEvents } from './journey-trigger-capability';
 import { buildLifecycleMap } from './journey-lifecycle-map';
@@ -25,7 +25,7 @@ import { chargesFirstActivation } from './journey-activation-cost';   // ★ V.3
 
 export type GuardedActivation =
   | { ok: true; firstActivation: boolean; charged: number; /** ★ 2026-11-02 E1-2 — 켜짐 · 받는 분 넣기는 회복이 이어 감 */ dispatchPending?: boolean }
-  | { ok: false; code: 'NOT_FOUND' | 'DB_MIGRATION_PENDING' | 'PRETEST_REQUIRED' | 'INSUFFICIENT_CREDIT' | 'ACTIVATE_FAILED' | 'CREDIT_SETTLE_FAILED' | 'DISPATCH_FAILED'; message: string }
+  | { ok: false; code: 'NOT_FOUND' | 'DB_MIGRATION_PENDING' | 'PRETEST_REQUIRED' | 'INSUFFICIENT_CREDIT' | 'ACTIVATE_FAILED' | 'CREDIT_SETTLE_FAILED' | 'DISPATCH_FAILED' | 'CHANGED'; message: string }
   | { ok: false; code: 'CALLBACK_CONFIRM_REQUIRED'; message: string; callbackUnregisteredCount: number; unregisteredDetails: unknown };
 
 /** 켜기 요청이 실을 수 있는 최대 인원의 위쪽 끝(칸 = 정수 · 화면 입력 칸은 숫자 아홉 자리까지) */
@@ -66,7 +66,7 @@ export async function activateJourneyGuarded(
    * setCap ★ 2026-11-13 C133 — 켜기 창이 보여 준 최대 인원(주면 켜는 문장이 함께 쓴다 · journey-builder activateJourney)
    * draftOnly ★ 2026-11-15 C134 S3 — 초안일 때만 켠다(켜는 트랜잭션 안에서 판정 · journey-builder activateJourney)
    */
-  opts: { confirmCallbackExclusion?: boolean; requireActiveSource?: string; setCap?: number | null; draftOnly?: boolean } = {},
+  opts: { confirmCallbackExclusion?: boolean; requireActiveSource?: string; setCap?: number | null; draftOnly?: boolean; expectFingerprint?: string } = {},
 ): Promise<GuardedActivation> {
   let stRow;
   try {
@@ -84,6 +84,10 @@ export async function activateJourneyGuarded(
   }
   if (stRow.rows.length === 0) return { ok: false, code: 'NOT_FOUND', message: '여정을 찾을 수 없습니다.' };
   const row = stRow.rows[0];
+  // ★ 2026-12-07 §26-3 C-6 — 기대 지문을 받은 켜기 = 지문 대조가 검증 표식보다 먼저(컨펌 뒤 단계 고침이 표식을 지웠으면 PRETEST 가 아니라 CHANGED · 잠근 행 대조는 activateJourney 가 그대로)
+  if (opts.expectFingerprint !== undefined && (await journeyFingerprint((t, p) => query(t, p), companyId, journeyId)) !== opts.expectFingerprint) {
+    return { ok: false, code: 'CHANGED', message: JOURNEY_CHANGED_MESSAGE };
+  }
   if (!row.last_pretest_passed_at) {
     return { ok: false, code: 'PRETEST_REQUIRED', message: '발송 전 문안 검증을 먼저 통과해 주세요. 미리보기에서 검증 후 활성화할 수 있습니다.' };
   }
@@ -128,10 +132,12 @@ export async function activateJourneyGuarded(
 
   // setCap 을 안 받았으면 undefined 그대로 넘어간다 = 최대 인원을 건드리지 않는다(종전)
   // draftOnly 를 받았을 때만 다섯째 인자를 싣는다(안 받은 호출 = 종전 호출 글자 그대로)
+  // ★ 2026-12-06 Team 다리 §26-3 C-6 — 기대 지문을 받았을 때만 싣는다(안 받은 호출 = 종전 인자 그대로)
+  const fp = opts.expectFingerprint !== undefined ? { expectFingerprint: opts.expectFingerprint } : {};
   const result = opts.draftOnly
-    ? await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap }, true)
-    : await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap });
-  if (!result.ok) return { ok: false, code: 'ACTIVATE_FAILED', message: result.reason || '활성화 실패' };
+    ? await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap, ...fp }, true)
+    : await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap, ...fp });
+  if (!result.ok) return { ok: false, code: result.changed ? 'CHANGED' : 'ACTIVATE_FAILED', message: result.reason || '활성화 실패' };
 
   // ★ 2026-11-02 엔진 재설계 E1-2 — 한 번 보내기 · 이번 켜기가 넣기 대기를 찍은 판 = 정산 · 되돌리기 · 적재를 여정 잠금 안에서(토큰 = 이번 시도만).
   //   한 번 보내기가 아닌 여정 · 칸 없음(DDL 전) · 이미 넣은 판은 아래 옛 길 그대로.

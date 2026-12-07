@@ -92,6 +92,8 @@ const AutosendStopPage = lazyPage(() => import('./pages/AutosendStopPage')); // 
 const TeamProxyPage = lazyPage(() => import('./pages/TeamProxyPage'));
 const TeamProxyDonePage = lazyPage(() => import('./pages/TeamProxyPage').then((m) => ({ default: m.TeamProxyDonePage })));
 const ImageStudioPage = lazyPage(() => import('./pages/ImageStudioPage')); // ★ 2026-07-19 P4 AI 이미지 스튜디오
+const ShortsCfPage = lazyPage(() => import('./pages/ShortsCfPage')); // ★ 2026-12-07 §26-8 이미지 스튜디오 옆 숏츠 CF
+const ViralOrderPage = lazyPage(() => import('./pages/ViralOrderPage')); // ★ 2026-12-07 §26-9 이미지 스튜디오 옆 바이럴 작업지시서
 // ★ D180 (2026-05-19): Email 채널 (SendGrid)
 const EmailCampaignsPage = lazyPage(() => import('./pages/EmailCampaignsPage'));
 // ★ D181 (2026-05-19): Phase 1 영구 개선 — Memory + Batch + Citations
@@ -654,6 +656,22 @@ function App() {
           element={
             <PrivateRoute allowedTypes={['company_admin', 'company_user']}>
               <PlanGate featureId="image-studio"><ImageStudioPage /></PlanGate>
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/image-studio/shorts-cf"
+          element={
+            <PrivateRoute allowedTypes={['company_admin', 'company_user']}>
+              <PlanGate featureId="image-studio"><ShortsCfPage /></PlanGate>
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/image-studio/viral"
+          element={
+            <PrivateRoute allowedTypes={['company_admin', 'company_user']}>
+              <PlanGate featureId="image-studio"><ViralOrderPage /></PlanGate>
             </PrivateRoute>
           }
         />

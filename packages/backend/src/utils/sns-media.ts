@@ -23,6 +23,10 @@ import type { Metadata } from 'sharp';
 import { fitToCanvas } from './image-serve';
 import { planSnsFit, type SnsFitMode, type SnsFitPlan, type SnsImageSpec } from './sns-media-fit';
 import { probeSnsVideoFile, relocateMoovToFront, SnsVideoRelocateError, type SnsVideoProbe } from './sns-video-probe';
+import { createHash } from 'crypto';
+import { pool } from '../config/database';
+import { getStorageUsage } from './assets';
+import { cfFileAbs } from './video-cf-jobs';
 
 /** 원본 보관 위치. 인앱 이미지(`uploads/inapp`)와 섞지 않는다 — 수명·공개 규칙이 다르다. */
 const SNS_MEDIA_BASE = process.env.SNS_MEDIA_PATH || path.resolve('./uploads/sns-media');
@@ -551,4 +555,114 @@ export async function completeSnsVideoUpload(input: { companyId: string; uploadI
     probe,
     relocated,
   };
+}
+
+// ───────────────────────── ★ 2026-12-07 §26-8 영상 원본 줄 · 숏츠 CF 복사 ─────────────────────────
+
+/**
+ * ★ 2026-10-26 S10 · D3 — SNS 원본도 회사 저장 공간을 쓴다(getStorageUsage = 라이브러리 + SNS 원본) · 넘치면 저장하지 않는다.
+ *   (★ 2026-12-07 routes/sns.ts 안에서 옮김 · 화면 올리기와 숏츠 CF 복사가 같은 판정)
+ */
+export async function snsStorageFull(companyId: string, addBytes: number): Promise<boolean> {
+  const u = await getStorageUsage(companyId);
+  return u.usedBytes + Math.max(0, addBytes) > u.limitBytes;
+}
+
+type SnsDb = { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
+
+/**
+ * 영상 원본 줄 하나(sns_media INSERT · ★ 2026-12-07 routes/sns.ts 영상 마무리 인라인을 옮김).
+ *   aiDeclared = 숏츠 CF 복사 길만 true(엔진이 만든 영상 = AI 표시 · sns-ai-notice.ts) · 화면 길 = 그 칸을 쓰지 않음(지금 줄 그대로).
+ */
+export async function saveSnsVideoMedia(db: SnsDb, input: { companyId: string; createdBy: string | null; stored: SnsStoredMedia; aiDeclared?: true }): Promise<{ id: string; width: number; height: number }> {
+  const ai = input.aiDeclared === true;
+  const r = await db.query(
+    `INSERT INTO sns_media (company_id, created_by, kind, path, format, bytes, width, height${ai ? ', ai_declared' : ''})
+     VALUES ($1::uuid, $2::uuid, 'video', $3, $4, $5, $6, $7${ai ? ', true' : ''})
+     RETURNING id, width, height`,
+    [input.companyId, input.createdBy, input.stored.relPath, input.stored.format, input.stored.bytes, input.stored.width, input.stored.height],
+  );
+  return r.rows[0];
+}
+
+export type CfCopyOut = { ok: true; mediaId: string } | { ok: false; status: number; code: string; message: string };
+
+/**
+ * 숏츠 CF 마무리 영상 → SNS 원본(26-8 E 릴스 ③) — 한 트랜잭션 · 그 영상 일 줄 잠금 아래:
+ *   그 회사(ownerId = 담당자 범위 · 다리 = 회사 전체) · 마무리 · saved · 받은 해시 = 저장 해시(아니면 409 · 컨펌한 바이트 = 게시 바이트) → 이미 복사한 줄(cf-<일 id>.mp4)이면 그 id(다시 · 동시 = 줄 하나)
+ *   → 저장 한도 → 바이트 그대로 복사(해시 다시 확인) → 판독(머리 앞 · 길이) → saveSnsVideoMedia(aiDeclared) → id.
+ */
+export async function copyCfToSnsMedia(input: { companyId: string; videoJobId: string; sha256: string; ownerId?: string | null }): Promise<CfCopyOut> {
+  if (!UUID_RE.test(input.companyId) || !UUID_RE.test(input.videoJobId)) return { ok: false, status: 400, code: 'BAD_INPUT', message: '요청 꼴이 맞지 않아요.' };
+  const client = await pool.connect();
+  // 이 실행이 만든 파일(.part · 대상) · COMMIT 을 보낸 뒤 던짐 = 결과 모름이라 남김(고유 이름 = 다른 요청 파일 아님) · 그 전 오류 = 지움
+  //   결과 모름인데 실제로 롤백된 경우 = 줄 없는 파일 → sweepSnsMediaFiles 가 90일 뒤 지움
+  const made: string[] = [];
+  let commitSent = false;
+  try {
+    await client.query('BEGIN');
+    const j = await client.query(
+      `SELECT user_id, stage, state, file_path, file_sha256 FROM ai_video_jobs WHERE id = $1 AND company_id = $2 AND ($3::uuid IS NULL OR user_id = $3::uuid) FOR UPDATE`,
+      [input.videoJobId, input.companyId, input.ownerId ?? null],
+    );
+    const job = j.rows[0];
+    if (!job || job.stage !== 'final' || job.state !== 'saved' || !job.file_path) {
+      await client.query('ROLLBACK');
+      return { ok: false, status: 404, code: 'CF_NOT_FOUND', message: '마무리한 숏츠 CF 를 찾지 못했어요.' };
+    }
+    if (String(job.file_sha256 || '') !== String(input.sha256 || '').toLowerCase()) {
+      await client.query('ROLLBACK');
+      return { ok: false, status: 409, code: 'CF_HASH_MISMATCH', message: '컨펌한 영상과 파일이 달라요.' };
+    }
+    // 이미 복사한 줄 = 그 CF 의 줄(cf-<일 id>[-시도].mp4) 가운데 파일이 있고 해시가 저장 해시와 같은 줄만 다시 쓴다
+    const stem = `${input.companyId}/cf-${input.videoJobId}`;
+    const had = await client.query(`SELECT id, path FROM sns_media WHERE company_id = $1::uuid AND kind = 'video' AND (path = $2 OR path LIKE $3)`, [input.companyId, `${stem}.mp4`, `${stem}-%.mp4`]);
+    for (const h of had.rows) {
+      const sha = await fs.promises.readFile(snsMediaAbsPath(String(h.path))).then((b) => createHash('sha256').update(b).digest('hex'), () => null);
+      if (sha === String(job.file_sha256)) {
+        await client.query('COMMIT');
+        return { ok: true, mediaId: String(h.id) };
+      }
+    }
+    // 실행마다 고유 파일(실패 정리가 다른 요청이 확정한 파일을 지우지 않게)
+    const filename = `cf-${input.videoJobId}-${randomUUID().slice(0, 8)}.mp4`;
+    const relPath = `${input.companyId}/${filename}`;
+    const src = cfFileAbs(String(job.file_path));
+    if (!src) {
+      await client.query('ROLLBACK');
+      return { ok: false, status: 404, code: 'CF_NOT_FOUND', message: '마무리한 숏츠 CF 파일을 찾지 못했어요.' };
+    }
+    const bytes = (await fs.promises.stat(src)).size;
+    if (await snsStorageFull(input.companyId, bytes)) {
+      await client.query('ROLLBACK');
+      return { ok: false, status: 409, code: 'STORAGE_FULL', message: `저장 공간이 가득 찼어요. 라이브러리에서 소재를 정리해 주세요. SNS에 올린 사진과 영상은 ${SNS_MEDIA_KEEP_DAYS}일 동안 쓰지 않으면 자동으로 정리돼요.` };
+    }
+    const dir = companyDir(SNS_MEDIA_BASE, input.companyId);
+    const dest = path.join(dir, filename);
+    const part = `${dest}.${randomUUID()}.part`;
+    made.push(part, dest);
+    await fs.promises.copyFile(src, part);
+    const copiedSha = createHash('sha256').update(await fs.promises.readFile(part)).digest('hex');
+    if (copiedSha !== String(job.file_sha256)) {
+      await fs.promises.unlink(part).catch(() => undefined);
+      await client.query('ROLLBACK');
+      return { ok: false, status: 409, code: 'CF_HASH_MISMATCH', message: '컨펌한 영상과 파일이 달라요.' };
+    }
+    await fs.promises.rename(part, dest);
+    const probe = await probeSnsVideoFile(dest);
+    if (!probe.hasMoov || !probe.fastStart || probe.compressedMoov) throw new SnsMediaError('UNREADABLE', '영상 정보를 읽지 못했어요.');
+    const row = await saveSnsVideoMedia(client, {
+      companyId: input.companyId, createdBy: job.user_id ? String(job.user_id) : null, aiDeclared: true,   // 주인 = 그 CF 를 만든 사람(담당자 범위 · 관리자 = 회사 전체)
+      stored: { relPath, format: 'mp4', bytes, width: probe.width ?? 0, height: probe.height ?? 0 },
+    });
+    commitSent = true;
+    await client.query('COMMIT');
+    return { ok: true, mediaId: String(row.id) };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    if (!commitSent) for (const f of made) await fs.promises.unlink(f).catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
 }

@@ -16,6 +16,8 @@ import { buildRecipientRunConversions } from '../utils/recipient-conversion';
 
 import { publicErrorText } from '../utils/http-error';
 const router = Router();
+/** ★ 2026-12-06 Team 다리(team-hanjullo §26-3 E-0) — 처리 함수에 이름만 붙여 내보냄(몸 0줄 변화) */
+export const analysisHandlers = {} as Record<'preview', (req: any, res: any) => Promise<unknown>>;
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY || '' });
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || '' });
 
@@ -347,7 +349,7 @@ async function callClaude(userMessage: string, maxRetries = 2): Promise<Analysis
 // 모든 요금제 — 티저 데이터
 // none: 기본 4개만 / basic/advanced: 전체 반환
 // ============================================================
-router.get('/preview', async (req: Request, res: Response) => {
+router.get('/preview', analysisHandlers.preview = async (req: Request, res: Response) => {
   try {
     const companyId = (req as any).user?.companyId;
     const userId = (req as any).user?.userId;

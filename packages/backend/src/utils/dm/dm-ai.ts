@@ -710,6 +710,7 @@ export const DM_EDITABLE_TEXT_KEYS: Record<SectionType, string[]> = {
   instagram_embed:   [],
   map_store_locator: [],
   reviews:           ['title'],
+  tpl:               [],   // ★ 1206 §26-4 템플릿 블록 = 칸 표(dm-template-blocks)로만 고침 · AI 다듬기 대상 아님
 };
 
 // ────────────── Compatibility: 사용되지 않는 SECTION_DEFAULTS import 방지 ──────────────

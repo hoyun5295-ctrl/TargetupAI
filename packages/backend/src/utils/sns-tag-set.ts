@@ -9,6 +9,7 @@
 
 import { pool, query } from '../config/database';
 import { checkSnsTag, extractBodyHashtags, invalidSnsTags, normalizeSnsTags } from './sns-caption-rules';
+import { SNS_WRITE_CHANNELS, isSnsWriteChannel, type SnsWriteChannel } from './sns-constants';
 
 export const SNS_TAG_SET_MAX = 50;
 /** 세트가 비었을 때 보여 줄 씨앗 개수 */
@@ -87,6 +88,68 @@ export async function patchSnsTagSet(companyId: string, input: { add?: unknown[]
     );
     await client.query('COMMIT');
     return view(next);
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// ───────────── ★ 2026-12-06 Team §26-6 0 ⑥ 채널 말투(회사 값 하나 · brand_kit.sns_channel_voice) ─────────────
+
+export const SNS_VOICES = ['haeyo', 'banmal', 'hamnida'] as const;
+export type SnsVoice = (typeof SNS_VOICES)[number];
+export type SnsChannelVoice = Partial<Record<SnsWriteChannel, SnsVoice>>;
+
+/** 저장값 → 꼴 맞는 것만(채널 키 = 여섯 · 값 = 셋 · 밖 = 버림) · 없는 채널 = 해요체(읽는 쪽 몫) */
+function voiceOf(brandKit: any): SnsChannelVoice {
+  const raw = brandKit?.sns_channel_voice;
+  const out: SnsChannelVoice = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const ch of SNS_WRITE_CHANNELS) {
+    const v = raw[ch];
+    if ((SNS_VOICES as readonly string[]).includes(v)) out[ch] = v as SnsVoice;
+  }
+  return out;
+}
+
+export async function readSnsChannelVoice(companyId: string): Promise<SnsChannelVoice> {
+  const r = await query(`SELECT brand_kit FROM companies WHERE id = $1::uuid`, [companyId]);
+  return voiceOf(r.rows[0]?.brand_kit);
+}
+
+/**
+ * 채널 말투 고치기 — 입력 = {채널 키: 말투 | null}(null = 그 채널 지움 = 해요체) · 한 트랜잭션 · 회사 행 FOR UPDATE ·
+ * jsonb_set 이 sns_channel_voice 키만(태그 세트 · 다른 brand_kit 키 불변 · patchSnsTagSet 과 같은 꼴).
+ */
+export async function patchSnsChannelVoice(companyId: string, patch: unknown): Promise<SnsChannelVoice> {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new SnsTagSetError('VOICE_INVALID', '바꿀 채널 말투를 골라 주세요.');
+  const entries = Object.entries(patch as Record<string, unknown>);
+  if (!entries.length || entries.some(([k, v]) => !isSnsWriteChannel(k) || (v !== null && !(SNS_VOICES as readonly string[]).includes(v as string)))) {
+    throw new SnsTagSetError('VOICE_INVALID', '채널 말투는 해요체 · 반말 · 합니다체 중에서 골라 주세요.');
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const cur = await client.query(`SELECT brand_kit FROM companies WHERE id = $1::uuid FOR UPDATE`, [companyId]);
+    if (!cur.rows[0]) {
+      await client.query('ROLLBACK');
+      throw new SnsTagSetError('COMPANY_NOT_FOUND', '회사 정보를 찾을 수 없어요.', 404);
+    }
+    const next: SnsChannelVoice = voiceOf(cur.rows[0].brand_kit);
+    for (const [k, v] of entries) {
+      if (v === null) delete next[k as SnsWriteChannel];
+      else next[k as SnsWriteChannel] = v as SnsVoice;
+    }
+    await client.query(
+      `UPDATE companies
+          SET brand_kit = jsonb_set(COALESCE(brand_kit, '{}'::jsonb), '{sns_channel_voice}', $2::jsonb, true), updated_at = NOW()
+        WHERE id = $1::uuid`,
+      [companyId, JSON.stringify(next)],
+    );
+    await client.query('COMMIT');
+    return next;
   } catch (err) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw err;

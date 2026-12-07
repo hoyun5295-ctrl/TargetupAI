@@ -47,7 +47,9 @@ export type SectionType =
   | 'youtube_embed'
   | 'instagram_embed'
   | 'map_store_locator'
-  | 'reviews';
+  | 'reviews'
+  // ★ 1206 §26-4 0-② 템플릿 디자인 블록(렌더 = dm-template-blocks.ts 한 곳 · 템플릿 만들기만 넣음 · 블록 추가 팔레트 밖)
+  | 'tpl';
 
 export const SECTION_TYPES: readonly SectionType[] = [
   // 옛 11
@@ -58,6 +60,7 @@ export const SECTION_TYPES: readonly SectionType[] = [
   'poll', 'survey', 'email_capture', 'click_rewards',
   'lucky_draw', 'roulette', 'instant_coupon', 'limited_quantity',
   'youtube_embed', 'instagram_embed', 'map_store_locator', 'reviews',
+  'tpl',
 ] as const;
 
 /**
@@ -381,6 +384,8 @@ export type LuckyDrawProps = {
   consent_text: string;
   prizes?: LuckyDrawPrize[];
   success_text?: string; // ★ 2026-10-14 완료 문구(공용 칸)
+  // ★ 1206 §26-4 C-2 추첨 방식 — 없음 = 마감 뒤 자동 추첨(지금) · preset = 엑셀로 정한 당첨자(발행 전 명단 = 발행 관문 · 명단이 있는 섹션은 경품 동기화 · 자동 추첨 경품 0)
+  draw_mode?: 'random' | 'preset';
 };
 
 export type RouletteSegment = {
@@ -395,6 +400,12 @@ export type RouletteProps = {
   segments: RouletteSegment[];
   spin_animation_ms?: number;
   success_text?: string; // ★ 2026-10-14 당첨 시 안내 문구(공용 칸 · 당첨 분기 둘째 줄에만)
+  // ★ 1206 §26-4 C 즉석 놀이 넷 = 같은 엔진(runInstantDraw) 위 겉모양 · 없음 = wheel(지금 룰렛)
+  game?: 'wheel' | 'scratch' | 'gift' | 'capsule';
+  // 당첨 방식 — 없음 = random(지금) · preset_only = 엑셀로 정한 사람만 · mixed = 정한 사람 + 나머지 확률
+  win_mode?: 'random' | 'preset_only' | 'mixed';
+  // 참여 자격 — 없음 = anyone(지금) · token_only = 문자 · 메일로 받은 사람만(지정 방식이면 고정)
+  entry?: 'anyone' | 'token_only';
 };
 
 export type InstantCouponProps = {
@@ -459,6 +470,9 @@ export type ReviewsProps = {
   star_color?: string;
 };
 
+/** ★ 1206 §26-4 템플릿 블록 — block = TPL_BLOCK_FIELDS 키 · fields = 그 블록 칸 값(목록 칸 포함) · palette = 사진 팔레트 · age = 글자 단계 */
+export type TplProps = { block: string; age?: 'base' | 'senior'; palette?: Record<string, string>; fields: Record<string, unknown>; };
+
 // ────────────── Props 맵 (타입 레벨) ──────────────
 
 export type SectionPropsMap = {
@@ -491,6 +505,7 @@ export type SectionPropsMap = {
   instagram_embed:   InstagramEmbedProps;
   map_store_locator: MapStoreLocatorProps;
   reviews:           ReviewsProps;
+  tpl:               TplProps;
 };
 
 export type SectionProps = SectionPropsMap[SectionType];
@@ -677,6 +692,10 @@ export const SECTION_DEFAULTS: { [K in SectionType]: SectionPropsMap[K] } = {
   reviews: {
     reviews: [],
     show_average_rating: true,
+  },
+  tpl: {
+    block: 'hero_photo',
+    fields: { title: '머리 글', cta_label: '자세히 보기' },
   },
 };
 
@@ -983,6 +1002,16 @@ export const SECTION_META: Record<SectionType, SectionMeta> = {
     supportsStyleVariants: ['default'],
     aiAware: true,
     category: 'info',
+  },
+  tpl: {
+    label: '템플릿 블록',
+    description: '템플릿으로 만든 DM 의 디자인 블록(칸 표로 고침)',
+    icon: '🧩',
+    maxCount: 16,
+    defaultStyleVariant: 'default',
+    supportsStyleVariants: ['default'],
+    aiAware: false,
+    category: 'hero_visual',
   },
 };
 

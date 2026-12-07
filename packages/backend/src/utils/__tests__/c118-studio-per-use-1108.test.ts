@@ -195,8 +195,9 @@ describe('T4 용도 고르기 → 칸 · 얼린 본문 · 다시 만들기 · �
   });
   it('크레딧 = 고른 수 × 단가표 값 · 0개 = 만들기 막힘 · 인앱 = 글 자리 위 / 아래(기본 위)', () => {
     expect(picker).toContain("const unit = creditCost('image-studio-generate');");
-    expect(picker).toContain('const total = picked.length * unit;');
-    expect(picker).toContain('disabled={picked.length === 0}');
+    // ★ 1207 §26-7 견적 한 줄 = StudioQuoteLine(체험 회사 = 남은 횟수 · 넘치면 만들기 막힘)
+    expect(picker).toContain('{n * unit}크레딧');
+    expect(picker).toContain('disabled={picked.length === 0 || studioQuoteOver(picked.length, trial)}');
     expect(picker).toContain("useEffect(() => { if (open) { setPicked([]); setZone('top'); } }, [open]);");
     expect(picker).toContain("{u.key === 'inapp' && on && (");
   });

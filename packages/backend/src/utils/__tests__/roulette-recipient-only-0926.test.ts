@@ -35,8 +35,9 @@ describe('배선', () => {
   const src = readFileSync(join(__dirname, '..', 'dm', 'dm-interaction.ts'), 'utf8');
   it('토큰으로 확인됐을 때만 재고 대상 · 룰렛 추첨이 그 값을 쓴다', () => {
     expect(src).toContain('tokenVerified = true;');
-    expect(src).toContain('pickRouletteForParticipant(segments, prizeBySegment, stockEligible, Math.random)');
-    expect(src).toContain('runRouletteDraw(companyId, campaignId, input.sectionId, responseId, props, customerId, input.phone, input.data, tokenVerified)');
+    // ★ 1206 §26-4 C-1-2 추첨 = 한 트랜잭션 runInstantDraw(난수는 부르는 쪽이 넣는다 · 같은 Math.random)
+    expect(src).toContain('pickRouletteForParticipant(segments, prizeBySegment, stockEligible, rng)');
+    expect(src).toContain("runInstantDraw(run, companyId, campaignId, input.sectionId, r.rows[0].id, props, customerId, input.phone, input.data, tokenVerified, Math.random)");
   });
 });
 

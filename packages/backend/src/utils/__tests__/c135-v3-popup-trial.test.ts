@@ -585,7 +585,7 @@ describe('소스 계약 — 화면', () => {
     expect(entry.indexOf('if (allowed !== false) return allowed;')).toBeGreaterThan(0);
     expect(entry.indexOf('if (allowed !== false) return allowed;')).toBeLessThan(entry.indexOf('fetchStudioTrial()'));
     const page = front('pages/ImageStudioPage.tsx');
-    expect(page).toContain('if (isAiOperatorAccessKnownAllowed()) return;');   // 요금제로 열린 회사는 묻지 않는다
+    expect(page).toContain('if (isAiOperatorAccessKnownAllowed()) { setTrial(null); return; }');   // 요금제로 열린 회사는 묻지 않는다(★1207 §26-7 = 묻는 중 상태를 null 로 닫고 돌아감)
     expect(page).toContain('setTrial(t && t.eligible && t.requested ? t : null);');
     expect(page).toContain("actionLabel: '요금제 보기', onAction: () => navigate('/pricing')");
     const api = front('utils/studio-trial.ts');

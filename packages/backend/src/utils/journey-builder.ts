@@ -21,6 +21,7 @@ import { extractJsonFromAiText, aiStr } from './ai-json';
 import { getCreditCost } from './ai-credit-calc';
 import { runChargedAi } from './ai-credit';
 import { query, pool } from '../config/database';
+import { createHash } from 'crypto';
 import { callAIWithFallback } from '../services/ai';
 import { buildCopyFactsPatch, writeJourneyCopyFacts, fillBenefitSpots, journeyCopyFacts, parseCopyFacts, copyFactsColumnReady } from './journey-copy-facts';
 import { fillLinkSpots } from './voice-form-slots';
@@ -1141,6 +1142,36 @@ async function activationBlockCore(companyId: string, journeyId: string, opts: {
   return null;
 }
 
+/** ★ 2026-12-06 Team 다리 §26-3 C-6 — 컨펌한 시안 판 뒤 여정이 바뀌었을 때(켜기 거절 문장) */
+export const JOURNEY_CHANGED_MESSAGE = '시안을 컨펌한 뒤 여정이 바뀌었어요. 바뀐 여정으로 시안을 다시 올려 컨펌받아 주세요.';
+/**
+ * 여정 지문에서 빼는 칸 = 켜기 · 멈춤 · 집계 · 진입 커서 · 검증 표식 · 한 번 보내기 적재 시각 · 멈춤 안내 일꾼 표식 · 회차 번호처럼
+ *   일꾼 · 켜기가 쓰는 내용 아닌 칸(없는 칸은 jsonb 빼기가 무시 · 사람이 고치는 칸만 지문에 남는다)
+ */
+export const JOURNEY_FP_SKIP = [
+  'status', 'approved_by', 'approved_at', 'paused_at', 'pause_reason', 'stats_total_entered', 'stats_total_completed', 'stats_total_cost',
+  'created_at', 'updated_at', 'archived_at', 'entry_baseline_at', 'last_event_cursor', 'last_event_cursor_id', 'last_purchase_cursor',
+  'last_purchase_cursor_id', 'last_pretest_passed_at', 'lineage_id', 'entry_closed_at', 'last_state_cursor_on',
+  'one_shot_dispatch_pending_at', 'one_shot_dispatched_at', 'pause_notice_for', 'pause_notice_attempts', 'anchor_cycle_seq',
+];
+
+/**
+ * 여정 지문 하나(§26-3 C-6) — 판 읽기 문과 activateJourney 가 같은 함수 · run = 부르는 쪽 연결(켜기 = 행을 잠근 트랜잭션).
+ *   = 여정 행(내용 칸) + 단계 행 전부(만든 시각 뺌 · 순서 = step_order · id) · 없는 여정 = null.
+ */
+export async function journeyFingerprint(
+  run: (text: string, params: any[]) => Promise<{ rows: any[] }>, companyId: string, journeyId: string,
+): Promise<string | null> {
+  const r = await run(
+    `SELECT (to_jsonb(j) - $3::text[])::text AS head,
+            COALESCE((SELECT jsonb_agg(to_jsonb(s) - 'created_at' ORDER BY s.step_order, s.id) FROM journey_steps s WHERE s.journey_id = j.id), '[]'::jsonb)::text AS steps
+       FROM journeys j WHERE j.id = $1::uuid AND j.company_id = $2::uuid`,
+    [journeyId, companyId, JOURNEY_FP_SKIP],
+  );
+  const row = r.rows[0];
+  return row ? createHash('sha256').update(`${row.head}\n${row.steps}`).digest('hex') : null;
+}
+
 export async function activateJourney(
   companyId: string, journeyId: string, userId: string,
   /** ★ V.3 Codex 적대 A2 — 새 모양 복제본을 켤 때 원본 id. 같은 계보 잠금 안에서 원본이 아직 켜져 있을 때만 켠다(그사이 사람이 멈췄으면 그만둔다). */
@@ -1149,11 +1180,13 @@ export async function activateJourney(
    *   주면 **켜는 그 UPDATE 문장에서** 값을 함께 쓴다 = 켜지는 값이 곧 화면의 값(따로 저장하는 요청이 없다 → 끊은 저장 · 잃은 응답 · 늦게 닿은 저장이 없다).
    *   안 주면 최대 인원을 건드리지 않는다(하나씩 켜기 · 새 모양 켜기 = 종전 그대로).
    */
-  opts: { requireActiveSource?: string; setCap?: number | null } = {},
+  opts: { requireActiveSource?: string; setCap?: number | null; expectFingerprint?: string } = {},
   /** ★ 2026-11-15 C134 S3 — 참 = 초안일 때만 켠다(멈춘 여정을 다시 켜지 않는다 · 합성 회사 여정 세트 워커만 준다 · 안 주면 종전 그대로). */
   draftOnly: boolean = false,
 ): Promise<{
   ok: boolean; reason?: string;
+  /** ★ 2026-12-06 Team 다리 §26-3 C-6 — 기대 지문(expectFingerprint)과 잠근 행의 지문이 다름 = 상태 · 차감 0 */
+  changed?: true;
   /** ★ 2026-11-02 E1-2 — 이 켜기가 찍은 approved_at(글자 · 마이크로초) = 이번 시도 토큰(한 번 보내기 되돌리기가 이 시도만 건드린다) */
   attemptToken?: string;
   /** ★ E1-2 — 한 번 보내기 넣기 상태: pending = 이번 켜기가 넣기 대기를 찍음 · dispatched = 이미 넣음 · untracked = 칸 없음(DDL 전 · 옛 동작) */
@@ -1205,6 +1238,12 @@ export async function activateJourney(
       [journeyId, companyId],
     );
     const prev = prevRes?.rows?.[0] || null;
+    // ★ 2026-12-06 Team 다리 §26-3 C-6 — 기대 지문 = 고객사가 컨펌한 시안 판의 여정. 행을 잠근 뒤 대조(단계 고침도 같은 행을 잠그고 쓴다 = 확인과 켜기 사이 고침 0)
+    //   안 주면(화면 · 모두 켜기) 이 줄을 건너뛴다 = 종전.
+    if (opts.expectFingerprint !== undefined && (await journeyFingerprint((t, p) => actClient.query(t, p), companyId, journeyId)) !== opts.expectFingerprint) {
+      await actClient.query('ROLLBACK');
+      return { ok: false, reason: JOURNEY_CHANGED_MESSAGE, changed: true };
+    }
     // ★ 2026-11-15 C134 S3(Codex 구현 1R) — draftOnly = 위에서 잠근 행(FOR UPDATE)의 상태가 초안일 때만 켠다 · 판정과 켜는 문장이 같은 트랜잭션
     //   (부르는 쪽이 초안이라고 읽은 뒤 사람이 켰다 멈춘 여정을 다시 켜지 않는다 = 읽고 나서 부르는 사이의 틈 0).
     if (draftOnly && String(prev?.status || '') !== 'draft') {

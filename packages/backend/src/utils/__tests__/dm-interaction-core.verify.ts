@@ -92,7 +92,7 @@ console.log('[parseWinnerRows]');
 ok('정상 행 파싱(한글 헤더 + 전화 정규화)', () => {
   const r = parseWinnerRows([{ 이름: '홍길동', 전화: '010-1234-5678', 이메일: 'a@b.c', 등급: 1 }]);
   assert.strictEqual(r.errors.length, 0);
-  assert.deepStrictEqual(r.winners[0], { name: '홍길동', phone: '01012345678', email: 'a@b.c', rank: 1 });
+  assert.deepStrictEqual(r.winners[0], { name: '홍길동', phone: '01012345678', email: 'a@b.c', rank: 1, line: 2 });
 });
 ok('전화 누락 = 행 오류', () => {
   const r = parseWinnerRows([{ name: '김', email: 'x@y.z' }]);

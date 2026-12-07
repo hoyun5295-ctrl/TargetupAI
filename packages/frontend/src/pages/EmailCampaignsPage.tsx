@@ -32,6 +32,7 @@ import EmailEventsModal from '../components/email/EmailEventsModal';
 // 비주얼 빌더 에디터
 import EmailVisualEditor from '../components/email/EmailVisualEditor';
 import EmailTemplateGalleryModal from '../components/email/EmailTemplateGalleryModal';
+import DmTemplateGallery from '../components/dm/template/DmTemplateGallery';   // ★ 1206 §26-5 템플릿 메일
 // ★ 2026-07-13 디자인 3.0 — 캠페인 단위 design(테마·프리헤더) 타입
 import type { EmailDesign } from '../utils/email-themes';
 import EmailAnalyticsModal from '../components/email/EmailAnalyticsModal';
@@ -931,6 +932,26 @@ export default function EmailCampaignsPage() {
         />
         {customerGate.isEmpty && <CustomerDataRequiredBanner className="mb-4" />}
         <div className="text-[10px] text-slate-400 italic -mt-1">구체 혜택은 직접 입력</div>
+
+        {/* ★ 1206 §26-5 템플릿 메일(다솜 템플릿의 메일 판 · 같은 등록부) — 만든 초안 = 지금 메일 편집기로 */}
+        <DmTemplateGallery
+          channel="email"
+          onBuilt={(id, n) => {
+            void loadAll();
+            void (async () => {
+              try {
+                const r = await fetch(`/api/email/campaigns/${encodeURIComponent(id)}`, { headers: authHeaders() });
+                const d = await r.json().catch(() => ({}));
+                if (r.ok && d?.campaign) openEditor(d.campaign as EmailCampaign);
+              } catch { /* 목록에 초안이 있다 · 편집기는 목록에서 연다 */ }
+            })();
+            const notes = [
+              n.copyFlags > 0 ? `근거를 찾지 못한 문구 ${n.copyFlags}곳은 비워 두었어요` : '',
+              n.adminMissing.length ? `${n.adminMissing.join(' · ')} 은 관리자 계정에서 넣어 주세요` : '',
+            ].filter(Boolean);
+            showToast(['템플릿으로 메일 초안을 만들었어요.', ...notes].join(' · '), 'success');
+          }}
+        />
 
         {/* ★ 2026-09-27 만들기 개편 — 내 이메일 = 요약 한 줄 + 상태 거름 칩 + 찾기·정렬 + 받은편지함 모양 카드칩(목업 마 ③) · 누르면 상세 창 · 초안 = 이어서 고치기 */}
         {(() => {

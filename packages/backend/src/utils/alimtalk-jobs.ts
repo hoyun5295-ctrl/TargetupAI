@@ -18,6 +18,8 @@ import * as imc from './alimtalk-api';
 import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 // ★ 2026-06-13: 검수 진입 시 발급되는 IMC 템플릿코드를 상태 동기화 때 함께 반영 (반려 템플릿 코드 미반영 구멍 fix)
 import { syncSingleTemplateCode } from './kakao-template-sync';
+import { sendSystemAlert } from './system-alert';
+import { isKnownKakaoCode } from './campaign-purpose';
 import { imcTemplateStateOf, imcTemplateStateSet, withImcStateColumns, imcSenderStateOf, imcSenderStateSql, senderChannelColumnReady } from './kakao-template-state';
 import { buildTemplateInspectionNotifyMessage } from './auto-notify-message';
 // ★ 2026-10-15 (박성용 접수 · 에스디몰 스마일패스): IMC 가 삭제(D)한 발신프로필은 「사용 중지」 CT 로 활성까지 내린다(같은 판정 · 같은 감사 기록)
@@ -189,6 +191,11 @@ export async function syncCategoriesJob(): Promise<void> {
         );
       }
       log('categorySync', `template 카테고리 ${list.length}건 동기화 (groupName 포함)`);
+      // ★ 2026-12-06 Team 다리 §26-3 J-1 — 목적 사전(campaign-purpose.ts)에 없는 코드 = 슈퍼관리자 경보(넣기 전까지 그 칸은 매칭 후보 아님)
+      const unknown = list.map((c: any) => String(c?.code || '')).filter((code: string) => code && !isKnownKakaoCode(code));
+      if (unknown.length) {
+        void sendSystemAlert({ companyId: null, dedupKey: 'kakao-category-unknown', message: `카카오 템플릿 카테고리에 목적 사전에 없는 코드 ${unknown.length}개(${unknown.slice(0, 5).join(', ')}) · utils/campaign-purpose.ts 에 넣어 주세요` }).catch(() => undefined);
+      }
     } else {
       logErr(
         'categorySync-template',

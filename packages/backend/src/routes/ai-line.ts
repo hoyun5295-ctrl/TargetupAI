@@ -283,7 +283,12 @@ router.post('/alimtalk-match', async (req: Request, res: Response) => {
       score: t.matchScore,
       reason: t.matchReason,
     }));
-    return res.json({ success: true, matched: m.matched, templates: list, mappings: m.variableMappings, suggestion: m.suggestion, ...(m.note ? { note: m.note } : {}), charged, paid });
+    // ★ 2026-12-07 §26-3 J-2 ⑤ 광고성 목적 = 알림톡 후보 0 · 이 화면은 브랜드메시지를 고르지 않는다 → 찾은 브랜드메시지 템플릿 이름과 보낼 곳을 안내(「후보를 확인해 주세요」만 남기지 않음)
+    const brand = m.brandTemplates ?? [];
+    const suggestion = brand.length
+      ? `광고성 목적이라 알림톡(정보성 전용)으로 보낼 수 없어요. 브랜드메시지 템플릿 「${brand.slice(0, 3).map((b) => b.name).join('」, 「')}」${brand.length > 3 ? ` 외 ${brand.length - 3}개` : ''}로 브랜드메시지 발송에서 보내거나 문자로 보내 주세요.`
+      : m.suggestion;
+    return res.json({ success: true, matched: m.matched, templates: list, mappings: m.variableMappings, suggestion, ...(m.note ? { note: m.note } : {}), charged, paid });
   } catch (err: any) {
     return fail(res, err, 'alimtalk-match');
   }

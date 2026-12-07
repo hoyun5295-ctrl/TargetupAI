@@ -12,7 +12,11 @@ import type { ExtractedEventProduct } from '../event-brief';
 export const EMAIL_BLOCK_WHITELIST: readonly SectionType[] = [
   'header', 'hero', 'text_card', 'cta', 'coupon', 'promo_code',
   'product_carousel', 'gallery', 'store_info', 'sns', 'reviews', 'footer',
+  'tpl', // ★ 1206 §26-5 A-3 템플릿 메일 블록(렌더 = dm-template-blocks 메일 판)
 ] as const;
+
+/** ★ 1206 §26-5 A-3 마법사로만 넣는 블록 — 편집 팔레트 = 화이트리스트 − 이것(AI 블록 목록에도 없음) */
+export const TEMPLATE_ONLY_TYPES: readonly SectionType[] = ['tpl'] as const;
 
 /** ★ 2026-10-14 AI 비주얼 생성 프롬프트(email-ai.ts EMAIL_BLOCKS_SYSTEM)가 "사용 가능한 블록"으로 적는 타입 — 화이트리스트의 부분집합.
  *  sns·reviews·promo_code는 AI가 채울 재료가 없어 프롬프트에서 뺀다. 프롬프트 본문의 `- type:` 줄 집합과 이 상수가 같아야 한다
@@ -101,6 +105,7 @@ export function normalizeAiBlocksToSections(rawBlocks: unknown): Section[] {
     const b = (raw && typeof raw === 'object') ? (raw as { type?: unknown; props?: unknown }) : {};
     const type = String(b.type || '');
     if (!(EMAIL_BLOCK_WHITELIST as readonly string[]).includes(type)) continue; // 화이트리스트만(보이면 작동 불변식)
+    if ((TEMPLATE_ONLY_TYPES as readonly string[]).includes(type)) continue; // ★ 1206 §26-5 템플릿 블록 = 마법사로만(AI 가 내도 버림)
     out.push({
       id: 'ai-' + order + '-' + type,
       type: type as SectionType,

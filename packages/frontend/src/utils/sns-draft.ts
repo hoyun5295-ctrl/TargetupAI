@@ -67,6 +67,20 @@ export function clearSnsDrafts(): void {
   } catch { /* 무시 */ }
 }
 
+/**
+ * ★ 2026-12-07 §26-8 숏츠 CF 「SNS 로 게시」 — 쓰던 글에 미디어 하나를 붙인다(없으면 새 글). SNS 화면은 지금 복원 길(readSnsDraft)로 연다.
+ *   쓰던 글 · 태그 · 채널은 그대로 둔다(지우지 않는다) · 같은 미디어는 한 번만 · 미디어 상한(10)을 넘으면 붙이지 않고 false.
+ */
+export function attachToSnsDraft(key: string | null, mediaId: string): boolean {
+  if (!key) return false;
+  const d = readSnsDraft(key);
+  const base: SnsDraft = d ?? { body: '', onTags: [], extraTags: [], mediaIds: [], selected: [], scheduledAt: '', composeId: newSnsComposeId(), replacesPostId: null, savedAt: Date.now() };
+  if (base.mediaIds.includes(mediaId)) { writeSnsDraft(key, { ...base, savedAt: Date.now() }); return true; }
+  if (base.mediaIds.length >= 10) return false;
+  writeSnsDraft(key, { ...base, mediaIds: [...base.mediaIds, mediaId], savedAt: Date.now() });
+  return true;
+}
+
 /** 새 composeId('올리기' 한 번의 이름). */
 export function newSnsComposeId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();

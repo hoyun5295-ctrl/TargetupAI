@@ -768,37 +768,89 @@ ${catalog ? renderCatalogScript() : ''}${renderEffectScript(fx)}
     r.textContent = text;
   }
 
-  // 룰렛: 회전 → 서버 당첨 세그먼트로 정지 → 결과
+  // 즉석 놀이(★ 1206 §26-4 C · 돌림판 · 긁기 · 선물상자 · 캡슐 = 같은 섹션 data-game): 서버가 먼저 정한 결과로 움직임만 → 결과
+  function instantEnd(box, info, res) {
+    var spin = res && res.result ? res.result : null;
+    // ★ 2026-10-14 당첨에만 회사 완료 문구 둘째 줄(꽝·이미 참여 = 불변 · 꽝 손님에게 수령 안내는 거짓 약속)
+    if (spin && spin.won) showDone(box, info, '🎉 ' + (spin.reward || spin.label || '') + ' 당첨!', true, true);
+    else if (spin && spin.sold_out) showMsg(box, '준비한 경품이 모두 나갔어요.', false);
+    else if (res && res.already) showMsg(box, '이미 참여하셨습니다.', false);
+    else showMsg(box, '아쉽지만 다음 기회에!', false);
+  }
+  // 긁는 판: 결과를 받은 뒤에만 열린다(먼저 긁어 결과를 미리 보는 길 0) · 캔버스가 없으면 바로 결과
+  function scratchOpen(box, done) {
+    var cv = box.querySelector('[data-dm-scratch-cover]');
+    var ctx = cv && cv.getContext ? cv.getContext('2d') : null;
+    if (!ctx) { if (cv) cv.style.display = 'none'; done(); return; }
+    var hint = box.querySelector('[data-dm-scratch-hint]');
+    if (hint) hint.textContent = '손가락으로 판을 긁어 보세요';
+    var down = false, ended = false;
+    ctx.globalCompositeOperation = 'destination-out';
+    function rub(e) {
+      if (!down || ended) return;
+      if (e.preventDefault) e.preventDefault();
+      var r = cv.getBoundingClientRect();
+      ctx.beginPath(); ctx.arc((e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height, 20, 0, 6.3); ctx.fill();
+    }
+    function check() {
+      down = false;
+      if (ended) return;
+      var d = ctx.getImageData(0, 0, cv.width, cv.height).data, clear = 0, n = 0;
+      for (var i = 3; i < d.length; i += 64) { n++; if (d[i] === 0) clear++; }
+      if (n > 0 && clear / n > 0.45) { ended = true; cv.style.transition = 'opacity .4s'; cv.style.opacity = '0'; done(); }
+    }
+    cv.addEventListener('pointerdown', function (e) { down = true; rub(e); });
+    cv.addEventListener('pointermove', rub);
+    cv.addEventListener('pointerup', check);
+    cv.addEventListener('pointerleave', check);
+  }
   Array.prototype.forEach.call(document.querySelectorAll('[data-dm-roulette]'), function (box) {
     var info = wrapInfo(box);
-    var btn = box.querySelector('[data-dm-spin]');
+    var btns = box.querySelectorAll('[data-dm-spin]');
+    var btn = btns[0];
     var wheel = box.querySelector('[data-dm-wheel]');
     if (!info || !btn) return;
+    var game = box.getAttribute('data-game') || 'wheel';
     var segs = [];
     try { segs = JSON.parse(box.getAttribute('data-segments') || '[]'); } catch (e) {}
-    btn.addEventListener('click', function () {
+    if (game === 'scratch') {
+      var cv0 = box.querySelector('[data-dm-scratch-cover]');
+      var c0 = cv0 && cv0.getContext ? cv0.getContext('2d') : null;
+      if (c0) { c0.fillStyle = '#c3c7cf'; c0.fillRect(0, 0, cv0.width, cv0.height); c0.fillStyle = '#5b616e'; c0.font = '700 17px sans-serif'; c0.textAlign = 'center'; c0.fillText('여기를 긁어요', cv0.width / 2, cv0.height / 2 + 6); }
+    }
+    function lock(on, keep) { Array.prototype.forEach.call(btns, function (b) { b.disabled = on; b.style.opacity = on && b !== keep ? '0.6' : '1'; }); }
+    function play(picked) {
       if (btn.disabled) return;
-      btn.disabled = true; btn.style.opacity = '0.6';
-      var ang = 0, spinning = true;
+      lock(true, game === 'gift' ? picked : null);
+      var ang = 0, spinning = game === 'wheel';
       var iv = setInterval(function () { if (spinning && wheel) { ang += 40; wheel.style.transform = 'rotate(' + ang + 'deg)'; } }, 30);
+      if (game !== 'wheel') box.setAttribute('data-playing', '1');
       submitInteraction(info.id, info.type, {}).then(function (res) {
-        spinning = false; clearInterval(iv);
-        var spin = res && res.result ? res.result : null;
+        spinning = false; clearInterval(iv); box.removeAttribute('data-playing');
+        // 거절(참여 자격 409 등) = 서버 문장 그대로 · 결과로 꾸미지 않는다
+        if (!res || res.success === false) { lock(false); showMsg(box, (res && res.error) || '잠시 후 다시 시도해주세요.', false); return; }
+        var spin = res.result || null;
         // ★ 2026-09-26 경품 칸뿐인 룰렛에 발송 링크로 확인되지 않은 참여자 = 돌리지 않고 안내만(경품 칸에 멈춘 뒤 꽝으로 보이는 혼란 없음)
-        if (spin && spin.recipients_only) { showMsg(box, '문자로 받은 링크로 참여하신 분만 경품에 응모할 수 있어요.', false); return; }
-        var idx = 0;
-        if (spin && spin.segment_id) { for (var i = 0; i < segs.length; i++) { if (String(segs[i].id) === String(spin.segment_id)) { idx = i; break; } } }
-        var per = segs.length > 0 ? 360 / segs.length : 360;
-        var target = 360 * 4 + (360 - (idx * per + per / 2));
-        if (wheel) { wheel.style.transition = 'transform 2.4s cubic-bezier(0.16,1,0.3,1)'; wheel.style.transform = 'rotate(' + target + 'deg)'; }
-        setTimeout(function () {
-          // ★ 2026-10-14 당첨에만 회사 완료 문구 둘째 줄(꽝·이미 참여 = 불변 · 꽝 손님에게 수령 안내는 거짓 약속)
-          if (spin && spin.won) showDone(box, info, '🎉 ' + (spin.reward || spin.label || '') + ' 당첨!', true, true);
-          else if (res && res.already) showMsg(box, '이미 참여하셨습니다.', false);
-          else showMsg(box, '아쉽지만 다음 기회에!', false);
-        }, 2500);
-      }).catch(function () { spinning = false; clearInterval(iv); btn.disabled = false; btn.style.opacity = '1'; showMsg(box, '잠시 후 다시 시도해주세요.', false); });
-    });
+        if (spin && spin.recipients_only) { showMsg(box, '문자 · 메일로 받은 링크로 참여하신 분만 경품에 응모할 수 있어요.', false); return; }
+        if (game === 'wheel') {
+          var idx = 0;
+          if (spin && spin.segment_id) { for (var i = 0; i < segs.length; i++) { if (String(segs[i].id) === String(spin.segment_id)) { idx = i; break; } } }
+          var per = segs.length > 0 ? 360 / segs.length : 360;
+          var target = 360 * 4 + (360 - (idx * per + per / 2));
+          if (wheel) { wheel.style.transition = 'transform 2.4s cubic-bezier(0.16,1,0.3,1)'; wheel.style.transform = 'rotate(' + target + 'deg)'; }
+          setTimeout(function () { instantEnd(box, info, res); }, 2500);
+          return;
+        }
+        var label = spin && spin.won ? (spin.reward || spin.label || '당첨') : (spin && spin.sold_out ? '모두 나갔어요' : '다음 기회에');
+        var holder = game === 'gift' && picked ? picked : box;
+        var out = holder.querySelector('[data-dm-reveal]');
+        if (out) out.textContent = label;
+        if (game === 'scratch') { scratchOpen(box, function () { instantEnd(box, info, res); }); return; }
+        holder.setAttribute('data-open', '1');
+        setTimeout(function () { instantEnd(box, info, res); }, 900);
+      }).catch(function () { spinning = false; clearInterval(iv); box.removeAttribute('data-playing'); lock(false); showMsg(box, '잠시 후 다시 시도해주세요.', false); });
+    }
+    Array.prototype.forEach.call(btns, function (b) { b.addEventListener('click', function () { play(b); }); });
   });
 
   // 폼: 추첨 응모 / 이메일 수집 (동의·필수 검증 후 제출)

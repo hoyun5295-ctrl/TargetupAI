@@ -64,13 +64,17 @@ export function quickCheckOf(input: { text: string; subject?: string | null; cha
   return { quick: items.length > 0 ? 'fix' : 'ok', items };
 }
 
+/** 회사 금지어(브랜드 키트 · 조회 실패 = 빈 목록 · 금지어 검사 없이) — 출구와 사람 글 측정(Team 판정)이 같이 읽는다 */
+export async function bannedWordsOf(companyId: string, who: string): Promise<string[]> {
+  try { return ((await getBrandGuideline(companyId))?.banned_words || []).filter((w: unknown): w is string => typeof w === 'string' && !!w.trim()); }
+  catch (err) { console.warn(`[copy-finish] ${who} 브랜드 키트 조회 실패 — 금지어 검사 없이:`, (err as Error)?.message); return []; }
+}
+
 /** 여정 AI 글의 출구(응답 · 저장 자리는 이 결과만 받는다 · 글을 바꾸지 않는다 · 실패 없음) */
 export async function finishCopy(input: FinishInput): Promise<CheckedCopy> {
   const text = String(input.text || '');
   const subject = input.subject == null ? null : String(input.subject);
-  let bannedWords: string[] = [];
-  try { bannedWords = ((await getBrandGuideline(input.companyId))?.banned_words || []).filter((w: unknown): w is string => typeof w === 'string' && !!w.trim()); }
-  catch (err) { console.warn(`[copy-finish] ${input.producer} 브랜드 키트 조회 실패 — 금지어 검사 없이:`, (err as Error)?.message); }
+  const bannedWords = await bannedWordsOf(input.companyId, input.producer);
   const check = quickCheckOf({ text, subject, channel: input.channel, isAd: input.isAd, opt080: input.opt080, bannedWords, before: input.mode === 'rewrite' ? input.before : null });
   return { text, subject, check } as CheckedCopy;
 }

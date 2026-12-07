@@ -15,6 +15,7 @@ import { creditText } from '../../constants/credit';
 import { ShoppingBag, Sparkles, ChevronLeft, Search, X, Tag } from 'lucide-react';
 import ZoneSegmented from '../zone/ZoneSegmented';
 import { studioFetch } from '../../lib/studio-api';
+import type { DesignUsePublic } from './StudioDesign';
 
 export interface StudioTemplatePublic {
   id: string; name: string; category: string; desc: string; accent: string;
@@ -50,9 +51,11 @@ export const ALL_STUDIO_TRACKS: readonly StudioTrackKind[] = ['product', 'event'
 export const studioTrackOf = (t: { kind?: string | null } | null | undefined): StudioTrackKind => (t?.kind === 'event' || t?.kind === 'discount' ? t.kind : 'product');
 
 export default function TemplatePicker({
-  onPick, rootExtra, autoOpenIndustry = false, gridClassName = DEFAULT_GRID, allowedKinds = ALL_STUDIO_TRACKS,
+  onPick, rootExtra, autoOpenIndustry = false, gridClassName = DEFAULT_GRID, allowedKinds = ALL_STUDIO_TRACKS, onUses,
 }: {
   onPick: (t: StudioTemplatePublic) => void;
+  /** ★ §26-7 F 같은 목록 답의 쓰임 표(의뢰서로 만들기 · 다른 규격) — 목록을 한 번만 받는다 */
+  onUses?: (uses: DesignUsePublic[]) => void;
   /** 첫 화면(카테고리 미선택 · 검색어 없음)에만 위에 붙는 것 — 스튜디오의 「내 라이브러리」 띠 */
   rootExtra?: ReactNode;
   /** 창 전용 — 업종 카테고리가 하나면 처음부터 그 카테고리 10장으로 연다 */
@@ -84,6 +87,7 @@ export default function TemplatePicker({
       setTemplates(list);
       setSubOrder(data?.subOrder && typeof data.subOrder === 'object' ? data.subOrder : {});
       setIndustryCategories(ic);
+      if (Array.isArray(data?.uses)) onUses?.(data.uses);
       if (autoOpenIndustry && ic && ic.length === 1 && list.some((t) => studioTrackOf(t) === 'product' && t.category === ic[0])) {
         setTrackKind('product');
         setCategory(ic[0]);

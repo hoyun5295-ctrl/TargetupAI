@@ -40,7 +40,7 @@ describe('pickBasicInfoFields — 화이트리스트', () => {
   });
   it('화이트리스트 6종 고정(회귀 감지)', () => {
     expect([...BRAND_BASIC_FIELDS]).toEqual([
-      'brand_name', 'company_name', 'business_number', 'business_type', 'business_category', 'industry_code',
+      'brand_name', 'company_name', 'business_number', 'business_type', 'business_category', 'industry_code', 'ceo_name', 'address',
     ]);
   });
 });

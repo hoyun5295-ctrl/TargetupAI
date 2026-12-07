@@ -26,6 +26,7 @@ import {
   LuckyDrawSection, RouletteSection, InstantCouponSection, LimitedQuantitySection,
   YoutubeEmbedSection, InstagramEmbedSection, MapStoreLocatorSection, ReviewsSection,
 } from './NewSections';
+import { TplSection } from './TplSection';
 
 export type EditHandler = (patch: Partial<SectionProps>) => void;
 
@@ -89,6 +90,7 @@ export default function SectionRenderer({
       case 'instagram_embed':   return <InstagramEmbedSection props={section.props as any} />;
       case 'map_store_locator': return <MapStoreLocatorSection props={section.props as any} />;
       case 'reviews':           return <ReviewsSection props={section.props as any} treatment={treatment} />;
+      case 'tpl':               return <TplSection props={section.props as any} />;
       default:                  return null;
     }
   })();

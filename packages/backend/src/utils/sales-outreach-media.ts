@@ -699,6 +699,76 @@ export function productToneFromPng(buf: Buffer): ColorTone | null {
   return { ...toneOfRgb(best.r / best.n, best.g / best.n, best.b / best.n), neutral: false };
 }
 
+/** 사진 팔레트(★ 1206 §26-4 0-④ · 템플릿 판 바탕 = 사진 바탕색 · 글 · 띠 = 사진 주조색 단계 · 회사 주색은 행동 단추에만 = 여기 없음) */
+export interface PhotoPalette { bg: string; ink: string; sub: string; soft: string; line: string }
+
+function decodePng(buf: Buffer): { width: number; height: number; data: Buffer } | null {
+  if (!buf || buf.length < 24 || buf[0] !== 0x89 || buf[1] !== 0x50) return null;
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const pngjs = require('pngjs') as { PNG: { sync: { read(b: Buffer): { width: number; height: number; data: Buffer } } } };
+  try { const p = pngjs.PNG.sync.read(buf); return p.width && p.height && p.data ? p : null; } catch { return null; }
+}
+const hex2 = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+const rgbHex = (c: [number, number, number]) => `#${hex2(c[0])}${hex2(c[1])}${hex2(c[2])}`;
+const mixRgb = (a: [number, number, number], b: [number, number, number], t: number): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const lumaOf = (c: [number, number, number]) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+
+/**
+ * 사진(PNG) → 판 팔레트 · 바탕 = 가장자리 화소 평균 · 주조색 = 바탕과 먼 채도 화소 중 가장 많은 색상 칸 평균.
+ * 글 = 바탕이 밝으면 주조색을 어둡게(검정 쪽 82%) · 어두우면 밝게 · 읽지 못하면 null(호출부 = 템플릿 기본 팔레트).
+ */
+export function photoPaletteFromPng(buf: Buffer): PhotoPalette | null {
+  const png = decodePng(buf);
+  if (!png) return null;
+  const { width, height, data } = png;
+  const px = (x: number, y: number): [number, number, number] | null => {
+    const i = (y * width + x) * 4;
+    return data[i + 3] < 128 ? null : [data[i], data[i + 1], data[i + 2]];
+  };
+  const edge: [number, number, number][] = [];
+  const step = Math.max(1, Math.floor(Math.min(width, height) / 40));
+  for (let x = 0; x < width; x += step) { const a = px(x, 0); const b = px(x, height - 1); if (a) edge.push(a); if (b) edge.push(b); }
+  for (let y = 0; y < height; y += step) { const a = px(0, y); const b = px(width - 1, y); if (a) edge.push(a); if (b) edge.push(b); }
+  const bg: [number, number, number] = edge.length
+    ? [edge.reduce((s, c) => s + c[0], 0) / edge.length, edge.reduce((s, c) => s + c[1], 0) / edge.length, edge.reduce((s, c) => s + c[2], 0) / edge.length]
+    : [255, 255, 255];
+  const bins = new Map<number, { n: number; r: number; g: number; b: number }>();
+  const stride = Math.max(1, Math.floor(Math.sqrt((width * height) / 4000)));
+  for (let y = 0; y < height; y += stride) for (let x = 0; x < width; x += stride) {
+    const c = px(x, y);
+    if (!c) continue;
+    const max = Math.max(...c), min = Math.min(...c);
+    if ((max - min) / 255 < 0.15 || Math.abs(c[0] - bg[0]) + Math.abs(c[1] - bg[1]) + Math.abs(c[2] - bg[2]) < 60) continue;
+    const k = Math.floor(hueOf(c[0], c[1], c[2]) / 30);
+    const e = bins.get(k) || { n: 0, r: 0, g: 0, b: 0 };
+    e.n++; e.r += c[0]; e.g += c[1]; e.b += c[2];
+    bins.set(k, e);
+  }
+  let best: { n: number; r: number; g: number; b: number } | null = null;
+  for (const e of bins.values()) if (!best || e.n > best.n) best = e;
+  const dom: [number, number, number] = best && best.n >= 8 ? [best.r / best.n, best.g / best.n, best.b / best.n] : (lumaOf(bg) > 0.5 ? [40, 40, 44] : [235, 235, 238]);
+  const dark = lumaOf(bg) < 0.45;
+  const ink = dark ? mixRgb(dom, [255, 255, 255], 0.88) : mixRgb(dom, [0, 0, 0], 0.82);
+  return {
+    bg: rgbHex(bg),
+    ink: rgbHex(ink),
+    sub: rgbHex(mixRgb(ink, bg, 0.32)),
+    soft: rgbHex(mixRgb(bg, dom, dark ? 0.22 : 0.12)),
+    line: rgbHex(mixRgb(bg, ink, 0.16)),
+  };
+}
+
+/** 로고 바탕 판정(★ 1206 §26-4 J-4 · 귀퉁이 화소) = 투명 · 흰 · 그 밖 · 읽지 못하면 null */
+export function logoBackdropFromPng(buf: Buffer): 'transparent' | 'white' | 'other' | null {
+  const png = decodePng(buf);
+  if (!png) return null;
+  const { width, height, data } = png;
+  const corners = [[0, 0], [width - 1, 0], [0, height - 1], [width - 1, height - 1]].map(([x, y]) => (y * width + x) * 4);
+  if (corners.filter((i) => data[i + 3] < 32).length >= 3) return 'transparent';
+  if (corners.filter((i) => data[i] > 235 && data[i + 1] > 235 && data[i + 2] > 235).length >= 3) return 'white';
+  return 'other';
+}
+
 /** 틀 대표색(#rrggbb) → 색감 · 꼴이 다르면 null */
 export function accentTone(hex: string | null | undefined): ColorTone | null {
   const m = /^#([0-9a-f]{6})$/i.exec(String(hex || '').trim());

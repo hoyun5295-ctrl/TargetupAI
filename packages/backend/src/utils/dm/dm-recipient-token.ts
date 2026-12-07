@@ -56,15 +56,39 @@ export async function issueDmRecipientToken(
 }
 
 /**
+ * ★ 1206 §26-5 C-5 메일 개인 링크 토큰 줄 — SMTP 가 받은 분만 · 받은 분 기록(delivered)과 한 트랜잭션(연결 = 호출부 트랜잭션).
+ * 30일 · campaign_id 비움(메일 캠페인은 DM 문자 캠페인이 아님) · 짧은 코드 0(메일 = 긴 링크).
+ */
+export async function recordDmRecipientToken(
+  conn: { query: (text: string, params?: any[]) => Promise<unknown> },
+  dmId: string,
+  companyId: string,
+  customerId: string,
+  token: string,
+): Promise<void> {
+  await conn.query(
+    `INSERT INTO dm_recipient_tokens (token, dm_id, customer_id, company_id, created_at, expires_at)
+     VALUES ($1, $2::uuid, $3::uuid, $4::uuid, NOW(), NOW() + interval '30 days')`,
+    [token, dmId, customerId, companyId],
+  );
+}
+
+/**
  * 토큰 조회 — 만료 전이면 { dmId, customerId, companyId }, 아니면 null.
  * 뷰어가 ?r=<token>으로 호출. 만료/미존재 = null → 공용 fallback 렌더.
  */
+/** 「살아 있는 토큰」 조건 한 곳(§26-4 C-3) — 조회 · 즉석 놀이 지정 몫 세기가 같은 식을 쓴다 · alias = 토큰 표 별칭(없으면 맨 칸 이름) */
+export function liveDmTokenSql(alias = ''): string {
+  const a = alias ? `${alias}.` : '';
+  return `(${a}expires_at IS NULL OR ${a}expires_at > NOW())`;
+}
+
 export async function lookupDmRecipientToken(token: string): Promise<DmTokenLookup | null> {
   if (!token || token.length < 8 || token.length > 32) return null;
   const r = await query(
     `SELECT dm_id, customer_id, company_id
        FROM dm_recipient_tokens
-      WHERE token = $1 AND (expires_at IS NULL OR expires_at > NOW())
+      WHERE token = $1 AND ${liveDmTokenSql()}
       LIMIT 1`,
     [token],
   );

@@ -19,7 +19,7 @@ import { studioFetch, studioPost, newStudioAttempt } from '../../lib/studio-api'
 import { applyAutoTexts, autoStudioTexts, EMPTY_STUDIO_TEXTS, type StudioTexts } from '../../lib/studio-texts';
 import { runProductPrep } from '../../lib/studio-products';
 import { layerRequest, LOGO_FAILED_TEXT, type LogoCandidate, type LogoCardState, type LogoSettings } from '../../lib/studio-layers';
-import { studioTrackOf, type StudioTemplatePublic } from './TemplatePicker';
+import { studioTrackOf, type StudioTemplatePublic, type StudioTrackKind } from './TemplatePicker';
 // ★ 2026-11-08 C114 B 할인 숫자 칸(판정 권한 = 서버 · 이 lib = 같은 규칙으로 미리 보기 · 계약 시험 c114-discount-parity)
 import { buildDiscountOffer, autoFillDiscount, EMPTY_DISCOUNT_FIELDS, type DiscountFields, type DiscountOfferKind } from '../../lib/studio-discount';
 
@@ -288,6 +288,13 @@ export function useStudioMake(template: StudioTemplatePublic | null, initialText
     }
   };
 
+  // ★ §26-7 F 의뢰서 길 = templateId 없이 design(쓰임 · 목적 · 분위기 · 장면 생각 · 출발 템플릿) + 문구 · 문구 위치 · 제품 사진(지금 칸 그대로 · 담은 상품 전부)
+  const buildDesignBody = (design: { use: string; purpose: string; mood: string; sceneIdea: string; startTemplateId: string | null }): Record<string, unknown> => ({
+    design: { use: design.use, purpose: design.purpose.trim(), mood: design.mood.trim(), sceneIdea: design.sceneIdea.trim(), ...(design.startTemplateId ? { startTemplateId: design.startTemplateId } : {}) },
+    texts: { ...texts }, textPosition,
+    cutoutTempIds: items.flatMap((i) => (i.cutoutTempId ? [i.cutoutTempId] : [])),
+  });
+
   const generate = async (opts?: { textless?: boolean; presetKey?: string; textPosition?: 'top' | 'bottom' | null }): Promise<StudioMade | null> => {
     const body = buildGenerateBody(opts);
     if (!body) return null;
@@ -302,7 +309,7 @@ export function useStudioMake(template: StudioTemplatePublic | null, initialText
     discount, setDiscount, discountBuild, discountKind,
     items, remaining, full, removeItem, pickerOpen, setPickerOpen, fileRef,
     busyMsg, reset, restart, onPickMall, onUpload, generate, relayer, findLogo, saveFoundLogo,
-    buildGenerateBody, runGenerateBody,
+    buildGenerateBody, runGenerateBody, buildDesignBody,
   };
 }
 
@@ -334,11 +341,11 @@ export function TemplateExampleCard({ template }: { template: StudioTemplatePubl
   );
 }
 
-const FIELD = 'w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-violet-400 disabled:opacity-50';
-const LABEL = 'block text-[11px] font-semibold text-slate-500 mb-1';
-const NOTE = 'text-[12px] leading-relaxed text-slate-500 break-keep';
+export const FIELD = 'w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-violet-400 disabled:opacity-50';
+export const LABEL = 'block text-[11px] font-semibold text-slate-500 mb-1';
+export const NOTE = 'text-[12px] leading-relaxed text-slate-500 break-keep';
 
-function Section({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
+export function Section({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
   return (
     <section className="px-4 py-4">
       <div className="flex items-center gap-2 mb-3">
@@ -457,7 +464,41 @@ export function StudioMakeFields({ make, disabled = false, textless = false }: {
   const discount = track === 'discount';
   const busy = disabled || !!make.busyMsg;
 
-  const textSection = (
+  const textSection = <StudioTextSection texts={texts} setTexts={setTexts} position={event ? { value: make.textPosition, set: make.setTextPosition } : null} track={track} busy={busy} />;
+  // ★ 2026-11-09 행사 포스터 = 제품 칸 없음(옛 「제품 함께 넣기 (선택)」 접이식 칸 · Harold 「헷갈린다」) · 제품 · 할인 포스터 = 「상품」 칸 그대로
+  const productSection = <StudioProductSection make={make} busy={busy} />;
+
+  // ★ 2026-12-01 C170 C(남지현 접수 cmx47oz0t3525jnsc793e4xhq · 뿌리 R115) — 늘 펼친 칸.
+  //   옛: 접이식 칸의 열림을 「값 있음」에 묶어 글자를 지우면 다시 그릴 때 접혀 칸이 사라졌다(입력칸 보임을 그 칸 값에 묶음).
+  const hintSection = (
+    <label className="block px-4 py-4">
+      <span className="flex items-center gap-1.5 text-[13px] font-bold text-slate-900"><Wand2 className="w-3.5 h-3.5 text-violet-700" /> 장면 힌트 (선택)</span>
+      <input value={make.hint} onChange={(e) => make.setHint(e.target.value)} disabled={busy} placeholder="대리석 카운터, 은은한 램프 조명" className={`${FIELD} mt-3`} />
+    </label>
+  );
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100">
+      <p className="px-4 py-3 text-[12px] text-slate-600 break-keep">입력한 글자가 그대로 새겨져요. 혜택과 숫자는 직접 넣어요.</p>
+      {event ? (
+        <>{textSection}{hintSection}</>
+      ) : (
+        <>{productSection}{discount && <DiscountFieldsBlock make={make} busy={busy} />}{textSection}{hintSection}</>
+      )}
+    </div>
+  );
+}
+
+/** 문구 칸 셋(+ 위치) — 템플릿 만들기 · ★ §26-7 F 의뢰서 · 다른 규격 · 시리즈 장이 같은 칸 */
+export function StudioTextSection({ texts, setTexts, position = null, track, busy }: {
+  texts: StudioTexts; setTexts: (t: StudioTexts) => void;
+  /** 문구 위치(행사 포스터 · 의뢰서) · null = 칸 없음(템플릿 기본 배치) */
+  position?: { value: 'top' | 'center' | 'bottom'; set: (v: 'top' | 'center' | 'bottom') => void } | null;
+  track: StudioTrackKind | 'design'; busy: boolean;
+}) {
+  const event = track === 'event';
+  const discount = track === 'discount';
+  return (
     <Section title={discount ? '제품명' : '문구'}>
       <div className="space-y-2.5">
         {!discount && (
@@ -476,12 +517,12 @@ export function StudioMakeFields({ make, disabled = false, textless = false }: {
             <input value={texts.subtitle} onChange={(e) => setTexts({ ...texts, subtitle: e.target.value })} disabled={busy} placeholder={event ? '행사 기간과 안내' : '한정 수량'} className={FIELD} />
           </div>
         )}
-        {event && (
+        {position && (
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <span className="text-[12px] text-slate-500">문구 위치</span>
             <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
               {([['top', '위'], ['center', '중앙'], ['bottom', '아래']] as const).map(([k, lbl]) => (
-                <button type="button" key={k} disabled={busy} onClick={() => make.setTextPosition(k)} className={`h-9 px-4 text-[13px] ${make.textPosition === k ? 'bg-violet-100 text-violet-800 font-semibold' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>{lbl}</button>
+                <button type="button" key={k} disabled={busy} onClick={() => position.set(k)} className={`h-9 px-4 text-[13px] ${position.value === k ? 'bg-violet-100 text-violet-800 font-semibold' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>{lbl}</button>
               ))}
             </div>
             <span className="text-[12px] text-slate-400 break-keep">위치를 바꾸면 장면도 함께 바뀌어요</span>
@@ -491,7 +532,10 @@ export function StudioMakeFields({ make, disabled = false, textless = false }: {
       </div>
     </Section>
   );
+}
 
+/** 상품 칸(몰 · 사진 · 누끼 미리보기) — 템플릿 만들기 · ★ §26-7 F 의뢰서가 같은 칸 */
+export function StudioProductSection({ make, busy }: { make: StudioMakeState; busy: boolean }) {
   const productBody = (
     <>
       <p className={`${NOTE} mb-3`}>배경을 지우고 원본 그대로 넣어요.</p>
@@ -530,27 +574,11 @@ export function StudioMakeFields({ make, disabled = false, textless = false }: {
     </>
   );
   const count = <span className="text-[12px] font-semibold text-slate-400 tabular-nums">{make.items.length}/{STUDIO_MAX_PRODUCTS}</span>;
-  // ★ 2026-11-09 행사 포스터 = 제품 칸 없음(옛 「제품 함께 넣기 (선택)」 접이식 칸 · Harold 「헷갈린다」) · 제품 · 할인 포스터 = 「상품」 칸 그대로
   const productSection = <Section title="상품" right={count}>{productBody}</Section>;
-
-  // ★ 2026-12-01 C170 C(남지현 접수 cmx47oz0t3525jnsc793e4xhq · 뿌리 R115) — 늘 펼친 칸.
-  //   옛: 접이식 칸의 열림을 「값 있음」에 묶어 글자를 지우면 다시 그릴 때 접혀 칸이 사라졌다(입력칸 보임을 그 칸 값에 묶음).
-  const hintSection = (
-    <label className="block px-4 py-4">
-      <span className="flex items-center gap-1.5 text-[13px] font-bold text-slate-900"><Wand2 className="w-3.5 h-3.5 text-violet-700" /> 장면 힌트 (선택)</span>
-      <input value={make.hint} onChange={(e) => make.setHint(e.target.value)} disabled={busy} placeholder="대리석 카운터, 은은한 램프 조명" className={`${FIELD} mt-3`} />
-    </label>
-  );
-
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100">
-      <p className="px-4 py-3 text-[12px] text-slate-600 break-keep">입력한 글자가 그대로 새겨져요. 혜택과 숫자는 직접 넣어요.</p>
-      {event ? (
-        <>{textSection}{hintSection}</>
-      ) : (
-        <>{productSection}{discount && <DiscountFieldsBlock make={make} busy={busy} />}{textSection}{hintSection}</>
-      )}
+    <>
+      {productSection}
       <MallProductPickerModal open={make.pickerOpen} onClose={() => make.setPickerOpen(false)} onPick={make.onPickMall} max={make.remaining} />
-    </div>
+    </>
   );
 }

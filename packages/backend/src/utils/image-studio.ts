@@ -112,7 +112,8 @@ export type StudioErrorCode =
   | 'PRODUCTS_INVALID'
   | 'PRODUCT_TOO_LARGE'
   | 'LAYER_FAILED'
-  | 'LOGO_SAVE_FAILED';
+  | 'LOGO_SAVE_FAILED'
+  | 'DESIGN_SCENE_FAILED';
 
 const STUDIO_ERROR_MESSAGES: Record<StudioErrorCode, string> = {
   STUDIO_NOT_READY: '이미지 스튜디오가 준비 중입니다. 잠시 후 다시 시도해주세요.',
@@ -127,6 +128,8 @@ const STUDIO_ERROR_MESSAGES: Record<StudioErrorCode, string> = {
   PRODUCT_TOO_LARGE: '제품 사진이 너무 크거나 길쭉해서 함께 넣을 수 없어요. 다른 사진으로 다시 넣어 주세요.',
   LAYER_FAILED: '로고를 얹지 못했어요. 다시 눌러 주세요.',
   LOGO_SAVE_FAILED: '로고를 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+  // ★ §26-7 A-3 의뢰서 장면을 쓰지 못함(판정에 걸린 답 = 버림 · 미차감 · 자동 다시 쓰기 0)
+  DESIGN_SCENE_FAILED: '장면을 쓰지 못했어요. 장면 설명을 바꿔 다시 눌러 주세요.',
 };
 
 export class StudioError extends Error {
@@ -167,6 +170,10 @@ export const CHANNEL_PRESETS: Record<string, ChannelPreset> = {
   // ★ 1108 C118 E7 모바일 DM = 2:3(Harold 「DM 이랑 자유 형태 둘 다 3:4 인데 뭔 차이냐」 → 「2:3 세로로」 · DM 전단 기본 쪽 640:920 에 가장 가까움 · 자유 3:4 와 다른 그림)
   'use-dm':       { key: 'use-dm',       label: '모바일 DM',      aspectRatio: '2:3', imageSize: '2K', track: 'quality', channelSpec: 'dm',           textZone: 'top' },
   'use-email':    { key: 'use-email',    label: '이메일 마케팅',  aspectRatio: '4:3', imageSize: '2K', track: 'quality', channelSpec: 'email',        textZone: 'top' },
+  // ★ §26-7 ⑥ 쓰임 셋(의뢰서 · 같은 디자인 이어 가기) = 인스타 피드 4:5 · 정사각 1:1 · 카카오 4:3(인스타 0.8 ~ 1.91 · 카카오 0.75 ~ 2 판정 안 · 늘려 쓰지 않고 쓰임마다 따로 만든다)
+  'use-sns-portrait': { key: 'use-sns-portrait', label: 'SNS 피드',     aspectRatio: '4:5', imageSize: '2K', track: 'quality', channelSpec: 'sns',   textZone: 'top' },
+  'use-sns-square':   { key: 'use-sns-square',   label: 'SNS 정사각',   aspectRatio: '1:1', imageSize: '2K', track: 'quality', channelSpec: 'sns',   textZone: 'top' },
+  'use-kakao':        { key: 'use-kakao',        label: '카카오 메시지', aspectRatio: '4:3', imageSize: '2K', track: 'quality', channelSpec: 'kakao', textZone: 'top' },
   // 아래 4종 = 레거시 호환(옛 temp meta·기존 자산 channel_spec 해석용). 신규 생성 UI는 'poster'만 보낸다.
   'inapp-poster': { key: 'inapp-poster', label: '인앱 포스터형', aspectRatio: '3:4', imageSize: '2K', track: 'quality', channelSpec: 'inapp-poster', textZone: 'top' },
   'dm-card':      { key: 'dm-card',      label: 'DM 카드',      aspectRatio: '1:1', imageSize: '2K', track: 'quality', channelSpec: 'dm',           textZone: 'bottom' },
@@ -192,7 +199,7 @@ export function resolvePreset(presetKey: string | undefined): ChannelPreset {
 
 // ★ 2026-07-21 채널 한글 라벨(파일명·표시용) — cdp_assets.channel_spec → 짧은 한글. 파일명만 봐도 용도 체킹.
 const CHANNEL_LABEL_KO: Record<string, string> = {
-  poster: '포스터', 'inapp-poster': '인앱', inapp: '인앱', dm: 'DM', email: '이메일', mms: 'MMS', free: '자유',
+  poster: '포스터', 'inapp-poster': '인앱', inapp: '인앱', dm: 'DM', email: '이메일', mms: 'MMS', free: '자유', sns: 'SNS', kakao: '카카오',
 };
 export function channelLabelKo(channelSpec: string | null | undefined): string {
   return (channelSpec && CHANNEL_LABEL_KO[channelSpec]) || '이미지';
@@ -256,6 +263,8 @@ export function buildPosterPrompt(input: {
   offer?: DiscountOffer | null;
   /** ★ C114 E 브랜드 키트 강조색(할인 트랙만 · 6자리 hex 만 줄이 된다) */
   brandColor?: string | null;
+  /** ★ §26-7 B-3 기준 디자인 첨부(같은 디자인 이어 가기) · 미지정 = 지금 출력 그대로 */
+  reference?: { mode: 'same' | 'series'; slide?: number | null; withProduct: boolean } | null;
 }): string {
   const { template, preset, texts } = input;
   const lines: string[] = [];
@@ -277,6 +286,12 @@ export function buildPosterPrompt(input: {
   }
   // 2. 포스터 형식·비율
   lines.push(`This is a complete marketing poster design, aspect ratio ${preset.aspectRatio}.`);
+  // 2-0. ★ §26-7 B-3 기준 디자인 = 형식 줄 다음 · 첨부 차례(제품이 있으면 첫 그림 = 제품 · 둘째 = 기준 디자인)
+  if (input.reference) {
+    lines.push(input.reference.withProduct
+      ? 'Two images are attached: the first is the product photo, the second is the reference design. Use the reference design only for scene, color, lighting, typography mood and graphic elements, never copy its text.'
+      : 'One image is attached: it is the reference design, not a product. Use it only for scene, color, lighting, typography mood and graphic elements, never copy its text.');
+  }
   // 2-1. ★ C118 A3 인앱용 = 정사각 · 꽉 찬 그림 · 글 자리 = 같은 장면의 자연스러운 빈 공간 · 글 · 주제 = 가로 · 세로 가운데 80%(가장자리 10% = 배경만)
   if (isStudioFullPreset(preset.key)) {
     lines.push('Format: a full-bleed square in-app popup visual. The scene fills the whole square edge to edge, with no frame, border, card, box, banner bar or empty margins.');
@@ -538,7 +553,16 @@ const OPENAI_PIXEL_BUDGET: Record<'1K' | '2K', number> = { '1K': 1008 * 1344, '2
  * 프리셋 비율 → OpenAI 크기 문자열. 규격 = 가로·세로 16의 배수 · 비율 1:3~3:1 · 한 변 3840 이하 ·
  * 총 화소 655,360~8,294,400(2560×1440 초과는 실험 단계라 예산을 그 아래로 둔다).
  */
+/**
+ * ★ §26-7 ⑥ 정확 비율 표(지금 식은 두 변을 따로 반올림해 4:5 2K 가 1584x1984 = 0.798 로 인스타 하한 0.8 밖) · 표에 없는 비율 = 지금 식 그대로.
+ *   값 = 16 의 배수 · 비율 그대로 · 화소 예산 안.
+ */
+export const OPENAI_EXACT_SIZE: Readonly<Record<string, Partial<Record<'1K' | '2K', string>>>> = {
+  '4:5': { '2K': '1536x1920' },
+};
 export function openaiImageSize(aspectRatio: string, imageSize: '1K' | '2K'): string {
+  const exact = OPENAI_EXACT_SIZE[String(aspectRatio || '')]?.[imageSize];
+  if (exact) return exact;
   const [a, b] = String(aspectRatio || '').split(':').map(Number);
   const ratio = a > 0 && b > 0 ? Math.min(3, Math.max(1 / 3, a / b)) : 3 / 4;
   const budget = OPENAI_PIXEL_BUDGET[imageSize] || OPENAI_PIXEL_BUDGET['2K'];
@@ -662,8 +686,10 @@ export async function generatePoster(
   prompt: string,
   preset: ChannelPreset,
   cutout?: { base64: string; mime: string } | null,
-  opts?: { engine?: StudioImageEngine },
+  opts?: { engine?: StudioImageEngine; reference?: { base64: string; mime: string } | null },
 ): Promise<GeneratedImage> {
+  // ★ §26-7 B-3 기준 디자인(같은 디자인 이어 가기) = 제품 다음 차례 · 없으면 지금 엔진 입력 그대로
+  const images = [...(cutout ? [cutout] : []), ...(opts?.reference ? [opts.reference] : [])];
   return runOnEngine(
     opts?.engine || 'gemini',
     cutout ? 'poster+product' : 'poster',
@@ -671,12 +697,12 @@ export async function generatePoster(
       // ★ 2차 블라인드 — OpenAI 는 사진 없이 "상품 자리"를 지어낸 상품으로 채우고 소품 자리에 인물을 넣었다(2/6) · Gemini 에는 붙이지 않는다(동작 무변경)
       prompt: cutout ? prompt : `${prompt}\n${OPENAI_NO_INVENTED_SUBJECT}`,
       size: openaiImageSize(preset.aspectRatio, preset.imageSize),
-      images: cutout ? [cutout] : [],
+      images,
       timeoutMs: 120_000,
     }),
     () => {
       const parts: GeminiPart[] = [{ text: prompt }];
-      if (cutout) parts.push({ inlineData: { mimeType: cutout.mime, data: cutout.base64 } });
+      for (const im of images) parts.push({ inlineData: { mimeType: im.mime, data: im.base64 } });
       return callGemini(
         [{ role: 'user', parts }],
         preset.imageSize,

@@ -161,6 +161,7 @@ export const EMAIL_EDITOR_FILES: Record<string, string> = {
   sns: 'SnsEditor.tsx',
   reviews: 'ReviewsEditor.tsx',
   footer: 'FooterEditor.tsx',
+  tpl: 'TplEditor.tsx', // ★ 1206 §26-5 A-3 템플릿 메일 블록(DM 과 같은 칸 표 · 칸 값 묶음 fields · 글자 단계 age)
 };
 
 /** 렌더 함수 이름 — 소비 판정은 **그 섹션의 함수 본문 안**에서만 센다.
@@ -179,6 +180,7 @@ export const EMAIL_RENDER_FUNCTIONS: Record<string, string> = {
   sns: 'renderSns',
   reviews: 'renderReviews',
   footer: 'renderFooter',
+  tpl: 'renderTpl', // ★ 1206 §26-5 A-3
 };
 
 /** 이메일 렌더러가 **안 읽는 것이 정답인** 속성 — 사유 없이는 등재 불가.

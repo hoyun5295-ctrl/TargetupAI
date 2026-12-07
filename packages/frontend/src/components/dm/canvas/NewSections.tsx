@@ -644,23 +644,52 @@ export function LuckyDrawSection({ props }: { props: LuckyDrawProps }) {
 
 export function RouletteSection({ props }: { props: RouletteProps }) {
   const segments = props?.segments || [];
+  // ★ 1206 §26-4 C 놀이 넷 · 참여 자격 줄 = 발행 SSR(renderRoulette INSTANT_GAMES · instantTokenOnly) 미러(편집 캔버스는 정지 그림)
+  const game = props?.game === 'scratch' || props?.game === 'gift' || props?.game === 'capsule' ? props.game : 'wheel';
+  const tokenOnly = (props?.win_mode === 'preset_only' || props?.win_mode === 'mixed') || props?.entry === 'token_only';
+  const GAME_TITLE = { wheel: '룰렛 이벤트', scratch: '복권 긁기', gift: '선물상자 고르기', capsule: '캡슐 뽑기' } as const;
+  const GAME_BUTTON = { wheel: '룰렛 돌리기', scratch: '긁기 시작', gift: '', capsule: '손잡이 돌리기' } as const;
   return (
     <div className="dm-section dm-roulette">
       <DmEventCard accentVar="--dm-primary" icon="wheel" overline="EVENT">
         {/* ★ 2026-07-21 SSR(renderRoulette) 여백 sp-3 정합. RouletteProps엔 title 타입·편집 UI가 없어(beta)
-            SSR의 p.title fallback은 항상 '룰렛 이벤트' — 하드코딩과 결과 동일(커스텀 제목 입력 경로 0). */}
-        <div style={{ ...TITLE_STYLE, marginBottom: 'var(--dm-sp-3)' }}>룰렛 이벤트</div>
-        <div
-          style={{
-            width: 200, height: 200, borderRadius: '50%',
-            background: 'conic-gradient(var(--dm-primary) 0deg 45deg, var(--dm-primary-light) 45deg 90deg, var(--dm-accent) 90deg 135deg, var(--dm-neutral-100) 135deg 180deg, var(--dm-primary) 180deg 225deg, var(--dm-primary-light) 225deg 270deg, var(--dm-accent) 270deg 315deg, var(--dm-neutral-100) 315deg 360deg)',
-            margin: '12px auto',
-            border: '4px solid var(--dm-bg)',
-            boxShadow: 'var(--dm-shadow-md)',
-          }}
-        />
-        <button style={DM_CTA_STYLE}>룰렛 돌리기</button>
+            SSR의 p.title fallback = 놀이 이름(룰렛 = '룰렛 이벤트') — 하드코딩과 결과 동일(커스텀 제목 입력 경로 0). */}
+        <div style={{ ...TITLE_STYLE, marginBottom: 'var(--dm-sp-3)' }}>{GAME_TITLE[game]}</div>
+        {game === 'wheel' && (
+          <div
+            style={{
+              width: 200, height: 200, borderRadius: '50%',
+              background: 'conic-gradient(var(--dm-primary) 0deg 45deg, var(--dm-primary-light) 45deg 90deg, var(--dm-accent) 90deg 135deg, var(--dm-neutral-100) 135deg 180deg, var(--dm-primary) 180deg 225deg, var(--dm-primary-light) 225deg 270deg, var(--dm-accent) 270deg 315deg, var(--dm-neutral-100) 315deg 360deg)',
+              margin: '12px auto',
+              border: '4px solid var(--dm-bg)',
+              boxShadow: 'var(--dm-shadow-md)',
+            }}
+          />
+        )}
+        {game === 'scratch' && (
+          <div style={{ width: 'min(280px,100%)', height: 140, margin: '12px auto', borderRadius: 16, background: '#c3c7cf', color: '#5b616e', fontWeight: 700, fontSize: 17, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px dashed var(--dm-primary)' }}>여기를 긁어요</div>
+        )}
+        {game === 'gift' && (
+          <div style={{ display: 'flex', gap: 14, justifyContent: 'center', margin: '24px 0 8px' }}>
+            {[1, 2, 3].map((i) => (
+              <div key={i} style={{ position: 'relative', width: 80, height: 84 }}>
+                <div style={{ position: 'absolute', left: 6, right: 6, bottom: 0, height: 56, borderRadius: 8, background: 'var(--dm-primary)', boxShadow: 'var(--dm-shadow-md)' }} />
+                <div style={{ position: 'absolute', left: 0, right: 0, top: 12, height: 18, borderRadius: 6, background: 'var(--dm-primary)', filter: 'brightness(1.15)' }} />
+                <div style={{ position: 'absolute', left: 34, top: 12, bottom: 0, width: 12, background: 'var(--dm-accent)' }} />
+              </div>
+            ))}
+          </div>
+        )}
+        {game === 'capsule' && (
+          <div style={{ position: 'relative', width: 180, height: 230, margin: '12px auto' }}>
+            <div style={{ position: 'absolute', left: 15, top: 0, width: 150, height: 150, borderRadius: '50%', background: 'color-mix(in srgb, var(--dm-primary-light) 55%, #fff)', border: '4px solid var(--dm-primary)' }} />
+            <div style={{ position: 'absolute', left: 25, top: 138, width: 130, height: 80, borderRadius: 12, background: 'var(--dm-primary)', boxShadow: 'var(--dm-shadow-md)' }} />
+          </div>
+        )}
+        {game === 'gift' && <div style={{ fontSize: 'var(--dm-fs-small)', color: 'var(--dm-neutral-600)' }}>상자 하나를 골라 열어 보세요</div>}
+        {GAME_BUTTON[game] && <button style={DM_CTA_STYLE}>{GAME_BUTTON[game]}</button>}
         <div style={{ fontSize: 'var(--dm-fs-tiny)', color: 'var(--dm-neutral-500)', marginTop: 'var(--dm-sp-2)' }}>1인 1회 한정</div>
+        {tokenOnly && <div style={{ fontSize: 'var(--dm-fs-tiny)', color: 'var(--dm-neutral-600)', marginTop: 4 }}>문자 · 메일로 받은 분만 참여할 수 있어요</div>}
         {/* ★ 2026-07-22 (임은지) 당첨 경품(prize_count>0)만 발행 SSR과 동일 필터로 노출(전 세그먼트 나열 아님). 휠엔 라벨이 없어 경품 안내 역할. */}
         {segments.filter((s) => Number(s.prize_count) > 0).length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 'var(--dm-sp-3)' }}>

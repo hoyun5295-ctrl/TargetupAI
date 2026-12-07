@@ -157,8 +157,9 @@ describe('문(utils/team-produce.ts produceDoor · 설계서 §23-11)', () => {
     // 만들기 문 = 같은 토큰이면 문(스위치 · 계정)보다 먼저 시도 줄로 답
     const br = read('routes', 'team-bridge.ts');
     const at = (s: string) => br.indexOf(s, br.indexOf("teamBridgeInternalRoutes.post('/v1/produce', "));
-    expect(at('const prior = await priorAnswer(party.companyId, kind, token);')).toBeGreaterThan(-1);
-    expect(at('const prior = await priorAnswer(party.companyId, kind, token);')).toBeLessThan(at('await produceAccount(party.companyId, party.requester);'));
+    // ★ §26-2 ⑤ 덧칸을 받을 계정 = 요청자(party.requester) · 순서 계약은 그대로
+    expect(at('const prior = await priorAnswer(party.companyId, kind, token, party.requester);')).toBeGreaterThan(-1);
+    expect(at('const prior = await priorAnswer(party.companyId, kind, token, party.requester);')).toBeLessThan(at('await produceAccount(party.companyId, party.requester);'));
   });
 });
 
@@ -192,6 +193,6 @@ describe('계약 — 라우트 처리 함수 그대로 · 돈 코드 0', () => {
     expect(tp).toMatch(/WHERE attempt_token = \$1 AND holder = \$2 AND state IN \('running', 'unknown'\)/);
     expect(tp).toMatch(/SET state = 'unknown', updated_at = now\(\) WHERE attempt_token = \$1 AND state = 'running' AND lease_until < now\(\)/);
     // 첫 답도 시도 줄에서 꾸린다(엔진 값으로 따로 꾸리지 않음 = 첫 답 · 다시 답이 늘 같다)
-    expect(tp).toMatch(/const row = await readAttempt\(token\);\s+return row \? answerOf\(row\) : \{ state: 'unknown' \};/);
+    expect(tp).toMatch(/const row = await readAttempt\(token\);\s+if \(!row\) return \{ state: 'unknown' \};\s+const answer = await answerOf\(row, user\.userId\);/);
   });
 });

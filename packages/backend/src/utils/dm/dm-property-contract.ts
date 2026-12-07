@@ -165,8 +165,8 @@ export const DM_PROP_EXEMPT: DmPropExempt[] = [
   { section: 'limited_quantity', prop: 'total_quantity', surface: 'ssr', kind: 'server', reader: 'submitEventResponse', why: '같은 블록 잠금 안에서 참여 수를 센 뒤 총 수량을 넘으면 서버가 409 로 막는다' },
   { section: 'poll', prop: 'one_vote_per_user', surface: 'ssr', kind: 'removed', why: '서버는 토글과 무관하게 늘 1인 1회(UNIQUE)라 끄는 칸이 장식이었다(2026-10-19 편집기 · 기본값 · 타입 제거 · 안내는 늘)' },
   { section: 'roulette', prop: 'one_spin_per_user', surface: 'ssr', kind: 'removed', why: '서버는 토글과 무관하게 늘 1인 1회(UNIQUE)라 끄는 칸이 장식이었다(2026-10-19 편집기 · 기본값 · 타입 제거 · 안내는 늘)' },
-  { section: 'roulette', prop: 'segments[].probability', surface: 'ssr', kind: 'server', reader: 'runRouletteDraw', why: '당첨 칸은 서버가 확률로 뽑는다(클라이언트는 결과만 받아 돌린다)' },
-  { section: 'roulette', prop: 'segments[].prize_count', surface: 'ssr', kind: 'server', reader: 'syncPrizesFromSections', why: '발행 때 dm_prizes 재고로 동기화되고 당첨은 재고에서 차감된다' },
+  { section: 'roulette', prop: 'segments[].probability', surface: 'ssr', kind: 'server', reader: 'runInstantDraw', why: '당첨 칸은 서버가 확률로 뽑는다(클라이언트는 결과만 받아 돌린다)' },
+  { section: 'roulette', prop: 'segments[].prize_count', surface: 'ssr', kind: 'server', reader: 'roulettePrizeInputs', why: '발행 때 dm_prizes 재고로 동기화되고 당첨은 재고에서 차감된다' },
   // ── 구도가 소유하는 값(그 구도에서는 뜻이 없다 · 2026-10-14 첫 실측) ──
   { section: 'cta', prop: 'layout', surface: 'ssr', treatment: 'bar', kind: 'n/a', why: '구도가 배치를 소유(ctaLayoutApplies) · bar=첫 버튼 강조+목록이라 늘어놓을 것이 없다(편집기도 감춘다)' },
   { section: 'cta', prop: 'layout', surface: 'ssr', treatment: 'sticky', kind: 'n/a', why: '구도가 배치를 소유(ctaLayoutApplies) · sticky=첫 버튼만 고정이라 배치 개념이 없다(편집기도 감춘다)' },
@@ -177,7 +177,7 @@ export const DM_PROP_EXEMPT: DmPropExempt[] = [
   { section: 'cta', prop: 'buttons[].style', surface: 'email', treatment: 'bar', kind: 'n/a', why: '구도가 버튼 모양을 소유 · bar=첫 버튼 강조 바 + 나머지 목록이라 개별 style을 안 읽는다' },
   { section: 'cta', prop: 'buttons[].style', surface: 'email', treatment: 'ghost', kind: 'n/a', why: '구도가 버튼 모양을 소유 · ghost=버튼 전부를 고스트로 그린다' },
   // ── 화면 글자가 아닌 값 ──
-  { section: 'roulette', prop: 'segments[].probability', surface: 'ssr', kind: 'n/a', why: '확률은 서버 추첨값(runRouletteDraw) · 발행물·data-segments 에 싣지 않는 것이 정답(수신자에게 확률 노출 X)' },
+  { section: 'roulette', prop: 'segments[].probability', surface: 'ssr', kind: 'n/a', why: '확률은 서버 추첨값(runInstantDraw) · 발행물·data-segments 에 싣지 않는 것이 정답(수신자에게 확률 노출 X)' },
   { section: 'survey', prop: 'questions[].id', surface: 'ssr', kind: 'n/a', why: '문항 식별자(응답 키 q_<id>) · 화면 글자가 아니다 · 뷰어가 data-dm-q로 읽는다' },
   { section: 'map_store_locator', prop: 'stores[].id', surface: 'ssr', kind: 'n/a', why: '매장 식별자(항목 정렬·삭제 키) · 화면 글자가 아니다' },
   // ── 캔버스(편집 미리보기)에 없는 것이 정답인 동작 ──
@@ -196,7 +196,7 @@ export const DM_PROP_EXEMPT: DmPropExempt[] = [
   { section: 'slideshow', prop: 'interval_ms', surface: 'canvas', kind: 'n/a', why: '캔버스는 자동 전환을 돌리지 않는다(정지 미리보기) · 뷰어가 소비' },
   { section: 'product_carousel', prop: 'title_color', surface: 'canvas', kind: 'n/a', why: '제목 스타일은 공용 도우미(productTitleStyle)가 만든다 · 함수 본문 이름 대조(근사)의 사각' },
   { section: 'product_carousel', prop: 'title_size', surface: 'canvas', kind: 'n/a', why: '제목 스타일은 공용 도우미(productTitleStyle)가 만든다 · 함수 본문 이름 대조(근사)의 사각' },
-  { section: 'roulette', prop: 'segments[].probability', surface: 'canvas', kind: 'n/a', why: '확률은 서버 추첨값(runRouletteDraw) · 화면에 표시되지 않는다' },
+  { section: 'roulette', prop: 'segments[].probability', surface: 'canvas', kind: 'n/a', why: '확률은 서버 추첨값(runInstantDraw) · 화면에 표시되지 않는다' },
   // ★ 2026-10-19 B-1014-3⑦ 미검토 정리
   { section: 'gallery', prop: 'images[].caption', surface: 'email', kind: 'n/a', why: '이메일 갤러리는 설명을 그림 대체 글(alt)로만 싣는다 · 한 줄 템플릿 메일이 그림 아래 글 카드를 따로 싣는 계약(line-template-compose eventParts)이라 보이게 그리면 같은 글이 두 번 나온다' },
   { section: 'map_store_locator', prop: 'stores[].lat', surface: 'ssr', kind: 'removed', why: '지도는 주소 글자만 그리고 거리 정렬이 없어 좌표를 어디도 안 읽었다(2026-10-19 입력칸 · 타입 제거 · 0721 enable_user_location 과 같은 뿌리)' },
@@ -322,6 +322,13 @@ export const DM_PROBE_CONTEXT: {
     'product_carousel.products[].discount_price': 8000,
     'reviews.reviews[].rating': 3,
     'roulette.segments[].prize_count': 2, // 재고 > 0 이면 당첨 경품 칩이 발행물에 뜬다(0722) · 기본 항목은 재고 없음
+    // ★ 1206 §26-4 C 즉석 놀이 넷 = 룰렛 섹션의 놀이 칸(game) · 지정 방식 · 참여 자격은 「받은 분만」 줄로 발행물에 나온다
+    'roulette.game': 'scratch',
+    'roulette.win_mode': 'mixed',
+    'roulette.entry': 'token_only',
+    // ★ 1206 §26-4 템플릿 블록 = 칸 값 묶음(fields) · 글자 단계(age)
+    'tpl.fields': { title: '탐침 머리 글', cta_label: '탐침 단추' },
+    'tpl.age': 'senior',
     'survey.questions[].options': ['X1', 'X2'],
     'slideshow.slide_ratio': '3:4',
     'tab_cards.tabs[].content_type': 'image',

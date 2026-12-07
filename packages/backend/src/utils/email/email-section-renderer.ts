@@ -18,8 +18,9 @@ import type {
   Section, HeroProps, HeaderProps, TextCardProps, CtaProps, CtaButton, FooterProps,
   CouponProps, ProductCarouselProps, ProductCarouselItem, GalleryProps, GalleryImage,
   PromoCodeProps, StoreInfoProps, SnsProps, ReviewsProps,
-  CountdownProps, VideoProps, YoutubeEmbedProps, InstagramEmbedProps, MapStoreLocatorProps,
+  CountdownProps, VideoProps, YoutubeEmbedProps, InstagramEmbedProps, MapStoreLocatorProps, TplProps,
 } from '../dm/dm-section-registry';
+import { renderTplBlockEmail, tplEmailText } from '../dm/dm-template-blocks';   // ★ 1206 §26-5 A-3 · C-4
 import type { DmBrandKit } from '../dm/dm-tokens';
 import { resolveEmailBrand, readableEmailKit, emailSelfHostFontImport, type EmailBrand, type EmailDesign } from './email-tokens';
 import { EMAIL_BLOCK_WHITELIST, EMAIL_INCOMPATIBLE, selectEmailTreatment } from './email-blocks';
@@ -43,6 +44,8 @@ export interface EmailRenderCtx {
   design?: EmailDesign | null;
   storeName?: string;
   publicBase?: string; // 절대 이미지 URL 접두(미설정 시 https://hanjul.ai)
+  /** ★ 1206 §26-5 C-4 이벤트 알림 단추 주소 — 발송 엔진만 받는 분마다 넣음 · 없음(저장 · 미리보기 · 시험 발송) = 시험 링크 */
+  dmLink?: (eventDmId: string, eventDmCode: string) => string;
 }
 
 /** 광고 footer 삽입 자리 — email-channel이 발송 시 치환(</body> 앞·수신거부 링크 법 준수 위치 보장). */
@@ -780,6 +783,16 @@ function renderMapStatic(p: MapStoreLocatorProps, b: EmailBrand): string {
   return `<tr><td style="padding:${b.sp[5]} ${b.sp[6]}">${rows}</td></tr>`;
 }
 
+/** ★ 1206 §26-5 A-3 템플릿 블록 메일 판 — 그림 = 블록 등록부(dm-template-blocks) · 여기는 메일 단추 · 절대 주소 · 링크만 넘김(인라인 0) */
+function renderTpl(p: TplProps, b: EmailBrand, ctx: EmailRenderCtx): string {
+  return renderTplBlockEmail({ block: p.block, age: p.age, palette: p.palette, fields: p.fields }, {
+    button: (label, url) => renderButton({ label, url } as CtaButton, b),
+    primary: b.primary,
+    abs: (src) => emailImg(src, ctx.publicBase),
+    link: ctx.dmLink,
+  });
+}
+
 // 섹션 공통 정렬(section.align)을 props.align으로 주입하는 대상 — 이메일 렌더러가 props.align을 소비하는 타입만
 //   (DM 렌더러 withAlign 패턴 미러. 미설정 시 각 타입 기본 유지 = 하위호환)
 const EMAIL_ALIGN_AWARE = new Set<string>(['hero', 'header', 'text_card']);
@@ -873,6 +886,8 @@ function renderBlock(s: Section, baseBrand: EmailBrand, ctx: EmailRenderCtx, ord
       html = renderInstagramStatic(s.props as InstagramEmbedProps, b); break;
     case 'map_store_locator':
       html = renderMapStatic(s.props as MapStoreLocatorProps, b); break;
+    case 'tpl':
+      html = renderTpl(s.props as TplProps, b, ctx); break;
     default:
       return '';
   }
@@ -914,7 +929,7 @@ export function renderEmailSections(sections: Section[], ctx: EmailRenderCtx): s
   }
   // 프리헤더 — 명시(design.preheader) 우선, 없으면 본문 첫 텍스트 90자(기존 동작). &zwnj; 패딩 = 뒤 본문 노출 차단.
   const explicitPre = String(ctx.design?.preheader || '').replace(/\s+/g, ' ').trim();
-  const preText = (explicitPre || extractEmailText(ordered).replace(/\s+/g, ' ').trim()).slice(0, 90);
+  const preText = (explicitPre || extractEmailText(ordered, { noLinks: true }).replace(/\s+/g, ' ').trim()).slice(0, 90);
   const preheader = preText
     ? `<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${esc(preText)}${'&nbsp;&zwnj;'.repeat(24)}</div>`
     : '';
@@ -960,11 +975,14 @@ ${EMAIL_FOOTER_SLOT}
 </html>`;
 }
 
-/** Section[]에서 순수 텍스트 본문 추출(이미지 차단 환경 대비). */
-export function extractEmailText(sections: Section[]): string {
+/** Section[]에서 순수 텍스트 본문 추출(이미지 차단 환경 대비).
+ *  ★ 1206 §26-5 C-4 템플릿 블록(`tpl`) = 칸 표 순서의 글 칸 + 단추 「글 주소」 · 이벤트 알림 주소 = ctx.dmLink(받는 분마다) · 없으면 시험 링크
+ *  · noLinks = 미리 보기 글 기본값(주소 줄 0) · tpl 없는 섹션 = 옛 출력 그대로. */
+export function extractEmailText(sections: Section[], ctx: { dmLink?: EmailRenderCtx['dmLink']; noLinks?: boolean } = {}): string {
   const lines: string[] = [];
   for (const s of sections || []) {
     if (s.visible === false) continue;
+    if (s.type === 'tpl') { lines.push(...tplEmailText(s.props, ctx.dmLink, !ctx.noLinks)); continue; }
     const p = s.props as Record<string, unknown>;
     for (const key of ['headline', 'sub_copy', 'body', 'discount_label', 'brand_name']) {
       const v = p?.[key];

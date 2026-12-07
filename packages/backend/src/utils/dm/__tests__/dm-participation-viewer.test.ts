@@ -256,6 +256,59 @@ describe('참여 8종 — 뷰어 실제 클릭 결과 = 상태 표', () => {
   });
 });
 
+// ★ 1206 §26-4 C 즉석 놀이 넷 — 같은 서버 결과 → 같은 결과 글자 · 거절(409)은 서버 문장 그대로(옛: 돌림판이 0번 칸에 멈추고 꽝으로 보였다)
+describe('즉석 놀이 넷 — 실제 클릭 결과', () => {
+  async function playGame(game: string, props: Record<string, unknown>, serverRes: Record<string, unknown>) {
+    const section = mk('roulette', { ...props, game });
+    const ssr = renderSection(section, {} as any);
+    const html = renderDmViewerHtml({ short_code: 'ptest', title: 'T', sections: [section] }, TRACK);
+    const code = html.slice(html.indexOf('/* dm-participation:begin */'), html.indexOf('/* dm-participation:end */'));
+    const result = el({ 'data-dm-result': '' });
+    const reveal = el({ 'data-dm-reveal': '' });
+    const trigger = el({ 'data-dm-spin': '' }, game === 'gift' ? [reveal] : []);
+    const kids = game === 'gift' ? [trigger, el({ 'data-dm-spin': '' }), result] : [trigger, reveal, ...(game === 'scratch' ? [el({ 'data-dm-scratch-cover': '' })] : []), result];
+    const boxAttrs: Record<string, string> = { 'data-dm-roulette': '', 'data-segments': attrOf(ssr, 'data-segments') || '[]' };
+    const g = attrOf(ssr, 'data-game'); if (g) boxAttrs['data-game'] = g;
+    const box = el(boxAttrs, kids);
+    el(wrapAttrs(ssr), [box]);
+    const fakeDocument = { body: el({}), createElement: () => el({}), querySelectorAll: (sel: string) => (sel === '[data-dm-roulette]' ? [box] : []), addEventListener: () => {} };
+    const fakeFetch = () => Promise.resolve({ json: () => Promise.resolve(serverRes) });
+    new Function('document', 'fetch', 'TRACK_URL', 'CODE', 'anonId', 'PHONE', 'RTOKEN', 'setInterval', 'clearInterval', 'setTimeout', 'window', code)(
+      fakeDocument, fakeFetch, TRACK, 'ptest', 'anon-1', '', '', () => 1, () => {}, (f: () => void) => f(), { addEventListener: () => {} },
+    );
+    trigger.click();
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    return { text: result.textContent, reveal: reveal.textContent, box, trigger, ssr };
+  }
+  for (const game of ['scratch', 'gift', 'capsule']) {
+    it(`[${game}] 발행 SSR 에 놀이 표식 · 당첨 = 같은 당첨 글자 · 드러나는 글 = 경품 이름`, async () => {
+      const r = await playGame(game, {}, { success: true, result: { won: true, segment_id: '1', reward: '커피' } });
+      expect(r.ssr).toContain(`data-game="${game}"`);
+      expect(r.text).toBe(DEFAULT_DONE.roulette);
+      expect(r.reveal).toBe('커피');
+    });
+    it(`[${game}] 거절 응답 = 서버 문장 그대로 · 다시 누를 수 있음`, async () => {
+      const r = await playGame(game, { entry: 'token_only' }, { success: false, error: '문자 · 메일로 받은 링크에서 참여할 수 있어요.' });
+      expect(r.text).toBe('문자 · 메일로 받은 링크에서 참여할 수 있어요.');
+      expect(r.trigger.disabled).toBe(false);
+      expect(r.ssr).toContain('문자 · 메일로 받은 분만 참여할 수 있어요');
+    });
+  }
+  it('[wheel] 거절 응답도 서버 문장 그대로 · 소진 = 「모두 나갔어요」', async () => {
+    const no = await playGame('wheel', {}, { success: false, error: '문자 · 메일로 받은 링크에서 참여할 수 있어요.' });
+    expect(no.text).toBe('문자 · 메일로 받은 링크에서 참여할 수 있어요.');
+    const out = await playGame('capsule', {}, { success: true, result: { won: false, segment_id: '2', sold_out: true } });
+    expect(out.text).toBe('준비한 경품이 모두 나갔어요.');
+  });
+  it('놀이 없음 · 모르는 값 = 지금 룰렛 바이트 그대로(놀이 표식 · 놀이 CSS 0)', () => {
+    const base = renderSection(mk('roulette', {}), {} as any);
+    expect(base).not.toContain('data-game');
+    expect(base).not.toContain('<style>');
+    expect(renderSection(mk('roulette', { game: 'constructor' }), {} as any)).toBe(base);
+    expect(renderSection(mk('roulette', { game: 'wheel' }), {} as any)).toBe(base);
+  });
+});
+
 describe('편집기 힌트의 "비우면 이 문구" = 뷰어가 실제로 띄우는 글자', () => {
   it('SectionPropsEditor DONE_DEFAULT(힌트용) 표가 이 테스트의 현행 고정 문구와 같다(한쪽만 바꾸면 힌트가 거짓말한다)', () => {
     const src = readFileSync(resolve(__dirname, '../../../../../frontend/src/components/dm/panels/SectionPropsEditor.tsx'), 'utf8');

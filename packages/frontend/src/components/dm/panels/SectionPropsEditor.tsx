@@ -34,6 +34,7 @@ import YoutubeEmbedEditor from './editors/YoutubeEmbedEditor';
 import InstagramEmbedEditor from './editors/InstagramEmbedEditor';
 import MapStoreLocatorEditor from './editors/MapStoreLocatorEditor';
 import ReviewsEditor from './editors/ReviewsEditor';
+import TplEditor from './editors/TplEditor';
 
 export type EditorProps<P> = {
   props: P;
@@ -50,6 +51,8 @@ export type EditorProps<P> = {
    * 미지정이면 아무것도 감추지 않는다 = 기존 호출부(DM) 화면 무변화.
    */
   hidden?: (field: string) => boolean;
+  /** ★ 1206 §26-4 C-3 이 섹션 아이디(지정 당첨자 명단 올리기가 그 섹션으로 보낸다) */
+  sectionId?: string;
 };
 
 export default function SectionPropsEditor({
@@ -69,6 +72,7 @@ export default function SectionPropsEditor({
     props: section.props as any,
     onUpdate,
     hidden: (field: string) => (!!hiddenFields && hiddenFields.includes(field)) || byTreatment.includes(field),
+    sectionId: section.id,
   };
   const inner = (() => { switch (section.type) {
     case 'header':     return <HeaderEditor     {...common} />;
@@ -101,6 +105,7 @@ export default function SectionPropsEditor({
     case 'instagram_embed':   return <InstagramEmbedEditor   {...common} />;
     case 'map_store_locator': return <MapStoreLocatorEditor  {...common} />;
     case 'reviews':           return <ReviewsEditor          {...common} />;
+    case 'tpl':               return <TplEditor key={section.id} {...common} />;
     default:                  return null;
   } })();
   // ★ 2026-10-14 (임은지 접수 ②) 참여 8종 공통 "완료 문구" 칸 — 장치 하나(백엔드 renderSection 래퍼 data-success-text → 뷰어 wrapInfo.done).

@@ -60,7 +60,7 @@ export function pickRouletteSegment(
  * ★ 2026-09-26 한줄로 V2 R1-27 — 참여자 자격까지 본 룰렛 선택(Harold 결정 「재고 경품 = 발송 링크 수신자만」).
  * stockEligible = 발송 토큰(서버 권위)으로 확인된 수신자. 참이면 종전 선택 그대로.
  * 거짓이면 **경품이 걸린 칸을 후보에서 빼고** 고른다(재고 차감 없음 · 경품 칸에 멈추고 꽝으로 나오는 혼란 없음).
- * 경품 칸뿐이면 recipientsOnly(화면이 "문자로 받은 분만 참여할 수 있어요"를 보인다).
+ * 경품 칸뿐이면 recipientsOnly(화면이 "문자 · 메일로 받은 분만 참여할 수 있어요" · ★1206 §26-5 C-6 메일 토큰도 살아 있는 토큰를 보인다).
  */
 export function pickRouletteForParticipant(
   segments: RouletteSegmentLite[],
@@ -109,7 +109,8 @@ export function drawWinners(entries: DrawEntry[], prizesByRank: RankPrize[], see
 
 // --- 엑셀 사전 지정 파싱 ---
 export type RawWinnerRow = Record<string, any>;
-export type ParsedWinner = { name: string; phone: string; email: string | null; rank: number | null };
+/** line = 엑셀 행 번호(헤더 1행 + 1-based · 즉석 지정 명단의 거절 문장이 쓴다 · 옛 호출부는 읽지 않는다) */
+export type ParsedWinner = { name: string; phone: string; email: string | null; rank: number | null; line?: number };
 export type WinnerParseResult = { winners: ParsedWinner[]; errors: { row: number; message: string }[] };
 
 /** 한/영 헤더 모두 허용(이름/name, 전화/phone, 이메일/email, 등급/rank). 행별 오류 수집. */
@@ -139,9 +140,68 @@ export function parseWinnerRows(rows: RawWinnerRow[]): WinnerParseResult {
       }
       rank = n;
     }
-    winners.push({ name, phone, email: email || null, rank });
+    winners.push({ name, phone, email: email || null, rank, line });
   });
   return { winners, errors };
+}
+
+// --- 즉석 놀이 지정 명단 계획(§26-4 C-3 · 순수) ---
+export type InstantPrize = { id: string; rank: number; name: string; remaining: number };
+export type InstantPresetPlan =
+  | { ok: true; rows: Array<{ prizeId: string; customerId: string; rank: number; name: string; phone: string; email: string | null }>; skipped: number }
+  | { ok: false; error: string };
+
+const maskPhone = (p: string) => (p.length > 4 ? `${'*'.repeat(p.length - 4)}${p.slice(-4)}` : '****');
+
+/**
+ * 지정 명단 계획 — 통째 거절이면 쓰기 0(지난 명단 그대로) · 아니면 넣을 줄 + 뺀 수(이미 참여한 고객).
+ * 판정 표 = 설계서 §26-4 C-3(파싱 오류 · 고객 기록 없는 번호 · 순위 빈 줄 · 모르는 순위 · 같은 순위 경품 둘 · 같은 고객 두 줄 · 뺀 뒤 0줄 · 계획 수 > 남은 수).
+ */
+export function planInstantPresets(input: {
+  rows: ParsedWinner[];
+  parseErrors: { row: number; message: string }[];
+  customerByPhone: Map<string, string | null>;
+  prizes: InstantPrize[];
+  participated: Set<string>;
+}): InstantPresetPlan {
+  if (input.parseErrors.length > 0) {
+    const e = input.parseErrors[0];
+    return { ok: false, error: `${e.row}행: ${e.message}` };
+  }
+  const seen = new Set<string>();
+  const rows: Array<{ prizeId: string; customerId: string; rank: number; name: string; phone: string; email: string | null }> = [];
+  let skipped = 0;
+  for (const w of input.rows) {
+    const at = `${w.line ?? '?'}행`;
+    const customerId = input.customerByPhone.get(w.phone) || null;
+    if (!customerId) return { ok: false, error: `${at}: 번호 ${maskPhone(w.phone)}가 고객 목록에 없어요` };
+    if (w.rank === null) return { ok: false, error: `${at}: 순위가 비어 있어요` };
+    const same = input.prizes.filter((p) => p.rank === w.rank);
+    if (same.length === 0) return { ok: false, error: `${at}: ${w.rank}등 경품이 없어요` };
+    if (same.length > 1) return { ok: false, error: `${w.rank}등 경품이 둘이에요. 경품 순위를 하나씩 정해 주세요` };
+    if (seen.has(customerId)) return { ok: false, error: `${at}: 같은 고객이 두 줄이에요` };
+    seen.add(customerId);
+    if (input.participated.has(customerId)) { skipped++; continue; }
+    rows.push({ prizeId: same[0].id, customerId, rank: w.rank, name: w.name, phone: w.phone, email: w.email });
+  }
+  if (rows.length === 0) return { ok: false, error: '올린 명단에 넣을 사람이 없어요' };
+  for (const p of input.prizes) {
+    const n = rows.filter((r) => r.prizeId === p.id).length;
+    if (n > p.remaining) return { ok: false, error: `${p.rank}등 ${p.name}: 지정 ${n}명이 남은 수량 ${p.remaining}개보다 많아요` };
+  }
+  return { ok: true, rows, skipped };
+}
+
+/** 즉석 놀이 당첨 방식(섹션 props.win_mode) — 없거나 모르는 값 = random(지금 룰렛 그대로) */
+export type InstantWinMode = 'random' | 'preset_only' | 'mixed';
+export function instantWinModeOf(props: { win_mode?: unknown } | null | undefined): InstantWinMode {
+  const v = props?.win_mode;
+  return v === 'preset_only' || v === 'mixed' ? v : 'random';
+}
+
+/** 참여 자격(§26-4 C-3) — 지정 방식이면 문자 · 메일로 받은 사람만 고정 · 아니면 props.entry(없으면 누구나 = 지금) */
+export function instantTokenOnly(props: { win_mode?: unknown; entry?: unknown } | null | undefined): boolean {
+  return instantWinModeOf(props) !== 'random' || props?.entry === 'token_only';
 }
 
 /** 룰렛 확률 합계(A 룰렛 editor 검증 공용). */

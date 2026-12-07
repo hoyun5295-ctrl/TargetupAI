@@ -47,6 +47,16 @@ import { agencyOptOutNotice, loadAgencyOpt080, agencyAdTextApplies, agencyAdText
 const router = Router();
 router.use(authenticate);
 
+/**
+ * ★ 2026-12-06 Team 다리 §26-3 A — 라우트가 등록하는 미들웨어 · 처리 함수에 이름을 붙여 내보낸다(몸은 라우트 자리 그대로).
+ *   다리(utils/team-agency.ts)가 같은 줄을 같은 차례로 지난다(utils/reply-capture.ts runChain · 자격 확인 → 파일 받기 → 처리).
+ */
+export const agencyHandlers = {} as Record<'eligible' | 'upload' | 'oneStepPreview' | 'oneStep' | 'cancel', (req: any, res: any, next?: any) => unknown>;
+/** 다리 목록 문이 쓰는 공개 꼴(화면 목록 · 상세와 같은 함수) */
+export function agencyPublicRow(row: any) {
+  return toPublic(row);
+}
+
 const isMissingRelation = (err: any) => {
   const msg = String(err?.message || '');
   return (msg.includes('relation') || msg.includes('column')) && msg.includes('does not exist');
@@ -348,7 +358,9 @@ function toAnalysisView(a: OneStepAnalysis, optOutNotice: string[] = []) {
 }
 
 // 미리보기 — 파싱·검증·집계 결과만 돌려준다(접수 없음)
-router.post('/one-step/preview', requireAgencySendMw, oneStepUpload, async (req: Request, res: Response) => {
+agencyHandlers.eligible = requireAgencySendMw;
+agencyHandlers.upload = oneStepUpload;
+router.post('/one-step/preview', requireAgencySendMw, oneStepUpload, agencyHandlers.oneStepPreview = async (req: Request, res: Response) => {
   const auth = (req as any).agencyAuth as { companyId: string; userId: string };
   try {
     const { formBuf, listBuf, listName } = oneStepFiles(req);
@@ -366,7 +378,7 @@ router.post('/one-step/preview', requireAgencySendMw, oneStepUpload, async (req:
 });
 
 // 확정 — 같은 파일을 다시 받아 같은 분석을 거치고, 접수 **하나**를 만든다(★2026-09-12 · 종전에는 회신번호 그룹마다 만들었다)
-router.post('/one-step', requireAgencySendMw, oneStepUpload, async (req: Request, res: Response) => {
+router.post('/one-step', requireAgencySendMw, oneStepUpload, agencyHandlers.oneStep = async (req: Request, res: Response) => {
   const auth = (req as any).agencyAuth as { companyId: string; userId: string };
   try {
     const { formBuf, listBuf, listName } = oneStepFiles(req);
@@ -845,7 +857,7 @@ router.post('/:id/reschedule', async (req: Request, res: Response) => {
 // ════════════════════════════════════════════════════════════
 // POST /api/agency-send/:id/cancel — 취소
 // ════════════════════════════════════════════════════════════
-router.post('/:id/cancel', async (req: Request, res: Response) => {
+router.post('/:id/cancel', agencyHandlers.cancel = async (req: Request, res: Response) => {
   const auth = await requireAgencySend(req, res);
   if (!auth) return;
   try {

@@ -20,6 +20,8 @@ import { kstDateTag } from '../ai-credit-calc';
 import type { Section, SectionType, HeaderProps, HeroProps, CouponProps, CountdownProps, TextCardProps, CtaProps, VideoProps, StoreInfoProps, SnsProps, PromoCodeProps, FooterProps } from './dm-section-registry';
 // ★ 2026-10-14 참여 8종 목록(완료 문구 마커 대상) — registry 소유
 import { PARTICIPATION_TYPES } from './dm-section-registry';
+import { instantTokenOnly } from './dm-interaction-core';
+import { renderTplBlock } from './dm-template-blocks';
 import type { DmBrandKit } from './dm-tokens';
 import { publicImageUrl, youtubeEmbedUrl } from './dm-viewer-utils';
 import { dmIcon, dmEventCard } from './dm-render-primitives';
@@ -777,6 +779,7 @@ const RENDERERS: { [K in SectionType]: (props: any, ctx: SectionRenderContext, t
   instagram_embed:   (p) => renderInstagramEmbed(p),
   map_store_locator: (p) => renderMapStoreLocator(p),
   reviews:           (p, _c, t) => renderReviews(p, t),
+  tpl:               (p) => renderTplBlock(p),
 };
 
 // ────────────── D216+ 신규 16 SSR 렌더링 함수 ──────────────
@@ -1265,15 +1268,72 @@ function renderRoulette(p: any): string {
   const prizeChips = prizeSegs.length > 0
     ? `<div data-dm-prize-chips style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:var(--dm-sp-2)">${prizeSegs.map((s: any) => `<span style="font-size:var(--dm-fs-tiny);padding:4px 10px;background:var(--dm-primary-light);color:var(--dm-primary);border-radius:999px;font-weight:600">${escapeHtml(String(s.reward_description || s.label || ''))}</span>`).join('')}</div>`
     : '';
+  // ★ 1206 §26-4 C 즉석 놀이 넷 = 같은 섹션의 놀이 칸(game) · 결과는 서버가 먼저 정하고 화면은 움직임만 · 놀이 없음(wheel) = 지금 바이트 그대로
+  const game: InstantGame = Object.prototype.hasOwnProperty.call(INSTANT_GAMES, p?.game) ? p.game : 'wheel';
+  const tokenLine = instantTokenOnly(p) ? `<div style="font-size:var(--dm-fs-tiny);color:var(--dm-neutral-600);margin-top:4px">문자 · 메일로 받은 분만 참여할 수 있어요</div>` : '';
+  const g = INSTANT_GAMES[game];
   const body = `
-    <div style="font-size:var(--dm-fs-h3);font-weight:700;margin-bottom:var(--dm-sp-3)">${escapeHtml(p.title || '룰렛 이벤트')}</div>
+    <div style="font-size:var(--dm-fs-h3);font-weight:700;margin-bottom:var(--dm-sp-3)">${escapeHtml(p.title || g.title)}</div>
     ${prizeChips}
-    <div data-dm-wheel style="width:200px;height:200px;border-radius:var(--dm-radius-full);background:conic-gradient(var(--dm-primary) 0deg 45deg,var(--dm-primary-light) 45deg 90deg,var(--dm-accent) 90deg 135deg,var(--dm-neutral-100) 135deg 180deg,var(--dm-primary) 180deg 225deg,var(--dm-primary-light) 225deg 270deg,var(--dm-accent) 270deg 315deg,var(--dm-neutral-100) 315deg 360deg);margin:var(--dm-sp-3) auto;border:4px solid var(--dm-bg);box-shadow:var(--dm-shadow-md)"></div>
-    <button data-dm-spin class="dm-cta dm-cta-primary">룰렛 돌리기</button>
-    <div style="font-size:var(--dm-fs-tiny);color:var(--dm-neutral-500);margin-top:var(--dm-sp-2)">1인 1회 한정</div>
+    ${g.stage}
+    ${g.button ? `<button data-dm-spin class="dm-cta dm-cta-primary">${g.button}</button>` : ''}
+    <div style="font-size:var(--dm-fs-tiny);color:var(--dm-neutral-500);margin-top:var(--dm-sp-2)">1인 1회 한정</div>${tokenLine}
     <div data-dm-result style="display:none"></div>`;
-  return `<div class="dm-section dm-roulette" data-dm-roulette data-segments="${escapeHtml(JSON.stringify(segs))}">${dmEventCard({ accentVar: '--dm-primary', icon: 'wheel', overline: 'EVENT', body })}</div>`;
+  const gameAttr = game === 'wheel' ? '' : ` data-game="${game}"`;
+  return `<div class="dm-section dm-roulette" data-dm-roulette${gameAttr} data-segments="${escapeHtml(JSON.stringify(segs))}">${g.css}${dmEventCard({ accentVar: '--dm-primary', icon: 'wheel', overline: 'EVENT', body })}</div>`;
 }
+
+type InstantGame = 'wheel' | 'scratch' | 'gift' | 'capsule';
+/** 즉석 놀이 겉모양 표 — 무대(HTML) · 단추 글 · 놀이 전용 CSS(그 놀이를 쓴 DM 에만 실림 · 움직임 끔 = 전역 0ms 규칙) */
+const INSTANT_GAMES: Record<InstantGame, { title: string; stage: string; button: string; css: string }> = {
+  wheel: {
+    title: '룰렛 이벤트',
+    stage: `<div data-dm-wheel style="width:200px;height:200px;border-radius:var(--dm-radius-full);background:conic-gradient(var(--dm-primary) 0deg 45deg,var(--dm-primary-light) 45deg 90deg,var(--dm-accent) 90deg 135deg,var(--dm-neutral-100) 135deg 180deg,var(--dm-primary) 180deg 225deg,var(--dm-primary-light) 225deg 270deg,var(--dm-accent) 270deg 315deg,var(--dm-neutral-100) 315deg 360deg);margin:var(--dm-sp-3) auto;border:4px solid var(--dm-bg);box-shadow:var(--dm-shadow-md)"></div>`,
+    button: '룰렛 돌리기',
+    css: '',
+  },
+  scratch: {
+    title: '복권 긁기',
+    stage: `<div style="position:relative;width:min(280px,100%);height:140px;margin:var(--dm-sp-3) auto;border-radius:16px;overflow:hidden;background:linear-gradient(135deg,var(--dm-primary-light),var(--dm-bg));border:2px dashed var(--dm-primary)"><div data-dm-reveal style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0 16px;text-align:center;font-size:var(--dm-fs-h3);font-weight:800;color:var(--dm-primary)">?</div><canvas data-dm-scratch-cover width="280" height="140" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none"></canvas></div>
+    <div data-dm-scratch-hint style="font-size:var(--dm-fs-small);color:var(--dm-neutral-600);margin-bottom:var(--dm-sp-2)">[긁기 시작]을 누르면 판이 열려요</div>`,
+    button: '긁기 시작',
+    css: '',
+  },
+  gift: {
+    title: '선물상자 고르기',
+    stage: `<div style="display:flex;gap:14px;justify-content:center;margin:var(--dm-sp-6) 0 var(--dm-sp-2)">${[1, 2, 3].map((i) => `<button data-dm-spin type="button" class="dm-gift" aria-label="상자 ${i} 열기"><span data-dm-reveal class="dm-gift-out"></span><span class="dm-gift-body"></span><span class="dm-gift-lid"></span></button>`).join('')}</div>
+    <div style="font-size:var(--dm-fs-small);color:var(--dm-neutral-600)">상자 하나를 골라 열어 보세요</div>`,
+    button: '',
+    css: `<style>.dm-gift{position:relative;width:80px;height:84px;border:0;background:none;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dm-gift-body{position:absolute;left:6px;right:6px;bottom:0;height:56px;border-radius:8px;background:var(--dm-primary);box-shadow:var(--dm-shadow-md)}
+.dm-gift-body::after,.dm-gift-lid::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:12px;margin-left:-6px;background:var(--dm-accent)}
+.dm-gift-lid{position:absolute;left:0;right:0;top:12px;height:18px;border-radius:6px;background:var(--dm-primary);filter:brightness(1.15);transition:transform .5s cubic-bezier(.2,1.3,.4,1)}
+.dm-gift[data-open] .dm-gift-lid{transform:translate(-26px,-18px) rotate(-28deg)}
+.dm-gift-out{position:absolute;left:-12px;right:-12px;bottom:40px;padding:6px 4px;border-radius:10px;background:var(--dm-bg);box-shadow:var(--dm-shadow-md);font-size:12px;font-weight:800;color:var(--dm-neutral-900);opacity:0;transform:translateY(16px);transition:opacity .35s .2s,transform .45s .2s cubic-bezier(.2,1.3,.4,1);pointer-events:none;word-break:keep-all}
+.dm-gift[data-open] .dm-gift-out{opacity:1;transform:translateY(-26px)}
+.dm-gift:not([data-open]):hover .dm-gift-lid{transform:translateY(-3px)}</style>`,
+  },
+  capsule: {
+    title: '캡슐 뽑기',
+    stage: `<div class="dm-cap"><div class="dm-cap-dome"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="dm-cap-base"><span class="dm-cap-knob"></span><span class="dm-cap-slot"></span></div><div class="dm-cap-ball"><span data-dm-reveal></span></div></div>`,
+    button: '손잡이 돌리기',
+    css: `<style>.dm-cap{position:relative;width:180px;height:230px;margin:var(--dm-sp-3) auto}
+.dm-cap-dome{position:absolute;left:15px;top:0;width:150px;height:150px;border-radius:50%;background:color-mix(in srgb,var(--dm-primary-light) 55%,#fff);border:4px solid var(--dm-primary);overflow:hidden}
+.dm-cap-dome i{position:absolute;width:34px;height:34px;border-radius:50%;background:var(--dm-accent);box-shadow:inset -4px -4px 0 rgba(0,0,0,.12)}
+.dm-cap-dome i:nth-child(1){left:18px;top:86px}.dm-cap-dome i:nth-child(2){left:52px;top:96px;background:var(--dm-primary)}.dm-cap-dome i:nth-child(3){left:86px;top:84px}
+.dm-cap-dome i:nth-child(4){left:34px;top:56px;background:var(--dm-primary)}.dm-cap-dome i:nth-child(5){left:70px;top:58px;background:var(--dm-neutral-300)}.dm-cap-dome i:nth-child(6){left:100px;top:46px;background:var(--dm-primary)}
+.dm-roulette[data-playing] .dm-cap-dome i{animation:dmCapShake .32s ease-in-out infinite alternate}
+@keyframes dmCapShake{from{transform:translate(-3px,2px) rotate(-12deg)}to{transform:translate(3px,-2px) rotate(12deg)}}
+.dm-cap-base{position:absolute;left:25px;top:138px;width:130px;height:80px;border-radius:12px;background:var(--dm-primary);box-shadow:var(--dm-shadow-md)}
+.dm-cap-knob{position:absolute;left:22px;top:20px;width:32px;height:32px;border-radius:50%;background:var(--dm-bg);border:6px solid var(--dm-accent);transition:transform .6s}
+.dm-roulette[data-playing] .dm-cap-knob{transform:rotate(360deg)}
+.dm-cap-slot{position:absolute;right:18px;top:26px;width:40px;height:22px;border-radius:6px;background:rgba(0,0,0,.25)}
+.dm-cap-ball{position:absolute;right:14px;top:150px;width:28px;height:28px;border-radius:50%;background:var(--dm-accent);opacity:0;display:flex;align-items:center;justify-content:center;overflow:hidden;transition:all .6s cubic-bezier(.2,1.3,.4,1)}
+.dm-cap-ball span{font-size:13px;font-weight:800;color:var(--dm-neutral-900);opacity:0;transition:opacity .3s .45s;padding:0 8px;text-align:center;word-break:keep-all}
+.dm-roulette[data-open] .dm-cap-ball{opacity:1;right:0;left:0;margin:auto;top:166px;width:160px;height:56px;border-radius:28px;background:var(--dm-bg);border:3px solid var(--dm-accent);box-shadow:var(--dm-shadow-md)}
+.dm-roulette[data-open] .dm-cap-ball span{opacity:1}</style>`,
+  },
+};
 
 function renderInstantCoupon(p: any): string {
   // ★ 2026-07-23 (임은지) '쿠폰 받기' 버튼 배경/글씨색(미지정=dm-cta-primary 기본 → 인라인 미출력·회귀 0)

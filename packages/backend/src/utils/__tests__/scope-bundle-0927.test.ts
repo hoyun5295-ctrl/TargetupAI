@@ -178,11 +178,14 @@ describe('R117 DM 소유 가드 = CT 미들웨어', () => {
       "'/:id/publish'", "'/:id/send-to-target'", "'/:id/recipients-tracking'", "'/:id/recipient-detail'",
       "'/:id/generate-copy'", "'/:id/convert-to-scroll'", "'/:id/test-send'",
       "'/:id/validate'", "'/:id/responses'", "'/:id/winners'", "'/:id/event-stats'",
-      "'/:id/responses/export'", "'/:id/winners/import'",
+      "'/:id/responses/export'",
+      // ★ 1206 §26-4 0-2 /:id/winners/import = 이름 붙인 줄(dmWinnersChain · Team 다리가 같은 줄) · 줄 첫 칸 = requireDmAccess(아래)
       // ★ 2026-10-24 세 채널 구조체크 ⑪ — request-approval · approve · reject · prizes 는 화면이 부르지 않아 지웠다(소유 가드 대상도 없어졌다)
       // ★ 2026-10-25 R15 — /:id/stats · /:id/event-insight · /:id/render-sample 도 부르는 곳이 없어 지웠다
     ];
     for (const p of paths) expect(d, p).toMatch(new RegExp(`dmRouter\\.(get|post|put)\\(${p.replace(/[/:]/g, (m) => '\\' + m)}, requireDmAccess,`));
+    expect(d).toContain("dmRouter.post('/:id/winners/import', ...dmWinnersChain);");
+    expect(d).toContain('export const dmWinnersChain = [requireDmAccess, ');
     // 옛 가드 함수는 CT로 옮겼다(라우트 인라인 정의 0)
     expect(d).not.toContain('async function canAccessDm(');
     expect(d).toContain("from '../utils/dm-access'");

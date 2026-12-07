@@ -51,6 +51,7 @@ const NEXT_SECTION_RULES: Record<SectionType, SectionType[]> = {
   instagram_embed: ['cta'],
   map_store_locator: ['store_info', 'sns', 'footer'],
   reviews: ['cta', 'footer'],
+  tpl: [],
 };
 
 // ────────────── 재사용 가능 섹션 (이미 존재해도 추가 허용) ──────────────

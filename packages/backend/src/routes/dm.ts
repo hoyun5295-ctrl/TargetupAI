@@ -116,6 +116,11 @@ import {
   buildResponseExportRows, importPresetWinners,
 } from '../utils/dm/dm-interaction';
 import { parseWinnerRows } from '../utils/dm/dm-interaction-core';
+import { templateOf } from '../utils/dm/dm-template-registry';   // ★ 1206 §26-4
+import { templateMaterialsOf, templateQuoteOf, buildTemplateDm, readTemplateCapture, templatePreviewHtml, templateGalleryOf } from '../utils/dm/dm-template-build';
+import { renderTplBlock, TPL_BLOCK_FIELDS } from '../utils/dm/dm-template-blocks';
+import { dmRecipientLink } from '../utils/dm/dm-recipient-link';   // ★ 1206 §26-5 C-3
+import { brandFrameOf, saveBrandFrame, FRAME_FIELDS } from '../utils/dm/dm-brand-frame';
 import * as XLSX from 'xlsx';
 import { getServePath, parseFitOption } from '../utils/image-serve';
 
@@ -354,7 +359,10 @@ dmPublicRouter.post('/:code/track', async (req: Request, res: Response) => {
 export const dmRouter = Router();
 
 /** ★ 2026-11-29 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 라우트 자리 그대로) — Team 다리 만들기(utils/team-produce.ts)가 같은 함수를 부른다(utils/reply-capture.ts) */
-export const dmHandlers = {} as Record<'oneShotGenerate', (req: any, res: any) => Promise<unknown>>;
+export const dmHandlers = {} as Record<
+  'oneShotGenerate' | 'winnersImport' | 'tplRender' | 'templates' | 'templateQuote' | 'templateBuild' | 'templateCapture' | 'templatePreview' | 'brandFrameGet' | 'brandFramePut',
+  (req: any, res: any) => Promise<unknown>
+>;
 dmRouter.use(authenticate);
 // ★ CT-17: mobile_dm 요금제 게이팅 (PRO+) — 인증 직후 전 라우트 적용
 // ★ 2026-10-24 ③ 끄기(중지 · 삭제 · A/B 멈춤 · 종료 · 단축 링크 끄기)는 연다 — 만료 뒤에도 발행한 행사를 멈출 수 있게
@@ -1471,19 +1479,15 @@ dmRouter.post('/:id/send-to-target', requireDmAccess, demoBlock, singleFlight('d
         tokenByCust[p.customerId] = p.token;
         if (p.shortCode) shortByCust[p.customerId] = p.shortCode;
       }
-      const baseUrl = process.env.HANJUL_BASE_URL || 'https://hanjul.ai';
       // ★ 2026-07-06 단축링크(hlj.kr) — env 설정 + short_code 발급 성공 수신자만 짧은 링크(SMS 바이트 절감).
       //   env 미설정/발급 폴백 = 기존 긴 링크 그대로(발송·추적 무결 최우선).
-      const shortBase = String(process.env.DM_SHORT_LINK_BASE || '').trim().replace(/\/+$/, '');
+      // ★ 1206 §26-5 C-3 — 링크 식 한 곳 = dmRecipientLink(메일 개인 링크가 같이 부른다 · 옛 식 글자 그대로 옮김)
 
       // staging 적재 — phone + name(%고객명%) + extra1(수신자별 DM 링크 %기타1%) + callback(개별 회신 시 수신자별 매장번호)
       const stagingId = uuidv4();
       const phones = recipients.map((r: any) => String(r.phone || '').replace(/\D/g, ''));
       const names = recipients.map((r: any) => (r.name ?? null));
-      const links = recipients.map((r: any) => {
-        const sc = shortBase ? shortByCust[String(r.id)] : undefined;
-        return sc ? `${shortBase}/${sc}` : `${baseUrl}/api/dm/v/dm-${shortCode}?r=${tokenByCust[String(r.id)] || ''}`;
-      });
+      const links = recipients.map((r: any) => dmRecipientLink(shortCode, { token: tokenByCust[String(r.id)] || '', shortCode: shortByCust[String(r.id)] }));
       const cbs = recipients.map((r: any) => (useIndividualCallback && r.callback ? String(r.callback).replace(/\D/g, '') : null));
       await query(
         `INSERT INTO campaign_send_staging (staging_id, company_id, phone, name, extra1, callback)
@@ -1975,11 +1979,10 @@ dmRouter.post('/:id/test-send', requireDmAccess, demoBlock, async (req: any, res
       return res.status(409).json({ error: '중지된 DM입니다. 먼저 [재개]를 눌러주세요.', code: 'DM_STOPPED' });
     }
 
-    const baseUrl = process.env.HANJUL_BASE_URL || 'https://hanjul.ai';
     // ★ 2026-10-25 원장 #72 — 테스트 링크 = 공용 화면(?p=test = 기록 · 재고 · 1인 1회에 닿지 않는 표식).
     //   옛: 「- 샘플: VIP 샘플」 · &s=vip 를 붙였지만 뷰어는 읽지 않아 「고객님」 화면이 열렸다(문장 ≠ 화면).
     //   ⛔ 공개 주소가 샘플 값을 읽게 하지 않는다 — 샘플 = 실제 대표 고객이라 주소에 ?p=test&s=vip 만 붙이면 누구나 실고객 정보를 보게 된다.
-    const url = `${baseUrl}/api/dm/v/dm-${dm.short_code}?p=test`;
+    const url = dmRecipientLink(dm.short_code, 'test');   // ★ 1206 §26-5 C-3 링크 식 한 곳
     const body = sanitizeSmsText(
       `[DM 테스트 발송]\n${dm.title || '(제목 없음)'}\n\n미리보기: ${url}\n\n- 받는 분 이름 등 고객 값은 실제 발송 때 채워져요\n- 발송 시각: ${new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}`
     );
@@ -2209,7 +2212,7 @@ dmRouter.put('/brand-basic-info', async (req: any, res: any) => {
     if (!isAdmin) {
       const changed = findLegalFieldChanges(await getBrandBasicInfo(companyId), pickBasicInfoFields(req.body || {}));
       if (changed.length > 0) {
-        return res.status(403).json({ error: '상호·사업자등록번호·업태·종목은 관리자만 바꿀 수 있어요.', code: 'LEGAL_FIELDS_ADMIN_ONLY' });
+        return res.status(403).json({ error: '상호·사업자등록번호·업태·종목·대표자·주소는 관리자만 바꿀 수 있어요.', code: 'LEGAL_FIELDS_ADMIN_ONLY' });
       }
     }
     const info = await updateBrandBasicInfo(companyId, req.body || {});
@@ -2746,6 +2749,7 @@ async function assertDmOwner(dmId: string, companyId: string): Promise<boolean> 
 
 function handleInteractionError(res: any, err: any): void {
   console.error('[DM interaction] 오류:', err.message);
+  if (respondUserError(res, err)) return;   // ★ 1206 §26-4 C-3 즉석 지정 명단 통째 거절(400 · 그 문장 그대로)
   if (isDbMigrationPendingError(err)) {
     send503Migration(res, 'dm_prizes / dm_winners / dm_draw_runs CREATE');
     return;
@@ -2819,7 +2823,8 @@ dmRouter.get('/:id/responses/export', requireDmAccess, async (req: any, res: any
 });
 
 // POST /api/dm/:id/winners/import — 엑셀 사전 지정 당첨자 업로드
-dmRouter.post('/:id/winners/import', requireDmAccess, uploadGuard(dmXlsxUpload.single('file'), DM_XLSX_LIMITS), async (req: any, res: any) => {   // ★ 2026-10-26 S6
+// ★ 1206 §26-4 0-2 이름 붙인 처리 함수(Team 다리 kind dm_winners 가 같은 함수) · 파싱 오류 목록을 같이 넘긴다(즉석 지정 갈래만 읽음)
+async function dmWinnersImport(req: any, res: any) {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
@@ -2830,10 +2835,121 @@ dmRouter.post('/:id/winners/import', requireDmAccess, uploadGuard(dmXlsxUpload.s
     const json = XLSX.utils.sheet_to_json(sheet) as any[];
     const { winners, errors } = parseWinnerRows(json);
     const sectionId = (req.body?.section_id as string) || null;
-    const { inserted, linked } = await importPresetWinners(companyId, req.params.id, sectionId, winners);
-    return res.json({ success: true, inserted, linked, parse_errors: errors });
+    const { inserted, linked, skipped } = await importPresetWinners(companyId, req.params.id, sectionId, winners, errors);
+    return res.json({ success: true, inserted, linked, parse_errors: errors, ...(skipped !== undefined ? { skipped } : {}) });
   } catch (err: any) {
     return handleInteractionError(res, err);
+  }
+}
+/** ★ 1206 §26-4 0-2 명단 올리기 줄(접근 → 파일 받기 → 처리 함수) — 화면 라우트와 Team 다리 kind dm_winners 가 같은 줄을 지난다 */
+export const dmWinnersChain = [requireDmAccess, uploadGuard(dmXlsxUpload.single('file'), DM_XLSX_LIMITS), dmHandlers.winnersImport = dmWinnersImport] as const;
+dmRouter.post('/:id/winners/import', ...dmWinnersChain);   // ★ 2026-10-26 S6
+
+// ── ★ 1206 §26-4 템플릿 갤러리 · 마법사 · 머리 · 꼬리(처리 = utils/dm/dm-template-build · 등록부 · dm-brand-frame · 라우트 인라인 0) ──
+const templateFail = (res: any, err: any, what: string) => {
+  if (respondUserError(res, err)) return;
+  if (err instanceof InsufficientCreditError) return res.status(402).json({ success: false, error: err.message, code: 'INSUFFICIENT_CREDIT' });
+  if (handleDbMigrationError(err, res, 'dm_pages')) return;
+  console.error(`[DM 템플릿] ${what} 오류:`, err?.message);
+  return res.status(500).json({ success: false, error: `${what}을 하지 못했어요. 잠시 후 다시 시도해 주세요.` });
+};
+
+// POST /api/dm/tpl-render — 템플릿 블록 서버 렌더(편집 캔버스 · 갤러리 미리보기) + 그 블록 칸 표
+dmRouter.post('/tpl-render', dmHandlers.tplRender = async (req: any, res: any) => {
+  const p = req.body && typeof req.body === 'object' ? req.body : {};
+  return res.json({ success: true, html: renderTplBlock(p), fields: TPL_BLOCK_FIELDS[String(p.block)] || [] });
+});
+
+// GET /api/dm/templates — 등록부 + 회사 업종 + 진행 중 이벤트(이벤트 섹션이 있는 발행 DM)
+dmRouter.get('/templates', dmHandlers.templates = async (req: any, res: any) => {
+  try {
+    const companyId = req.user?.companyId;
+    if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
+    // ★ 1206 §26-5 갤러리 한 판 = CT(메일 갤러리 · Team 다리 문이 같은 함수)
+    return res.json({ success: true, ...(await templateGalleryOf(companyId, 'dm')) });
+  } catch (err: any) {
+    return templateFail(res, err, '템플릿 목록 불러오기');
+  }
+});
+
+// GET /api/dm/templates/preview?key=&age= — 갤러리 카드 · 휴대폰 틀 미리보기(만들기와 같은 섹션 조립 + 공개 뷰어 렌더 · 견본 칸 · 차감 0)
+dmRouter.get('/templates/preview', dmHandlers.templatePreview = async (req: any, res: any) => {
+  const tpl = templateOf(req.query?.key);
+  if (!tpl) return res.status(400).json({ success: false, error: '템플릿을 다시 골라 주세요.', code: 'TEMPLATE_UNKNOWN' });
+  try {
+    return res.json({ success: true, html: templatePreviewHtml(tpl, req.query?.age === 'senior' ? 'senior' : 'base') });
+  } catch (err: any) {
+    return templateFail(res, err, '미리보기');
+  }
+});
+
+// POST /api/dm/templates/quote — 재료 판정(만들기와 같은 함수) + 견적 · 차감 0
+dmRouter.post('/templates/quote', dmHandlers.templateQuote = async (req: any, res: any) => {
+  try {
+    const companyId = req.user?.companyId;
+    if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
+    const tpl = templateOf(req.body?.key);
+    if (!tpl) return res.status(400).json({ success: false, error: '템플릿을 다시 골라 주세요.', code: 'TEMPLATE_UNKNOWN' });
+    const m = await templateMaterialsOf(companyId, tpl, req.body?.input, { materialOnly: req.body?.stage === 'material' });
+    return res.json({ success: true, quote: templateQuoteOf(tpl), product: m.product ? { name: m.product.name, photo_url: m.product.photoUrl } : null, products: m.products?.length || 0 });
+  } catch (err: any) {
+    return templateFail(res, err, '견적');
+  }
+});
+
+// POST /api/dm/templates/build — 만들기(재료 판정 → buildTemplateDm · 견적대로 차감 · 같은 attempt_token = 한 번 차감)
+dmRouter.post('/templates/build', singleFlight('dm-template', dmHandlers.templateBuild = async (req: any, res: any) => {
+  try {
+    const companyId = req.user?.companyId;
+    if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
+    const tpl = templateOf(req.body?.key);
+    if (!tpl) return res.status(400).json({ success: false, error: '템플릿을 다시 골라 주세요.', code: 'TEMPLATE_UNKNOWN' });
+    const quote = templateQuoteOf(tpl);
+    if (typeof req.body?.expected_cost === 'number' && quote.total > req.body.expected_cost) {
+      return res.status(402).json({ success: false, error: '비용이 바뀌었어요. 견적을 다시 확인해 주세요.', code: 'QUOTE_CHANGED', quote });
+    }
+    const materials = await templateMaterialsOf(companyId, tpl, req.body?.input);
+    const token = isValidAttemptToken(req.body?.attempt_token) ? String(req.body.attempt_token) : undefined;
+    const r = await buildTemplateDm({ companyId, userId: req.user?.userId, tpl, materials, age: req.body?.age === 'senior' ? 'senior' : req.body?.age === 'base' ? 'base' : undefined, idempotencyToken: token });
+    return res.json({ success: true, dm: { id: r.dm.id, title: r.dm.title }, charged: r.charged, poster_fallback: r.posterFallback, copy_flags: r.copyFlags, preset_section_id: r.presetSectionId });
+  } catch (err: any) {
+    return templateFail(res, err, 'DM 만들기');
+  }
+}));
+
+// POST /api/dm/templates/capture — 주소를 못 읽을 때 캡처 읽기(A-1-1 · 누를 때만 그 함수 단가로 차감) · 캡처 = 먼저 /upload-image 로 올린 이 회사 사진
+dmRouter.post('/templates/capture', singleFlight('dm-template-capture', dmHandlers.templateCapture = async (req: any, res: any) => {
+  try {
+    const companyId = req.user?.companyId;
+    if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
+    const r = await readTemplateCapture(companyId, req.user?.userId, req.body?.image_url);
+    return res.json({ success: true, ...r });
+  } catch (err: any) {
+    return templateFail(res, err, '캡처 읽기');
+  }
+}));
+
+// GET · PUT /api/dm/brand-frame — 머리 · 꼬리 회사 정보(J · 저장 = 빈 칸 채우기만 · 관리자 칸 = 관리자만)
+dmRouter.get('/brand-frame', dmHandlers.brandFrameGet = async (req: any, res: any) => {
+  try {
+    const companyId = req.user?.companyId;
+    if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
+    const { frame, missing } = await brandFrameOf(companyId);
+    const isAdmin = req.user?.userType === 'company_admin' || req.user?.userType === 'super_admin';
+    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: isAdmin });
+  } catch (err: any) {
+    return templateFail(res, err, '회사 정보 불러오기');
+  }
+});
+dmRouter.put('/brand-frame', dmHandlers.brandFramePut = async (req: any, res: any) => {
+  try {
+    const companyId = req.user?.companyId;
+    if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
+    const isAdmin = req.user?.userType === 'company_admin' || req.user?.userType === 'super_admin';
+    const r = await saveBrandFrame(companyId, { isAdmin }, req.body);
+    return res.json({ success: true, ...r });
+  } catch (err: any) {
+    return templateFail(res, err, '회사 정보 저장');
   }
 });
 

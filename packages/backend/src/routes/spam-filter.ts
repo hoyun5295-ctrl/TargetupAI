@@ -33,6 +33,8 @@ import { smsTextPlaces } from '../utils/message-sanitizer';   // ★ 2026-11-06 
 import { parseQueryInt, QUERY_PAGE_MAX } from '../utils/normalize';   // ★ C105 H4(R59) 주소 · SQL 숫자 값 CT
 
 const router = Router();
+/** ★ 2026-12-06 Team 다리(team-hanjullo §26-3 E-0) — /tests 처리 함수에 이름만 붙여 내보냄(몸 0줄 변화) */
+export const spamFilterHandlers = {} as Record<'tests', (req: any, res: any) => Promise<unknown>>;
 
 // 테스트 타임아웃 (3분) — config/defaults.ts 중앙관리
 const TEST_TIMEOUT_MS = TIMEOUTS.spamFilterTest;
@@ -782,7 +784,7 @@ router.post('/recent-check', authenticate, async (req: Request, res: Response) =
 // ============================================================
 // [GET] /api/spam-filter/tests — 내 테스트 이력 조회
 // ============================================================
-router.get('/tests', authenticate, async (req: Request, res: Response) => {
+router.get('/tests', authenticate, spamFilterHandlers.tests = async (req: Request, res: Response) => {
   try {
     const companyId = (req as any).user.companyId;
     const page = parseQueryInt(req.query.page, { fallback: 1, min: 1, max: QUERY_PAGE_MAX, clamp: true });

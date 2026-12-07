@@ -26,6 +26,12 @@ export interface TeamCampaignItem {
   type: TeamRefType; id: string; head: string; textHash: string; channel: string; sendAt: string | null; recipients: number | null;
   /** 대신 작업 발송(proxyCampaignSql) — Team 이 그 판에 저절로 잇는다 · 손 집행 후보 · 잇기에서 뺀다(★1203 4R #2) · 이메일 · DM = false */
   proxy: boolean;
+  /**
+   * ★ §26-10 D-1-1 「끝난 발송이고 이 시각보다 먼저 시작하지 않았음」이 보장되는 시각(ISO) · 안 끝났거나 모르면 null.
+   *   문자 · 카카오 = 끝(sent · completed) + 예약 = 예약 시각(그 전에 나가지 않음) · 즉시 = 만든 시각(만든 뒤 시작) / 이메일 = 이메일 CT 가 정함 / DM = 늘 null.
+   *   Team 자동 잇기(execution.pickAuto)가 「컨펌 뒤 시작」 증명에만 쓴다 · 거름 · 정렬 · 다른 칸 0줄 변화.
+   */
+  floorAt: string | null;
 }
 export interface TeamResultItem {
   type: TeamRefType; id: string;
@@ -35,7 +41,7 @@ export interface TeamResultItem {
 
 /** 직접 SELECT 하는 표 · 칸(기존 CT 로 못 읽는 칸만) — 시험이 이 목록과 아래 SQL 이 같은지 본다 */
 export const TEAM_RESULTS_DIRECT_SQL = {
-  campaignsList: `SELECT id, message_type, message_content, send_channel, scheduled_at, sent_at, target_count, ${proxyCampaignSql('campaigns')} AS proxy
+  campaignsList: `SELECT id, message_type, message_content, send_channel, scheduled_at, sent_at, target_count, status, created_at, ${proxyCampaignSql('campaigns')} AS proxy
      FROM campaigns
     WHERE company_id = $1::uuid
       AND status IN ('scheduled', 'sending', 'sent', 'completed')
@@ -53,7 +59,7 @@ export const TEAM_RESULTS_DIRECT_SQL = {
   campaignCounts: `SELECT id, company_id, created_by, result_final, sent_count, success_count, fail_count
      FROM campaigns WHERE company_id = $1::uuid AND id = ANY($2::uuid[])`,
   /** ★1203 묶음 4 — 대리 허가가 기록한 발송 참조(team_proxy_items kind send)의 줄 · 목록과 같은 칸 · 상태 조건 없음(기록된 것은 그대로 보임) */
-  campaignItems: `SELECT id, message_type, message_content, send_channel, scheduled_at, sent_at, target_count, ${proxyCampaignSql('campaigns')} AS proxy
+  campaignItems: `SELECT id, message_type, message_content, send_channel, scheduled_at, sent_at, target_count, status, created_at, ${proxyCampaignSql('campaigns')} AS proxy
      FROM campaigns WHERE company_id = $1::uuid AND id = ANY($2::uuid[])`,
   dmPages: `SELECT id, view_count FROM dm_pages WHERE company_id = $1::uuid AND id = ANY($2::uuid[])`,
   dmCarriers: `SELECT DISTINCT dm_id, campaign_id FROM dm_recipient_tokens
@@ -74,10 +80,16 @@ export function teamChannelOf(sendChannel: unknown, messageType: unknown): strin
 /** 이메일 「전체 글」 = 제목 + 줄바꿈 + 글 본문(없으면 빈 글) */
 export const emailFullText = (e: Pick<EmailCampaign, 'subject' | 'textBody'>): string => `${e.subject ?? ''}\n${e.textBody ?? ''}`;
 
+/** ★ §26-10 D-1-2 캠페인 줄의 시작 하한 — 끝난 발송만(sent · completed) · 예약 = 예약 시각 · 즉시 = 만든 시각 · 그 밖 = null */
+export function campaignFloorAt(r: { status?: unknown; scheduled_at?: unknown; created_at?: unknown }): string | null {
+  if (r.status !== 'sent' && r.status !== 'completed') return null;
+  return iso(r.scheduled_at ?? r.created_at);
+}
+
 /** 캠페인 행 → 다리 목록 한 줄(목록 · 대리 발송 참조가 같은 식) */
 const campaignItemOf = (r: any): TeamCampaignItem => {
   const text = String(r.message_content ?? '');
-  return { type: 'campaign', id: String(r.id), head: headOf(text), textHash: sendTextHash(text), channel: teamChannelOf(r.send_channel, r.message_type), sendAt: iso(r.scheduled_at ?? r.sent_at), recipients: intOrNull(r.target_count), proxy: r.proxy === true };
+  return { type: 'campaign', id: String(r.id), head: headOf(text), textHash: sendTextHash(text), channel: teamChannelOf(r.send_channel, r.message_type), sendAt: iso(r.scheduled_at ?? r.sent_at), recipients: intOrNull(r.target_count), proxy: r.proxy === true, floorAt: campaignFloorAt(r) };
 };
 
 /** 그 회사의 최근 발송(since 부터 · 30일 안) — 문자 · 카카오 캠페인 · 이메일 · DM */
@@ -87,12 +99,12 @@ export async function campaignsFor(companyId: string, since: Date): Promise<Team
   for (const r of c.rows) out.push(campaignItemOf(r));
   // 이메일 = 발송 기준 시각으로 거른 최근 발송 · 보낸 시각도 그 기준 시각(이메일 CT 가 정함)
   for (const e of await listRecentSendEmailCampaigns(companyId, since)) {
-    out.push({ type: 'email', id: e.id, head: headOf(e.subject ?? ''), textHash: sendTextHash(emailFullText(e)), channel: 'email', sendAt: iso(e.sendBaseAt), recipients: e.sentCount > 0 ? e.sentCount : null, proxy: false });
+    out.push({ type: 'email', id: e.id, head: headOf(e.subject ?? ''), textHash: sendTextHash(emailFullText(e)), channel: 'email', sendAt: iso(e.sendBaseAt), recipients: e.sentCount > 0 ? e.sentCount : null, proxy: false, floorAt: iso(e.floorAt) });
   }
   const d = await query(TEAM_RESULTS_DIRECT_SQL.dmList, [companyId, since.toISOString()]);
   for (const r of d.rows) {
     const title = String(r.title ?? '');
-    out.push({ type: 'dm', id: String(r.id), head: headOf(title), textHash: sendTextHash(title), channel: 'mobile_dm', sendAt: iso(r.last_at), recipients: intOrNull(r.n), proxy: false });
+    out.push({ type: 'dm', id: String(r.id), head: headOf(title), textHash: sendTextHash(title), channel: 'mobile_dm', sendAt: iso(r.last_at), recipients: intOrNull(r.n), proxy: false, floorAt: null });
   }
   return out;
 }

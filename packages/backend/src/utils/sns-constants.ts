@@ -22,6 +22,18 @@ export function isSnsPlatform(v: unknown): v is SnsPlatform {
 }
 
 /**
+ * ★ 2026-12-06 Team §26-6 0 ① 붙여 넣기 채널(원고만 · 게시는 사람이 붙여 넣음).
+ * ⛔ SNS_PLATFORMS 에 넣지 않는다 — 어댑터 · 연결 · 게시 워커 · 대조 워커가 읽는 목록은 그대로.
+ */
+export const SNS_PASTE_CHANNELS = ['naver_blog', 'kakao_channel'] as const;
+/** 채널마다 글을 쓰는 채널 여섯 = 연결 넷 + 붙여 넣기 둘(채널마다 따로 쓰기 · 채널 말투 키) */
+export const SNS_WRITE_CHANNELS = [...SNS_PLATFORMS, ...SNS_PASTE_CHANNELS] as const;
+export type SnsWriteChannel = (typeof SNS_WRITE_CHANNELS)[number];
+export function isSnsWriteChannel(v: unknown): v is SnsWriteChannel {
+  return typeof v === 'string' && (SNS_WRITE_CHANNELS as readonly string[]).includes(v);
+}
+
+/**
  * 계정 상태 7 — §3-10.
  *   pending          토큰은 받았으나 계정 재조회 전(초록 0)
  *   active           재조회 성공 · 프로페셔널 확인

@@ -46,10 +46,12 @@ async function wooMallOf(companyId: string, provider: string, actor: Integration
 }
 
 export const mallProductsRouter = Router();
+/** ★ 1206 §26-4 0-2 처리 함수 이름 붙임(몸 = 라우트 자리 그대로) — Team 다리 문(/v1/dm/templates · /v1/mall/search)이 같은 함수를 부른다 */
+export const mallProductHandlers = {} as Record<'providers' | 'search', (req: any, res: any) => Promise<unknown>>;
 mallProductsRouter.use(authenticate);
 
 // GET /providers — 이 회사가 연동한 "상품 불러오기 지원" 몰 목록 (피커 탭 구성용)
-mallProductsRouter.get('/providers', async (req: any, res: Response) => {
+mallProductsRouter.get('/providers', mallProductHandlers.providers = async (req: any, res: Response) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });
@@ -67,7 +69,7 @@ mallProductsRouter.get('/providers', async (req: any, res: Response) => {
 
 // GET /search?provider=cafe24&q=&limit= — 정규화 상품 목록(MallProduct[]) — DM 상품 피커 소스
 //   카페24 = 실측 확정. 네이버·메이크샵·고도몰·아임웹은 각 항목 필드 실측 후 추가.
-mallProductsRouter.get('/search', async (req: any, res: Response) => {
+mallProductsRouter.get('/search', mallProductHandlers.search = async (req: any, res: Response) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });

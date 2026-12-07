@@ -1,0 +1,549 @@
+/**
+ * ★ 2026-12-07 CT 숏츠 CF 일(설계서 = team-hanjullo docs/design.md §26-8 0 ⑪ ⑫ · B-1 · B-4 · B-5 · C · D · G)
+ *
+ * 진실 = ai_video_jobs 한 줄(원장 블록 C179-DDL-3). 화면(routes/video-cf.ts) · Team 다리(utils/team-produce.ts runVideo)가 같은 함수를 부른다.
+ *   - 접수 admitVideoJob = 회사 잠금 한 트랜잭션(같은 시도 키 = 그 일 · 회사에 살아 있는 일 = 409 VIDEO_BUSY · 마무리 = 시안 판정 · 잔액 문) · Team 시도 줄을 같은 트랜잭션에서 닫는 이음매(inTx)
+ *   - 일꾼 videoCfTick = 줄 하나를 잡아(holder + 2분 lease · 일하는 동안 연장) 그 상태의 한 걸음만:
+ *       queued → (프롬프트 · 참조 그림 올리기) submitting → (같은 Idempotency-Key + 같은 본문으로 보낼 때까지) submitted → (15초마다 상태) 받기 → checking →
+ *       (C-2 ~ C-5 통과) finishing → (정규화 + AI 생성 표시 · 꼴 확인) 저장 + 차감(같은 트랜잭션 · 키 = video-cf:<일 id>) → saved
+ *       엔진 실패 · 검사 탈락 · 잔액 부족 = failed + 0크레딧
+ *   - 전역 동시 = ENV VIDEO_CF_CONCURRENCY(기본 1) · 회사당 1 = 부분 UNIQUE
+ * ⚠ 설계 B-4 의 submit_holder · submit_released_at · resolveVideoSubmit 은 두지 않는다 — 공식 문서(1207 · idempotency)의
+ *   같은 키 다시 보내기 = 원래 request_id · 새 생성 · 과금 0 이 「잃은 제출」을 닫는다(보낸 본문 = submit_check.body 에 그대로).
+ */
+import crypto from 'crypto';
+import fs from 'fs';
+import fsp from 'fs/promises';
+import path from 'path';
+import os from 'os';
+import { pool, query } from '../config/database';
+import { getCreditCost } from './ai-credit-calc';
+import { checkCredit, settleCreditInTx, InsufficientCreditError } from './ai-credit';
+import { alertPassFailures, type PassFailure } from './system-alert';
+import { findTempFile } from './image-studio';
+import { probeSnsVideoFile } from './sns-video-probe';
+import { aiZonePlanBlockedFor } from './plan-guard';
+import { UserFacingError } from './http-error';
+import type { Response } from 'express';
+import {
+  writeCfPrompt, checkCfFile, judgeCfCuts, judgeCfSpeech, judgeCfFrames, cfFailMessage, sha256, type CfBrief, type CfPlan, type CfCheck,
+} from './video-cf';
+import {
+  CF_SHEET, CF_MARK, CF_ASSET_DIR, cfAssetOk, cfEngineConfig, cfSttModels, cfToolsOk, probeCf, cfSceneTimes, cfSilences, cfFrames, cfAudio,
+  normalizeCfMp4, transcribeCf, judgeFramesAI, engineUpload, engineSubmit, engineStatus, engineDownload, cfDraftBody, cfFinalBody, CfToolError,
+} from './video-cf-tools';
+
+export type VideoStage = 'draft' | 'final';
+export type VideoState = 'queued' | 'submitting' | 'submitted' | 'checking' | 'finishing' | 'saved' | 'failed';
+export const VIDEO_LIVE_STATES: readonly VideoState[] = ['queued', 'submitting', 'submitted', 'checking', 'finishing'];
+/** 단가 키(⑪ · 단가표 = utils/ai-credit-calc.ts CREDIT_COST_MAP · 값 0 = 엔진 꺼짐) */
+export const CF_PRICE_KEY: Record<VideoStage, string> = { draft: 'video-cf-draft', final: 'video-cf-final' };
+/** 시안 → 마무리 기한(엔진 보관 7일 · 공식 문서 requests) */
+export const CF_DRAFT_DAYS = 7;
+const JOB_BASE = path.resolve(process.env.VIDEO_CF_PATH || './uploads/video-cf');
+const LEASE_SQL = `now() + interval '2 minutes'`;
+
+export const VIDEO_MSG = {
+  NOT_READY: '준비 중인 기능이에요.',
+  BUSY: '지금 만드는 영상이 끝나면 다시 눌러 주세요.',
+  FINAL_EXISTS: '이 시안은 이미 마무리했어요.',
+  DRAFT_EXPIRED: '시안이 오래돼 마무리할 수 없어요. 시안을 다시 만들어 주세요.',
+  DRAFT_NOT_READY: '검사를 통과한 시안만 마무리할 수 있어요.',
+  NOT_HEARD: '시안 소리를 귀로 확인한 뒤 마무리해 주세요.',
+  CREDIT_SHORT: '크레딧이 모자라 영상을 저장하지 못했어요. 크레딧은 빠지지 않았어요.',
+  ENGINE_FAILED: '영상을 만들지 못했어요. 크레딧은 빠지지 않았어요. 다시 만들어 주세요.',
+  FILE_TOO_LARGE: '영상 파일이 너무 커 저장하지 못했어요. 크레딧은 빠지지 않았어요.',
+} as const;
+
+/** 영상 일 거절(상태 · 코드 · 사람 문장) = 사용자 조건 오류 종류(라우트 catch = respondUserError · 뿌리 대장 R10) */
+export class VideoCfError extends UserFacingError {}
+
+export interface VideoJobRow {
+  id: string; company_id: string; user_id: string | null; stage: VideoStage; parent_id: string | null; attempt_key: string; state: VideoState;
+  brief: CfBrief | null; plan: CfPlan | null; prompt_sha256: string | null; engine_request_id: string | null; engine_corr_key: string;
+  submit_check: { body?: Record<string, unknown>; videoUrl?: string; expiresAt?: string | null; submittedAt?: string; /** 검사에 들어간 시각(검사 오류 포기 기한) */ checkingAt?: string } | null;
+  checks: { gates: CfCheck[]; lastCutSec: number | null; ear: string[] } | null;
+  file_path: string | null; file_sha256: string | null; bytes: number | null; seconds: string | number | null; credits: number; swept_at?: string | null;
+  error_code: string | null; error_text: string | null; holder: string | null; lease_until: string | null;
+  created_at: string; updated_at: string; ended_at: string | null;
+}
+
+// ── 준비(⑪ isVideoCfReady) ───────────────────────────────────────────────
+
+/** 준비 = 엔진 ENV + 두 단가 > 0 + 시트 · 표시 해시 + ffmpeg · ffprobe + 받아쓰기 두 모델 — 하나라도 없으면 「준비 중인 기능이에요.」 */
+export async function isVideoCfReady(): Promise<boolean> {
+  if (!cfEngineConfig() || !cfSttModels()) return false;
+  if (!(getCreditCost(CF_PRICE_KEY.draft) > 0 && getCreditCost(CF_PRICE_KEY.final) > 0)) return false;
+  if (!cfAssetOk(CF_SHEET) || !cfAssetOk(CF_MARK)) return false;
+  return cfToolsOk();
+}
+
+/**
+ * 문 하나(화면 routes/video-cf.ts · Team 다리 videoDoor 가 같이 부름) = AI 존 요금제 문(돈 · 새로 켜기) → 엔진 준비.
+ * 막히면 응답을 보내고 true(코드 = 요금제 문 그대로 · 꺼짐 = 403 VIDEO_NOT_READY).
+ */
+export async function videoCfGate(companyId: string, user: { loginId?: string; userId?: string; userType?: string } | null | undefined, res: Response): Promise<boolean> {
+  if (await aiZonePlanBlockedFor(companyId, user, res)) return true;
+  if (await isVideoCfReady()) return false;
+  res.status(403).json({ success: false, error: VIDEO_MSG.NOT_READY, code: 'VIDEO_NOT_READY' });
+  return true;
+}
+
+export const jobDir = (companyId: string, jobId: string) => path.join(JOB_BASE, companyId, jobId);
+const PRODUCT_EXTS = ['png', 'jpg', 'jpeg', 'webp'];
+function productFileOf(companyId: string, jobId: string): { abs: string; mime: 'image/png' | 'image/jpeg' | 'image/webp' } | null {
+  for (const ext of PRODUCT_EXTS) {
+    const abs = path.join(jobDir(companyId, jobId), `product.${ext}`);
+    if (fs.existsSync(abs)) return { abs, mime: ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg' };
+  }
+  return null;
+}
+
+// ── 접수(B-1 · D-1) ──────────────────────────────────────────────────────
+
+export interface AdmitInput {
+  companyId: string; userId: string | null; stage: VideoStage; attemptKey: string;
+  brief?: CfBrief; plan?: CfPlan; productTempId?: string | null; draftJobId?: string; heard?: boolean;
+}
+type TxClient = { query: (text: string, params?: any[]) => Promise<any> };
+
+const UNIQUE_MAP: Record<string, [number, string, string]> = {
+  ai_video_jobs_company_live_uq: [409, 'VIDEO_BUSY', VIDEO_MSG.BUSY],
+  ai_video_jobs_final_parent_uq: [409, 'VIDEO_FINAL_EXISTS', VIDEO_MSG.FINAL_EXISTS],
+};
+
+/**
+ * 접수 한 트랜잭션 — 회사 잠금 → 같은 시도 키 = 그 일 → 살아 있는 일 = VIDEO_BUSY → 마무리 판정(시안 saved · 귀 확인 · 이미 마무리 · 7일) → 잔액 문 → INSERT queued → inTx(Team 시도 줄 닫기).
+ * 거절 = VideoCfError(상태 · 코드 · 사람 문장) · 잔액 부족 = InsufficientCreditError(402).
+ */
+export async function admitVideoJob(input: AdmitInput, inTx?: (client: TxClient, jobId: string) => Promise<void>): Promise<{ jobId: string; existing: boolean }> {
+  const jobId = crypto.randomUUID();
+  const client = await pool.connect();
+  let copied: string | null = null;
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('video-cf:' || $1))`, [input.companyId]);
+    const same = await client.query(`SELECT id, company_id FROM ai_video_jobs WHERE attempt_key = $1`, [input.attemptKey]);
+    if (same.rows[0]) {
+      if (String(same.rows[0].company_id) !== input.companyId) throw new VideoCfError(409, 'TOKEN_MISMATCH', '다른 만들기의 토큰이에요.');
+      const id = String(same.rows[0].id);
+      if (inTx) await inTx(client, id);
+      await client.query('COMMIT');
+      return { jobId: id, existing: true };
+    }
+    const live = await client.query(`SELECT 1 FROM ai_video_jobs WHERE company_id = $1 AND state = ANY($2::text[]) LIMIT 1`, [input.companyId, VIDEO_LIVE_STATES]);
+    if (live.rows.length) throw new VideoCfError(409, 'VIDEO_BUSY', VIDEO_MSG.BUSY);
+    let parentId: string | null = null;
+    if (input.stage === 'final') {
+      if (input.heard !== true) throw new VideoCfError(400, 'VIDEO_NOT_HEARD', VIDEO_MSG.NOT_HEARD);
+      const d = await client.query(
+        `SELECT id, stage, state, ended_at, submit_check FROM ai_video_jobs WHERE id = $1 AND company_id = $2`,
+        [input.draftJobId, input.companyId],
+      );
+      const draft = d.rows[0];
+      if (!draft || draft.stage !== 'draft' || draft.state !== 'saved') throw new VideoCfError(409, 'VIDEO_DRAFT_NOT_READY', VIDEO_MSG.DRAFT_NOT_READY);
+      const fin = await client.query(`SELECT 1 FROM ai_video_jobs WHERE parent_id = $1 AND stage = 'final' AND state = 'saved' LIMIT 1`, [draft.id]);
+      if (fin.rows.length) throw new VideoCfError(409, 'VIDEO_FINAL_EXISTS', VIDEO_MSG.FINAL_EXISTS);
+      const expires = draft.submit_check?.expiresAt ? Date.parse(draft.submit_check.expiresAt) : NaN;
+      const tooOld = !draft.ended_at || Date.now() - new Date(draft.ended_at).getTime() > CF_DRAFT_DAYS * 86_400_000 || (Number.isFinite(expires) && expires <= Date.now());
+      if (tooOld) throw new VideoCfError(409, 'VIDEO_DRAFT_EXPIRED', VIDEO_MSG.DRAFT_EXPIRED);
+      parentId = String(draft.id);
+    }
+    await checkCredit(input.companyId, getCreditCost(CF_PRICE_KEY[input.stage]), CF_PRICE_KEY[input.stage]);
+    if (input.stage === 'draft' && input.productTempId) {
+      const src = findTempFile(input.companyId, input.productTempId);
+      if (!src) throw new VideoCfError(404, 'PRODUCT_GONE', '제품 사진을 찾지 못했어요. 다시 올려 주세요.');
+      const ext = PRODUCT_EXTS.includes(src.ext) ? src.ext : 'jpg';
+      await fsp.mkdir(jobDir(input.companyId, jobId), { recursive: true });
+      copied = jobDir(input.companyId, jobId);
+      await fsp.copyFile(src.absPath, path.join(copied, `product.${ext}`));
+    }
+    await client.query(
+      `INSERT INTO ai_video_jobs (id, company_id, user_id, stage, parent_id, attempt_key, state, brief, plan, engine_corr_key)
+       VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7::jsonb, $8::jsonb, $9)`,
+      [jobId, input.companyId, input.userId, input.stage, parentId, input.attemptKey, input.brief ? JSON.stringify(input.brief) : null, input.plan ? JSON.stringify(input.plan) : null, crypto.randomUUID()],
+    );
+    if (inTx) await inTx(client, jobId);
+    await client.query('COMMIT');
+    return { jobId, existing: false };
+  } catch (err: any) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    if (copied) await fsp.rm(copied, { recursive: true, force: true }).catch(() => undefined);
+    const mapped = err?.code === '23505' ? UNIQUE_MAP[String(err.constraint || '')] : undefined;
+    if (mapped) throw new VideoCfError(mapped[0], mapped[1], mapped[2]);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// ── 읽기 · 답 ────────────────────────────────────────────────────────────
+
+export async function readVideoJob(companyId: string, jobId: string): Promise<VideoJobRow | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(String(jobId || ''))) return null;
+  const r = await query(`SELECT * FROM ai_video_jobs WHERE id = $1 AND company_id = $2`, [jobId, companyId]);
+  return (r.rows[0] as VideoJobRow) || null;
+}
+
+/** 진행 글(F ② · 상태 줄에서) */
+export const VIDEO_STEP_TEXT: Record<VideoState, string> = {
+  queued: '차례를 기다리고 있어요',
+  submitting: '영상을 만들기 시작했어요',
+  submitted: '영상을 만드는 중이에요',
+  checking: '대사 · 컷 · 화면을 검사하고 있어요',
+  finishing: '파일을 마무리하고 있어요',
+  saved: '다 만들었어요',
+  failed: '만들지 못했어요',
+};
+
+/** 검사 결과(화면 · 다리 공통 꼴) */
+export function videoChecksView(job: VideoJobRow) {
+  return job.checks ? { gates: job.checks.gates.map((g) => ({ gate: g.gate, ok: g.ok, notes: g.notes, at: g.at ?? [] })), lastCutSec: job.checks.lastCutSec, ear: job.checks.ear } : null;
+}
+
+/** 다리 답(B · videoAnswerOf) — 살아 있음 = running · saved = done + 파일 자리 · failed = 코드 · 문장 · 0 */
+export function videoAnswerOf(job: VideoJobRow | null): Record<string, unknown> {
+  if (!job) return { state: 'failed', code: 'VIDEO_GONE', message: '영상 일을 찾지 못했어요.', credits: 0 };
+  if ((VIDEO_LIVE_STATES as readonly string[]).includes(job.state)) return { state: 'running' };
+  if (job.state === 'failed') return { state: 'failed', code: job.error_code || 'VIDEO_FAILED', message: job.error_text || VIDEO_MSG.ENGINE_FAILED, credits: 0, ...(job.checks ? { checks: videoChecksView(job) } : {}) };
+  return {
+    state: 'done', credits: Number(job.credits) || 0,
+    result: { stage: job.stage, videoJobId: job.id, fileUrl: `/v1/produce/video/${job.id}/file`, sha256: job.file_sha256, bytes: Number(job.bytes) || 0, seconds: Number(job.seconds) || 0, checks: videoChecksView(job) },
+  };
+}
+
+/** 화면 줄(한줄로AI 숏츠 CF) */
+export function videoJobView(job: VideoJobRow) {
+  return {
+    id: job.id, stage: job.stage, parentId: job.parent_id, state: job.state, step: VIDEO_STEP_TEXT[job.state],
+    brief: job.brief, plan: job.plan, checks: videoChecksView(job), credits: Number(job.credits) || 0,
+    bytes: job.bytes ? Number(job.bytes) : null, seconds: job.seconds ? Number(job.seconds) : null, sha256: job.file_sha256,
+    hasFile: job.state === 'saved' && !!job.file_path,
+    /** 검사에서 떨어진 시안 = 화면에서만 다시 보기(걸린 시각으로 옮김) */
+    rejectedFile: job.stage === 'draft' && job.state === 'failed' && job.error_code === 'CF_CHECK_FAILED' && !job.swept_at,
+    error: job.state === 'failed' ? { code: job.error_code, message: job.error_text } : null,
+    createdAt: job.created_at, endedAt: job.ended_at,
+    draftExpiresAt: job.stage === 'draft' && job.ended_at ? new Date(Math.min(new Date(job.ended_at).getTime() + CF_DRAFT_DAYS * 86_400_000, job.submit_check?.expiresAt ? Date.parse(job.submit_check.expiresAt) : Infinity)).toISOString() : null,
+  };
+}
+
+/** 목록 — ownerId = 담당자 범위(resolveOwnerScope · null = 회사 전체) */
+export async function listVideoJobs(companyId: string, ownerId: string | null, limit = 20): Promise<VideoJobRow[]> {
+  const r = await query(`SELECT * FROM ai_video_jobs WHERE company_id = $1 AND ($2::uuid IS NULL OR user_id = $2::uuid) ORDER BY created_at DESC LIMIT $3`, [companyId, ownerId, limit]);
+  return r.rows as VideoJobRow[];
+}
+
+/**
+ * 파일 절대 경로(그 회사 · saved · 파일 있음) — 아니면 null(= 404).
+ * opts.rejected = 한줄로AI 화면만(F · 검사에서 떨어진 시안의 받은 생성본 · 걸린 시각으로 옮겨 보기 · 쓸기 전까지) · Team 다리 파일 문 = 늘 saved 만.
+ */
+export async function videoJobFile(companyId: string, jobId: string, opts: { rejected?: boolean } = {}): Promise<{ abs: string; job: VideoJobRow; rejected: boolean } | null> {
+  const job = await readVideoJob(companyId, jobId);
+  if (!job) return null;
+  if (job.state === 'saved' && job.file_path) {
+    const abs = cfFileAbs(job.file_path);
+    return abs ? { abs, job, rejected: false } : null;
+  }
+  if (opts.rejected && job.stage === 'draft' && job.state === 'failed' && job.error_code === 'CF_CHECK_FAILED' && !job.swept_at) {
+    const abs = cfFileAbs(path.relative(JOB_BASE, path.join(jobDir(job.company_id, job.id), 'engine.mp4')));
+    return abs ? { abs, job, rejected: true } : null;
+  }
+  return null;
+}
+
+/** 저장 상대 경로 → 절대 경로(보관 자리 밖 · 파일 없음 = null) · 파일 문 · SNS 복사(sns-media.ts copyCfToSnsMedia)가 같이 부른다 */
+export function cfFileAbs(relPath: string): string | null {
+  const abs = path.join(JOB_BASE, relPath);
+  if (!abs.startsWith(JOB_BASE + path.sep) || !fs.existsSync(abs)) return null;
+  return abs;
+}
+
+// ── 일꾼(B-4 · C · D-2) ──────────────────────────────────────────────────
+
+const HOLDER = `${os.hostname()}:${process.pid}:${Date.now()}`;
+
+/** 줄 하나 잡기 — lease 지난 살아 있는 줄 · queued 는 전역 동시 상한 안에서만 · 엔진 일하는 줄을 먼저 */
+export async function claimVideoJob(holder = HOLDER): Promise<VideoJobRow | null> {
+  const limit = Math.max(1, Number(process.env.VIDEO_CF_CONCURRENCY) || 1);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('video-cf-claim'))`);
+    const r = await client.query(
+      `UPDATE ai_video_jobs SET holder = $1, lease_until = ${LEASE_SQL}, updated_at = now()
+        WHERE id = (
+          SELECT id FROM ai_video_jobs
+           WHERE state = ANY($2::text[]) AND (lease_until IS NULL OR lease_until < now())
+             AND (state <> 'queued' OR (SELECT count(*) FROM ai_video_jobs x WHERE x.state IN ('submitting', 'submitted', 'checking', 'finishing')) < $3)
+           ORDER BY (state = 'queued'), created_at
+           LIMIT 1 FOR UPDATE SKIP LOCKED)
+        RETURNING *`,
+      [holder, VIDEO_LIVE_STATES, limit],
+    );
+    await client.query('COMMIT');
+    return (r.rows[0] as VideoJobRow) || null;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/** 이 holder 가 쥔 줄만 옮긴다(옮겼으면 true) */
+async function move(job: VideoJobRow, holder: string, from: VideoState, set: Record<string, unknown>): Promise<boolean> {
+  const keys = Object.keys(set);
+  const sql = keys.map((k, i) => `${k} = $${i + 4}${['plan', 'brief', 'checks', 'submit_check'].includes(k) ? '::jsonb' : ''}`).join(', ');
+  const r = await query(
+    `UPDATE ai_video_jobs SET ${sql}, updated_at = now() WHERE id = $1 AND holder = $2 AND state = $3 RETURNING id`,
+    [job.id, holder, from, ...keys.map((k) => (['plan', 'brief', 'checks', 'submit_check'].includes(k) && set[k] !== null ? JSON.stringify(set[k]) : set[k]))],
+  );
+  return r.rows.length > 0;
+}
+/** 손 뗌 — waitSec 뒤에 다시 잡힌다(엔진 기다림 = 폴링 간격 · 같은 돌기 안에서 같은 줄을 거듭 잡지 않게) */
+const release = (job: VideoJobRow, holder: string, waitSec = 0) =>
+  query(`UPDATE ai_video_jobs SET lease_until = now() + ($3::int * interval '1 second'), updated_at = now() WHERE id = $1 AND holder = $2`, [job.id, holder, waitSec]);
+const POLL_SEC = 15;
+const CF_CHECK_GIVE_UP_MS = 30 * 60_000;
+const fail = (job: VideoJobRow, holder: string, code: string, text: string, checks: VideoJobRow['checks'] = null) =>
+  move(job, holder, job.state, { state: 'failed', error_code: code, error_text: text.slice(0, 300), credits: 0, ended_at: new Date(), lease_until: null, ...(checks ? { checks } : {}) });
+
+/** 걸음 하나(그 상태만) — 밖의 실패는 throw(일꾼이 모아서 알림) */
+export async function stepVideoJob(job: VideoJobRow, holder = HOLDER, now = new Date()): Promise<void> {
+  const cfg = cfEngineConfig();
+  if (!cfg) { await release(job, holder); return; }
+  const dir = jobDir(job.company_id, job.id);
+  await fsp.mkdir(dir, { recursive: true });
+  const beat = setInterval(() => {
+    query(`UPDATE ai_video_jobs SET lease_until = ${LEASE_SQL} WHERE id = $1 AND holder = $2`, [job.id, holder]).catch(() => undefined);
+  }, 30_000);
+  beat.unref?.();
+  try {
+    if (job.state === 'queued') {
+      let body: Record<string, unknown>;
+      let promptSha: string | null = null;
+      if (job.stage === 'draft') {
+        const plan = job.plan as CfPlan;
+        const product = productFileOf(job.company_id, job.id);
+        const productBuf = product ? await fsp.readFile(product.abs) : null;
+        const p = await writeCfPrompt({ plan, industry: (job.brief as CfBrief).industry, productImage: product && productBuf ? { media_type: product.mime, data: productBuf.toString('base64') } : null, companyId: job.company_id });
+        if (!p.ok) { await fail(job, holder, p.code, p.message); return; }
+        const urls = [await engineUpload(cfg, await fsp.readFile(path.join(CF_ASSET_DIR, CF_SHEET.file)), CF_SHEET.mime)];
+        if (product && productBuf) urls.push(await engineUpload(cfg, productBuf, product.mime));
+        body = cfDraftBody(p.prompt, urls);
+        promptSha = p.sha256;
+      } else {
+        const parent = await query(`SELECT engine_request_id FROM ai_video_jobs WHERE id = $1 AND company_id = $2`, [job.parent_id, job.company_id]);
+        const draftReq = parent.rows[0]?.engine_request_id;
+        if (!draftReq) { await fail(job, holder, 'VIDEO_DRAFT_NOT_READY', VIDEO_MSG.DRAFT_NOT_READY); return; }
+        body = cfFinalBody(String(draftReq));
+      }
+      if (!(await move(job, holder, 'queued', { state: 'submitting', prompt_sha256: promptSha, submit_check: { body, submittedAt: now.toISOString() } }))) return;
+      job = { ...job, state: 'submitting', submit_check: { body, submittedAt: now.toISOString() } };
+    }
+    if (job.state === 'submitting') {
+      const out = await engineSubmit(cfg, job.stage, job.submit_check?.body ?? {}, job.engine_corr_key);
+      if (out.kind === 'accepted') {
+        await move(job, holder, 'submitting', { state: 'submitted', engine_request_id: out.requestId, lease_until: null });
+      } else if (out.kind === 'rejected') {
+        await fail(job, holder, 'CF_ENGINE_REJECTED', VIDEO_MSG.ENGINE_FAILED);
+        throw new Error(`엔진 거절 ${out.status} ${out.detail}`);
+      } else {
+        await release(job, holder, POLL_SEC);   // 같은 키 · 같은 본문으로 다음 걸음에 다시(공식 문서 = 원래 request_id · 새 생성 0)
+        const since = Date.parse(job.submit_check?.submittedAt || '') || now.getTime();
+        if (now.getTime() - since > 10 * 60_000) throw new Error(`제출 10분 넘게 답 없음 ${out.detail}`);
+      }
+      return;
+    }
+    const engineFile = path.join(dir, 'engine.mp4');
+    if (job.state === 'submitted') {
+      const st = await engineStatus(cfg, String(job.engine_request_id));
+      if (st.state === 'running' || st.state === 'unknown') { await release(job, holder, POLL_SEC); return; }
+      if (st.state === 'failed') { await fail(job, holder, 'CF_ENGINE_FAILED', VIDEO_MSG.ENGINE_FAILED); return; }
+      await engineDownload(cfg, st.videoUrl, engineFile);
+      const sc = { ...(job.submit_check ?? {}), videoUrl: st.videoUrl, expiresAt: st.expiresAt, checkingAt: now.toISOString() };
+      if (!(await move(job, holder, 'submitted', { state: 'checking', submit_check: sc }))) return;
+      job = { ...job, state: 'checking', submit_check: sc };
+    }
+    if (job.state === 'checking') {
+      const videoUrl = job.submit_check?.videoUrl;
+      if (!fs.existsSync(engineFile) && !videoUrl) { await fail(job, holder, 'CF_ENGINE_FAILED', VIDEO_MSG.ENGINE_FAILED); return; }
+      let checked: Awaited<ReturnType<typeof runCfGates>>;
+      try {
+        // 다시 받기 · 계획 읽기 · 검사 = 같은 재시도 안(다시 받기가 계속 실패해도 30분 포기에 걸림)
+        if (!fs.existsSync(engineFile)) await engineDownload(cfg, String(videoUrl), engineFile);
+        checked = await runCfGates(job, engineFile, dir, await planOf(job), await briefOf(job));
+      } catch (e) {
+        // 검사 도구 · 다시 받기 오류 = 1분 뒤 다시(일시 오류) · 검사에 들어간 지 30분 넘게 계속 = 차감 없이 끝(자리를 영영 쥐지 않게)
+        const since = Date.parse(String(job.submit_check?.checkingAt || '')) || new Date(job.created_at).getTime();
+        if (now.getTime() - since > CF_CHECK_GIVE_UP_MS) await fail(job, holder, 'CF_CHECK_ERROR', VIDEO_MSG.ENGINE_FAILED);
+        throw e;
+      }
+      if (!checked.pass) {
+        await fail(job, holder, 'CF_CHECK_FAILED', cfFailMessage(checked.checks.gates), checked.checks);
+        return;
+      }
+      if (!(await move(job, holder, 'checking', { state: 'finishing', checks: checked.checks }))) return;
+      job = { ...job, state: 'finishing', checks: checked.checks };
+    }
+    if (job.state === 'finishing') {
+      await finishCf(job, holder, engineFile, dir);
+    }
+  } finally {
+    clearInterval(beat);
+  }
+}
+
+async function planOf(job: VideoJobRow): Promise<CfPlan> {
+  if (job.plan) return job.plan;
+  const r = await query(`SELECT plan FROM ai_video_jobs WHERE id = $1`, [job.parent_id]);
+  return r.rows[0].plan as CfPlan;
+}
+async function briefOf(job: VideoJobRow): Promise<CfBrief> {
+  if (job.brief) return job.brief;
+  const r = await query(`SELECT brief FROM ai_video_jobs WHERE id = $1`, [job.parent_id]);
+  return r.rows[0].brief as CfBrief;
+}
+
+/** C-2 · C-3 · C-4 · C-5 — 시안 · 마무리 모두 받은 생성본에 다시(D-2 ①) */
+export async function runCfGates(job: VideoJobRow, file: string, dir: string, plan: CfPlan, brief: CfBrief): Promise<{ pass: boolean; checks: NonNullable<VideoJobRow['checks']> }> {
+  const probe = await probeCf(file);
+  const fileCheck = checkCfFile(probe);
+  const lineCheck: CfCheck = { gate: 'C-1', ok: true, notes: [] };   // 대본 대조 = 제출 전 cfLineCheck(writeCfPrompt) · 엔진이 프롬프트를 돌려주지 않음
+  // C-2 탈락(소리 줄 없음 · 꼴 밖 · 안 풀림) = 바로 끝(뒤 검사의 소리 뽑기 · 받아쓰기가 던져 checking 에 머물며 자리를 쥐지 않게)
+  if (!fileCheck.ok) return { pass: false, checks: { gates: [lineCheck, fileCheck], lastCutSec: null, ear: [] } };
+  const scenes = await cfSceneTimes(file);
+  const cuts = judgeCfCuts(scenes, plan.cuts.length, probe.durationSec);
+  const silences = await cfSilences(file, probe.durationSec);
+  const wav = path.join(dir, 'speech.wav');
+  await cfAudio(file, wav);
+  const models = cfSttModels();
+  if (!models) throw new CfToolError('CF_STT_OFF');
+  const transcripts = await transcribeCf(wav, models);
+  const speech = judgeCfSpeech({ script: plan.script.map((s) => s.line), transcripts, silences, lastCutStart: cuts.lastCutStart, names: [brief.brand, brief.product.name] });
+  const frames = await cfFrames(file, dir);
+  const frameCheck = judgeCfFrames(await judgeFramesAI(frames, job.company_id), frames.length);
+  const gates: CfCheck[] = [lineCheck, fileCheck, { gate: 'C-3', ok: speech.ok, notes: speech.notes, at: speech.at }, { gate: 'C-4', ok: cuts.ok, notes: cuts.notes, at: cuts.at }, frameCheck];
+  return { pass: gates.every((g) => g.ok), checks: { gates, lastCutSec: cuts.lastCutSec, ear: speech.ear } };
+}
+
+/** 정규화 + 표시 → 꼴 확인 → 저장 + 차감(한 트랜잭션 · 키 = 일 id) → saved */
+async function finishCf(job: VideoJobRow, holder: string, engineFile: string, dir: string): Promise<void> {
+  const probe = await probeCf(engineFile);
+  // 시도마다 따로 쓴다(임대를 잃은 일꾼이 저장 · 차감된 파일을 덮지 않게) · 저장 트랜잭션이 이 시도의 경로를 기록 · 진 시도는 자기 파일만 지움
+  const outName = `${job.stage === 'final' ? 'cf-1080p' : 'cf-draft'}-${crypto.randomUUID().slice(0, 8)}.mp4`;
+  const outAbs = path.join(dir, outName);
+  const dropMine = () => fsp.rm(outAbs, { force: true }).catch(() => undefined);
+  // COMMIT 을 보낸 뒤 던짐 = 결과 모름 → 파일을 남긴다(새 연결 조회는 커밋보다 먼저 볼 수 있음) · 그 전 오류 = 이 시도 파일 지움
+  // ponytail: 결과 모름인데 실제로 롤백된 드문 경우 = 일 폴더에 파일 하나 남음(시안 · 실패 일은 sweepVideoCf 가 폴더째 지움)
+  let commitSent = false;
+  try {
+    try {
+      await normalizeCfMp4({ inAbs: engineFile, outAbs, stage: job.stage, width: probe.width, height: probe.height, markFrom: (job.checks?.gates.find((g) => g.gate === 'C-4')?.at ?? []).slice(-1)[0] ?? null });
+    } catch (e) {
+      await dropMine();
+      if (e instanceof CfToolError && (e.code === 'CF_FILE_TOO_LARGE' || e.code === 'CF_ASPECT')) { await fail(job, holder, e.code, e.code === 'CF_FILE_TOO_LARGE' ? VIDEO_MSG.FILE_TOO_LARGE : VIDEO_MSG.ENGINE_FAILED); return; }
+      throw e;
+    }
+    const shape = await probeSnsVideoFile(outAbs);
+    const fine = shape.container === 'mp4' && shape.fastStart && /^avc/.test(String(shape.videoCodec)) && /^mp4a/.test(String(shape.audioCodec))
+      && (job.stage === 'draft' || (shape.width === 1080 && shape.height === 1920 && (shape.durationSec ?? 0) >= 14.5 && (shape.durationSec ?? 0) <= 15.5));
+    const decoded = (await probeCf(outAbs)).decodedOk;
+    if (!fine || !decoded) { await fail(job, holder, 'CF_FILE_SHAPE', VIDEO_MSG.ENGINE_FAILED); throw new Error(`정규화 꼴 밖 ${JSON.stringify(shape)}`); }
+    const buf = await fsp.readFile(outAbs);
+    const price = getCreditCost(CF_PRICE_KEY[job.stage]);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const lock = await client.query(`SELECT id FROM ai_video_jobs WHERE id = $1 AND holder = $2 AND state = 'finishing' FOR UPDATE`, [job.id, holder]);
+      if (!lock.rows.length) { await client.query('ROLLBACK'); await dropMine(); return; }
+      let charged = 0;
+      try {
+        const outcome = await settleCreditInTx(client, { companyId: job.company_id, cost: price, source: CF_PRICE_KEY[job.stage], createdBy: job.user_id, idempotencyKey: `video-cf:${job.id}` });
+        charged = outcome === 'deducted' || outcome === 'duplicate' ? price : 0;
+      } catch (e) {
+        if (!(e instanceof InsufficientCreditError)) throw e;
+        await client.query('ROLLBACK');
+        await dropMine();
+        await fail(job, holder, 'CF_CREDIT_SHORT', VIDEO_MSG.CREDIT_SHORT);
+        return;
+      }
+      await client.query(
+        `UPDATE ai_video_jobs SET state = 'saved', file_path = $2, file_sha256 = $3, bytes = $4, seconds = $5, credits = $6, charge_key = $7, ended_at = now(), lease_until = NULL, updated_at = now()
+          WHERE id = $1`,
+        [job.id, path.relative(JOB_BASE, outAbs), sha256(buf), buf.length, Math.round((shape.durationSec ?? probe.durationSec) * 100) / 100, charged, `video-cf:${job.id}`],
+      );
+      commitSent = true;
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw e;
+    } finally {
+      client.release();
+    }
+  } catch (e) {
+    if (!commitSent) await dropMine();
+    throw e;
+  }
+  await fsp.rm(path.join(dir, 'frames'), { recursive: true, force: true }).catch(() => undefined);
+}
+
+/** 쓸기(B-5) — 시안 파일 = 기한 + 1일 뒤 · 실패 일 = 2일 뒤 · 마무리 파일 = 쓸지 않음 */
+export async function sweepVideoCf(): Promise<number> {
+  const r = await query(
+    `SELECT id, company_id FROM ai_video_jobs
+      WHERE swept_at IS NULL
+        AND ((stage = 'draft' AND state = 'saved' AND ended_at < now() - interval '${CF_DRAFT_DAYS + 1} days')
+          OR (state = 'failed' AND ended_at < now() - interval '2 days'))
+      ORDER BY ended_at LIMIT 200`,
+  );
+  let n = 0;
+  for (const row of r.rows) {
+    const d = jobDir(String(row.company_id), String(row.id));
+    if (fs.existsSync(d)) { await fsp.rm(d, { recursive: true, force: true }); n++; }
+    await query(`UPDATE ai_video_jobs SET swept_at = now() WHERE id = $1`, [row.id]);
+  }
+  return n;
+}
+
+let ticking = false;
+let lastSweep = 0;
+/** 한 번 돌기 — 잡을 수 있는 줄을 차례로 한 걸음씩(한 번에 최대 8걸음) · 실패는 모아서 알림 한 번(계약 ⑥) */
+export async function videoCfTick(now = new Date()): Promise<void> {
+  if (ticking) return;
+  ticking = true;
+  const failures: PassFailure[] = [];
+  let total = 0;
+  try {
+    if (!(await isVideoCfReady())) return;
+    for (let i = 0; i < 8; i++) {
+      const job = await claimVideoJob();
+      if (!job) break;
+      total++;
+      try {
+        await stepVideoJob(job, HOLDER, now);
+      } catch (e: any) {
+        failures.push({ companyId: job.company_id, error: `${job.stage} ${job.state} · ${String(e?.message || e).slice(0, 200)}`, key: `video-cf:${job.id}` });
+        await release(job, HOLDER, 60).catch(() => undefined);   // 밖의 실패 = 1분 뒤 다시(같은 돌기에서 거듭 잡지 않음)
+      }
+    }
+    const stuck = await query(`SELECT id, company_id FROM ai_video_jobs WHERE state = 'submitting' AND updated_at < now() - interval '10 minutes'`);
+    for (const s of stuck.rows) failures.push({ companyId: String(s.company_id), error: '제출 10분 넘게 답 없음(같은 키로 다시 보내는 중)', key: `video-cf-submit:${s.id}` });
+    if (now.getTime() - lastSweep > 3_600_000) { lastSweep = now.getTime(); await sweepVideoCf(); }
+  } catch (e: any) {
+    failures.push({ companyId: null, error: String(e?.message || e).slice(0, 200), key: 'video-cf-tick' });
+  } finally {
+    ticking = false;
+    if (failures.length) {
+      await alertPassFailures({ pass: 'video-cf', title: '숏츠 CF 일꾼', failures, total, action: '서버 로그 [video-cf] · ai_video_jobs 그 줄의 state · error_code 확인', now }).catch(() => undefined);
+    }
+  }
+}
+
+let timer: NodeJS.Timeout | null = null;
+/** 15초마다(폴링 간격 · B-4) */
+export function startVideoCfWorker(): void {
+  if (timer) return;
+  timer = setInterval(() => { videoCfTick().catch((e) => console.error('[video-cf] 일꾼', e?.message || e)); }, 15_000);
+  timer.unref?.();
+}

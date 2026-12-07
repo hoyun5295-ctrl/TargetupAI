@@ -10,6 +10,7 @@
  * 설계서: status/DM-PRO-DESIGN.md §12
  */
 import { query } from '../../config/database';
+import { UserFacingError } from '../http-error';
 import type { DmBrandKit } from './dm-tokens';
 import { DM_COLOR_TOKENS } from './dm-tokens';
 
@@ -130,10 +131,12 @@ export async function updateCompanyBrandKit(companyId: string, patch: Partial<Dm
  *   채웠으면 true · 이미 차 있었거나 칸이 없으면 false.
  */
 const KIT_OBJECT_SQL = `(CASE jsonb_typeof(brand_kit) WHEN 'object' THEN brand_kit WHEN 'string' THEN (brand_kit #>> '{}')::jsonb ELSE '{}'::jsonb END)`;
-export async function setBrandKitLogoIfEmpty(companyId: string, logoUrl: string): Promise<boolean> {
+type KitRun = (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
+/** run = 트랜잭션 연결(머리꼬리 저장 saveBrandFrame · §26-4 J-1 ④) · 없으면 풀 = 지금 호출부 그대로 */
+export async function setBrandKitLogoIfEmpty(companyId: string, logoUrl: string, run: KitRun = query): Promise<boolean> {
   const exists = await ensureColumn();
   if (!exists) return false;
-  const res = await query(
+  const res = await run(
     `UPDATE companies
         SET brand_kit = ${KIT_OBJECT_SQL} || $1::jsonb
       WHERE id = $2
@@ -143,5 +146,29 @@ export async function setBrandKitLogoIfEmpty(companyId: string, logoUrl: string)
     [JSON.stringify({ logo_url: logoUrl }), companyId],
   );
   return res.rows.length > 0;
+}
+
+/**
+ * ★ 1206 §26-4 J-1 브랜드 킷 contact · sns 를 하위 키 단위로 합친다(DB 안에서 · 앱 쪽 읽기 0).
+ *   updateCompanyBrandKit 의 최상위 키 합치기는 contact 한 키만 보내면 고객센터 번호 · 이메일 · 홈페이지가 통째로 바뀌어 쓰지 않는다.
+ *   옛 문자열 저장 = DB 안에서 풀어 합침(풀 수 없는 글이면 오류 · 쓰기 0).
+ */
+export async function mergeBrandKitContact(
+  companyId: string,
+  patch: { contact?: Record<string, string>; sns?: Record<string, string> },
+  run: KitRun = query,
+): Promise<void> {
+  const contact = patch.contact && Object.keys(patch.contact).length ? patch.contact : null;
+  const sns = patch.sns && Object.keys(patch.sns).length ? patch.sns : null;
+  if (!contact && !sns) return;
+  if (!(await ensureColumn())) throw new UserFacingError(503, 'DB_MIGRATION_PENDING', 'DB 마이그레이션 필요: companies.brand_kit ALTER 실행 요청');
+  await run(
+    `UPDATE companies
+        SET brand_kit = ${KIT_OBJECT_SQL}
+                        || jsonb_build_object('contact', COALESCE(${KIT_OBJECT_SQL}->'contact', '{}'::jsonb) || COALESCE($1::jsonb, '{}'::jsonb))
+                        || jsonb_build_object('sns', COALESCE(${KIT_OBJECT_SQL}->'sns', '{}'::jsonb) || COALESCE($2::jsonb, '{}'::jsonb))
+      WHERE id = $3`,
+    [contact ? JSON.stringify(contact) : null, sns ? JSON.stringify(sns) : null, companyId],
+  );
 }
 

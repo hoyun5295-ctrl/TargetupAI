@@ -33,9 +33,11 @@ import { snsOwnerClause } from './sns-accounts';
 import { findBenefitSpans, findInventedBenefits, findNewNumbers, replaceInventedBenefits, claimsInventedEfficacy, dropInventedEfficacy, efficacyNote, EFFICACY_PLACEHOLDER, EFFICACY_PROMPT_RULES, EFFICACY_REWRITE_RULE } from './copy-benefit-detector';
 import {
   buildSnsCaption, countSnsCaption, findBodyHashtagSpans, findSnsLinkSpans, normalizeSnsTags, snsLinkHost,
-  extractBodyHashtags, type SnsCaptionSpec, type SnsTextSpan,
+  extractBodyHashtags, checkSnsTag, type SnsCaptionSpec, type SnsTextSpan,
 } from './sns-caption-rules';
 import { snsMediaAbsPath } from './sns-media';
+import { isSnsWriteChannel, type SnsWriteChannel } from './sns-constants';
+import type { SnsChannelVoice, SnsVoice } from './sns-tag-set';
 
 export type SnsCaptionAction = 'write' | 'again' | 'fit';
 export type SnsCaptionMode = 'refine' | 'photo_draft' | 'locked';
@@ -335,15 +337,20 @@ export async function transcribeSnsImageText(input: {
 
 const OUTPUT_RULE = '출력 형식(JSON 하나만):\n{"caption":"글","tags":["목록에서 고른 태그"]}';
 
+// 면허 규칙 문장(다듬기 · ★ 2026-12-06 채널마다 따로 쓰기가 같은 문장을 쓴다)
+const RULE_FACTS = '- 사용자가 쓴 내용만 쓴다. 없는 사실·혜택·가격·기간·수치·장소·연락처를 지어내지 않는다.';
+const RULE_CLAIMS = '- 효과를 장담하는 말(확산·바이럴·도달·팔로워 증가)을 쓰지 않는다.';
+const RULE_HASHTAG = '- 해시태그(#)를 새로 쓰지 않는다. 태그는 목록에서 고르기만 한다.';
+
 const REFINE_SYSTEM = [
   '너는 한국 소상공인의 SNS 게시글을 다듬는 편집자다.',
   '규칙:',
-  '- 사용자가 쓴 내용만 쓴다. 없는 사실·혜택·가격·기간·수치·장소·연락처를 지어내지 않는다.',
+  RULE_FACTS,
   '- {{k1}} 같은 토큰은 링크·금액·혜택·태그 자리다. 토큰 글자를 하나도 바꾸지 말고 모두 남긴다. 문장에 맞게 자리를 옮기는 것은 된다.',
   '- 맞춤법·띄어쓰기·어색한 문장을 바로잡고 읽기 좋게 줄을 나눈다. 뜻은 바꾸지 않는다.',
-  '- 효과를 장담하는 말(확산·바이럴·도달·팔로워 증가)을 쓰지 않는다.',
+  RULE_CLAIMS,
   EFFICACY_REWRITE_RULE,
-  '- 해시태그(#)를 새로 쓰지 않는다. 태그는 목록에서 고르기만 한다.',
+  RULE_HASHTAG,
   '- 이모지는 원문에 있던 만큼만 쓰고, 원문에 없으면 0~2개.',
   OUTPUT_RULE,
 ].join('\n');
@@ -536,4 +543,254 @@ export async function generateSnsCaption(input: SnsAiCaptionInput): Promise<SnsA
     if (after.overBy > 0) note = `아직 ${input.fit.label} 길이보다 ${after.overBy}자 길어요. 한 번 더 줄이거나 직접 고쳐 주세요.`;
   }
   return { mode, caption, changed, tags, note, rejectedTags, imageText: [] };
+}
+
+// ───────────────── ★ 2026-12-06 Team §26-6 A 채널마다 따로 쓰기(generateSnsChannelSet) ─────────────────
+// 면허 = 넘긴 메시지(사람이 확인한 칸) · 사진만이면 사진 속 글 + 회사 이름 — generateSnsCaption 과 같은 뜻 · 거름 함수 같은 차례.
+// generateSnsCaption · unmask · 거름 함수 몸은 그대로(새 함수만 더함).
+
+export type SnsInstagramFormat = 'single' | 'carousel';
+export const SNS_CHANNEL_LABEL: Record<SnsWriteChannel, string> = {
+  instagram: '인스타그램', threads: '스레드', facebook_page: '페이스북 페이지', x: 'X', naver_blog: '네이버 블로그', kakao_channel: '카카오 채널 소식',
+};
+/** A-3 채널 꼴(답 JSON 칸 · 쓰는 법) — 서버 표 하나 · 꼴 밖 칸 = 버림 */
+export const SNS_CHANNEL_SHAPES: Record<SnsWriteChannel, { shape: string; rule: string }> = {
+  instagram: { shape: '{"caption":"","tags":[],"slides":[{"text":""}]}', rule: '첫 줄이 피드에서 잘려도 뜻이 서게 쓴다. slides 는 carousel 일 때만 쓴다: 첫 장 후킹 → 사용법 · 리뷰 · 구성 → 마지막 장 행동 · 장마다 한 가지 · 장마다 40자 안.' },
+  threads: { shape: '{"text":"","tags":[]}', rule: '글 중심 대화체로 쓰고 질문 하나로 끝낸다. 링크는 본문 끝에 한 번. 인스타그램 글을 옮기지 않는다.' },
+  facebook_page: { shape: '{"text":"","tags":[]}', rule: '인스타그램 캡션보다 설명을 한 줄 더 쓴다.' },
+  x: { shape: '{"text":"","tags":[]}', rule: '한 문장 요지와 링크 하나.' },
+  naver_blog: { shape: '{"title":"","sections":[{"heading":"","body":"","photo":null}],"tags":[]}', rule: '검색어를 제목 앞에 둔다. 소제목 3 ~ 5개. photo = 넘긴 사진 번호(1부터) 또는 null. 매장 · 메뉴 · 가격은 메시지에 있는 것만. 합계 3,000자 안.' },
+  kakao_channel: { shape: '{"cards":[{"text":"","link":""}]}', rule: '카드 2 ~ 10장 · 카드 하나에 한 가지 · 첫 카드 후킹 · 마지막 카드 혜택 · 행동. link 는 메시지에 있는 주소(토큰)만, 없으면 빈 글.' },
+};
+const VOICE_LINE: Record<SnsVoice, string> = { haeyo: '해요체(~해요)', banmal: '반말(~해 · ~야)', hamnida: '합니다체(~합니다)' };
+export const SNS_TAG_IDEAS_MAX = 10;
+export const SNS_CAROUSEL_MIN = 2;
+export const SNS_CAROUSEL_MAX = 10;
+const KAKAO_CARDS_MAX = 10;
+const BLOG_SECTIONS_MAX = 8;
+const BLOG_LENGTH_SHOW = 4000;
+
+const CHANNEL_SET_SYSTEM = [
+  '너는 한국 소상공인 · 브랜드의 SNS 채널마다 게시글을 따로 쓰는 편집자다.',
+  '규칙:',
+  RULE_FACTS,
+  '- {{k1}} 같은 토큰은 링크·금액·혜택·태그 자리다. 토큰 글자를 바꾸거나 새 토큰을 만들지 않는다. 짧은 채널에서 빼는 것은 된다.',
+  '- 채널마다 그 채널 말로 따로 쓴다. 같은 글을 채널마다 복사하지 않는다.',
+  '- 말하는 사람은 브랜드다. 손님인 척 쓰지 않는다.',
+  RULE_CLAIMS,
+  EFFICACY_REWRITE_RULE,
+  RULE_HASHTAG,
+  `- tagIdeas = 목록에 없지만 이 글에 어울리는 새 태그 후보(${SNS_TAG_IDEAS_MAX}개까지 · # 없이). 글과 tags 칸에는 넣지 않는다.`,
+  '- 이모지는 메시지에 있던 만큼만, 없으면 채널마다 0~2개.',
+  '출력 형식(JSON 하나만): {"channels":{"채널 키":채널 꼴},"tagIdeas":[]} · 아래 채널 키와 꼴만 쓴다.',
+].join('\n');
+
+type DropReason = 'token' | 'link' | 'number' | 'efficacy';
+const DROP_NOTE: Record<DropReason, string> = {
+  token: 'AI가 링크나 금액을 바꾸려 해서 그 칸은 넣지 않았어요.',
+  link: 'AI가 원래 없던 링크를 넣으려 해서 그 칸은 넣지 않았어요.',
+  number: 'AI가 원래 없던 숫자를 넣으려 해서 그 칸은 넣지 않았어요.',
+  efficacy: 'AI가 원래 없던 효능 말을 넣으려 해서 그 칸은 넣지 않았어요.',
+};
+
+/** 되돌린다(부분) — 모르는 토큰 · 깨진 토큰 = null · **빠진 토큰은 된다**(짧은 채널이 그 값을 그 칸에 내지 않은 것) · unmask 는 그대로 */
+export function unmaskSubset(text: string, valueOf: ReadonlyMap<string, string>): string | null {
+  let out = text;
+  for (const [key, value] of valueOf) out = out.split(key).join(value);
+  if (/\{\{?\s*k\d+|k\d+\s*\}\}?/.test(out)) return null;
+  return out;
+}
+
+/** 결과의 링크마다 면허 글의 링크 글자 하나와 그대로 같은가(같은 호스트 다른 주소 = 아님 · linksWithinOriginal 은 캡션 함수 그대로) */
+export function linksExactlyInOriginal(result: string, original: string): boolean {
+  const allowed = new Set(findSnsLinkSpans(original).map((s) => s.text));
+  return findSnsLinkSpans(result).every((s) => allowed.has(s.text));
+}
+
+interface ChannelGuardCtx {
+  mode: 'refine' | 'photo_draft';
+  /** refine = 메시지 원문 · photo = 사진 속 글 + 회사 이름 */
+  license: string;
+  valueOf: ReadonlyMap<string, string>;
+}
+type Guarded = { ok: true; text: string; efficacyDropped: number } | { ok: false; reason: DropReason | null };
+
+/** A-5 칸 거름 하나 — 차례 = generateSnsCaption 출구와 같은 함수 · 같은 차례 */
+export function guardChannelField(raw: unknown, ctx: ChannelGuardCtx): Guarded {
+  const text = aiStr(raw).trim();
+  if (!text) return { ok: false, reason: null };
+  if (ctx.mode === 'photo_draft') {
+    let t = dropInventedHashtags(text, ctx.license);
+    t = keepPhotoSafeSentences(t, ctx.license);
+    // 사진 초안도 링크 = 사진 속 링크 글자와 그대로 같아야 함(keepPhotoSafeSentences 는 호스트만 본다 · 같은 호스트 다른 경로 = 버림)
+    if (!linksExactlyInOriginal(t, ctx.license)) return { ok: false, reason: 'link' };
+    const eff = dropInventedEfficacy(t, ctx.license);
+    t = eff.text === EFFICACY_PLACEHOLDER ? '' : eff.text.trim();
+    return t ? { ok: true, text: t, efficacyDropped: eff.dropped.length } : { ok: false, reason: eff.dropped.length ? 'efficacy' : null };
+  }
+  const restored = unmaskSubset(text, ctx.valueOf);
+  if (restored === null) return { ok: false, reason: 'token' };
+  if (!linksExactlyInOriginal(restored, ctx.license)) return { ok: false, reason: 'link' };
+  let out = dropInventedHashtags(restored, ctx.license);
+  out = replaceInventedBenefits(out, ctx.license).trim();
+  if (!out) return { ok: false, reason: null };
+  if (findNewNumbers(out, ctx.license).length > 0) return { ok: false, reason: 'number' };
+  if (claimsInventedEfficacy(out, ctx.license)) return { ok: false, reason: 'efficacy' };
+  return { ok: true, text: out, efficacyDropped: 0 };
+}
+
+export interface SnsChannelSetInput {
+  companyId: string;
+  userId?: string | null;
+  /** 면허 = 넘긴 글(사람이 확인한 칸) */
+  message: string;
+  channels: readonly SnsWriteChannel[];
+  /** 인스타그램 형식(없으면 single) */
+  instagramFormat: SnsInstagramFormat;
+  /** 캐러셀 장 수(2 ~ 10 · 사진이 있으면 사진 수) */
+  slideCount: number;
+  tagSet: string[];
+  voices: SnsChannelVoice;
+  media: { images: Array<{ media_type: string; data: string }>; imageIds?: string[]; imageCount: number; videoCount: number };
+  brandName?: string;
+}
+
+export interface SnsChannelSetResult {
+  mode: SnsCaptionMode;
+  /** locked · 모두 비면 사유 한 줄 */
+  note: string | null;
+  channels: Partial<Record<SnsWriteChannel, Record<string, unknown>>>;
+  tagIdeas: string[];
+  imageText: string[];
+  notes: Partial<Record<SnsWriteChannel, string[]>>;
+}
+
+/** 채널마다 따로 쓴다 — AI 한 번(고른 채널 전부 한 답) · 칸마다 거름 · 채널 하나가 다 버려져도 나머지는 돌려준다 */
+export async function generateSnsChannelSet(input: SnsChannelSetInput): Promise<SnsChannelSetResult> {
+  const message = splitTrailingTagLines(String(input.message ?? '')).head;
+  const empty = (mode: SnsCaptionMode, note: string): SnsChannelSetResult => ({ mode, note, channels: {}, tagIdeas: [], imageText: [], notes: {} });
+  const judged = snsCaptionMode({ body: message, imageCount: input.media.imageCount, videoCount: input.media.videoCount });
+  if (judged.mode === 'locked') return empty('locked', judged.reason || '');
+  const mode = judged.mode;
+  if (mode === 'photo_draft' && !input.media.images.length) return empty(mode, '사진을 읽지 못했어요. 한 줄만 써 주시면 다듬어 드릴게요.');
+  const channels = [...new Set(input.channels)].filter(isSnsWriteChannel);
+  const carousel = input.instagramFormat === 'carousel';
+  const slideCount = Math.min(SNS_CAROUSEL_MAX, Math.max(SNS_CAROUSEL_MIN, Math.floor(input.slideCount) || SNS_CAROUSEL_MIN));
+
+  const table = newTable();
+  const masked = maskWith(message, table, true);
+  const imageText = mode === 'photo_draft'
+    ? await transcribeSnsImageText({ companyId: input.companyId, userId: input.userId, images: input.media.images, imageIds: input.media.imageIds ?? [] })
+    : [];
+  const brand = String(input.brandName ?? '').trim();
+  const license = mode === 'photo_draft' ? [...imageText, brand].filter(Boolean).join('\n') : message;
+  const set = normalizeSnsTags(input.tagSet || []);
+  const setKeys = new Set(set.map((t) => t.toLowerCase()));
+
+  const lines: string[] = [];
+  if (mode === 'photo_draft') {
+    if (brand) lines.push(`회사 이름: ${brand}`);
+    lines.push(imageText.length ? `사진 속 글(보이는 그대로 옮긴 것 · 사실은 여기 있는 것만 쓴다):\n${imageText.join('\n')}` : '사진 속 글: 없음');
+    lines.push('사진 속 장면은 한 문장 이하로만 거든다.');
+  } else {
+    lines.push('메시지:', masked.text);
+  }
+  lines.push('', `넘긴 사진 수: ${input.media.imageCount}`, '', '채널(키 · 꼴 · 쓰는 법 · 말투):');
+  for (const ch of channels) {
+    const shape = ch === 'instagram' && !carousel ? '{"caption":"","tags":[]}' : SNS_CHANNEL_SHAPES[ch].shape;
+    const fmt = ch === 'instagram' ? (carousel ? ` 형식 = carousel(장 ${slideCount}개)` : ' 형식 = single(slides 칸 쓰지 않음)') : '';
+    lines.push(`- ${ch}(${SNS_CHANNEL_LABEL[ch]}) 꼴 ${shape}${fmt} · ${SNS_CHANNEL_SHAPES[ch].rule} · 말투 = ${VOICE_LINE[input.voices[ch] ?? 'haeyo']}`);
+  }
+  lines.push('', set.length ? `고를 수 있는 태그(tags 칸은 이 목록 밖은 절대 쓰지 마라 · 없으면 빈 배열): ${set.join(', ')}` : '고를 태그가 없다. tags 칸은 빈 배열로 둔다.');
+
+  const { system } = await composeVoicePrompt({
+    companyId: input.companyId, producer: 'sns-channel-set', mode: mode === 'photo_draft' ? 'write' : 'rewrite', scope: 'tone',
+    kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: CHANNEL_SET_SYSTEM,
+  });
+  const raw = await callAIWithFallback({
+    system, userMessage: lines.join('\n'), maxTokens: 6000, temperature: 0.6,
+    companyId: input.companyId, userId: input.userId ?? undefined, source: 'sns-channel-set',
+    images: mode === 'photo_draft' ? input.media.images : undefined,
+  });
+  let parsed: { channels?: unknown; tagIdeas?: unknown } = {};
+  try {
+    parsed = extractJsonFromAiText(String(raw));
+  } catch {
+    return { ...empty(mode, 'AI 답을 읽지 못했어요. 한 번 더 눌러 주세요.'), imageText };
+  }
+  const got: Record<string, any> = parsed.channels && typeof parsed.channels === 'object' ? (parsed.channels as Record<string, any>) : {};
+  const ctx: ChannelGuardCtx = { mode, license, valueOf: table.valueOf };
+  const tagsOf = (v: unknown) => normalizeSnsTags(Array.isArray(v) ? v : []).filter((t) => setKeys.has(t.toLowerCase()));
+  const allowedLinks = new Set(findSnsLinkSpans(license).map((s) => s.text));
+
+  const out: SnsChannelSetResult = { mode, note: null, channels: {}, tagIdeas: [], imageText, notes: {} };
+  for (const ch of channels) {
+    const c = got[ch] && typeof got[ch] === 'object' ? got[ch] : {};
+    const notes = new Set<string>();
+    const seenKeys = new Set<string>();
+    let efficacyDropped = 0;
+    const take = (v: unknown): string => {
+      const s = aiStr(v);
+      for (const k of masked.used) if (s.includes(k)) seenKeys.add(k);
+      const g = guardChannelField(v, ctx);
+      if (g.ok) { efficacyDropped += g.efficacyDropped; return g.text; }
+      if (g.reason) notes.add(DROP_NOTE[g.reason]);
+      return '';
+    };
+    let fields: Record<string, unknown> | null = null;
+    if (ch === 'instagram') {
+      const caption = take(c.caption);
+      // 장 = 요청한 장 수 · 제자리 그대로(버린 · 빠진 장은 빈 글로 그 자리에 둔다 · 뒤 장이 앞 사진 자리로 당겨지지 않음)
+      const rawSlides: any[] = Array.isArray(c.slides) ? c.slides : [];
+      const slides = carousel ? Array.from({ length: slideCount }, (_, i) => ({ text: take(rawSlides[i]?.text) })) : [];
+      const emptyAt = slides.flatMap((x, i) => (x.text ? [] : [i + 1]));
+      if (caption || emptyAt.length < slides.length) {
+        fields = { caption, tags: tagsOf(c.tags), ...(carousel ? { slides } : {}) };
+        if (carousel && emptyAt.length) notes.add(`${emptyAt.join(', ')}번째 장 글을 쓰지 못했어요. 그 장은 직접 채워 주세요.`);
+      }
+    } else if (ch === 'naver_blog') {
+      const title = take(c.title);
+      const sections = (Array.isArray(c.sections) ? c.sections : []).slice(0, BLOG_SECTIONS_MAX).map((x: any) => {
+        const n = Number(x?.photo);
+        return { heading: take(x?.heading), body: take(x?.body), photo: Number.isInteger(n) && n >= 1 && n <= input.media.imageCount ? n : null };
+      }).filter((x: { heading: string; body: string }) => x.heading || x.body);
+      if (title || sections.length) {
+        fields = { title, sections, tags: tagsOf(c.tags) };
+        const len = [...[title, ...sections.flatMap((x: { heading: string; body: string }) => [x.heading, x.body])].join('')].length;
+        if (len > BLOG_LENGTH_SHOW) notes.add(`블로그 글이 ${BLOG_LENGTH_SHOW.toLocaleString('ko-KR')}자를 넘어요(${len.toLocaleString('ko-KR')}자). 시안에 올리기 전에 줄여 주세요.`);
+      }
+    } else if (ch === 'kakao_channel') {
+      const cards = (Array.isArray(c.cards) ? c.cards : []).slice(0, KAKAO_CARDS_MAX).map((x: any) => {
+        const text = take(x?.text);
+        const rawLink = aiStr(x?.link).trim();
+        for (const k of masked.used) if (rawLink.includes(k)) seenKeys.add(k);
+        const link = rawLink ? (mode === 'refine' ? unmaskSubset(rawLink, table.valueOf) : rawLink) : '';
+        // 카드 link = 면허 링크 글자 하나와 그대로 같아야 함 · 아니면 그 링크만 버림
+        const okLink = !!link && allowedLinks.has(link);
+        if (rawLink && !okLink) notes.add(DROP_NOTE.link.replace('그 칸은', '그 링크는'));
+        return { text, link: okLink ? link : '' };
+      }).filter((x: { text: string }) => x.text);
+      if (cards.length) fields = { cards };
+    } else {
+      const text = take(c.text);
+      if (text) fields = { text, tags: tagsOf(c.tags) };
+    }
+    if (efficacyDropped) { const n = efficacyNote('generate', efficacyDropped); if (n) notes.add(n); }
+    if (fields) {
+      out.channels[ch] = fields;
+      const missing = mode === 'refine' ? [...masked.used].filter((k) => !seenKeys.has(k)).length : 0;
+      if (missing > 0) notes.add(`링크 · 금액 ${missing}개가 이 채널 글에서 빠졌어요.`);
+    } else {
+      notes.add('이 채널 글을 쓰지 못했어요. 한 번 더 눌러 주세요.');
+    }
+    if (notes.size) out.notes[ch] = [...notes];
+  }
+  out.tagIdeas = (Array.isArray(parsed.tagIdeas) ? parsed.tagIdeas : [])
+    .map((v) => checkSnsTag(v))
+    .filter((r): r is { ok: true; tag: string } => !!r && r.ok)
+    .map((r) => r.tag)
+    .filter((t, i, a) => !setKeys.has(t.toLowerCase()) && a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i)
+    .slice(0, SNS_TAG_IDEAS_MAX);
+  if (!Object.keys(out.channels).length) out.note = '채널 글을 쓰지 못했어요. 한 번 더 눌러 주세요.';
+  return out;
 }

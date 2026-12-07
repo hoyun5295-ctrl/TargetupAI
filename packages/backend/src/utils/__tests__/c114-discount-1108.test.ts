@@ -169,7 +169,8 @@ describe('CT-V6 할인형 길 제외 · 라우트 검사 자리', () => {
     expect(iCheck).toBeGreaterThan(-1);
     expect(iCheck).toBeLessThan(gen.indexOf('await checkCredit('));
     expect(iCheck).toBeLessThan(gen.indexOf('await generatePoster('));
-    expect(gen).toContain('textPosition, offer: offerRaw });');
+    // ★ §26-7 A-2 의뢰서 길만 design 을 더한다(templateId 요청 = 지금 키 그대로)
+    expect(gen).toContain('textPosition, offer: offerRaw, ...(designPath ? { design: req.body.design } : {}) });');
     expect(gen).toContain('discountCheck: discountOffer ? discountCheckLine(discountOffer) : null');
     expect(r).toContain("if (template.kind === 'discount') return res.status(400).json({ success: false, error: '할인 포스터는 이미지 스튜디오의");
   });

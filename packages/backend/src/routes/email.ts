@@ -36,7 +36,7 @@ import { isCdpEnabledForPlan } from '../utils/cdp-auth';
 import { query } from '../config/database';
 // ★ 2026-09-27 만들기 개편 S2·S3 — 완성 판정·완성/발송 잠금은 CT 가 소유(라우트 인라인 0)
 import { isEmailCampaignCompleted, emailCompletionContextOf } from '../utils/email/email-completion';
-import { emailContentBlocker, emailSmtpBlocker } from '../utils/email/email-send-gate';
+import { emailReleaseBlocker, emailSmtpBlocker } from '../utils/email/email-send-gate';
 import { completeEmailCampaignCore } from '../utils/email/email-complete-core';
 import { createEmailCampaign, listEmailCampaigns, emailCampaignTotals, deliveredEmailsOf, composeCampaignShell, resolveEmailSender, buildEmailAdFooter, EMAIL_PREVIEW_UNSUB_HREF, getEmailCampaign, updateEmailCampaign, deleteEmailCampaign, sendEmailCampaign, emailSendingSet, recordEmailEvent, resolveCustomerRecipients, resolveCustomerRecipientsByFilter, previewCustomerRecipients, listCustomerGrades, scheduleCampaign, getCampaignPerformanceStats, getCampaignNonOpeners, getCampaignResendRecipients, countResendChildren, createResendChildCampaign, listEmailPersonalizationVars, excludeOptedOutEmails, filterEmailSuppressed, withEmailPreviewAdFooter, type EmailRecipient, type EmailTargetSpec } from '../utils/email-channel';
 import {
@@ -83,13 +83,16 @@ import { generateFromBuildMaterials, buildGenerateResponse } from '../utils/camp
 import { isBuildMaterialsV1, aiAutoBuildEnabled, aiAutoBuildErrorResponse, buildInflightKey } from '../utils/ai-auto-build-materials';
 import { tryAcquireInflight, releaseInflight, singleFlight } from '../utils/inflight-lock';
 import { handleDmImageUpload } from '../utils/dm/dm-image-upload';
+import { templateOf } from '../utils/dm/dm-template-registry';   // ★ 1206 §26-5
+import { templateGalleryOf, templateMaterialsOf, templateQuoteOf, templatePreviewHtml, buildTemplateEmail, readTemplateCapture } from '../utils/dm/dm-template-build';
+import { brandFrameOf, saveBrandFrame, FRAME_FIELDS } from '../utils/dm/dm-brand-frame';
 
 import { publicErrorText, respondUserError } from '../utils/http-error';
 import { parsePageParams, parseOffsetParam } from '../utils/normalize';   // ★ C105 H4(R59) 주소 · SQL 숫자 값 CT
 const router = Router();
 
 /** ★ 2026-11-29 라우트 처리 함수에 이름을 붙여 내보낸다(몸은 라우트 자리 그대로) — Team 다리 만들기(utils/team-produce.ts)가 같은 함수를 부른다(utils/reply-capture.ts) */
-export const emailHandlers = {} as Record<'generateSections', (req: any, res: any) => Promise<unknown>>;
+export const emailHandlers = {} as Record<'generateSections' | 'templates' | 'templatePreview' | 'templateQuote' | 'templateBuild', (req: any, res: any) => Promise<unknown>>;
 
 // ════════════════════════════════════════════════════════════════════
 // DB ALTER 503 분기 공통 헬퍼 (db_alter_safety_net 룰)
@@ -689,7 +692,8 @@ router.post('/campaigns/:id/send', async (req: Request, res: Response) => {
 
     // placeholder 잔존(미입력 자리) · ★2026-09-22 링크 결함 = 발송 차단 — ★ 2026-09-27 만들기 개편 S3 판정은 CT(`email-send-gate`)가 소유
     //   (완성 `/complete` 도 같은 CT 를 차감 앞에서 부른다). 문구·코드는 옛 인라인과 같다.
-    const contentBlock = emailContentBlocker(campaign);
+    // ★ 1206 §26-5 D-2 관문 하나(본문 잠금 + 템플릿 메일 잠금 · 템플릿 메일이 아니면 emailContentBlocker 와 같은 답)
+    const contentBlock = await emailReleaseBlocker(auth.companyId, campaign);
     if (contentBlock) {
       return res.status(contentBlock.status).json({ success: false, error: contentBlock.error, code: contentBlock.code });
     }
@@ -1749,9 +1753,9 @@ router.post('/campaigns/:id/resend-non-openers', async (req: Request, res: Respo
     // ★ 2026-07-12 재발송 제목에 미입력 자리 유입 차단 — 엔진 가드(sendEmailCampaign)가 최종 방어선이나 즉시 안내가 낫다
     // ★ 2026-10-24 세 채널 구조체크 ⑥ · Codex 1R — 보낼 모습(최종 제목 + 원본 본문)을 엔진과 같은 잠금(채울 자리 + 링크 결함)으로 자식 생성 **앞**에서 본다.
     //   옛: 제목만 봐서 원본 본문(완료 뒤 PATCH)의 깨진 링크는 자식을 만든 뒤 엔진에서 실패했고, 실패한 자식이 재발송 1회 한도를 써 버렸다.
-    const resendBlock = emailContentBlocker({
+    const resendBlock = await emailReleaseBlocker(auth.companyId, {   // ★ 1206 §26-5 D-2 · 판정 재료 = parent.sections
       subject: subjectOverride && subjectOverride.trim() ? subjectOverride.trim() : parent.subject,
-      htmlBody: parent.htmlBody, textBody: parent.textBody,
+      htmlBody: parent.htmlBody, textBody: parent.textBody, sections: parent.sections,
     });
     if (resendBlock) return res.status(resendBlock.status).json({ success: false, error: resendBlock.error, code: resendBlock.code });
     // 자식 캠페인 생성(콘텐츠 재사용 = 무료, 완성 게이트 우회하도록 sendEmailCampaign 직접 호출)
@@ -1790,6 +1794,116 @@ router.post('/campaigns/:id/resend-non-openers', async (req: Request, res: Respo
     if (handleEncryptionKeyError(err, res)) return;
     if (respondUserError(res, err)) return;   // ★ 2026-10-25 R10 — 사용자 조건 오류 = 그 상태 · 문장 그대로
     return res.status(500).json({ success: false, error: publicErrorText(err, '재발송 실패') });
+  }
+});
+
+// ════════════════════════════════════════════════════════════════════
+// ★ 1206 §26-5 템플릿 메일(다솜 템플릿의 메일 판) — 등록부 · 재료 · 견적 · 만들기 = CT(utils/dm/dm-template-build · 라우트 인라인 0) · 문 = 지금 메일 문(⑩)
+// ════════════════════════════════════════════════════════════════════
+const emailTemplateFail = (res: Response, err: any, what: string) => {
+  if (respondUserError(res, err)) return;
+  if (err instanceof InsufficientCreditError) return res.status(402).json({ success: false, error: err.message, code: 'INSUFFICIENT_CREDIT' });
+  if (handleDbMigrationError(err, res, 'email_campaigns')) return;
+  console.error(`[메일 템플릿] ${what} 오류:`, err?.message);
+  return res.status(500).json({ success: false, error: `${what} 중에 문제가 생겼어요. 잠시 후 다시 시도해 주세요.` });
+};
+const unknownTemplate = (res: Response) => res.status(400).json({ success: false, error: '템플릿을 다시 골라 주세요.', code: 'TEMPLATE_UNKNOWN' });
+
+// GET /api/email/templates — 같은 등록부의 메일 판 + 회사 업종 + 진행 중 이벤트(C 알림 = 발행 이벤트 DM)
+router.get('/templates', emailHandlers.templates = async (req: Request, res: Response) => {
+  const auth = await ensureEmailAccess(req, res);
+  if (!auth) return;
+  try {
+    return res.json({ success: true, ...(await templateGalleryOf(auth.companyId, 'email')) });
+  } catch (err: any) {
+    return emailTemplateFail(res, err, '템플릿 목록 불러오기');
+  }
+});
+
+// GET /api/email/templates/preview?key=&age= — 메일 판 미리보기(견본 칸 · 차감 0)
+router.get('/templates/preview', emailHandlers.templatePreview = async (req: Request, res: Response) => {
+  const auth = await ensureEmailAccess(req, res);
+  if (!auth) return;
+  const tpl = templateOf(req.query?.key);
+  if (!tpl) return unknownTemplate(res);
+  try {
+    return res.json({ success: true, html: templatePreviewHtml(tpl, req.query?.age === 'senior' ? 'senior' : 'base', 'email') });
+  } catch (err: any) {
+    return emailTemplateFail(res, err, '미리보기');
+  }
+});
+
+// POST /api/email/templates/quote — 재료 판정(만들기와 같은 함수 · 메일 칸 표) + 견적 · 차감 0
+router.post('/templates/quote', emailHandlers.templateQuote = async (req: Request, res: Response) => {
+  const auth = await ensureEmailAccess(req, res);
+  if (!auth) return;
+  try {
+    const tpl = templateOf(req.body?.key);
+    if (!tpl) return unknownTemplate(res);
+    const m = await templateMaterialsOf(auth.companyId, tpl, req.body?.input, { materialOnly: req.body?.stage === 'material', channel: 'email' });
+    return res.json({
+      // complete = 보내기 전 완성 저장 단가(지금 단가표 · Team 마법사 사실 한 줄 · 이 만들기 차감에는 들지 않음)
+      success: true, quote: { ...templateQuoteOf(tpl, 'email'), complete: getCreditCost('email-campaign-complete') },
+      product: m.product ? { name: m.product.name, photo_url: m.product.photoUrl } : null, products: m.products?.length || 0,
+      event_dm: m.eventDm ? { id: m.eventDm.id, title: m.eventDm.title, period: m.eventDm.period } : null,
+    });
+  } catch (err: any) {
+    return emailTemplateFail(res, err, '견적');
+  }
+});
+
+// POST /api/email/templates/build — 만들기(재료 판정 → buildTemplateEmail · 견적대로 차감 · 같은 attempt_token = 한 번 차감) → 메일 초안
+router.post('/templates/build', singleFlight('email-template', emailHandlers.templateBuild = async (req: Request, res: Response) => {
+  const auth = await ensureEmailAccess(req, res);
+  if (!auth) return;
+  try {
+    const tpl = templateOf(req.body?.key);
+    if (!tpl) return unknownTemplate(res);
+    const quote = templateQuoteOf(tpl, 'email');
+    if (typeof req.body?.expected_cost === 'number' && quote.total > req.body.expected_cost) {
+      return res.status(402).json({ success: false, error: '비용이 바뀌었어요. 견적을 다시 확인해 주세요.', code: 'QUOTE_CHANGED', quote });
+    }
+    const materials = await templateMaterialsOf(auth.companyId, tpl, req.body?.input, { channel: 'email' });
+    const token = isValidAttemptToken(req.body?.attempt_token) ? String(req.body.attempt_token) : undefined;
+    const age = req.body?.age === 'senior' ? 'senior' : req.body?.age === 'base' ? 'base' : undefined;
+    const r = await buildTemplateEmail({ companyId: auth.companyId, userId: auth.userId, tpl, materials, age, idempotencyToken: token, subject: req.body?.input?.subject, preheader: req.body?.input?.preheader });
+    return res.json({
+      success: true, campaign: { id: r.campaign.id, name: r.campaign.name, subject: r.campaign.subject },
+      charged: r.charged, copy_flags: r.copyFlags, subjects: r.subjects, preheader: r.preheader,
+    });
+  } catch (err: any) {
+    return emailTemplateFail(res, err, '메일 만들기');
+  }
+}));
+
+// POST /api/email/templates/capture · GET · PUT /api/email/brand-frame — 마법사가 쓰는 캡처 읽기 · 머리 · 꼬리 회사 정보를 메일 문으로(DM 요금제 없는 메일 회사도 끝까지 · 처리 = DM 과 같은 CT)
+router.post('/templates/capture', singleFlight('email-template-capture', async (req: Request, res: Response) => {
+  const auth = await ensureEmailAccess(req, res);
+  if (!auth) return;
+  try {
+    return res.json({ success: true, ...(await readTemplateCapture(auth.companyId, auth.userId, req.body?.image_url)) });
+  } catch (err: any) {
+    return emailTemplateFail(res, err, '캡처 읽기');
+  }
+}));
+const frameAdmin = (req: any) => req.user?.userType === 'company_admin' || req.user?.userType === 'super_admin';
+router.get('/brand-frame', async (req: Request, res: Response) => {
+  const auth = await ensureEmailAccess(req, res);
+  if (!auth) return;
+  try {
+    const { frame, missing } = await brandFrameOf(auth.companyId);
+    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: frameAdmin(req) });
+  } catch (err: any) {
+    return emailTemplateFail(res, err, '회사 정보 불러오기');
+  }
+});
+router.put('/brand-frame', async (req: Request, res: Response) => {
+  const auth = await ensureEmailAccess(req, res);
+  if (!auth) return;
+  try {
+    return res.json({ success: true, ...(await saveBrandFrame(auth.companyId, { isAdmin: frameAdmin(req) }, req.body)) });
+  } catch (err: any) {
+    return emailTemplateFail(res, err, '회사 정보 저장');
   }
 });
 

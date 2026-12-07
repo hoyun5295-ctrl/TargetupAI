@@ -247,7 +247,7 @@ describe('배선 — 스튜디오 라우트만 엔진을 넘긴다', () => {
   const src = (...p: string[]) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
   it('/generate · /edit 는 studioImageEngine() 을 넘긴다', () => {
     const r = src('..', 'routes', 'image-studio.ts');
-    expect(r).toContain('generatePoster(prompt, preset, cutout, { engine: studioImageEngine() })');
+    expect(r).toContain('generatePoster(prompt, preset, cutout, { engine: studioImageEngine(), reference })');
     expect(r).toMatch(/editOrUpscale\(\{[\s\S]*?engine: studioImageEngine\(\),[\s\S]*?\}\);/);
   });
   // ★ 1025 R15 — 화면이 부르지 않던 템플릿 예시 생성 주소(/template-samples/generate)는 지웠다

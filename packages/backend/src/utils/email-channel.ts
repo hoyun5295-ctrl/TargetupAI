@@ -26,7 +26,11 @@ import { applyTracking, buildUnsubscribeUrl, UNSUB_URL_MARKER } from './email-tr
 import { logCampaignTraining, updateTrainingMetrics, getSourceRef } from './training-logger';
 import { buildEmailTrainingMessage } from './email-training-message';
 // ★ 2026-09-16 `esc` = 렌더러가 소유한 이메일 HTML 이스케이프 CT. 법정 footer의 발신자 값도 같은 규칙을 쓴다.
-import { renderEmailSections, EMAIL_FOOTER_SLOT, esc as escapeEmailText } from './email/email-section-renderer';
+import { renderEmailSections, extractEmailText, EMAIL_FOOTER_SLOT, esc as escapeEmailText } from './email/email-section-renderer';
+import { isTemplateEmail } from './dm/dm-template-blocks';   // ★ 1206 §26-5 A-2 · C-4
+import { syncTemplateFrame } from './dm/dm-template-build';
+import { dmRecipientLink } from './dm/dm-recipient-link';
+import { generateDmToken, recordDmRecipientToken } from './dm/dm-recipient-token';
 import { resolveEmailSectionsForCustomer, renderEmailTextKeepingTokens } from './email/email-personalization';
 import type { EmailDesign } from './email/email-tokens';
 import { getCompanyBrandKit } from './dm/dm-brand-kit';
@@ -34,7 +38,7 @@ import { buildCustomerFilter } from './customer-filter';
 // ★ 2026-09-27 한줄로 V2 S5-04 — 발송 주인 분류코드 범위
 import { getOwnerCustomerScopeSql } from './store-scope';
 import { hasUneditedPlaceholder } from './email-ai';
-import { emailContentBlocker } from './email/email-send-gate';
+import { emailReleaseBlocker } from './email/email-send-gate';
 // ★ 2026-07-02 개인화 변수 동적화 — CT-58 회사 실측 프로필(채워진 필드만 노출)
 import { getCompanyDataProfile } from './company-data-profile';
 import type { Section } from './dm/dm-section-registry';
@@ -81,6 +85,9 @@ export interface EmailCampaign {
   createdBy: string | null;
   createdAt: Date;
 }
+
+/** 보내는 주소 없음(캠페인 만들기 409) — ★ 1206 §26-5 템플릿 메일 만들기가 차감 앞에서 같은 판정 · 같은 문장으로 멈춘다 */
+export const emailFromMissingError = () => new UserFacingError(409, 'EMAIL_FROM_MISSING', '회사 메일 연결에 보내는 주소가 없어요. 메일 연결 설정에서 보내는 주소를 넣어 주세요.');
 
 export interface CreateCampaignInput {
   companyId: string;
@@ -222,7 +229,7 @@ export async function createEmailCampaign(input: CreateCampaignInput): Promise<E
   const defaultFromName = input.fromName || (await resolveEmailSender(input.companyId, null)).name;
 
   if (!defaultFromEmail) {
-    throw new UserFacingError(409, 'EMAIL_FROM_MISSING', '회사 메일 연결에 보내는 주소가 없어요. 메일 연결 설정에서 보내는 주소를 넣어 주세요.');
+    throw emailFromMissingError();
   }
 
   const result = await query(
@@ -321,8 +328,9 @@ export async function listEmailCampaigns(
  *   = 예약 도래면 예약 시각 · 그 밖은 선점한 때) / 그 칸이 빈 옛 줄 → 끝 = 보낸 시각(sent_at) · 보내는 중 = updated_at / 다 없으면 만든 시각.
  *   거름 · 정렬 · 돌려주는 값이 같은 식 하나(옛: 예약 시각 먼저 = 실패한 예약을 나중에 즉시 다시 보낸 메일이 빠짐 · 보내는 중 updated_at = 배치마다 바뀜).
  *   칸 없음(C172-DDL-2 전) = 42703 → 다리 문이 503 DB_MIGRATION_PENDING(email_campaigns).
+ *   ★ §26-10 D-1-2 floorAt = 끝난 메일(completed)이고 이번 시도의 기준 시각(send_base_at)이 있을 때 그 값(예약 도래 = 예약 시각 · 그 밖 = 선점한 때 = 둘 다 실제 시작보다 늦지 않음) · 그 밖 · 옛 줄 대체값 = null(거름 · 정렬 · base_at 0줄 변화).
  */
-export async function listRecentSendEmailCampaigns(companyId: string, since: Date, limit = 500): Promise<Array<EmailCampaign & { sendBaseAt: Date }>> {
+export async function listRecentSendEmailCampaigns(companyId: string, since: Date, limit = 500): Promise<Array<EmailCampaign & { sendBaseAt: Date; floorAt: Date | null }>> {
   const r = await query(
     `SELECT e.*, b.base_at FROM email_campaigns e
       CROSS JOIN LATERAL (SELECT COALESCE(CASE e.status WHEN 'scheduled' THEN e.scheduled_at
@@ -334,7 +342,7 @@ export async function listRecentSendEmailCampaigns(companyId: string, since: Dat
       LIMIT $3`,
     [companyId, since.toISOString(), limit],
   );
-  return r.rows.map((row: any) => ({ ...mapRow(row), sendBaseAt: new Date(row.base_at) }));
+  return r.rows.map((row: any) => ({ ...mapRow(row), sendBaseAt: new Date(row.base_at), floorAt: row.status === 'completed' && row.send_base_at ? new Date(row.send_base_at) : null }));
 }
 
 /** ★ 2026-10-25 원장 #86 — 목록 머리 지표(전체 · 보낸 메일 · 오픈 · 클릭 · 반송)는 서버가 전체로 센다(옛: 화면이 불러온 50개로 셈) */
@@ -570,7 +578,8 @@ async function sendEmailCampaignInner(input: SendCampaignInput): Promise<{ messa
   //   미입력 자리 잔존 = 어떤 경로로도 발송 불가(AI 임의 혜택 영구 룰의 마지막 방어선).
   // ★ 2026-10-24 세 채널 구조체크 ⑥ — 판정 = 즉시 발송 · 완성과 같은 CT(채울 자리 + 링크 결함). 옛: 채울 자리만 봐서
   //   예약 뒤 고친(PATCH) 본문의 깨진 링크가 예약 · 재발송 · 플래너 길로 그대로 나갔다.
-  const contentBlock = emailContentBlocker(campaign);
+  // ★ 1206 §26-5 D-2 — 관문 하나(본문 잠금 + 템플릿 메일 잠금) · 즉시 · 예약 일꾼 · 플래너 · 다시 보내기가 모두 지나는 길목
+  const contentBlock = await emailReleaseBlocker(campaign.companyId, { subject: campaign.subject, htmlBody: campaign.htmlBody, textBody: campaign.textBody, sections: campaign.sections });
   if (contentBlock) {
     await query(
       `UPDATE email_campaigns SET status = 'failed', updated_at = NOW() WHERE id = $1::uuid`,
@@ -615,11 +624,17 @@ async function sendEmailCampaignInner(input: SendCampaignInput): Promise<{ messa
   );
 
   // 섹션 캠페인이면 수신자별로 Section[]을 렌더(변수 치환 + 조건부 표시). 섹션 없으면 기존 html_body 경로(무회귀).
-  const campaignSections = Array.isArray(campaign.sections) ? (campaign.sections as Section[]) : [];
+  // ★ 1206 §26-5 — 템플릿 메일 머리 · 꼬리 = 보낼 때의 회사 정보(만든 뒤 저장한 회사 정보가 들어가게 · DM 발행 맞춤과 같은 함수 · 읽기만)
+  const savedSections = Array.isArray(campaign.sections) ? (campaign.sections as Section[]) : [];
+  const campaignSections = isTemplateEmail(savedSections) ? ((await syncTemplateFrame(campaign.companyId, null, savedSections)) as Section[]) : savedSections;
   const hasSections = campaignSections.length > 0;
   // ★ 2026-11-14 C133 F2 ① — 「받는 분마다 관심 상품을 앞에」 판정은 발송 한 번에 한 번(켠 묶음이 있고 추천 상품이 열린 회사)
   const recoOrder = hasSections && await recoOrderOn(campaignSections, campaign.companyId);
   const brandKit = hasSections ? await getCompanyBrandKit(campaign.companyId) : null;
+  // ★ 1206 §26-5 C-4 · C-5 템플릿 메일 = 받는 분마다 평문 · 이벤트 알림 = 받는 분마다 링크(고객 기록 = 그 이벤트 DM 토큰 · 없음 = 공개)
+  //   템플릿 메일이 아니면 토큰 · ctx 0 · 평문 = 저장값(지금 그대로)
+  const tplEmail = isTemplateEmail(campaignSections);
+  const noticeDmIds = new Set(campaignSections.flatMap((s: any) => (s?.type === 'tpl' && s.props?.block === 'event_notice' && s.props?.fields?.event_dm_id ? [String(s.props.fields.event_dm_id)] : [])));
   // 정보통신망법 §50④ — 전송자 명칭 + 연락처(발신 이메일) + 수신거부 방법 명시
   // ★ 2026-09-27 R226 — 실제 From과 같은 발신자(CT) · From 이름도 이 값으로 보낸다(아래 sendEmail fromName)
   const sender = await resolveEmailSender(campaign.companyId, campaign);
@@ -646,11 +661,25 @@ async function sendEmailCampaignInner(input: SendCampaignInput): Promise<{ messa
           // ★ 2026-09-27 한줄로 V2 R404(Codex 차수3 2R) — 고객 변수 렌더는 값 삽입({{이름}}·substitutions)보다 먼저.
           //   남길 토큰 = {{이름}}·substitutions 키·수신거부 마커(아래에서 값·URL을 넣는다 · 넣은 값은 다시 파싱하지 않는다).
           const keepKeys = ['이름', UNSUB_URL_MARKER.slice(2, -2), ...Object.keys(recipient.substitutions || {})];
+          // 토큰 글자 = 이 받는 분의 렌더가 그 이벤트 링크를 실제로 그릴 때만 만든다(표시 조건으로 빠진 알림 = 토큰 0 · HTML · 평문 = 같은 토큰 하나)
+          //   줄은 SMTP 가 받은 뒤 delivered 와 한 트랜잭션(C-5) = 그린 링크의 토큰만 남는다
+          const dmTokenOf = new Map<string, string>();
+          const dmLink = noticeDmIds.size > 0
+            ? (id: string, code: string) => {
+                if (!recipient.customerId || !noticeDmIds.has(id)) return dmRecipientLink(code, 'public');
+                let token = dmTokenOf.get(id);
+                if (!token) { token = generateDmToken(24); dmTokenOf.set(id, token); }
+                return dmRecipientLink(code, { token });
+              }
+            : undefined;
+          let tplText: string | undefined;
           if (hasSections) {
             const cust = recipient.customer || { name: recipient.name || '고객' };
             const resolved = resolveEmailSectionsForCustomer(campaignSections, cust);
             const ordered = await markRecoFront(resolved, recipient.customerId ?? null, campaign.companyId, recoOrder);
-            let body = renderEmailSections(ordered, { brandKit, design: campaign.design, publicBase: process.env.PUBLIC_BASE_URL });
+            let body = renderEmailSections(ordered, { brandKit, design: campaign.design, publicBase: process.env.PUBLIC_BASE_URL, ...(dmLink ? { dmLink } : {}) });
+            // 템플릿 메일 평문 = 같은 섹션 · 같은 링크로 받는 분마다(저장값 아님 · HTML 과 같은 주소)
+            if (tplEmail) tplText = extractEmailText(ordered, dmLink ? { dmLink } : {});
             body = injectFooter(body, campaign.isAd && !hasUnsubLink(body) ? adFooter : '');
             personalizedHtml = body;
             personalizedSubject = renderEmailTextKeepingTokens(finalSubject, cust, keepKeys);
@@ -664,9 +693,11 @@ async function sendEmailCampaignInner(input: SendCampaignInput): Promise<{ messa
           }
           // ★ 2026-09-27 R227 — 텍스트 본문도 수신자별로 만든다(옛 코드는 원문 그대로 붙여 {{변수}}가 보이고 광고 표기가 빠졌다).
           const textCust = hasSections ? (recipient.customer || { name: recipient.name || '고객' }) : recipient.customer;
-          let personalizedText: string | undefined = campaign.textBody
-            ? (textCust ? renderEmailTextKeepingTokens(campaign.textBody, textCust, keepKeys) : campaign.textBody)
-            : undefined;
+          let personalizedText: string | undefined = tplText !== undefined
+            ? tplText
+            : campaign.textBody
+              ? (textCust ? renderEmailTextKeepingTokens(campaign.textBody, textCust, keepKeys) : campaign.textBody)
+              : undefined;
           // 개인화 변수 치환 (substitutions {{변수}} 패턴 — 수동 HTML backward compat)
           if (recipient.substitutions) {
             for (const [key, value] of Object.entries(recipient.substitutions)) {
@@ -729,6 +760,9 @@ async function sendEmailCampaignInner(input: SendCampaignInput): Promise<{ messa
                 email: recipient.email,
                 eventType: 'delivered',
                 occurredAt: new Date(),
+                ...(dmTokenOf.size > 0 && recipient.customerId
+                  ? { dmTokens: [...dmTokenOf].map(([dmId, token]) => ({ dmId, companyId: campaign.companyId, customerId: recipient.customerId!, token })) }
+                  : {}),
               });
             } catch (evErr: any) {
               console.warn(`[Email] delivered 기록 실패 (${recipient.email}): ${evErr?.message}`);
@@ -823,10 +857,13 @@ export interface EmailEventInput {
   url?: string;
   reason?: string;
   occurredAt: Date;
+  /** ★ 1206 §26-5 C-5 템플릿 메일 이벤트 링크 토큰 — delivered 일 때만 · 받은 분 기록과 한 트랜잭션(둘 다 있거나 둘 다 없음) */
+  dmTokens?: Array<{ dmId: string; companyId: string; customerId: string; token: string }>;
 }
 
 export async function recordEmailEvent(input: EmailEventInput): Promise<void> {
   const { campaignId, email, eventType, url, reason, occurredAt } = input;
+  const dmTokens = eventType === 'delivered' ? (input.dmTokens || []) : [];
 
   // 캠페인 통계 갱신 — 고유 수신자 1회만 카운트 (같은 사람 반복 오픈/클릭에 카운터 부풀림 차단 → 오픈율 100% 초과 방지).
   //   delivered = 카운터 없음. open/click/unsubscribe/bounce = 해당 email 첫 이벤트일 때만 +1.
@@ -864,6 +901,7 @@ export async function recordEmailEvent(input: EmailEventInput): Promise<void> {
       )`,
       [campaignId, email, eventType, url || null, reason || null, occurredAt]
     );
+    for (const t of dmTokens) await recordDmRecipientToken(client, t.dmId, t.companyId, t.customerId, t.token);
     if (column && firstOccurrence) {
       await client.query(
         `UPDATE email_campaigns SET ${column} = ${column} + 1, updated_at = NOW() WHERE id = $1::uuid`,

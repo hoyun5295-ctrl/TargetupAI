@@ -402,7 +402,7 @@ describe('S7 라우트 순서 — 거절 · 묶기는 AI 호출 · 차감 앞', 
     const iRead = gen.indexOf('readProductTempIds(req.body)');
     const iCredit = gen.indexOf('checkCredit(');
     const iGroup = gen.indexOf('groupProductCutouts(');
-    const iGen = gen.indexOf('generatePoster(prompt, preset, cutout, { engine: studioImageEngine() })');
+    const iGen = gen.indexOf('generatePoster(prompt, preset, cutout, { engine: studioImageEngine(), reference })');
     for (const i of [iFp, iKey, iLock, iPaid, iRead, iCredit, iGroup, iGen]) expect(i).toBeGreaterThan(-1);
     expect(iKey).toBeLessThan(iFp);   // 지문은 시도 키 호출 안
     expect(iFp).toBeLessThan(iLock);

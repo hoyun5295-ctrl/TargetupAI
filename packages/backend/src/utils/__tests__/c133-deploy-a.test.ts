@@ -364,7 +364,7 @@ describe('「켜기 전 점검」 창 — 갇히지 않는다(설계서 §3-1 8�
     // 2R 의 대조 장치는 걷었다(덧댄 장치가 구조 수정과 함께 사라진다)
     expect(jb).not.toMatch(/expectedCap|sameJourneyCap|JOURNEY_CAP_CHANGED_REASON/);
     const ja = code(back('utils/journey-activation.ts'));
-    expect(ja).toContain('activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap })');
+    expect(ja).toContain('activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap, ...fp })');   // ★ 1206 §26-3 여정 지문(expectFingerprint)이 같은 opts 로 더해졌다(안 주면 빈 펼침 = 종전 그대로)
     expect(ja).toContain('...(opts.caps?.has(j.id) ? { setCap: opts.caps.get(j.id) as number | null } : {}),');
     expect(ja).not.toContain('expectedCap');
     const r = back('routes/ai.ts');

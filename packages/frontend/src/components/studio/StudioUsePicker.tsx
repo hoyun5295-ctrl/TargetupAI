@@ -30,9 +30,31 @@ export function discountZoneText(layout: 'stack' | 'side'): string {
     : '위쪽에 글 · 이 템플릿은 글이 위, 제품이 아래로 정해져 있어요.';
 }
 
-export default function StudioUsePicker({ open, isAdmin, onClose, onConfirm, zoneLocked = null }: {
+/** 체험 남은 횟수(서버 판정 · 화면은 받은 값만) — 있으면 크레딧 대신 횟수로 센다 · 'checking' = 아직 묻는 중(유료인지 체험인지 모름) */
+export type StudioQuoteTrial = { remaining: number } | 'checking' | null | undefined;
+/** 생성을 막을 견적 — 묻는 중이거나, 체험 회사가 남은 횟수보다 많이 고름(서버는 장마다 1회 소비 · 넘친 장은 거절) */
+export const studioQuoteOver = (n: number, trial: StudioQuoteTrial): boolean => trial === 'checking' || (!!trial && n > trial.remaining);
+/**
+ * 생성 견적 한 줄 한 곳(★ 1207 §26-7 · 용도 고르기 · 다른 규격 · 시리즈 다음 장) — 체험 회사 = 남은 횟수(크레딧 0) · 그 밖 = 장 수 × 단가.
+ * 옛 줄은 체험 회사에도 크레딧 견적을 보였다(서버는 잔액을 보지 않고 체험 횟수를 쓴다).
+ */
+export function StudioQuoteLine({ n, trial, empty }: { n: number; trial: StudioQuoteTrial; empty: string }) {
+  if (n <= 0) return <>{empty}</>;
+  if (trial === 'checking') return <span className="text-slate-500">남은 무료체험 횟수를 확인하고 있어요.</span>;
+  if (trial) {
+    if (trial.remaining <= 0) return <span className="text-rose-700">무료체험을 모두 썼어요. 요금제에 가입하면 계속 만들 수 있어요.</span>;
+    if (n > trial.remaining) return <span className="text-rose-700">무료체험이 {trial.remaining}회 남아 {trial.remaining}장까지 만들 수 있어요.</span>;
+    return <><b className="text-slate-900">{n}장</b> · 무료체험 {trial.remaining}회 중 <b className="text-violet-800">{n}회</b>를 써요</>;
+  }
+  const unit = creditCost('image-studio-generate');
+  return <><b className="text-slate-900">{n}개</b> × {unit}크레딧 = <b className="text-violet-800">{n * unit}크레딧</b></>;
+}
+
+export default function StudioUsePicker({ open, isAdmin, onClose, onConfirm, zoneLocked = null, trial }: {
   open: boolean;
   isAdmin: boolean;
+  /** 무료체험 회사 = 남은 횟수로 센다(없으면 크레딧) */
+  trial?: StudioQuoteTrial;
   /** ★ C118 E3 · C119 할인 템플릿 = 글 자리 = 템플릿 배치 고정(stack = 위 · side = 왼쪽 · 서버도 같음) — 고를 수 없는 칸을 내지 않는다 · null = 고르기 */
   zoneLocked?: 'stack' | 'side' | null;
   onClose: () => void;
@@ -43,17 +65,15 @@ export default function StudioUsePicker({ open, isAdmin, onClose, onConfirm, zon
   useEffect(() => { if (open) { setPicked([]); setZone('top'); } }, [open]);
   const uses = STUDIO_USES.filter((u) => !u.adminOnly || isAdmin);
   const toggle = (k: StudioUseKey) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
-  const unit = creditCost('image-studio-generate');
-  const total = picked.length * unit;
   return (
     <ModalBase open={open} onClose={onClose} title="어디에 쓸 그림인가요?" subtitle="쓸 곳에 맞는 크기로 따로 만들어요. 여러 개를 고르면 고른 수만큼 만들어요." size="md"
       footer={(
         <div className="flex items-center gap-3 w-full flex-wrap">
           <span className="flex-1 min-w-[10rem] text-[13px] text-slate-600">
-            {picked.length > 0 ? <><b className="text-slate-900">{picked.length}개</b> × {unit}크레딧 = <b className="text-violet-800">{total}크레딧</b></> : '하나 이상 골라 주세요'}
+            <StudioQuoteLine n={picked.length} trial={trial} empty="하나 이상 골라 주세요" />
           </span>
           <ModalButton onClick={onClose}>취소</ModalButton>
-          <ModalButton variant="primary" disabled={picked.length === 0} onClick={() => onConfirm({ uses: STUDIO_USES.filter((u) => picked.includes(u.key)).map((u) => u.key), zone: zoneLocked ? 'top' : zone })}>
+          <ModalButton variant="primary" disabled={picked.length === 0 || studioQuoteOver(picked.length, trial)} onClick={() => onConfirm({ uses: STUDIO_USES.filter((u) => picked.includes(u.key)).map((u) => u.key), zone: zoneLocked ? 'top' : zone })}>
             {picked.length > 0 ? `${picked.length}장 만들기` : '만들기'}
           </ModalButton>
         </div>

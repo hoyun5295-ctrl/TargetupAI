@@ -7,6 +7,7 @@
 //   창 편집(칸 · 기준 · 주기 · 번호 · 직접 쓴 문안)은 문안을 만들지 않고 다시 센다.
 //   실행 중 자동 마케팅의 [다음 승인] · [조건 확인]도 같은 계산(AI 문안 없이)을 쓴다.
 // ============================================================
+import { AsyncLocalStorage } from 'async_hooks';
 import { voiceFormAsksFor } from './brand-voice-prompt';
 import { readVoiceFormDecision, voiceFormPrint } from './voice-form-slots';
 import { UserFacingError } from './http-error';
@@ -186,6 +187,19 @@ const previews = new Map<string, PreviewEntry>();
 /** ★ 1024 화면 키 → 미리보기 id(같은 키 재전송 = 같은 보관본 · 회의론자 §9-5b) */
 const previewByKey = new Map<string, string>();
 const inflight = new Set<string>();
+
+/**
+ * ★ 2026-12-06 Team 다리 §26-3 D-3 — 저장소 한 벌(보관 Map · 화면 키 Map).
+ *   화면 = 프로세스 메모리 한 벌(위 두 Map · 500칸 · 30분 그대로) · 다리 호출 = 호출마다 새 한 벌(heldPreviewTurn 이 AsyncLocalStorage 로 건다).
+ *   Map 을 만지는 자리 전부가 storeOf() 를 쓴다(판정 0줄 변화) → 다리 호출은 화면 저장소를 읽지도 쓰지도 않는다(화면 항목을 밀어내는 길 0).
+ */
+interface PreviewStore { previews: Map<string, PreviewEntry>; byKey: Map<string, string> }
+const screenStore: PreviewStore = { previews, byKey: previewByKey };
+const callStore = new AsyncLocalStorage<PreviewStore>();
+/** 저장소 고르기 — 걸린 다리 호출 저장소가 있으면 그것 · 없으면 화면 저장소 */
+function storeOf(): PreviewStore {
+  return callStore.getStore() ?? screenStore;
+}
 const keyRef = (companyId: string, userId: string, screenKey: string) => `${companyId}:${userId}:${screenKey}`;
 /** 화면 키 모양(영숫자 · 하이픈 8~64자) — 아니면 키 없음(옛 화면 = 지금 그대로) */
 function screenKeyOf(raw: unknown): string | null {
@@ -233,21 +247,23 @@ function confirmedWindow(out: PreviewOutcome): { startAt: Date; until: Date; rou
 }
 
 function dropPreview(id: string): void {
-  const e = previews.get(id);
+  const s = storeOf();
+  const e = s.previews.get(id);
   if (e?.screenKey) {
     const k = keyRef(e.companyId, e.userId, e.screenKey);
-    if (previewByKey.get(k) === id) previewByKey.delete(k);
+    if (s.byKey.get(k) === id) s.byKey.delete(k);
   }
-  previews.delete(id);
+  s.previews.delete(id);
 }
 
 function putPreview(entry: PreviewEntry): string {
+  const s = storeOf();
   const now = Date.now();
-  for (const [id, e] of previews) if (now - e.createdAt > PREVIEW_TTL_MS) dropPreview(id);
-  while (previews.size >= PREVIEW_MAX) dropPreview(previews.keys().next().value as string);
+  for (const [id, e] of s.previews) if (now - e.createdAt > PREVIEW_TTL_MS) dropPreview(id);
+  while (s.previews.size >= PREVIEW_MAX) dropPreview(s.previews.keys().next().value as string);
   const id = randomUUID();
-  previews.set(id, entry);
-  if (entry.screenKey) previewByKey.set(keyRef(entry.companyId, entry.userId, entry.screenKey), id);
+  s.previews.set(id, entry);
+  if (entry.screenKey) s.byKey.set(keyRef(entry.companyId, entry.userId, entry.screenKey), id);
   return id;
 }
 
@@ -270,7 +286,7 @@ export async function previewTypedMsgType(previewId: string, companyId: string, 
 
 /** 꺼내는 순간 지운다(같은 미리보기로 두 번 등록 금지). 없음 · 남의 것 · 만료 = null(남의 것은 지우지 않는다) */
 export function takePreview(id: string, companyId: string, userId: string): PreviewEntry | null {
-  const e = previews.get(id);
+  const e = storeOf().previews.get(id);
   if (!e || e.companyId !== companyId || e.userId !== userId) return null;
   dropPreview(id);
   return Date.now() - e.createdAt > PREVIEW_TTL_MS ? null : e;
@@ -278,17 +294,95 @@ export function takePreview(id: string, companyId: string, userId: string): Prev
 
 /** 창 편집용 — 지우지 않고 본다(주인 · 만료 검사는 같다) */
 function peekPreview(id: string, companyId: string, userId: string): PreviewEntry | null {
-  const e = previews.get(id);
+  const e = storeOf().previews.get(id);
   if (!e || e.companyId !== companyId || e.userId !== userId) return null;
   if (Date.now() - e.createdAt > PREVIEW_TTL_MS) { dropPreview(id); return null; }
   return e;
 }
 
+const BUSY_MESSAGE = '앞서 누른 작업을 처리하는 중이에요. 끝난 뒤 다시 눌러 주세요.';
+
 async function withLock<T>(companyId: string, userId: string, fn: () => Promise<T>): Promise<T> {
   const lockKey = `${companyId}:${userId}`;
-  if (inflight.has(lockKey)) throw new PreviewBusyError('앞서 누른 작업을 처리하는 중이에요. 끝난 뒤 다시 눌러 주세요.');
+  if (inflight.has(lockKey)) throw new PreviewBusyError(BUSY_MESSAGE);
   inflight.add(lockKey);
   try { return await fn(); } finally { inflight.delete(lockKey); }
+}
+
+// ── ★ 2026-12-06 Team 다리 보관(§26-3 D-3 · 고객사 컨펌이 30분을 넘김 → 다리 차례마다 보관 줄에서 되살리고 다시 적는다) ──
+//   표 = team_auto_previews(원장 블록 C179-DDL-2 · 24시간) · 화면 길은 이 둘을 부르지 않는다(storeOf() = 화면 저장소 그대로).
+/** 다리 차례 잠금 열쇠 = 미리보기 id(같은 프로세스 메모리 · 전제 = pm2 fork 1 · 위 보관 주석과 같음) */
+const heldTurns = new Set<string>();
+
+/** 보관 줄 읽기 — 같은 회사 · 계정 · 보관 끝 전만 · 입력 · 판 번호 · 보여 준 승인 기간 그대로 · 만든 시각만 지금(30분 판정용) */
+export async function readHeldPreview(previewId: string, companyId: string, userId: string): Promise<PreviewEntry | null> {
+  if (!isUuid(previewId)) return null;
+  const r = await query(
+    `SELECT entry FROM team_auto_previews WHERE preview_id = $1::uuid AND company_id = $2::uuid AND user_id = $3::uuid AND expires_at > now()`,
+    [previewId, companyId, userId],
+  );
+  const raw = r.rows[0]?.entry as PreviewEntry | undefined;
+  return raw ? { ...raw, companyId, userId, createdAt: Date.now() } : null;
+}
+
+/**
+ * 다리 차례 하나 — 미리보기 id 잠금 → 보관 줄 되살림(호출 저장소 한 벌 · 그 항목 하나만) → 화면 처리 함수(fn) 그대로 → 그 저장소의 보관본을 다시 적음.
+ *   previewId = null(첫 미리보기 · 승인 창 열기) = 빈 저장소 · 새 id 라 겹칠 차례 없음.
+ *   다시 적기 = 처리 함수가 409 로 새 판을 돌려준 때 · 새로 만든 미리보기 id 도 포함 · 처리 함수가 지운 항목(시작 · 승인 성공) = 보관 줄 지움.
+ */
+export async function heldPreviewTurn<T>(previewId: string | null, companyId: string, userId: string, fn: () => Promise<T>): Promise<T> {
+  if (previewId) {
+    if (heldTurns.has(previewId)) throw new PreviewBusyError(BUSY_MESSAGE);
+    heldTurns.add(previewId);
+  }
+  try {
+    const store: PreviewStore = { previews: new Map(), byKey: new Map() };
+    if (previewId) {
+      const held = await readHeldPreview(previewId, companyId, userId);
+      if (held) {
+        store.previews.set(previewId, held);
+        if (held.screenKey) store.byKey.set(keyRef(companyId, userId, held.screenKey), previewId);
+      }
+    } else {
+      // 첫 미리보기 = 보관 표가 없으면 처리 함수(차감) 전에 멈춘다(표 없음 = 503 · 차감 0)
+      await query(`SELECT 1 FROM team_auto_previews WHERE false`);
+    }
+    let out: T;
+    try {
+      out = await callStore.run(store, fn);
+    } catch (err) {
+      await writeHeld(store, previewId, companyId, userId).catch(() => {});
+      throw err;
+    }
+    // 처리 함수가 끝났다(차감이 났을 수 있다) = 보관 쓰기 실패가 그 답을 지우지 않는다 · 한 번 더 쓰고 그래도 안 되면 기록만(다음 차례 = 「창이 최신 상태가 아니었어요」)
+    try {
+      await writeHeld(store, previewId, companyId, userId);
+    } catch {
+      await writeHeld(store, previewId, companyId, userId).catch((e: any) => console.error('[다리 미리보기] 보관 쓰기 실패:', e?.message));
+    }
+    return out;
+  } finally {
+    if (previewId) heldTurns.delete(previewId);
+  }
+}
+
+async function writeHeld(store: PreviewStore, previewId: string | null, companyId: string, userId: string): Promise<void> {
+  for (const [id, e] of store.previews) {
+    if (e.companyId !== companyId || e.userId !== userId) continue;
+    await query(
+      `INSERT INTO team_auto_previews (preview_id, company_id, user_id, entry, rev, expires_at)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5, now() + interval '24 hours')
+       ON CONFLICT (preview_id) DO UPDATE SET entry = EXCLUDED.entry, rev = EXCLUDED.rev, expires_at = EXCLUDED.expires_at, updated_at = now()
+        WHERE team_auto_previews.company_id = EXCLUDED.company_id AND team_auto_previews.user_id = EXCLUDED.user_id`,
+      [id, companyId, userId, JSON.stringify(e), e.rev],
+    );
+  }
+  if (previewId && !store.previews.has(previewId)) {
+    await query(`DELETE FROM team_auto_previews WHERE preview_id = $1::uuid AND company_id = $2::uuid AND user_id = $3::uuid`, [previewId, companyId, userId]);
+  }
+  // 만료 줄 정리 = 이 회사 · 이 사람 것만(요청 길의 쓰기는 회사 범위 안 · 읽기는 321행이 만료를 이미 거른다)
+  // ponytail: 다시 오지 않는 사람의 만료 줄은 남는다(미리보기 한 건 = 한 줄) · 쌓이면 회사 범위 밖 정리 워커로
+  await query(`DELETE FROM team_auto_previews WHERE company_id = $1::uuid AND user_id = $2::uuid AND expires_at < now()`, [companyId, userId]);
 }
 
 // ── 응답 모양 ──
@@ -717,7 +811,7 @@ export async function runOperatorPreview(companyId: string, userId: string, body
     const screenKey = screenKeyOf(body?.request_key);
     const bodyPrint = createHash('sha256').update(JSON.stringify({ ...(body || {}), request_key: undefined })).digest('hex').slice(0, 16);
     if (screenKey) {
-      const hitId = previewByKey.get(keyRef(companyId, userId, screenKey));
+      const hitId = storeOf().byKey.get(keyRef(companyId, userId, screenKey));
       const hit = hitId ? peekPreview(hitId, companyId, userId) : null;
       // 같은 화면 키 + 같은 본문 = 그 보관본(재전송) · 본문이 다르면 새 보관본(바뀐 설정이 옛 미리보기로 대체되지 않게)
       if (hitId && hit && !hit.operatorId && hit.bodyPrint === bodyPrint) return shown(hit, await refreshEntry(hit, hitId, 'existing'));
@@ -810,7 +904,7 @@ export async function updateOperatorPreview(previewId: string, companyId: string
     const renewal = !!e.operatorId;   // 승인 창 = AI 문안 0(회차가 만든다)
     if (patch?.revision !== e.rev) throw new PreviewStaleError(PREVIEW_STALE_MESSAGE, shown(e, await refreshEntry(e, previewId, renewal ? 'skip' : 'existing')));
     const k = screenKeyOf(patch?.request_key);
-    if (k && !e.screenKey) { e.screenKey = k; previewByKey.set(keyRef(companyId, userId, k), previewId); }
+    if (k && !e.screenKey) { e.screenKey = k; storeOf().byKey.set(keyRef(companyId, userId, k), previewId); }
     let wantsCopy = patch?.regenerate === true;
     if (patch?.answers && typeof patch.answers === 'object' && !Array.isArray(patch.answers)) {
       const d = decideOperatorAnswers(e.questions, patch.answers);

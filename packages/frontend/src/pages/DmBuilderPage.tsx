@@ -12,6 +12,7 @@ import { readDmEntry, readMakeEntryLine, takeMakeImages } from '../utils/make-en
 import { goBackOr } from '../lib/scroll-restoration';
 import { DmMiniCover } from '../components/dm/DmThumbnails';
 import DmBlockBuilder from '../components/dm/build/DmBlockBuilder';
+import DmTemplateGallery from '../components/dm/template/DmTemplateGallery';   // ★ 1206 §26-4 템플릿 갤러리 · 마법사
 import axios from 'axios';
 import { attachCreditInterceptor } from '../lib/credit-interceptor';
 import { useDmBuilderStore, getEditSession, selectAllSectionsFlat } from '../stores/dmBuilderStore';
@@ -1234,6 +1235,21 @@ export default function DmBuilderPage() {
           multiSelect
           onPick={(a) => handleLibraryImagesSelected([a])}
           onPickMany={handleLibraryImagesSelected}
+        />
+
+        {/* ★ 1206 §26-4 0-1 템플릿 갤러리 · 마법사(새 입구 · 지금 길 = 0줄 변화) — 만든 초안은 지금 편집 화면으로 */}
+        <DmTemplateGallery
+          onBuilt={(id, n) => {
+            void refreshList();
+            void handleEdit(id, 'scroll');
+            const notes = [
+              n.posterFallback ? '첫 화면 포스터를 만들지 못해 상품 사진으로 채웠어요(포스터 몫은 차감하지 않았어요)' : '',
+              n.copyFlags > 0 ? `근거를 찾지 못한 문구 ${n.copyFlags}곳은 비워 두었어요` : '',
+              n.presetPending ? '당첨자 명단을 올려야 보낼 수 있어요' : '',
+              n.adminMissing.length ? `${n.adminMissing.join(' · ')} 은 관리자 계정에서 넣어 주세요` : '',
+            ].filter(Boolean);
+            setToast({ type: 'success', message: ['템플릿으로 DM 초안을 만들었어요.', ...notes].join(' · ') });
+          }}
         />
 
         {/* ★ 2026-09-27 만들기 개편 — 내 DM = 요약 한 줄 + 상태 거름 칩 + 찾기·정렬 + 휴대폰 모양 카드칩(목업 마 ①) · 누르면 상세 창 · 초안 = 이어서 만들기 */}

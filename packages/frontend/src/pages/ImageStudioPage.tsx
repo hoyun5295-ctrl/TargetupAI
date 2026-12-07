@@ -21,8 +21,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Loader2, Wand2, Check, Save, ChevronLeft, Sparkles, FolderOpen,
-  Layers, Smartphone, Mail, X, Trash2, Upload, type LucideIcon,
+  Layers, Smartphone, Mail, X, Trash2, Upload, Images, BookOpen, LayoutTemplate, PenLine, type LucideIcon,
 } from 'lucide-react';
+import ZoneSegmented from '../components/zone/ZoneSegmented';
+import { IMAGE_STUDIO_TABS } from '../components/zone/zone-tabs';   // ★ 2026-12-07 §26-8 포스터 · 숏츠 CF 탭
+// ★ §26-7 F 의뢰서로 만들기 · 다른 규격으로 · 시리즈 칸(같은 /generate 의뢰서 길 · 설계서 team-hanjullo docs/design.md §26-7)
+import { DesignBriefFields, DesignVariantModal, DesignSeriesPanel, EMPTY_DESIGN_BRIEF, designUseOfPreset, SERIES_LAST_SLIDE, type DesignUsePublic, type DesignBase, type DesignBriefDraft, type DesignVariantPick, type DesignTextPosition } from '../components/studio/StudioDesign';
+import { EMPTY_STUDIO_TEXTS } from '../lib/studio-texts';
 import { proxyGrantOfToken } from '../utils/team-proxy-mode';
 import { putStudioDraft, studioDraftFromAsset, STUDIO_INAPP_DRAFT_KEY, STUDIO_DM_DRAFT_KEY, STUDIO_EMAIL_DRAFT_KEY, type StudioDraft } from '../lib/studio-draft';
 import type { StudioTexts } from '../lib/studio-texts';
@@ -56,7 +61,20 @@ interface Candidate extends LogoCardState {
   note?: 'storage_full' | 'expired';
   /** ★ 2026-12-03 Team 대신 작업 — Team 방에 올림(같은 카드를 두 번 올리지 않는다) */
   teamSent?: boolean;
+  /** ★ §26-7 F 만들 때 보낸 문구 · 위치 · 제품(다른 규격 · 시리즈가 이 값으로 이어 그린다) */
+  made?: DesignMade;
+  /** ★ §26-7 F 시리즈 장 번호(표지에서 이어 그린 장만) */
+  slide?: number;
 }
+type DesignMade = { texts: StudioTexts; textPosition: DesignTextPosition; cutoutTempIds: string[] };
+/** 얼린 요청 본문 → 이어 그릴 값(위치 = 보낸 값 · 없으면 위) */
+const madeOf = (body: Record<string, unknown>): DesignMade => ({
+  texts: { ...EMPTY_STUDIO_TEXTS, ...((body.texts || {}) as Partial<StudioTexts>) },
+  textPosition: body.textPosition === 'center' || body.textPosition === 'bottom' ? body.textPosition : 'top',
+  cutoutTempIds: Array.isArray(body.cutoutTempIds) ? body.cutoutTempIds.filter((x): x is string => typeof x === 'string') : [],
+});
+/** 시리즈 칸 = 표지 하나(다음 장마다 이 임시를 기준으로 보낸다) */
+type DesignSeries = { tempId: string; preview: string | null; use: string; presetKey: string; label: string; made: DesignMade; next: number };
 type LibAsset = { id: string; url: string; filename: string | null; bytes: number; channelSpec?: string | null };
 
 // ★ 2026-07-30 채널 축 폐기(Harold) — 생성 = 'poster' 단일(3:4·채널 무관·2크레딧). 완성 포스터는 인앱/DM/이메일 어디든 통짜 삽입.
@@ -107,6 +125,13 @@ export default function ImageStudioPage() {
   // ★ 2026-10-31 포스터를 만든 뒤 템플릿을 다시 고르면 새 제작 = 입력 칸을 처음으로(Harold 「이미 제작할 때 넣었던 것들이 그대로 있어」 · 결과의 「문구·상품 수정」은 그대로 둔다)
   const madeRef = useRef(false);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  // ★ §26-7 F 만드는 길 = 템플릿 갤러리 · 의뢰서(같은 처리 함수 · 같은 입력 칸) · 쓰임 표 = 템플릿 목록 답의 uses
+  const [mode, setMode] = useState<'template' | 'design'>('template');
+  const [designUses, setDesignUses] = useState<DesignUsePublic[]>([]);
+  const [brief, setBrief] = useState<DesignBriefDraft>(EMPTY_DESIGN_BRIEF);
+  const [variantBase, setVariantBase] = useState<DesignBase | null>(null);
+  const [series, setSeries] = useState<DesignSeries | null>(null);
+  const [seriesTexts, setSeriesTexts] = useState<StudioTexts>(EMPTY_STUDIO_TEXTS);
 
   // 내 라이브러리(저장 소재) — 갤러리 첫 화면 폴더. 소재 클릭 = 채널 발사대(인앱/DM/이메일).
   const [assetAction, setAssetAction] = useState<LibAsset | null>(null);
@@ -145,12 +170,18 @@ export default function ImageStudioPage() {
   }, []);
 
   // ★ 2026-11-15 C135 무료체험 3회 — 요금제 미가입 + 신청한 회사에만 값이 있다(요금제로 열린 회사는 묻지 않는다 · 모르면 표시 없음)
-  const [trial, setTrial] = useState<StudioTrialState | null>(null);
+  // ★ 1207 §26-7 세 상태 = 'checking'(묻는 중 · 견적과 생성 단추 보류) · 체험 값 · null(유료로 열림 · 모름 = 표시 없음)
+  const [trial, setTrial] = useState<StudioTrialState | 'checking' | null>(() => (isAiOperatorAccessKnownAllowed() ? null : 'checking'));
+  const trialSeq = useRef(0);
   const loadTrial = useCallback(async () => {
-    if (isAiOperatorAccessKnownAllowed()) return;
+    const seq = ++trialSeq.current;
+    if (isAiOperatorAccessKnownAllowed()) { setTrial(null); return; }
+    // 묻는 동안 = 늘 묻는 중(지난 값이 체험이든 null 이든 · 방금 쓴 횟수 · 지난 조회 실패가 단추를 열지 않게) · 유료로 열린 회사 = 위에서 바로 null
+    setTrial('checking');
     const t = await fetchStudioTrial();
-    setTrial(t && t.eligible && t.requested ? t : null);
+    if (seq === trialSeq.current) setTrial(t && t.eligible && t.requested ? t : null);
   }, []);
+  const trialOn = trial && trial !== 'checking' ? trial : null;
 
   useEffect(() => {
     authFetch('/api/image-studio/status').then((r) => r.json()).then((d) => setReady(!!d?.ready)).catch(() => setReady(true));
@@ -162,7 +193,8 @@ export default function ImageStudioPage() {
 
   // ── 완성 포스터 생성 — ★ 2026-11-08 C118 A1 · A2 「만들기」 = 용도 고르기 → 고른 용도마다 칸(얼린 본문 + 표) → 차례로 ──
   const [usePickerOpen, setUsePickerOpen] = useState(false);
-  type UseSlot = { use: StudioUseKey; presetKey: string; label: string; poster: string; body: Record<string, unknown>; token: string };
+  // use = 용도 키(템플릿 길) · 쓰임 키(의뢰서 길) · slide = 시리즈 장 번호
+  type UseSlot = { use: StudioUseKey | string; presetKey: string; label: string; poster: string; body: Record<string, unknown>; token: string; slide?: number };
   const [failedSlots, setFailedSlots] = useState<UseSlot[]>([]);
   const generate = async () => {
     if (!template) { toast.error('템플릿을 먼저 골라주세요'); return; }
@@ -175,8 +207,19 @@ export default function ImageStudioPage() {
     if (!r) return false;
     if (r.preview) objectUrls.current.push(r.preview);
     madeRef.current = true;
-    setCandidates((prev) => [{ tempId: r.tempId, url: r.url, blob: r.preview, presetKey: slot.presetKey, title: r.title, texts: r.texts, logo: r.logo, layered: r.layered, logoFailed: r.logoFailed, discountCheck: r.discountCheck ?? null }, ...prev]);
+    setCandidates((prev) => [{ tempId: r.tempId, url: r.url, blob: r.preview, presetKey: slot.presetKey, title: r.title, texts: r.texts, logo: r.logo, layered: r.layered, logoFailed: r.logoFailed, discountCheck: r.discountCheck ?? null, made: madeOf(slot.body), slide: slot.slide }, ...prev]);
     return true;
+  };
+  /** 칸들을 차례로(병렬 금지 · 회사당 생성 하나) → 실패 칸은 다시 만들기 카드로 · 만든 장 수를 돌려준다 */
+  const runSlots = async (slots: UseSlot[]): Promise<number> => {
+    const failed: UseSlot[] = [];
+    for (let i = 0; i < slots.length; i++) {
+      if (!(await runSlot(slots[i], i, slots.length))) failed.push(slots[i]);
+    }
+    setFailedSlots((prev) => [...failed, ...prev]);
+    if (slots.length > 0) setStage('result');
+    void loadTrial();   // ★ C135 남은 무료체험 횟수 다시 읽기(서버가 센 값)
+    return slots.length - failed.length;
   };
   const runUses = async (pick: StudioUsePick) => {
     setUsePickerOpen(false);
@@ -188,13 +231,73 @@ export default function ImageStudioPage() {
       if (!body) return;
       slots.push({ use: u.key, presetKey: u.presetKey, label: u.label, poster: u.poster, body, token: newStudioAttempt() });
     }
-    const failed: UseSlot[] = [];
-    for (let i = 0; i < slots.length; i++) {
-      if (!(await runSlot(slots[i], i, slots.length))) failed.push(slots[i]);
+    await runSlots(slots);
+  };
+
+  // ── ★ §26-7 F 의뢰서로 만들기 · 다른 규격으로 · 시리즈 다음 장 = 같은 /generate 의뢰서 길(templateId 없이 design) ──
+  const designSlot = (use: string, body: Record<string, unknown>, poster?: (label: string) => string, slide?: number): UseSlot | null => {
+    const u = designUses.find((x) => x.key === use);
+    if (!u) return null;
+    return { use: u.key, presetKey: u.presetKey, label: u.label, poster: poster ? poster(u.label) : `${u.label} 포스터`, body, token: newStudioAttempt(), slide };
+  };
+  const generateDesign = async () => {
+    if (!ready) { toast.error('이미지 스튜디오가 준비 중입니다'); return; }
+    if (!brief.use) { toast.error('쓰임을 골라 주세요.'); return; }
+    if (!brief.purpose.trim()) { toast.error('목적을 한 줄 적어 주세요.'); return; }
+    const slot = designSlot(brief.use, make.buildDesignBody({ use: brief.use, purpose: brief.purpose, mood: brief.mood, sceneIdea: brief.sceneIdea, startTemplateId: brief.start?.id ?? null }));
+    if (slot) await runSlots([slot]);
+  };
+  // 기준 = 그 카드의 임시 그림(저장 전) · 라이브러리 소재 = 다시 올린 바탕 임시 · 문구 · 위치 · 제품 = 창에서 고친 값 그대로
+  const runVariant = async (pick: DesignVariantPick) => {
+    const base = variantBase;
+    if (!base) return;
+    setVariantBase(null);
+    const slots = pick.uses.flatMap((use) => {
+      const s = designSlot(use, { design: { use, reference: { tempId: base.tempId, mode: 'same' } }, texts: { ...pick.texts }, textPosition: pick.textPosition, cutoutTempIds: base.cutoutTempIds });
+      return s ? [s] : [];
+    });
+    await runSlots(slots);
+  };
+  const startSeries = (c: Candidate) => {
+    const u = designUseOfPreset(designUses, c.presetKey);
+    if (!u) { toast.error('이 그림은 시리즈 표지로 쓸 수 없어요.'); return; }
+    setSeries({ tempId: c.tempId, preview: c.blob, use: u.key, presetKey: u.presetKey, label: u.label, made: c.made ?? { texts: c.texts ?? EMPTY_STUDIO_TEXTS, textPosition: 'top', cutoutTempIds: [] }, next: 2 });
+    setSeriesTexts(EMPTY_STUDIO_TEXTS);
+  };
+  // 다음 장 = 칸이 쥔 표지 하나를 기준으로(장 번호는 칸이 센다 · 실패한 장은 그 번호 그대로 다시 만들기 카드)
+  const nextSlide = async () => {
+    const s = series;
+    if (!s || s.next > SERIES_LAST_SLIDE) return;
+    const slide = s.next;
+    const slot = designSlot(s.use, { design: { use: s.use, reference: { tempId: s.tempId, mode: 'series', slide } }, texts: { ...seriesTexts }, textPosition: s.made.textPosition, cutoutTempIds: s.made.cutoutTempIds }, (label) => `${label} 시리즈 ${slide}번째 포스터`, slide);
+    if (!slot) return;
+    setSeries((cur) => (cur && cur.tempId === s.tempId ? { ...cur, next: slide + 1 } : cur));
+    if (await runSlots([slot])) setSeriesTexts(EMPTY_STUDIO_TEXTS);
+  };
+  /** 표지를 라이브러리에 저장하면 임시 그림이 소재로 옮겨진다 → 그 소재를 바탕으로 다시 올려 시리즈를 이어 간다(0크레딧) */
+  const rebaseSeries = async (assetId: string, oldTempId: string) => {
+    const { ok, data } = await studioPost('/api/image-studio/design-base', { assetId });
+    if (ok && data?.image?.tempId) { setSeries((cur) => (cur && cur.tempId === oldTempId ? { ...cur, tempId: data.image.tempId } : cur)); return; }
+    setSeries((cur) => (cur && cur.tempId === oldTempId ? null : cur));
+    toast.error('표지를 저장해서 시리즈를 이어 갈 수 없게 됐어요. 저장하지 않은 카드로 시리즈를 다시 시작해 주세요.');
+  };
+  // 라이브러리 소재 → 바탕 임시(0크레딧 · 누끼 0) → [다른 규격으로] 창
+  const variantFromAsset = async (a: LibAsset) => {
+    setBusyMsg('기준 그림을 준비하는 중...');
+    try {
+      const { ok, data } = await studioPost('/api/image-studio/design-base', { assetId: a.id });
+      if (!ok || !data?.image?.tempId) { toast.error(data?.error || '기준 그림을 준비하지 못했어요. 잠시 뒤 다시 눌러 주세요.'); return; }
+      setAssetAction(null);
+      setVariantBase({ tempId: data.image.tempId, preview: a.url, texts: EMPTY_STUDIO_TEXTS, textPosition: 'top', cutoutTempIds: [], textsUnknown: true });
+    } finally {
+      setBusyMsg('');
     }
-    setFailedSlots((prev) => [...failed, ...prev]);
-    if (slots.length > 0) setStage('result');
-    void loadTrial();   // ★ C135 남은 무료체험 횟수 다시 읽기(서버가 센 값)
+  };
+  /** 카드 이름표 = 용도 · 쓰임 이름(서버 쓰임 표) · 시리즈 장 */
+  const cardBadge = (c: Candidate) => {
+    const use = studioUseOfPreset(c.presetKey);
+    const name = use ? `${use.label} · ${use.size}` : (() => { const d = designUseOfPreset(designUses, c.presetKey); return d ? `${d.label} · ${d.ratio}` : presetLabel(c.presetKey); })();
+    return c.slide ? `${name} · ${c.slide}장` : name;
   };
   // 실패 · 응답 유실 칸 = 같은 표 + 같은 얼린 본문(입력을 바꿨어도 · 한 번만 걷힘)
   const retrySlot = async (slot: UseSlot) => {
@@ -219,7 +322,7 @@ export default function ImageStudioPage() {
       // ★ 2026-11-07 새 바탕에 그 카드의 확정 설정 그대로 로고(D10 · 실패 = 바탕 + 다시 얹기)
       const lay = await make.relayer(data.image.tempId, logoSettingsOf(c.logo), false);
       const logoState: LogoCardState = lay || { logo: null, layered: null, logoFailed: true };
-      setCandidates((prev) => [{ tempId: data.image.tempId, url: data.image.url, blob, presetKey: c.presetKey, title: c.title, texts: c.texts, ...logoState }, ...prev]);
+      setCandidates((prev) => [{ tempId: data.image.tempId, url: data.image.url, blob, presetKey: c.presetKey, title: c.title, texts: c.texts, made: c.made, ...logoState }, ...prev]);
       // 결과를 화면에 놓은 뒤에만 표를 버린다(Codex E3 — 미리보기를 못 받으면 표를 남겨 같은 지시 재시도가 기억 결과를 받는다 · 다시 걷지 않는다)
       editAttemptRef.current = null;
       toast.success('수정 완료');
@@ -235,9 +338,16 @@ export default function ImageStudioPage() {
   //   ★ 2026-10-16 저장해도 카드를 지우지 않는다(옛: 지워서 채널로 갈 재료가 사라졌다). 저장된 카드는 AI 수정을 숨긴다(저장이 임시 그림을 소비해 /edit 404).
   const saveCandidate = async (c: Candidate): Promise<SavedStudioAsset | null> => {
     if (c.saved) return c.saved;
+    // 이 그림을 기준으로 한 시도(다른 규격 · 시리즈 장)가 결과 모름으로 남아 있으면 저장 0 — 저장이 임시 그림을 소비하면
+    // 그 시도의 [다시 만들기]가 같은 기준 · 같은 표로 다시 갈 수 없다(기준을 바꾸면 차감 키도 바뀐다)
+    if (failedSlots.some((s) => (s.body as any)?.design?.reference?.tempId === c.tempId)) {
+      toast.error('이 그림을 기준으로 만들지 못한 장이 있어요. 그 장을 먼저 다시 만들거나 그만둔 뒤 저장해 주세요.');
+      return null;
+    }
     const r = await saveStudioTemp(c.tempId, c.title, layersForSave(c.logo, c.logoFailed, false));
     if (r.ok) {
       setCandidates((prev) => prev.map((x) => (x.tempId === c.tempId ? { ...x, saved: r.asset, note: undefined } : x)));
+      if (series?.tempId === c.tempId) void rebaseSeries(r.asset.id, c.tempId);
       setEditFor((cur) => (cur === c.tempId ? null : cur));
       return r.asset;
     }
@@ -339,6 +449,7 @@ export default function ImageStudioPage() {
           if (c.blob) URL.revokeObjectURL(c.blob);
           setCandidates((prev) => prev.filter((x) => x.tempId !== c.tempId));
           setEditFor((cur) => (cur === c.tempId ? null : cur));
+          setSeries((cur) => (cur && cur.tempId === c.tempId ? null : cur));   // 표지를 지우면 시리즈 칸도 닫는다(기준 그림이 없다)
         } finally {
           setBusyMsg('');
         }
@@ -391,10 +502,14 @@ export default function ImageStudioPage() {
     </section>
   ) : null;
 
-  const studioSteps: Array<[Stage, string]> = [['gallery', '템플릿'], ['setup', '문구·상품'], ['result', '완성 포스터']];
+  const studioSteps: Array<[Stage, string]> = mode === 'design'
+    ? [['gallery', '의뢰서'], ['result', '완성 포스터']]
+    : [['gallery', '템플릿'], ['setup', '문구·상품'], ['result', '완성 포스터']];
   return (
     <ZoneFrame
       moduleId="image-studio"
+      tabs={IMAGE_STUDIO_TABS}
+      activeTab="poster"
       command={{
         lead: (
           <span className="inline-flex items-center gap-1.5 text-[12.5px]">
@@ -409,15 +524,15 @@ export default function ImageStudioPage() {
         ),
         facts: [{ label: '저장 소재', value: `${libAssets.length}개` }],
         actions: stage !== 'gallery'
-          ? [{ label: '템플릿으로', icon: ChevronLeft, onClick: () => setStage('gallery') }, { label: '저장 소재 관리', icon: FolderOpen, onClick: () => setLibManageOpen(true) }]
+          ? [{ label: mode === 'design' ? '의뢰서로' : '템플릿으로', icon: ChevronLeft, onClick: () => setStage('gallery') }, { label: '저장 소재 관리', icon: FolderOpen, onClick: () => setLibManageOpen(true) }]
           : [{ label: '저장 소재 관리', icon: FolderOpen, onClick: () => setLibManageOpen(true) }],
       }}
       blocks={[
         ...(!ready ? [{ text: '이미지 스튜디오가 준비 중입니다. 잠시 후 다시 시도해주세요.' }] : []),
         // ★ C135 무료체험 중인 회사에만 — 남은 횟수와 MMS 로 쓰는 길 · 다 쓰면 요금제 안내
-        ...(trial ? [trial.remaining > 0
-          ? { text: `무료체험 ${trial.remaining}회 남았어요. 만든 포스터는 저장한 뒤, 문자 발송 화면의 MMS 이미지 첨부에서 「라이브러리에서 가져오기」로 붙여 보낼 수 있어요.` }
-          : { text: `무료체험 ${trial.granted}회를 모두 쓰셨어요. 요금제에 가입하면 계속 만들 수 있어요.`, actionLabel: '요금제 보기', onAction: () => navigate('/pricing') }] : []),
+        ...(trialOn ? [trialOn.remaining > 0
+          ? { text: `무료체험 ${trialOn.remaining}회 남았어요. 만든 포스터는 저장한 뒤, 문자 발송 화면의 MMS 이미지 첨부에서 「라이브러리에서 가져오기」로 붙여 보낼 수 있어요.` }
+          : { text: `무료체험 ${trialOn.granted}회를 모두 쓰셨어요. 요금제에 가입하면 계속 만들 수 있어요.`, actionLabel: '요금제 보기', onAction: () => navigate('/pricing') }] : []),
       ]}
       commitBar={stage === 'setup' && template ? (
         <>
@@ -427,19 +542,54 @@ export default function ImageStudioPage() {
             {make.discountBuild && (make.discountBuild.ok
               ? <span className="text-rose-700 font-semibold break-keep">{make.discountBuild.line}</span>
               : <span className="text-slate-400 break-keep">{make.discountBuild.error}</span>)}
-            <span className="text-slate-400">{trial ? `무료체험 ${trial.remaining}회 남음` : `${creditText('image-studio-generate')}, 성공했을 때만 차감`}</span>
+            <span className="text-slate-400">{trial === 'checking' ? '무료체험 확인 중' : trialOn ? `무료체험 ${trialOn.remaining}회 남음` : `${creditText('image-studio-generate')}, 성공했을 때만 차감`}</span>
           </div>
           <button onClick={() => generate()} disabled={busy || !ready || (!!make.discountBuild && !make.discountBuild.ok)} className="shrink-0 text-white inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl bg-amber-500 hover:bg-amber-600 text-sm font-bold disabled:opacity-40">
             <Sparkles className="w-4 h-4" /> 완성 포스터 만들기
           </button>
         </>
+      ) : stage === 'gallery' && mode === 'design' ? (
+        <>
+          <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-600">
+            <b className="text-[13px] text-slate-900 truncate max-w-[16rem]">{designUses.find((u) => u.key === brief.use)?.label || '쓰임을 골라 주세요'}</b>
+            <span className="tabular-nums">상품 {make.items.length}/3</span>
+            <span className="text-slate-400">{trial === 'checking' ? '무료체험 확인 중' : trialOn ? `무료체험 ${trialOn.remaining}회 남음` : `${creditText('image-studio-generate')}, 성공했을 때만 차감`}</span>
+          </div>
+          <button onClick={() => void generateDesign()} disabled={busy || !ready || !brief.use || !brief.purpose.trim()} className="shrink-0 text-white inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl bg-amber-500 hover:bg-amber-600 text-sm font-bold disabled:opacity-40">
+            <Sparkles className="w-4 h-4" /> 의뢰서로 만들기
+          </button>
+        </>
       ) : undefined}
     >
       <div className="space-y-6">
+        {/* ★ §26-7 F 만드는 길 탭 — 템플릿 갤러리 옆 [의뢰서로 만들기] */}
+        {stage === 'gallery' && (
+          <ZoneSegmented ariaLabel="만드는 방법" value={mode} onChange={(m) => { if (!busy) setMode(m); }}
+            items={[{ id: 'template', label: '템플릿으로 만들기', icon: LayoutTemplate }, { id: 'design', label: '의뢰서로 만들기', icon: PenLine }]} />
+        )}
         {/* 1단계 — 템플릿 고르기. ⛔ 언마운트하지 않고 숨긴다(보던 쪽 유지 · 감싸개에 display 클래스 금지). */}
-        <div hidden={stage !== 'gallery'}>
-          <TemplatePicker onPick={(t) => { if (busy) return; if (madeRef.current) { make.restart(t); madeRef.current = false; } setTemplate(t); setStage('setup'); }} rootExtra={libraryStrip} />
+        <div hidden={mode !== 'template'}>
+          <div hidden={stage !== 'gallery'}>
+            <TemplatePicker onPick={(t) => { if (busy) return; if (madeRef.current) { make.restart(t); madeRef.current = false; } setTemplate(t); setStage('setup'); }} rootExtra={libraryStrip} onUses={setDesignUses} />
+          </div>
         </div>
+
+        {/* 1단계(의뢰서) — 쓰임 · 목적 · 분위기 · 장면 생각 · 출발 템플릿 · 상품 · 문구(같은 칸) */}
+        {stage === 'gallery' && mode === 'design' && (
+          <section className="grid grid-cols-1 lg:grid-cols-9 gap-5">
+            <div className="lg:col-span-6 space-y-4">
+              <DesignBriefFields make={make} uses={designUses} brief={brief} setBrief={setBrief} disabled={busy} />
+            </div>
+            <div className="lg:col-span-3 space-y-4">
+              {libraryStrip}
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 text-[12.5px] leading-relaxed text-slate-600 break-keep space-y-1.5">
+                <b className="block text-[13px] text-slate-900">만든 뒤에 할 수 있는 것</b>
+                <p><Images className="inline w-3.5 h-3.5 text-violet-700 mr-1" />다른 규격으로: 같은 디자인을 다른 쓰임 크기로 새로 그려요.</p>
+                <p><BookOpen className="inline w-3.5 h-3.5 text-violet-700 mr-1" />시리즈: 표지를 정하면 다음 장을 같은 디자인으로 이어 그려요.</p>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* 2단계 — 상품 + 문구 (공용 StudioMake · DM 삽입 창과 같은 부품) */}
         {stage === 'setup' && template && (
@@ -460,8 +610,16 @@ export default function ImageStudioPage() {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-bold text-slate-800 mr-2">완성 포스터</h2>
               <span className="text-[11px] text-slate-400 mr-1">채널 버튼을 누르면 라이브러리에 저장하고 바로 그 편집기가 열려요. MMS는 발송 화면에서 첨부할 때 자동 변환돼요.</span>
-              <button onClick={() => setStage('setup')} className="ml-auto text-xs text-slate-400 hover:text-slate-600">문구·상품 수정</button>
+              {mode === 'design'
+                ? <button onClick={() => setStage('gallery')} className="ml-auto text-xs text-slate-400 hover:text-slate-600">의뢰서 수정</button>
+                : template && <button onClick={() => setStage('setup')} className="ml-auto text-xs text-slate-400 hover:text-slate-600">문구·상품 수정</button>}
             </div>
+
+            {/* ★ §26-7 F 시리즈 칸 — 표지 하나를 쥐고 다음 장마다 그 표지를 기준으로(카드에는 다음 장 단추 0) */}
+            {series && (
+              <DesignSeriesPanel cover={series.preview} label={series.label} slide={series.next} texts={seriesTexts} setTexts={setSeriesTexts} busy={busy} trial={trial}
+                onNext={() => void nextSlide()} onClose={() => setSeries(null)} />
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* ★ C118 A2 만들지 못한 용도 = 그 칸만 다시(같은 표 · 같은 본문) */}
@@ -469,7 +627,10 @@ export default function ImageStudioPage() {
                 <div key={slot.token} className="rounded-2xl border border-rose-200 bg-rose-50 p-4 flex flex-col gap-2">
                   <b className="text-[13px] text-rose-900 break-keep">{slot.poster}를 만들지 못했어요</b>
                   <p className="text-[12px] text-rose-800 break-keep">크레딧은 만든 그림에만 차감돼요. 같은 내용으로 다시 만들 수 있어요.</p>
-                  <button type="button" onClick={() => void retrySlot(slot)} disabled={busy} className="self-start h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[12.5px] font-bold disabled:opacity-40">다시 만들기</button>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => void retrySlot(slot)} disabled={busy} className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[12.5px] font-bold disabled:opacity-40">다시 만들기</button>
+                    <button type="button" onClick={() => setFailedSlots((prev) => prev.filter((x) => x !== slot))} disabled={busy} className="h-9 px-4 rounded-lg border border-rose-300 bg-white text-rose-800 hover:bg-rose-100 text-[12.5px] font-semibold disabled:opacity-40">그만두기</button>
+                  </div>
                 </div>
               ))}
               {candidates.map((c) => {
@@ -482,7 +643,8 @@ export default function ImageStudioPage() {
                       ? <img src={shown} alt="완성 포스터" draggable={false} onContextMenu={(e) => e.preventDefault()} className="w-full object-contain max-h-[480px] bg-slate-100" />
                       : <div className="h-64 flex items-center justify-center px-6 text-center text-[12px] text-slate-500">미리보기를 불러오지 못했어요. 저장하면 라이브러리에서 볼 수 있어요.</div>}
                     {shown && <StudioWatermark />}
-                    <span className="absolute top-2 left-2 z-20 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-black/70 text-white border border-white/20">{presetLabel(c.presetKey)}{studioUseOfPreset(c.presetKey) ? ` · ${studioUseOfPreset(c.presetKey)!.size}` : ''}</span>
+                    <span className="absolute top-2 left-2 z-20 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-black/70 text-white border border-white/20">{cardBadge(c)}</span>
+                    {series?.tempId === c.tempId && <span className="absolute top-2 right-2 z-20 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-violet-600 text-white">시리즈 표지</span>}
                   </div>
                   <div className="p-3 space-y-2 bg-white">
                     {c.discountCheck && (
@@ -543,6 +705,21 @@ export default function ImageStudioPage() {
                         )}
                       </div>
                     )}
+                    {/* ★ §26-7 F 같은 디자인 이어 가기 = 저장 전 임시 그림이 기준(저장하면 소재로 옮겨진다 · 라이브러리에서는 [이 그림으로 다른 규격]) */}
+                    {c.note !== 'expired' && !c.saved && designUses.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => setVariantBase({ tempId: c.tempId, preview: c.blob, ...(c.made ?? { texts: c.texts ?? EMPTY_STUDIO_TEXTS, textPosition: 'top' as const, cutoutTempIds: [] }) })} disabled={busy}
+                          className="flex-1 min-w-[8rem] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-violet-200 bg-violet-50 text-xs font-semibold text-violet-800 hover:bg-violet-100 disabled:opacity-40">
+                          <Images className="w-3.5 h-3.5" /> 다른 규격으로
+                        </button>
+                        {series?.tempId !== c.tempId && designUseOfPreset(designUses, c.presetKey) && (
+                          <button type="button" onClick={() => startSeries(c)} disabled={busy}
+                            className="flex-1 min-w-[8rem] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-violet-200 bg-white text-xs font-semibold text-violet-800 hover:bg-violet-50 disabled:opacity-40">
+                            <BookOpen className="w-3.5 h-3.5" /> 이 그림으로 시리즈 시작
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {editFor === c.tempId && !c.saved && (
                       <div className="flex gap-2">
                         <input value={editText} onChange={(e) => setEditText(e.target.value)} placeholder="배경·무드를 어떻게 바꿀까요? (예: 더 밝고 화사하게)" className="flex-1 px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-violet-300"
@@ -586,6 +763,12 @@ export default function ImageStudioPage() {
                   <div className="mt-2 text-slate-400 leading-relaxed">이 포스터는 문구·상품이 이미 들어가 있어, 어느 채널이든 <b className="text-slate-500 font-semibold">전체가 그대로</b> 쓰여요. 잘림·추가 비용 없음.</div>
                 </div>
                 <ChannelButtons isAdmin={isCompanyAdmin} onPick={(ch) => launch(ch, studioDraftFromAsset(assetAction))} />
+                {/* ★ §26-7 F 라이브러리 그림 → 바탕으로 다시 올려(0크레딧) 같은 디자인을 다른 쓰임 크기로 */}
+                {designUses.length > 0 && (
+                  <button type="button" onClick={() => void variantFromAsset(assetAction)} disabled={busy} className="flex items-center gap-2 px-3.5 py-3 rounded-xl border border-violet-300 bg-violet-50 hover:bg-violet-100 text-xs font-semibold text-violet-900 transition disabled:opacity-40">
+                    <Images className="w-4 h-4 text-violet-700" /> 이 그림으로 다른 규격
+                  </button>
+                )}
                 <div className="mt-1 text-[10px] text-slate-400 leading-relaxed">MMS로 보낼 때는 발송 화면의 ‘라이브러리에서 가져오기’로 첨부하면 자동으로 규격(≤300KB)에 맞춰져요. 특정 채널 전용 비율이 필요하면 스튜디오에서 그 비율로 새로 만들면 돼요.</div>
               </div>
             </div>
@@ -609,7 +792,8 @@ export default function ImageStudioPage() {
       )}
 
       <ConfirmModal state={confirm} onClose={() => setConfirm(null)} />
-      <StudioUsePicker open={usePickerOpen} isAdmin={isCompanyAdmin} zoneLocked={make.discountKind ? (template?.layout === 'side' ? 'side' : 'stack') : null} onClose={() => setUsePickerOpen(false)} onConfirm={(p) => void runUses(p)} />
+      <DesignVariantModal base={variantBase} uses={designUses} trial={trial} onClose={() => setVariantBase(null)} onConfirm={(p) => void runVariant(p)} />
+      <StudioUsePicker open={usePickerOpen} isAdmin={isCompanyAdmin} trial={trial} zoneLocked={make.discountKind ? (template?.layout === 'side' ? 'side' : 'stack') : null} onClose={() => setUsePickerOpen(false)} onConfirm={(p) => void runUses(p)} />
 
       {/* 라이브러리 전체 보기·관리 — 검색·삭제(픽커 재사용), 소재 클릭 = 발사대 모달 */}
       <AssetLibraryPickerModal
