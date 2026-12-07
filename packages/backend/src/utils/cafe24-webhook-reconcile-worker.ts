@@ -38,7 +38,7 @@ function parseBody(raw: unknown): Record<string, any> | null {
 
 /** 한 연동의 로그 보완 한 회차 — 반환 = 읽은 로그 · 새로 넣은 전달 · 카페24 쪽 실패 수 */
 export async function reconcileCafe24WebhookLogs(integration: Cafe24Integration): Promise<{ scanned: number; delivered: number; failedAtCafe24: number }> {
-  const { cafe24ApiCall, mapCafe24EventNo, cafe24WebhookIdempotencyKey } = await import('./cafe24-client');
+  const { cafe24ApiCall, mapCafe24EventNo, cafe24WebhookIdempotencyKey, cafe24DateTime } = await import('./cafe24-client');
   const cur = await query(`SELECT meta->>'webhook_log_cursor' AS c FROM company_integrations WHERE id = $1::uuid`, [integration.id]);
   let cursor: string | null = cur.rows[0]?.c ? String(cur.rows[0].c) : null;
   const out = { scanned: 0, delivered: 0, failedAtCafe24: 0 };
@@ -47,7 +47,7 @@ export async function reconcileCafe24WebhookLogs(integration: Cafe24Integration)
     const r = await cafe24ApiCall<{ logs?: Cafe24WebhookLog[] }>(integration, '/webhooks/logs', {
       query: cursor
         ? { since_log_id: cursor, limit: LOG_PAGE }
-        : { requested_start_date: new Date(Date.now() - FIRST_LOOKBACK_MS).toISOString(), limit: LOG_PAGE },
+        : { requested_start_date: cafe24DateTime(new Date(Date.now() - FIRST_LOOKBACK_MS)), limit: LOG_PAGE },
     });
     const logs = Array.isArray(r?.logs) ? r.logs : [];
     out.scanned += logs.length;

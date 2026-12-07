@@ -2,7 +2,7 @@
 
 > 상위 = [status/INTEGRATIONS.md](../status/INTEGRATIONS.md) §3 「카페24 (OAuth)」 카드(인증 · 엔드포인트 요약) · 자사몰 공통 원칙 = [FEATURE-CDP-INTEGRATION.md](FEATURE-CDP-INTEGRATION.md).
 > 이 문서 = 카페24 한 provider 의 **지금 운영 상태**(개발자센터 설정 · 웹훅 구독 · 받은 뒤 처리 · 워커 · 개인정보 권한 · 시험 절차 · 남은 일). 설계 경위 · 판정 근거는 각 설계서가 소유하고 여기는 가리키기만 한다. 코드와 다르면 코드가 진실.
-> 최종 갱신 2026-12-05(C178 배포 1129828c · 웹훅 구독 10 · 개인정보 권한 문의 등록).
+> 최종 갱신 2026-12-07(개인정보 권한 허용 · ENV 반영 §5 · 보완 워커 날짜 형식 422 수정 §4). 그 전 2026-12-05(C178 배포 1129828c · 웹훅 구독 10 · 개인정보 권한 문의 등록).
 
 ---
 
@@ -67,6 +67,7 @@
 ## §4 워커
 
 - 빠진 웹훅 보완 · 회원 가져오기 = `cafe24-webhook-reconcile-worker.ts`(10분 · 웹훅 로그 API · 기동 로그 「[Cafe24 Reconcile] 워커 시작 (10분 주기)」 · C178 설계서 §5-10).
+  - 1207 운영 로그 = 배포(1205 21:04) 뒤 10분마다 「로그 보완 실패 … 422 Invalid date format (parameter.requested_start_date)」 = 첫 조회 시각을 toISOString(밀리초 · Z)으로 보냄. 카페24 API date-time 칸 = KST `YYYY-MM-DDTHH:MM:SS+09:00`(GET API 사용 가이드) → 만드는 곳 한 곳 = `cafe24-client.ts` `cafe24DateTime`(배포 = DEPLOY-LEDGER C178-H2). 카페24 API 에 날짜만 보내는 칸(환불 조회 start_date · end_date)은 `kstDateKey`(YYYY-MM-DD) 그대로.
 - 토큰 유지 = `integration-token-worker.ts` `startTokenKeepaliveWorker`(1시간 · 2026-10-28 K6).
 - 웹훅 실패 재처리 = `cdp-webhook-retry-worker.ts`(자사몰 공통).
 
@@ -74,8 +75,9 @@
 
 - 이 권한에 달린 것 = ① 가입 확인(90032 원문의 이름 · 휴대폰) · ⑤ 관심 재입고 · ⑥ 환불 재구매(광고 문자 = 기존 회원 수신동의 가져오기 `customersprivacy` · 관심상품 회원 `wishlist customers`). 승인 전에는 입금 안내 · 결제 완료 · 교환 반품 안내 셋만 나간다(C178 설계서 §5-9).
 - 판정 한 곳 = `cafe24-client.ts` `cafe24HasPrivacy(integration)`(연동 행 권한 범위에 `read_privacy`). 연결 권한 = `DEFAULT_SCOPE`(모듈 적재 때 ENV 를 읽음).
-- 진행 = **2026-12-05 21:3x Harold 개발자센터 파트너 문의 등록**(문의유형 앱 · 이용문의 · 제목 「개인정보 조회 권한(mall.read_privacy, mall.read_personal) 신청 문의」) · 카페24 답 기다림.
-- 승인 뒤 순서 = ① ENV `CAFE24_PRIVACY_SCOPE=1`(OPS.md ENV 표) → ② `pm2 restart targetup-backend --update-env`(적재 0 한 줄 · OPS §2-2) → ③ 웹훅 90032 · 90080 구독(§1 화면) → ④ 이미 연결된 몰 = 다시 동의. 개발자센터 권한 화면에서 무엇을 더 고르는지는 카페24 답에 따른다(미검증).
+- 진행 = **2026-12-05 21:3x Harold 개발자센터 파트너 문의 등록**(문의유형 앱 · 이용문의 · 제목 「개인정보 조회 권한(mall.read_privacy, mall.read_personal) 신청 문의」).
+- **2026-12-07 카페24 앱스토어 운영팀 답** = 개인정보 API 는 카페24 가 개인정보 취급을 허용해야 쓸 수 있다(자사몰 포함). 「개인정보취급 서약서」를 받아 날인 · 서명해 메일 app_help@cafe24corp.com 으로 보낸다. 서약서 위치 = 개발자센터 로그인 > 파트너 정보관리 > 파트너 정보 > 개인정보 취급. 서명 = 대표자 또는 개인정보 보호책임자(카페24 가 우리 사이트에 공시된 이름과 대조). 우리 사이트 공시 = 로그인 화면 아래 「대표이사 유호윤」(`constants/company.ts` `CEO_NAME`) · 개인정보처리방침 제9조는 「보호 담당부서 담당자 서수란 팀장」이라 「보호책임자」 이름이 없음 → 서명 = 대표이사 유호윤 + 직인. 서식 실물 = 「API 이용에 관한 확인서」(상호 · 주소 · 개발자센터 ID · 사용목적 · 날짜 · 서명). 1207 작성 끝 = 다운로드 폴더 `카페24_API이용확인서_인비토.pdf`(개발자센터 ID `hanjulai` · 법인인감 지름 20mm). 1207 09:21 Harold 메일 → **1207 카페24 허용 답** = 개발자센터 ID hanjulai 에 개인정보 취급 권한 허용 · 「개발자센터에서 한줄로AI 앱의 개인정보(Privacy) 읽기 권한을 선택해 저장 → 쇼핑몰 운영자 권한 동의 · 이미 설치된 앱은 추가 권한 재동의」.
+- 승인 뒤 순서 = ⓪ 개발자센터 §1 화면 운영자 권한에서 개인정보(Privacy) 읽기 선택 · 저장(카페24 답) → ① ENV `CAFE24_PRIVACY_SCOPE=1`(OPS.md ENV 표) → ② `pm2 restart targetup-backend --update-env`(적재 0 한 줄 · OPS §2-2) → ③ 웹훅 90032 · 90080 구독(§1 화면) → ④ 이미 연결된 몰 = 다시 동의. **1207 ⓪ ① ② 끝**(Harold 개발자센터 저장 · .env 161행 · 적재 0 restart · 기록 = DEPLOY-LEDGER C178-ENV-1) · 남은 = ③ · ④(연결 몰 = hanjulai 하나 · active · 권한 없음).
 
 ## §6 ENV
 

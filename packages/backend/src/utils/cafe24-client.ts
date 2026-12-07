@@ -82,6 +82,14 @@ export function cafe24HasPrivacy(integration: { scope?: string | null }): boolea
 }
 
 /**
+ * ★ 2026-12-07 카페24 API date-time 칸에 보내는 시각 한 곳 — KST `YYYY-MM-DDTHH:MM:SS+09:00`(카페24 GET API 사용 가이드 날짜 형식).
+ *   toISOString(밀리초 · Z)을 그대로 보내면 422 「Invalid date format」(1207 웹훅 로그 보완 실측).
+ */
+export function cafe24DateTime(at: Date): string {
+  return `${new Date(at.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 19)}+09:00`;
+}
+
+/**
  * ★ 2026-12-05 C178 §5-9 카페24 회원 원문 → 식별 CT 한 곳 — 회원 웹훅(customer.*)과 회원 가져오기(customersprivacy 한 줄)가 같은 칸 매핑을 쓴다.
  *   동의 = 부르는 쪽이 정한다(웹훅 = 원문 sms 해석 · 가져오기 = 읽은 갈래 sms=T/F) · 동의 시계 = 받은 시각 · 읽은 시각.
  */

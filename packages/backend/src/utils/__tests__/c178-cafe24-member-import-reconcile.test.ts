@@ -24,6 +24,7 @@ vi.mock('../cafe24-client', async () => {
     mapCafe24EventNo: real.mapCafe24EventNo,
     cafe24Adapter: real.cafe24Adapter,
     cafe24WebhookIdempotencyKey: real.cafe24WebhookIdempotencyKey,
+    cafe24DateTime: real.cafe24DateTime,
     getCafe24Integration: async () => null,
   };
 });
@@ -117,6 +118,23 @@ describe('C13 보완 = 그 회사 전달 행이 없는 원문만 · 받은 시�
     expect(Date.now() - Date.parse(qy.requested_start_date)).toBeGreaterThan(3 * 24 * 3600 * 1000 - 60_000);
     expect(cursorSaves).toEqual(['L4']);
     expect(alert).not.toHaveBeenCalled();
+  });
+  // ★ 2026-12-07 운영 422 「Invalid date format (parameter.requested_start_date)」 — toISOString(밀리초 · Z)을 보냄.
+  //   기대값 출처 = 카페24 GET API 사용 가이드 「날짜 형식: ISO 8601 (YYYY-MM-DDTHH:MM:SS+09:00)」 · 손 계산(02:24:04Z + 9시간 − 3일).
+  it('처음 조회 시작일시 = 카페24 문서 형식 KST YYYY-MM-DDTHH:MM:SS+09:00(밀리초 · Z 없음)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T02:24:04.123Z'));
+    try {
+      api.mockResolvedValueOnce({ logs: [] });
+      await reconcileCafe24WebhookLogs(INTEG);
+      expect(api.mock.calls[0][2].query.requested_start_date).toBe('2026-12-04T11:24:04+09:00');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('cafe24DateTime = KST 로 날짜 · 해가 넘어간다', async () => {
+    const real = await vi.importActual<any>('../cafe24-client');
+    expect(real.cafe24DateTime(new Date('2026-12-31T15:30:00.999Z'))).toBe('2027-01-01T00:30:00+09:00');
   });
   it('커서가 있으면 since_log_id · 카페24 쪽 실패 10건 이상 = 경보', async () => {
     logCursor = 'L4';
