@@ -77,6 +77,10 @@ import InAppDmLinkPicker from '../components/inapp/InAppDmLinkPicker';
 import StudioInsertModal from '../components/dm/build/StudioInsertModal';
 import { isExampleImage } from '../components/inapp/PosterEditor';
 import { BENEFIT_SLOT } from '../components/inapp/inappStarters';
+// ★ 1208 C181 첫 화면 입구 카드 둘 · 유형 창 · 마법사 · 만든 인앱 창(설계서 docs/2026-12-08-c181-inapp-studio-first-screen-design.md §2-5 ~ §2-9)
+import InAppStartHub from '../components/inapp/InAppStartHub';
+import { useDialogKeys } from '../components/make/hub/HubModal';
+import type { MinePhase } from '../components/make/hub/HubCards';
 
 // ════════════════════════════════════════════════════════════════════
 // ★ D215+ (2026-05-25) 인앱 메시지 압도적 강화 — Journey Builder급 12 화면 영역
@@ -374,10 +378,14 @@ export default function InAppMessagesPage() {
   const [channel, setChannel] = useState<'web' | 'app' | null>(null);
   // ★ 2026-06-28 진입 화면 재설계 — 채널 무관 최근 인앱 + 빠른 시작 채널 선택 모달 + 폰 미리보기 모달
   const [recentMessages, setRecentMessages] = useState<MessageRow[]>([]);
+  const [recentPhase, setRecentPhase] = useState<MinePhase>('loading');
   const [scenarioPick, setScenarioPick] = useState<QuickStartScenario | null>(null);
   // ★ 2026-09-30 AI 존 대개편 — 첫 화면 한 줄 입력도 같은 채널 고르기 창을 거쳐 생성(채널을 추측하지 않는다)
   const [objectivePick, setObjectivePick] = useState<string | null>(null);
   const [previewMsg, setPreviewMsg] = useState<MessageRow | null>(null);
+  // ★ 1208 C181 폰 미리보기 창 = 만든 인앱 창 위에도 뜸 → 맨 위일 때만 ESC · Tab 창 안 · 닫히면 연 자리로 초점(설계서 §2-8 · §2-9)
+  const previewRef = useRef<HTMLDivElement>(null);
+  useDialogKeys(previewRef, !!previewMsg, () => setPreviewMsg(null));
   // ★ 2026-07-19 P4: 라이브러리 소재로 시작(목록 헤더) — 소재 선택 → 포스터형 새 초안
   const [startLibOpen, setStartLibOpen] = useState(false);
   // ★ 2026-07-06 인앱 표시 가능성 — 연동 플랫폼별 지원 + SDK 신호. 표시할 곳 없으면 생성 차단(크레딧 낭비 방지).
@@ -552,18 +560,28 @@ export default function InAppMessagesPage() {
   // 웹 인앱 생성 차단 여부 — 판정 로드 전(null)엔 차단하지 않음(서버 게이트 이중 방어)
   const webBlocked = !!eligibility && !eligibility.canCreateWeb;
 
-  // 진입 화면용 — 채널 무관 최근 인앱 목록 (GET /inapp = channel 없으면 전체). 데이터 적응(없으면 섹션 숨김).
+  // 진입 화면용 — 채널 무관 인앱 목록 전체(GET /inapp = channel 없으면 전체).
+  // ★ 1208 C181 만든 인앱 카드 · 창(다섯 장씩)이 같이 읽음 · 6줄 자름 없앰 · 읽기 실패 = 카드 「다시 불러오기」(설계서 §2-5) · 늦게 온 옛 답 = 순번으로 버림
+  const recentSeq = useRef(0);
+  const loadRecent = async () => {
+    const my = ++recentSeq.current;
+    setRecentPhase('loading');
+    try {
+      const res = await fetch('/api/cdp/inapp', { headers: authHeaders() });
+      const data = await res.json().catch(() => null);
+      if (my !== recentSeq.current) return;
+      if (!res.ok || !data?.success) throw new Error(String(data?.error || ''));
+      setRecentMessages(Array.isArray(data.messages) ? data.messages : []);
+      setRecentPhase('ok');
+    } catch {
+      if (my === recentSeq.current) setRecentPhase('failed');
+    }
+  };
   useEffect(() => {
     if (channel) return;
-    let alive = true;
-    (async () => {
-      try {
-        const res = await fetch('/api/cdp/inapp', { headers: authHeaders() });
-        const data = await res.json();
-        if (alive && data.success) setRecentMessages((data.messages || []).slice(0, 6));
-      } catch { /* 진입 화면 최근 목록 실패는 조용히 무시 */ }
-    })();
-    return () => { alive = false; };
+    void loadRecent();
+    return () => { recentSeq.current++; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel]);
 
   // ────────────────────────────────────────────────────────────────
@@ -1037,71 +1055,34 @@ export default function InAppMessagesPage() {
         <div className="space-y-7">
           {customerGate.isEmpty && <CustomerDataRequiredBanner />}
 
-          {/* 2) 직접 만들기 — 채널 컴팩트 2카드 + 미니 미리보기 썸네일 */}
-          <div>
-            <div className="flex items-center gap-2 mb-3">
-              <Layers className="w-4 h-4 text-violet-700" />
-              <h2 className="text-sm font-bold text-slate-900">직접 만들기<span className="text-slate-400 font-normal">: 띄울 곳을 고르면 빈 편집기로</span></h2>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button onClick={() => { if (webBlocked) { setShowDisplayBlock(true); return; } setChannel('web'); }} className="group flex items-center gap-4 bg-gradient-to-br from-violet-50 to-fuchsia-50 border border-violet-200 hover:border-violet-300 rounded-2xl p-4 transition-all text-left">
-                <div className="w-16 h-12 rounded-md bg-slate-100 border border-slate-200 relative shrink-0 overflow-hidden">
-                  <div className="h-2.5 bg-slate-100 flex items-center gap-0.5 px-1.5"><span className="w-1 h-1 rounded-full bg-slate-300" /><span className="w-1 h-1 rounded-full bg-slate-300" /></div>
-                  <div className="absolute inset-x-2.5 bottom-1.5 top-4 rounded bg-violet-100 border border-violet-300" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5"><Globe className="w-3.5 h-3.5 text-violet-800" />웹 자사몰 팝업</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5 leading-tight">모달 · 슬라이드 · 토스트 · 플로팅</div>
-                  {webBlocked ? (
-                    <div className="text-[10px] text-amber-700 mt-1">표시할 쇼핑몰 연동 필요. 눌러서 안내 보기</div>
-                  ) : eligibility?.warnWeb ? (
-                    <div className="text-[10px] text-amber-700 mt-1">연동됨. 쇼핑몰에 SDK 설치 후 표시</div>
-                  ) : (
-                    <div className="text-[10px] text-emerald-700 mt-1">즉시 사용 가능</div>
-                  )}
-                </div>
-              </button>
-              <button onClick={() => setChannel('app')} className="group flex items-center gap-4 bg-gradient-to-br from-sky-50 to-indigo-50 border border-sky-200 hover:border-sky-300 rounded-2xl p-4 transition-all text-left">
-                <div className="w-9 h-12 rounded-lg bg-slate-100 border border-slate-200 relative shrink-0 overflow-hidden mx-[14px]">
-                  <div className="absolute inset-x-1 top-1.5 h-3.5 rounded-sm bg-sky-100 border border-sky-300" />
-                  <div className="absolute inset-x-1.5 bottom-1 h-1 rounded-full bg-slate-200" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5"><Smartphone className="w-3.5 h-3.5 text-sky-800" />모바일 앱 인앱</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5 leading-tight">모달 · 전면 · 배너 · 토스트</div>
-                  <div className="text-[10px] text-amber-700 mt-1">웹뷰 앱 지원 (네이티브는 추후)</div>
-                </div>
-              </button>
-            </div>
+          {/* ★ 1208 C181 입구 카드 둘(템플릿으로 시작 · 만든 인앱) · 유형 창 · 마법사 · 만든 인앱 창(옛 「직접 만들기」 · 「최근 인앱 메시지」 절 자리 · 설계서 §2-5) */}
+          <div className="space-y-3">
+          <InAppStartHub
+            phase={recentPhase}
+            messages={recentMessages}
+            webBlocked={webBlocked}
+            uploadImage={uploadImageReturnUrl}
+            onReload={() => { void loadRecent(); }}
+            onWebBlocked={() => setShowDisplayBlock(true)}
+            onStart={(ch, seed) => { setChannel(ch); setEditing({ ...EMPTY_FORM, ...seed, channel: ch, status: 'paused' }); }}
+            onPreview={(m) => setPreviewMsg(m)}
+            onContinue={(m) => { const ch: 'web' | 'app' = m.channel === 'app' ? 'app' : 'web'; setChannel(ch); setEditing(m); }}
+            onStats={(m) => { setChannel(m.channel === 'app' ? 'app' : 'web'); void openDrillDown(m); }}
+          />
+          {/* 빈 편집기에서 시작(옛 「직접 만들기」 두 입구 · 웹 막힘 = 지금 안내 창) */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12.5px] text-slate-500">
+            <span>빈 편집기에서 시작</span>
+            <button type="button" onClick={() => { if (webBlocked) { setShowDisplayBlock(true); return; } setChannel('web'); }} className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-slate-900 hover:underline underline-offset-2">
+              <Globe className="w-3.5 h-3.5" />웹 자사몰 팝업
+            </button>
+            <button type="button" onClick={() => setChannel('app')} className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-slate-900 hover:underline underline-offset-2">
+              <Smartphone className="w-3.5 h-3.5" />모바일 앱 인앱
+            </button>
+            {webBlocked ? <span className="text-amber-700">웹은 표시할 쇼핑몰 연동이 필요해요</span>
+              : eligibility?.warnWeb ? <span className="text-amber-700">웹은 쇼핑몰에 SDK 를 설치하면 보여요</span> : null}
+          </div>
           </div>
 
-          {/* 3) 최근 인앱 메시지 — 데이터 있을 때만 (없으면 섹션 숨김) */}
-          {recentMessages.length > 0 && (
-            <div>
-              <div className="flex items-center gap-2 mb-3">
-                <Clock className="w-4 h-4 text-cyan-700" />
-                <h2 className="text-sm font-bold text-slate-900">최근 인앱 메시지<span className="text-slate-400 font-normal">: 눌러서 미리보기·편집</span></h2>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {recentMessages.map((m) => (
-                  <button key={m.id} onClick={() => setPreviewMsg(m)} className="text-left bg-white hover:bg-slate-100 border border-slate-200 hover:border-slate-300 rounded-xl p-3 transition-all">
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-medium ${m.channel === 'app' ? 'bg-sky-100 text-sky-700' : 'bg-violet-100 text-violet-700'}`}>{m.channel === 'app' ? '앱' : '웹'}</span>
-                      <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-medium ${m.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{m.status === 'active' ? '활성' : m.status === 'paused' ? '일시중지' : m.status}</span>
-                    </div>
-                    <div className="text-sm font-bold text-slate-900 truncate">{m.title || '(제목 없음)'}</div>
-                    <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2 leading-tight">{m.body}</div>
-                    {m.stats && (
-                      <div className="mt-2 flex gap-2 text-[10px] text-slate-400 border-t border-slate-100 pt-1.5">
-                        <span>표시 {m.stats.impressions.toLocaleString()}</span>
-                        <span>클릭 {m.stats.clicks.toLocaleString()}</span>
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
 
         {/* 채널 선택 모달 — 빠른 시작 클릭 시 웹/앱 선택 → AI 자동 생성 */}
@@ -1137,7 +1118,7 @@ export default function InAppMessagesPage() {
 
         {/* 최근 인앱 폰 미리보기 모달 */}
         {previewMsg && (
-          <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4 py-8 overflow-y-auto">
+          <div ref={previewRef} role="dialog" aria-modal="true" aria-label="인앱 미리보기" className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4 py-8 overflow-y-auto">
             <div className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2 min-w-0">
@@ -4954,7 +4935,8 @@ function BlockEditor({ block, onChange, uploadImage, cardStyle }: { block: any; 
 
 function InAppDisplayBlockModal({ reason, onGoSettings, onClose }: { reason: string | null; onGoSettings: () => void; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4">
+    // ★ 1208 C181 role = 맨 위 판정(isTopDialog)에 잡히게(설계서 docs/2026-12-08-c181-inapp-studio-first-screen-design.md §2-9)
+    <div role="dialog" aria-modal="true" aria-label="인앱 메시지를 표시할 곳이 없습니다" className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4">
       <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-3 mb-3">
           <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center shrink-0">

@@ -5,9 +5,11 @@
  * onPick(선택 상품[])으로 돌려주면 편집기가 슬라이드 항목(이미지·상품명·정가·할인가·링크)에 자동 채운다.
  * 연동된 몰만 탭으로 노출(GET /providers). 카페24·네이버 지원(실측 확정). z-[2000] 인터럽트 티어.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Loader2, ShoppingBag, X } from 'lucide-react';
+// ★ 1208 C181 창 키 처리 한 곳(맨 위 판정 · ESC · Tab 순환 · 닫으면 연 자리로 초점 · 설계서 docs/2026-12-08-c181-inapp-studio-first-screen-design.md §2-9)
+import { useDialogKeys } from '../make/hub/HubModal';
 
 export interface PickedMallProduct {
   provider: string;
@@ -91,6 +93,9 @@ export default function MallProductPickerModal({ open, onClose, onPick, provider
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const box = useRef<HTMLDivElement>(null);
+  useDialogKeys(box, open, onClose);
+
   if (!open) return null;
 
   const pickProvider = (p: string) => { setProvider(p); setSel({}); load(p, q.trim()); };
@@ -106,7 +111,7 @@ export default function MallProductPickerModal({ open, onClose, onPick, provider
   const picked = Object.values(sel);
 
   return createPortal(
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4 py-8 overflow-y-auto">
+    <div ref={box} role="dialog" aria-modal="true" aria-label="연동 몰 상품 불러오기" className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4 py-8 overflow-y-auto">
       <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">

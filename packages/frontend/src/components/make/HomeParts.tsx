@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight, Eye, Mail, Search, Trash2 } from 'lucide-rea
 import { CHIP_ACTION_LABEL, CHIP_STATUS_LABEL, type ChipStatus } from '../../utils/make-flow';
 import ZoneSegmented from '../zone/ZoneSegmented';
 import ZoneSelect from '../zone/ZoneSelect';
-import HubModal from './hub/HubModal';
+import HubModal, { type HubTone } from './hub/HubModal';
 
 const PER = 5;
 /** 쪽 번호 줄(7쪽 넘으면 처음 · 끝 · 지금 앞뒤만 · 사이는 …) */
@@ -27,7 +27,7 @@ function pageList(cur: number, n: number): Array<number | null> {
  * 거름 · 찾기 · 정렬 = 화면이 거른 목록(rows)을 넘긴다 · 바뀌면 첫 쪽 · ← → 키 · 끝 쪽에 end(이메일 「지난 메일 더 불러오기」).
  */
 export function MinePagerModal<F extends string, R>({ open, onClose, tone, title, desc, filters, filter, onFilter, query, onQuery, queryPlaceholder, sort, onSort, sortOptions, rows, rowKey, renderRow, emptyText, footNote, end }: {
-  open: boolean; onClose: () => void; tone: 'dm' | 'email'; title: string; desc: string;
+  open: boolean; onClose: () => void; tone: HubTone; title: string; desc: string;
   filters: Array<{ key: F; label: string; count: number }>; filter: F; onFilter: (f: F) => void;
   query: string; onQuery: (v: string) => void; queryPlaceholder: string;
   sort: string; onSort: (v: string) => void; sortOptions: Array<{ value: string; label: string }>;

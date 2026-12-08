@@ -16,6 +16,8 @@ import { ShoppingBag, Sparkles, ChevronLeft, Search, X, Tag } from 'lucide-react
 import ZoneSegmented from '../zone/ZoneSegmented';
 import { studioFetch } from '../../lib/studio-api';
 import type { DesignUsePublic } from './StudioDesign';
+// ★ 1208 C181 스튜디오 템플릿 창 첫 판 = 종류 셋 브리핑(hub 를 준 소비처만 · 설계서 docs/2026-12-08-c181-inapp-studio-first-screen-design.md §2-3)
+import StudioKindBrief from './StudioKindBrief';
 
 export interface StudioTemplatePublic {
   id: string; name: string; category: string; desc: string; accent: string;
@@ -37,12 +39,16 @@ export interface StudioTemplatePublic {
 
 const TPL_PAGE_SIZE = 10;
 
-/** ★ 2026-11-08 C114 트랙 카드(가운뎃점 없는 고객 문장) */
-const TRACK_CARDS: Array<{ kind: StudioTrackKind; name: string; desc: string; icon: typeof ShoppingBag; on: string; iconOn: string }> = [
-  { kind: 'product', name: '제품 포스터', desc: '내 상품이 주인공이에요. 제품 사진을 넣으면 원본 그대로 두고 배경과 문구를 새로 그려요.', icon: ShoppingBag, on: 'border-violet-300 bg-violet-50', iconOn: 'text-violet-700' },
-  { kind: 'event', name: '행사 포스터', desc: '멤버십 데이, 오픈, 시즌 행사 안내예요. 제품 없이 행사명과 문구만으로 완성돼요.', icon: Sparkles, on: 'border-fuchsia-300 bg-fuchsia-50', iconOn: 'text-fuchsia-700' },
-  { kind: 'discount', name: '할인 포스터', desc: '원래 가격과 판매가, 2+1, 세트가를 정해진 자리에 크게 넣어요. 숫자만 넣으면 돼요.', icon: Tag, on: 'border-rose-300 bg-rose-50', iconOn: 'text-rose-600' },
+/** ★ 2026-11-08 C114 트랙 카드(가운뎃점 없는 고객 문장) · ★ 1208 C181 브리핑 설명 줄 셋 · 넣을 것(이름 · 순서 그대로 · 한 곳) */
+export type StudioTrackCard = { kind: StudioTrackKind; name: string; desc: string; lines: [string, string, string]; need: string[]; icon: typeof ShoppingBag; on: string; iconOn: string };
+export const TRACK_CARDS: StudioTrackCard[] = [
+  { kind: 'product', name: '제품 포스터', desc: '내 상품이 주인공이에요. 제품 사진을 넣으면 원본 그대로 두고 배경과 문구를 새로 그려요.', lines: ['내 상품이 주인공이에요', '제품 사진을 넣으면 원본 그대로 두고', '배경과 문구를 새로 그려요'], need: ['제품 사진', '문구'], icon: ShoppingBag, on: 'border-violet-300 bg-violet-50', iconOn: 'text-violet-700' },
+  { kind: 'event', name: '행사 포스터', desc: '멤버십 데이, 오픈, 시즌 행사 안내예요. 제품 없이 행사명과 문구만으로 완성돼요.', lines: ['멤버십 데이, 오픈, 시즌 행사 안내예요', '제품 없이', '행사명과 문구만으로 완성돼요'], need: ['행사명', '문구'], icon: Sparkles, on: 'border-fuchsia-300 bg-fuchsia-50', iconOn: 'text-fuchsia-700' },
+  { kind: 'discount', name: '할인 포스터', desc: '원래 가격과 판매가, 2+1, 세트가를 정해진 자리에 크게 넣어요. 숫자만 넣으면 돼요.', lines: ['원래 가격과 판매가, 2+1, 세트가를', '정해진 자리에 크게 넣어요', '숫자만 넣으면 돼요'], need: ['상품 사진', '가격', '기간(선택)'], icon: Tag, on: 'border-rose-300 bg-rose-50', iconOn: 'text-rose-600' },
 ];
+/** ★ 1208 C181 카드 칩 · 찾기 머리 = 트랙 짧은 이름(할인 템플릿에 「제품」이 붙던 표시 결함 고침) */
+const TRACK_SHORT: Record<StudioTrackKind, string> = { product: '제품', event: '행사', discount: '할인' };
+const TRACK_CHIP: Record<StudioTrackKind, string> = { product: 'bg-violet-100 text-violet-800', event: 'bg-fuchsia-100 text-fuchsia-800', discount: 'bg-rose-100 text-rose-800' };
 const DEFAULT_GRID = 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4';
 
 export type StudioTrackKind = 'product' | 'event' | 'discount';
@@ -50,10 +56,31 @@ export const ALL_STUDIO_TRACKS: readonly StudioTrackKind[] = ['product', 'event'
 /** 템플릿 트랙(서버 미제공 = product) — 트랙을 읽는 자리는 이 함수 하나 */
 export const studioTrackOf = (t: { kind?: string | null } | null | undefined): StudioTrackKind => (t?.kind === 'event' || t?.kind === 'discount' ? t.kind : 'product');
 
+/** ★ 1208 C181 종류 예시 그림 더미 = 그 종류의 실제 예시 그림(exampleUrl 있는 것만) · 카테고리마다 하나씩 돌아가며 앞에서 · 최대 max 장(입구 카드 · 브리핑이 같이 씀) */
+export function studioKindDeck(list: StudioTemplatePublic[], kind: StudioTrackKind, max = 12): string[] {
+  const byCat = new Map<string, string[]>();
+  for (const t of list) {
+    if (studioTrackOf(t) !== kind || !t.exampleUrl) continue;
+    const a = byCat.get(t.category) || [];
+    a.push(t.exampleUrl);
+    byCat.set(t.category, a);
+  }
+  const cols = [...byCat.values()];
+  const out: string[] = [];
+  for (let r = 0; out.length < max && cols.some((c) => r < c.length); r++) {
+    for (const c of cols) if (r < c.length && out.length < max) out.push(c[r]);
+  }
+  return out;
+}
+
 export default function TemplatePicker({
-  onPick, rootExtra, autoOpenIndustry = false, gridClassName = DEFAULT_GRID, allowedKinds = ALL_STUDIO_TRACKS, onUses,
+  onPick, rootExtra, autoOpenIndustry = false, gridClassName = DEFAULT_GRID, allowedKinds = ALL_STUDIO_TRACKS, onUses, hub, onCatalog,
 }: {
   onPick: (t: StudioTemplatePublic) => void;
+  /** ★ 1208 C181 큰 창 모드(이미지 스튜디오만) — track null = 종류 셋 브리핑 · 있으면 그 종류 목록(카테고리 칩 · 찾기 = 그 종류 안) · 안 주면 지금 화면 그대로 */
+  hub?: { track: StudioTrackKind | null; onTrack: (k: StudioTrackKind | null) => void };
+  /** ★ 1208 C181 같은 목록 답을 부르는 쪽에(입구 카드 예시 그림 · 수) — 목록을 한 번만 받는다 */
+  onCatalog?: (list: StudioTemplatePublic[]) => void;
   /** ★ §26-7 F 같은 목록 답의 쓰임 표(의뢰서로 만들기 · 다른 규격) — 목록을 한 번만 받는다 */
   onUses?: (uses: DesignUsePublic[]) => void;
   /** 첫 화면(카테고리 미선택 · 검색어 없음)에만 위에 붙는 것 — 스튜디오의 「내 라이브러리」 띠 */
@@ -88,6 +115,7 @@ export default function TemplatePicker({
       setSubOrder(data?.subOrder && typeof data.subOrder === 'object' ? data.subOrder : {});
       setIndustryCategories(ic);
       if (Array.isArray(data?.uses)) onUses?.(data.uses);
+      onCatalog?.(list);
       if (autoOpenIndustry && ic && ic.length === 1 && list.some((t) => studioTrackOf(t) === 'product' && t.category === ic[0])) {
         setTrackKind('product');
         setCategory(ic[0]);
@@ -117,6 +145,8 @@ export default function TemplatePicker({
   // 검색 — 공백을 지우고 대소문자를 무시해 이름 · 카테고리 · 세부 · 추천 용도 · 설명 · 예시 문구에서 찾는다.
   //   순서 = 카테고리 · 세부 이름이 맞는 것 → 템플릿 이름이 맞는 것 → 설명 · 용도 · 예시 문구만 맞는 것(같은 순위 안은 카탈로그 순서).
   const searchKey = query.replace(/\s+/g, '').toLowerCase();
+  // ★ 1208 C181 큰 창 모드 = 찾기도 고른 종류 안에서(종류 목록 화면이라 다른 종류가 섞이지 않게)
+  const inHubTrack = !!hub;
   const searchResults = useMemo(() => {
     if (!searchKey) return [];
     const has = (s?: string | null) => (s || '').replace(/\s+/g, '').toLowerCase().includes(searchKey);
@@ -127,14 +157,16 @@ export default function TemplatePicker({
       return -1;
     };
     return templates
+      .filter((t) => !inHubTrack || studioTrackOf(t) === trackKind)
       .map((t) => ({ t, r: rank(t) }))
       .filter((x) => x.r >= 0)
       .sort((a, b) => a.r - b.r)
       .map((x) => x.t);
-  }, [templates, searchKey]);
+  }, [templates, searchKey, inHubTrack, trackKind]);
+  // 큰 창 모드 = 카테고리 「전체」(null)가 그 종류 전부 · 지금 화면 = 카테고리를 골라야 목록
   const inCategory = useMemo(
-    () => (category ? templates.filter((t) => studioTrackOf(t) === trackKind && t.category === category) : []),
-    [templates, category, trackKind],
+    () => (category ? templates.filter((t) => studioTrackOf(t) === trackKind && t.category === category) : inHubTrack ? templates.filter((t) => studioTrackOf(t) === trackKind) : []),
+    [templates, category, trackKind, inHubTrack],
   );
   // 세부 칩 = 서버가 준 순서 · 그 카테고리에 실제 있는 것만 · 맨 앞 「전체」.
   const subItems = useMemo(() => {
@@ -167,6 +199,77 @@ export default function TemplatePicker({
   useEffect(() => { if (tplPage > tplTotalPages) setTplPage(tplTotalPages); }, [tplPage, tplTotalPages]);
 
   const isRoot = !category && !searchKey;
+
+  // ★ 1208 C181 큰 창 모드 — 종류 셋 브리핑 → 그 종류 목록(도구줄 · 카테고리 칩 · 세부 · 10장씩 · 쪽 넘김 = 지금 상태 · 계산 그대로)
+  if (hub) {
+    const cards = TRACK_CARDS.filter((c) => allowedKinds.includes(c.kind));
+    const goTrack = (k: StudioTrackKind) => {
+      if (k !== trackKind) { setTrackKind(k); setCategory(null); }
+      hub.onTrack(k);
+    };
+    if (hub.track === null) {
+      return <StudioKindBrief items={cards.map((c) => ({ card: c, count: templates.filter((t) => studioTrackOf(t) === c.kind).length, urls: studioKindDeck(templates, c.kind) }))} onPick={goTrack} />;
+    }
+    const trackName = cards.find((c) => c.kind === trackKind)?.name || '';
+    const countOf = (k: StudioTrackKind) => templates.filter((t) => studioTrackOf(t) === k).length;
+    return (
+      <div className="mh-tplbody">
+        <div className="mh-tb">
+          <button type="button" className="mh-bk" onClick={() => hub.onTrack(null)}><ChevronLeft className="w-4 h-4" strokeWidth={2.2} />종류</button>
+          <div className="mh-seg" role="group" aria-label="포스터 종류">
+            {cards.map((c) => (
+              <button key={c.kind} type="button" className={c.kind === trackKind ? 'on' : ''} aria-pressed={c.kind === trackKind} onClick={() => goTrack(c.kind)}>
+                {c.name}<em>{countOf(c.kind).toLocaleString()}</em>
+              </button>
+            ))}
+          </div>
+          <label className="mh-srch r">
+            <Search className="w-[15px] h-[15px] shrink-0" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="템플릿 찾기 · 예) 케이크, 코트" aria-label="템플릿 찾기" />
+            {query && <button type="button" className="mh-clr" onClick={() => setQuery('')} aria-label="검색어 지우기"><X className="w-3.5 h-3.5" /></button>}
+          </label>
+        </div>
+        <div className="mh-cats" role="group" aria-label={`${trackName} 카테고리`}>
+          <button type="button" className={!searchKey && !category ? 'on' : ''} onClick={() => { setQuery(''); setCategory(null); }}>전체</button>
+          {categories.map((c) => (
+            <button key={c.name} type="button" className={!searchKey && category === c.name ? 'on' : ''} onClick={() => { setQuery(''); setCategory(c.name); }}>
+              {c.name}{c.mine && <small>우리 업종</small>}
+            </button>
+          ))}
+        </div>
+        {!searchKey && subItems.length > 0 && (
+          <div className="mh-subs"><ZoneSegmented items={subItems} value={sub} onChange={setSub} ariaLabel={`${category} 세부 카테고리`} /></div>
+        )}
+        <div className="mh-gwrap">
+          <p className="mh-gnote">
+            {searchKey ? `「${query.trim()}」 찾은 결과 · ${trackName} ${visibleTemplates.length}종` : `${trackName} · ${category || '전체'} · ${visibleTemplates.length}종 · 열 장씩 넘겨요`}
+          </p>
+          <div className="mh-grid5">
+            {!loaded ? <div className="mh-gempty">템플릿을 불러오는 중이에요</div>
+              : visibleTemplates.length === 0 ? <div className="mh-gempty">{searchKey ? '맞는 템플릿이 없어요 · 다른 말로 찾아보세요' : '이 종류 템플릿이 아직 없어요'}</div>
+              : pagedTemplates.map((t) => (
+                <button key={t.id} type="button" className="mh-tc2" onClick={() => onPick(t)}>
+                  <div className="mh-im">
+                    {t.exampleUrl
+                      ? <img src={t.exampleUrl} alt={`${t.name} 예시`} loading="lazy" draggable={false} />
+                      : <div className="mh-fb" style={{ background: `linear-gradient(160deg, ${t.accent}, #0f172a)` }}>{t.sample?.title || t.name}</div>}
+                    {t.useCase && <div className="mh-use">{t.useCase}</div>}
+                  </div>
+                  <div className="mh-tin"><b>{t.name}</b><span>{t.category}{t.sub ? ` · ${t.sub}` : ''}</span></div>
+                </button>
+              ))}
+          </div>
+          {tplTotalPages > 1 && (
+            <nav className="mh-pager" aria-label="쪽 넘기기">
+              <button type="button" className="mh-txtb" disabled={tplPage <= 1} onClick={() => setTplPage((p) => Math.max(1, p - 1))}>이전</button>
+              <span className="mh-rg">{tplPage} / {tplTotalPages}</span>
+              <button type="button" className="mh-txtb" disabled={tplPage >= tplTotalPages} onClick={() => setTplPage((p) => Math.min(tplTotalPages, p + 1))}>다음</button>
+            </nav>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -251,7 +354,7 @@ export default function TemplatePicker({
                 <ChevronLeft className="w-3.5 h-3.5" /> {category ? category : '카테고리'}
               </button>
               <h2 className="text-sm font-bold text-slate-800">「{query.trim()}」 검색 결과</h2>
-              <span className="text-[11px] text-slate-400">총 {visibleTemplates.length}종 · 제품 · 행사 전체</span>
+              <span className="text-[11px] text-slate-400">총 {visibleTemplates.length}종 · {allowedKinds.map((k) => TRACK_SHORT[k]).join(' · ')} 전체</span>
             </div>
           ) : (
             <>
@@ -284,9 +387,9 @@ export default function TemplatePicker({
                 onClick={() => onPick(t)}
                 className="group relative rounded-2xl border border-slate-200 overflow-hidden text-left hover:border-violet-300 hover:bg-white transition bg-slate-100"
               >
-                {/* ★ 2026-10-06 제품 · 행사 칩 — 검색 결과처럼 두 트랙이 섞여도 바로 구분된다. */}
-                <span className={`absolute top-2 left-2 z-10 px-2 py-0.5 rounded-full text-[10px] font-bold shadow-sm ${(t.kind || 'product') === 'event' ? 'bg-fuchsia-100 text-fuchsia-800' : 'bg-violet-100 text-violet-800'}`}>
-                  {(t.kind || 'product') === 'event' ? '행사' : '제품'}
+                {/* ★ 2026-10-06 제품 · 행사 칩 — 검색 결과처럼 트랙이 섞여도 바로 구분된다. ★ 1208 C181 트랙 판정 한 곳(studioTrackOf) · 할인 = 「할인」 */}
+                <span className={`absolute top-2 left-2 z-10 px-2 py-0.5 rounded-full text-[10px] font-bold shadow-sm ${TRACK_CHIP[studioTrackOf(t)]}`}>
+                  {TRACK_SHORT[studioTrackOf(t)]}
                 </span>
                 {t.exampleUrl ? (
                   <img src={t.exampleUrl} alt={t.name} loading="lazy" className="w-full aspect-[3/4] object-cover" />

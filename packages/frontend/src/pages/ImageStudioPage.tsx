@@ -33,9 +33,12 @@ import { putStudioDraft, studioDraftFromAsset, STUDIO_INAPP_DRAFT_KEY, STUDIO_DM
 import type { StudioTexts } from '../lib/studio-texts';
 import { useToast } from '../components/ToastProvider';
 import { useAuthStore } from '../stores/authStore';
-import AssetLibraryPickerModal from '../components/assets/AssetLibraryPickerModal';
 import ConfirmModal, { type ConfirmState } from '../components/ConfirmModal';
-import TemplatePicker, { type StudioTemplatePublic } from '../components/studio/TemplatePicker';
+import TemplatePicker, { TRACK_CARDS, studioKindDeck, type StudioTemplatePublic, type StudioTrackKind } from '../components/studio/TemplatePicker';
+// ★ 1208 C181 첫 화면 입구 카드 둘 · 템플릿 창 · 라이브러리 창(설계서 docs/2026-12-08-c181-inapp-studio-first-screen-design.md §2-2 ~ 2-4)
+import StudioLibraryModal, { studioLibAssetOf, studioLibKindOf, STUDIO_LIB_KIND_LABEL, type StudioLibAsset } from '../components/studio/StudioLibraryModal';
+import HubModal, { useDialogKeys } from '../components/make/hub/HubModal';
+import { HubStudioTemplateCard, HubStudioLibraryCard } from '../components/make/hub/HubCards';
 import { useStudioMake, StudioMakeFields, TemplateExampleCard } from '../components/studio/StudioMake';
 import StudioUsePicker, { STUDIO_USES, studioUseOfPreset, type StudioUsePick, type StudioUseKey } from '../components/studio/StudioUsePicker';   // ★ C118 A1 용도 고르기
 import StudioWatermark from '../components/studio/StudioWatermark';
@@ -75,7 +78,7 @@ const madeOf = (body: Record<string, unknown>): DesignMade => ({
 });
 /** 시리즈 칸 = 표지 하나(다음 장마다 이 임시를 기준으로 보낸다) */
 type DesignSeries = { tempId: string; preview: string | null; use: string; presetKey: string; label: string; made: DesignMade; next: number };
-type LibAsset = { id: string; url: string; filename: string | null; bytes: number; channelSpec?: string | null };
+type LibAsset = StudioLibAsset;   // ★ 1208 C181 kind · createdAt 함께(첫 화면 카드 종류 글씨 · 칩 수)
 
 // ★ 2026-07-30 채널 축 폐기(Harold) — 생성 = 'poster' 단일(3:4·채널 무관·2크레딧). 완성 포스터는 인앱/DM/이메일 어디든 통짜 삽입.
 // ★ MMS 전용 생성 없음(Harold 확정 2026-07-19) — 항상 고품질 생성·저장, MMS는 발송 시 라이브러리 소재 자동 변환.
@@ -135,22 +138,31 @@ export default function ImageStudioPage() {
 
   // 내 라이브러리(저장 소재) — 갤러리 첫 화면 폴더. 소재 클릭 = 채널 발사대(인앱/DM/이메일).
   const [assetAction, setAssetAction] = useState<LibAsset | null>(null);
-  const [libManageOpen, setLibManageOpen] = useState(false); // 전체 보기·관리(검색·삭제) — 픽커 재사용
+  const [libManageOpen, setLibManageOpen] = useState(false); // ★ 1208 C181 = 「내 라이브러리」 창(StudioLibraryModal · 거름 · 찾기 · 지우기)
   const [libAssets, setLibAssets] = useState<LibAsset[]>([]);
   const [libUsage, setLibUsage] = useState<{ usedBytes: number; limitBytes: number } | null>(null);
   /** ★ 2026-10-26 S16 — 라이브러리 조회 실패 = 「소재 없음」이 아니다(다시 불러오기 줄) */
   const [libFailed, setLibFailed] = useState(false);
+  const [libLoaded, setLibLoaded] = useState(false);
   const loadLibrary = useCallback(async () => {
     try {
       const r = await authFetch('/api/assets');
       const d = await r.json().catch(() => null);
       setLibFailed(!(r.ok && d?.success));
       if (r.ok && d?.success) {
-        setLibAssets(Array.isArray(d.assets) ? d.assets.map((a: any) => ({ id: a.id, url: a.url, filename: a.filename, bytes: a.bytes, channelSpec: a.channel_spec ?? null })) : []);
+        setLibAssets(Array.isArray(d.assets) ? d.assets.map(studioLibAssetOf) : []);
         setLibUsage(d.usage || null);
       }
     } catch { setLibFailed(true); }
+    setLibLoaded(true);
   }, []);
+  // ★ 1208 C181 템플릿 창(닫혀도 그대로 · 보던 종류 · 쪽 유지) · 종류 예시 그림 = TemplatePicker 가 받은 목록(onCatalog · 두 번 받지 않음)
+  const [tplOpen, setTplOpen] = useState(false);
+  const [tplTrack, setTplTrack] = useState<StudioTrackKind | null>(null);
+  const [catalog, setCatalog] = useState<StudioTemplatePublic[] | null>(null);
+  // 발사대 창 키(라이브러리 창 위에 뜸 · ESC = 발사대만 · 닫히면 연 자리로 초점 · §2-4)
+  const launcherRef = useRef<HTMLDivElement>(null);
+  useDialogKeys(launcherRef, !!assetAction, () => setAssetAction(null));
 
   // 결과
   const [candidates, setCandidates] = useState<Candidate[]>([]);
@@ -567,11 +579,31 @@ export default function ImageStudioPage() {
           <ZoneSegmented ariaLabel="만드는 방법" value={mode} onChange={(m) => { if (!busy) setMode(m); }}
             items={[{ id: 'template', label: '템플릿으로 만들기', icon: LayoutTemplate }, { id: 'design', label: '의뢰서로 만들기', icon: PenLine }]} />
         )}
-        {/* 1단계 — 템플릿 고르기. ⛔ 언마운트하지 않고 숨긴다(보던 쪽 유지 · 감싸개에 display 클래스 금지). */}
+        {/* 1단계 — 템플릿 고르기. ★ 1208 C181 입구 카드 둘(템플릿 · 내 라이브러리) → 템플릿 창(keepMounted) 안에서 고른다.
+            ⛔ 언마운트하지 않고 숨긴다(보던 쪽 유지 · 감싸개에 display 클래스 금지 · 창은 단계가 바뀌거나 생성 중이면 숨음). */}
         <div hidden={mode !== 'template'}>
-          <div hidden={stage !== 'gallery'}>
-            <TemplatePicker onPick={(t) => { if (busy) return; if (madeRef.current) { make.restart(t); madeRef.current = false; } setTemplate(t); setStage('setup'); }} rootExtra={libraryStrip} onUses={setDesignUses} />
-          </div>
+          {stage === 'gallery' && (
+            <section className="mh mh-studio mh-hub mh-two">
+              <HubStudioTemplateCard
+                kinds={TRACK_CARDS.map((c) => ({ kind: c.kind, name: c.name, urls: catalog ? studioKindDeck(catalog, c.kind) : [] }))}
+                total={catalog ? catalog.length : null}
+                onOpen={() => setTplOpen(true)} />
+              <HubStudioLibraryCard
+                phase={libFailed ? 'failed' : libLoaded ? 'ok' : 'loading'} hasData={libAssets.length > 0} total={libAssets.length}
+                made={libAssets.filter((a) => studioLibKindOf(a.kind) === 'made').length}
+                product={libAssets.filter((a) => studioLibKindOf(a.kind) === 'product').length}
+                usage={libUsage}
+                items={libAssets.slice(0, 12).map((a) => ({ id: a.id, url: a.url, label: STUDIO_LIB_KIND_LABEL[studioLibKindOf(a.kind)] }))}
+                onOpen={() => setLibManageOpen(true)} onEmpty={() => setTplOpen(true)} onReload={() => void loadLibrary()} />
+            </section>
+          )}
+          <HubModal open={tplOpen && stage === 'gallery' && !busy} onClose={() => setTplOpen(false)} tone="studio" keepMounted
+            title={tplTrack ? `${TRACK_CARDS.find((c) => c.kind === tplTrack)?.name ?? ''} 템플릿` : '어떤 포스터를 만들까요?'}
+            desc={tplTrack ? '템플릿을 고르면 문구와 상품만 넣어 완성해요' : '종류를 고르면 그 종류 템플릿만 보여 드려요'}>
+            <div hidden={stage !== 'gallery'}>
+              <TemplatePicker onPick={(t) => { if (busy) return; if (madeRef.current) { make.restart(t); madeRef.current = false; } setTemplate(t); setStage('setup'); }} hub={{ track: tplTrack, onTrack: setTplTrack }} onCatalog={setCatalog} onUses={setDesignUses} />
+            </div>
+          </HubModal>
         </div>
 
         {/* 1단계(의뢰서) — 쓰임 · 목적 · 분위기 · 장면 생각 · 출발 템플릿 · 상품 · 문구(같은 칸) */}
@@ -738,9 +770,12 @@ export default function ImageStudioPage() {
         )}
       </div>
 
+      {/* ★ 1208 C181 내 라이브러리 창 — 거름 · 찾기 · 지우기 · 소재 클릭 = 발사대. ⛔ 발사대 · 확인 창 · 다른 규격 창보다 앞에 그린다(맨 위 판정 = 문서 순서 · §2-4) */}
+      <StudioLibraryModal open={libManageOpen} onClose={() => setLibManageOpen(false)} onPick={(a) => setAssetAction(a)} onChanged={() => void loadLibrary()} />
+
       {/* 라이브러리 소재 발사대 모달 — 완성 포스터는 어느 채널이든 그대로(전체) 사용. 변환·크롭·추가과금 없음. */}
       {assetAction && (
-        <div className="fixed inset-0 z-[2400] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4">
+        <div ref={launcherRef} role="dialog" aria-modal="true" aria-label="이 소재로 바로 만들기" className="fixed inset-0 z-[2400] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4">
           <div className="w-full max-w-3xl bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200">
               <h3 className="text-sm font-bold">이 소재로 바로 만들기</h3>
@@ -794,13 +829,6 @@ export default function ImageStudioPage() {
       <ConfirmModal state={confirm} onClose={() => setConfirm(null)} />
       <DesignVariantModal base={variantBase} uses={designUses} trial={trial} onClose={() => setVariantBase(null)} onConfirm={(p) => void runVariant(p)} />
       <StudioUsePicker open={usePickerOpen} isAdmin={isCompanyAdmin} trial={trial} zoneLocked={make.discountKind ? (template?.layout === 'side' ? 'side' : 'stack') : null} onClose={() => setUsePickerOpen(false)} onConfirm={(p) => void runUses(p)} />
-
-      {/* 라이브러리 전체 보기·관리 — 검색·삭제(픽커 재사용), 소재 클릭 = 발사대 모달 */}
-      <AssetLibraryPickerModal
-        open={libManageOpen}
-        onClose={() => { setLibManageOpen(false); loadLibrary(); }}
-        onPick={(a) => setAssetAction({ id: a.id, url: a.url, filename: a.filename, bytes: a.bytes, channelSpec: (a as any).channel_spec ?? (a as any).channelSpec ?? null })}
-      />
     </ZoneFrame>
   );
 }

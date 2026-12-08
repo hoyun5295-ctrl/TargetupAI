@@ -34,7 +34,9 @@ export function fanOf(g: TplGallery | null, channel: TplChannel): TplCard[] {
 }
 
 const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-const bgUrl = (u: string) => `url(${JSON.stringify(u)})`;
+export const bgUrl = (u: string) => `url(${JSON.stringify(u)})`;
+/** 저장 공간 글 한 곳(라이브러리 카드 · 라이브러리 창) = 「N.NMB / M.MGB」 */
+export const libUsageText = (u: { usedBytes: number; limitBytes: number }) => `${(u.usedBytes / 1048576).toFixed(1)}MB / ${(u.limitBytes / 1073741824).toFixed(1)}GB`;
 
 /** ms 마다 1 씩 오르는 수(줄임 움직임 · 끔 = 0 그대로) */
 function useTick(ms: number, on: boolean): number {
@@ -233,7 +235,17 @@ const countChips = (lead: string, total: number, counts: Partial<Record<ChipStat
   </>
 );
 
-// ── ④ 만든 DM(표지 띠 · 2.4초마다 한 칸) ──
+/** ★ 1208 C181 빈 저장소 그림 한 곳(고정 · 점선 틀 + 더하기 + 글) — 네 메뉴 만든 것 카드가 같이 쓴다 */
+export function MineEmpty({ shape, title, sub }: { shape: 'phone' | 'mail' | 'poster' | 'list'; title: string; sub: string }) {
+  return (
+    <div className="mh-emp">
+      <div className={`mh-eph ${shape}`} aria-hidden="true"><span className="mh-plus"><Plus className="w-[22px] h-[22px]" strokeWidth={2.4} /></span></div>
+      <div className="mh-etx"><b>{title}</b><span>{sub}</span></div>
+    </div>
+  );
+}
+
+// ── ④ 만든 DM(표지 띠 · 고정 · 1208 C181 Harold 「라이브러리 고정」) ──
 export type BeltItem = { id: string; cover: string | null; title: string; status: ChipStatus };
 const STEP = 118 + 14;
 function Belt({ items }: { items: BeltItem[] }) {
@@ -246,31 +258,13 @@ function Belt({ items }: { items: BeltItem[] }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const n = items.length;
-  const moves = n >= 3;
-  // 한 바퀴 = 6장 이상(적으면 되풀이) · 두 번 이어 붙여 끊김 없이
-  const loop = useMemo(() => (moves ? Array.from({ length: Math.ceil(6 / n) * n }, (_, i) => items[i % n]) : items), [items, n, moves]);
-  const L = loop.length;
-  const [pos, setPos] = useState(0);
-  const [jump, setJump] = useState(false);
-  const tick = useTick(2400, moves);
-  useEffect(() => { if (tick) setPos((p) => p + 1); }, [tick]);
-  useEffect(() => { setPos(0); }, [L]);
-  useEffect(() => {
-    if (pos < L || !moves) return;
-    let raf = 0;
-    const t = window.setTimeout(() => { setJump(true); setPos(0); raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => setJump(false)); }); }, 1050);
-    return () => { window.clearTimeout(t); cancelAnimationFrame(raf); };
-  }, [pos, L, moves]);
-  const half = w / 2 - 59;
-  const lead = Math.max(0, Math.round(half / STEP));
-  const off = half - lead * STEP;
-  const shown = moves ? [...loop, ...loop] : loop;
+  // 카드 폭에 들어가는 만큼 최근 순 · 가운데 정렬 = CSS(폭이 바뀌어도 미끄러짐 0 · Codex 코드 1R #4) · 움직임 0
+  const shown = items.slice(0, Math.max(1, Math.floor((w + 14) / STEP)));
   return (
     <div ref={wrap} className="mh-belt" aria-hidden="true">
-      <div className={`mh-track${jump ? ' now' : ''}`} style={{ transform: `translateX(${moves ? off - pos * STEP : Math.max(0, (w - n * STEP + 14) / 2)}px)` }}>
-        {shown.map((d, i) => (
-          <div key={i} className={`mh-mc${d.cover ? '' : ' blank'}${moves && i === pos + lead ? ' hi' : ''}`} style={d.cover ? { backgroundImage: bgUrl(d.cover) } : undefined}>
+      <div className="mh-track">
+        {shown.map((d) => (
+          <div key={d.id} className={`mh-mc${d.cover ? '' : ' blank'}`} style={d.cover ? { backgroundImage: bgUrl(d.cover) } : undefined}>
             {!d.cover && (
               <>
                 <span className="mh-ln" style={{ top: '26%', width: '60%' }} />
@@ -294,45 +288,23 @@ export function HubMineDmCard({ phase, hasData, total, counts, items, onOpen, on
   return (
     <MineCard phase={phase} hasData={hasData} total={total} title="만든 DM" desc="초안 이어서 만들기 · 보낸 DM 열람 보기" emptyDesc="첫 DM을 만들면 여기에 모여요"
       chips={countChips('만든 DM', total, counts)} onOpen={onOpen} onEmpty={onEmpty} onReload={onReload}
-      empty={(
-        <div className="mh-emp">
-          <div className="mh-ghost g1" aria-hidden="true" /><div className="mh-ghost g2" aria-hidden="true" />
-          <div className="mh-eph" aria-hidden="true"><span className="mh-plus"><Plus className="w-[22px] h-[22px]" strokeWidth={2.4} /></span></div>
-          <div className="mh-etx"><b>아직 만든 DM이 없어요</b><span>첫 DM은 템플릿으로 시작해 보세요</span></div>
-        </div>
-      )}>
+      empty={<MineEmpty shape="phone" title="아직 만든 DM이 없어요" sub="첫 DM은 템플릿으로 시작해 보세요" />}>
       <Belt items={items} />
     </MineCard>
   );
 }
 
-// ── ④' 만든 이메일(받은편지함 줄 · 2.6초마다 위에서 하나) ──
+// ── ④' 만든 이메일(받은편지함 최근 넷 · 고정 · 1208 C181) ──
 export type InboxItem = { id: string; cover: string | null; from: string; subject: string; date: string; status: ChipStatus; openPct: number | null };
 const SHOW = 4;
 function Inbox({ items }: { items: InboxItem[] }) {
-  const n = items.length;
-  const sig = items.map((x) => x.id).join('|');
-  const ctr = useRef(SHOW);
-  const [rows, setRows] = useState<Array<{ k: number; idx: number; fresh?: boolean }>>([]);
-  useEffect(() => {
-    ctr.current = SHOW;
-    setRows(Array.from({ length: Math.min(SHOW, n) }, (_, i) => ({ k: i, idx: i })));
-    if (n <= SHOW || reducedMotion()) return;
-    const t = window.setInterval(() => {
-      const k = ctr.current++;
-      setRows((r) => [{ k, idx: k % n, fresh: true }, ...r].slice(0, SHOW + 1));
-    }, 2600);
-    return () => window.clearInterval(t);
-  }, [sig, n]);
   return (
     <div className="mh-box" aria-hidden="true">
       <div className="mh-boxh"><i />최근 만든 순</div>
       <div className="mh-rows">
-        {rows.map((r, i) => {
-          const e = items[r.idx];
-          if (!e) return null;
+        {items.slice(0, SHOW).map((e, i) => {
           return (
-            <div key={r.k} className={`mh-rw${r.fresh ? ' new' : ''}`} style={{ top: i * 56 }}>
+            <div key={e.id} className="mh-rw" style={{ top: i * 56 }}>
               <span className="mh-th" style={e.cover ? { backgroundImage: bgUrl(e.cover) } : undefined} />
               <div className="mh-tx">
                 <div className="mh-l1"><b>{e.from || '보내는 사람'}</b><time>{e.date}</time></div>
@@ -354,14 +326,143 @@ export function HubMineEmailCard({ phase, hasData, total, counts, items, onOpen,
   return (
     <MineCard phase={phase} hasData={hasData} total={total} title="만든 이메일" desc="초안 이어서 만들기 · 보낸 메일 오픈율 보기" emptyDesc="첫 이메일을 만들면 여기에 모여요"
       chips={countChips('만든 이메일', total, counts)} onOpen={onOpen} onEmpty={onEmpty} onReload={onReload}
-      empty={(
-        <div className="mh-emp">
-          <div className="mh-ghost g1" aria-hidden="true" /><div className="mh-ghost g2" aria-hidden="true" />
-          <div className="mh-env" aria-hidden="true"><span className="mh-plus"><Plus className="w-[22px] h-[22px]" strokeWidth={2.4} /></span></div>
-          <div className="mh-etx"><b>아직 만든 이메일이 없어요</b><span>첫 이메일은 템플릿으로 시작해 보세요</span></div>
-        </div>
-      )}>
+      empty={<MineEmpty shape="mail" title="아직 만든 이메일이 없어요" sub="첫 이메일은 템플릿으로 시작해 보세요" />}>
       <Inbox items={items} />
+    </MineCard>
+  );
+}
+
+// ══ ★ 1208 C181 이미지 스튜디오 · 인앱 입구 카드(설계서 docs/2026-12-08-c181-inapp-studio-first-screen-design.md §2-2 · §2-5) ══
+
+/** 스튜디오 템플릿 카드 = 종류 셋 나란히 · 1.5초마다 한 칸씩 차례로 다음 예시 그림(그 칸 강조) */
+export type StudioKindDeck = { kind: string; name: string; urls: string[] };
+export function HubStudioTemplateCard({ kinds, total, onOpen }: { kinds: StudioKindDeck[]; total: number | null; onOpen: () => void }) {
+  const tick = useTick(1500, kinds.some((k) => k.urls.length > 1));
+  const hot = tick > 0 ? (tick - 1) % 3 : 0;
+  return (
+    <button type="button" className="mh-big mh-tpl" aria-haspopup="dialog" onClick={onOpen}>
+      <div className="mh-stage">
+        <div className="mh-lbl">
+          <span className="mh-chip dark">템플릿</span>
+          <span className="mh-chip light">종류 셋{total ? ` · ${total.toLocaleString()}종` : ''}</span>
+        </div>
+        <div className="mh-trio" aria-hidden="true">
+          {kinds.map((k, j) => {
+            // 이 칸이 넘어간 수 = 지금까지 차례가 온 수(세 칸이 돌아가며 한 번씩)
+            const c = tick > j ? Math.floor((tick - 1 - j) / 3) + 1 : 0;
+            const n = k.urls.length;
+            return (
+              <div key={k.kind} className={`mh-col${hot === j ? ' hot' : ''}`}>
+                <div className="mh-dk">
+                  {n > 0 && c > 0 && <img key={`i${c - 1}`} src={k.urls[(c - 1) % n]} alt="" className="mh-out" draggable={false} />}
+                  {n > 0 && <img key={`i${c}`} src={k.urls[c % n]} alt="" className={c > 0 ? 'mh-in' : ''} draggable={false} />}
+                </div>
+                <div className="mh-cn"><i />{k.name}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <Cap title="템플릿으로 만들기" desc="제품 포스터 · 행사 포스터 · 할인 포스터 중에 고르면 그 종류 템플릿만 보여 드려요" />
+    </button>
+  );
+}
+
+/** 스튜디오 내 라이브러리 카드 = 최근 12장 4 × 3 고정 격자 · 종류 글씨 · 저장 공간 막대 */
+export type StudioLibTile = { id: string; url: string; label: string };
+export function HubStudioLibraryCard({ phase, hasData, total, made, product, usage, items, onOpen, onEmpty, onReload }: {
+  phase: MinePhase; hasData: boolean; total: number; made: number; product: number;
+  usage: { usedBytes: number; limitBytes: number } | null; items: StudioLibTile[];
+  onOpen: () => void; onEmpty: () => void; onReload: () => void;
+}) {
+  const pct = usage && usage.limitBytes > 0 ? Math.min(100, (usage.usedBytes / usage.limitBytes) * 100) : 0;
+  return (
+    <MineCard phase={phase} hasData={hasData} total={total} title="내 라이브러리" desc="만든 포스터 · 상품 사진 · 올린 사진 · DM · 인앱 · 이메일에서 바로 꺼내 써요" emptyDesc="첫 포스터를 만들면 여기에 모여요"
+      chips={(
+        <>
+          <span className="mh-chip dark">저장 소재 {total.toLocaleString()}</span>
+          {made > 0 && <span className="mh-chip light">만든 그림 {made.toLocaleString()}</span>}
+          {product > 0 && <span className="mh-chip light">상품 사진 {product.toLocaleString()}</span>}
+          {usage && (
+            <span className="mh-meter">
+              <small>{libUsageText(usage)}</small>
+              <i><u style={{ width: `${pct}%` }} /></i>
+            </span>
+          )}
+        </>
+      )}
+      onOpen={onOpen} onEmpty={onEmpty} onReload={onReload}
+      empty={<MineEmpty shape="poster" title="아직 저장한 소재가 없어요" sub="만든 포스터 · 올린 사진이 여기에 모여요" />}>
+      <div className="mh-lgrid" aria-hidden="true">
+        {items.slice(0, 12).map((a) => <div key={a.id} className="mh-lt" style={{ backgroundImage: bgUrl(a.url) }}><b>{a.label}</b></div>)}
+      </div>
+    </MineCard>
+  );
+}
+
+/** 인앱 템플릿 카드 = 휴대폰(프로맥스 비율) 위로 유형이 4.2초마다 차례로 · 좌우 유형 이름 */
+export type InAppHeroType = { k: string; name: string; tag: string };
+export function HubInAppTemplateCard({ types, total, shot, onOpen }: {
+  types: InAppHeroType[]; total: number; shot: (k: string) => ReactNode; onOpen: (k: string) => void;
+}) {
+  const tick = useTick(4200, types.length > 1);
+  const cur = types.length ? types[tick % types.length] : null;
+  const half = Math.ceil(types.length / 2);
+  const side = (list: InAppHeroType[], cls: string) => (
+    <div className={`mh-side ${cls}`} aria-hidden="true">{list.map((t) => <span key={t.k} className={cur?.k === t.k ? 'on' : ''}>{t.name}</span>)}</div>
+  );
+  return (
+    <button type="button" className="mh-big mh-tpl" aria-haspopup="dialog" onClick={() => onOpen(cur?.k ?? '')}>
+      <div className="mh-stage">
+        <div className="mh-lbl"><span className="mh-chip dark">템플릿</span><span className="mh-chip light">유형 {total}가지</span></div>
+        {side(types.slice(0, half), 'l')}
+        {side(types.slice(half), 'r')}
+        <div className="mh-phone" aria-hidden="true"><div className="mh-in2">{cur && <div key={cur.k} className="mh-shotbox">{shot(cur.k)}</div>}</div></div>
+        {cur && <div className="mh-nm"><span className="mh-chip acc"><span key={cur.k} className="mh-swap">{cur.name} · {cur.tag}</span></span></div>}
+      </div>
+      <Cap title="템플릿으로 시작" desc="유형을 고르면 몇 가지만 묻고 우리 회사 인앱으로 채워 드려요" />
+    </button>
+  );
+}
+
+/** 만든 인앱 카드 = 최근 여섯 줄 고정 · 상태 = inappChipStatus 결과(켜짐 · 초안 · 멈춤 · 보관함) */
+export type InAppMineStatus = 'on' | 'draft' | 'paused' | 'archived';
+export const INAPP_STATUS_LABEL: Record<InAppMineStatus, string> = { on: '켜짐', draft: '초안', paused: '멈춤', archived: '보관함' };
+export type InAppMineRow = { id: string; type: string; date: string; title: string; cover: string | null; impressions: number | null; ctr: number | null; status: InAppMineStatus };
+export function HubInAppMineCard({ phase, hasData, total, counts, items, onOpen, onEmpty, onReload }: {
+  phase: MinePhase; hasData: boolean; total: number; counts: Partial<Record<InAppMineStatus, number>>; items: InAppMineRow[];
+  onOpen: () => void; onEmpty: () => void; onReload: () => void;
+}) {
+  return (
+    <MineCard phase={phase} hasData={hasData} total={total} title="만든 인앱" desc="초안은 이어서 만들기 · 켜진 메시지는 성과 보기" emptyDesc="첫 인앱을 만들면 여기에 모여요"
+      chips={(
+        <>
+          <span className="mh-chip dark">만든 인앱 {total.toLocaleString()}</span>
+          {(['on', 'draft', 'paused'] as const).map((k) => (counts[k] ? <span key={k} className="mh-chip light">{INAPP_STATUS_LABEL[k]} {counts[k]!.toLocaleString()}</span> : null))}
+        </>
+      )}
+      onOpen={onOpen} onEmpty={onEmpty} onReload={onReload}
+      empty={<MineEmpty shape="list" title="아직 만든 인앱이 없어요" sub="첫 인앱은 템플릿으로 시작해 보세요" />}>
+      <div className="mh-box" aria-hidden="true">
+        <div className="mh-boxh"><i />최근 만든 순<em>표시 · 클릭률</em></div>
+        <div>
+          {items.slice(0, 6).map((e) => (
+            <div key={e.id} className="mh-irw">
+              <span className="mh-th" style={e.cover ? { backgroundImage: bgUrl(e.cover) } : undefined} />
+              <div className="mh-tx">
+                <div className="mh-l1"><b>{e.type}</b><span>· {e.date}</span></div>
+                <div className="mh-l2">{e.title || '(제목 없음)'}</div>
+                <div className="mh-l3">
+                  {e.impressions !== null
+                    ? <><span>표시 <b>{e.impressions.toLocaleString()}</b></span>{e.ctr !== null && <span>클릭률 <b>{e.ctr.toFixed(1)}%</b></span>}</>
+                    : <span>편집 중 · 발행 전 과금 없음</span>}
+                </div>
+              </div>
+              <span className={`mh-stt ${e.status}`}>{INAPP_STATUS_LABEL[e.status]}</span>
+            </div>
+          ))}
+        </div>
+      </div>
     </MineCard>
   );
 }

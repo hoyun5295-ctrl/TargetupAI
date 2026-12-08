@@ -9,6 +9,8 @@ import { useLightSurface } from '../zone/surface-tone';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, FolderOpen, Loader2, Search, Trash2, X } from 'lucide-react';
+// ★ 1208 C181 창 키 처리 한 곳(맨 위 판정 · ESC · Tab 순환 · 닫으면 연 자리로 초점 · 설계서 docs/2026-12-08-c181-inapp-studio-first-screen-design.md §2-9)
+import { useDialogKeys } from '../make/hub/HubModal';
 
 export interface PickedAsset {
   id: string;
@@ -98,10 +100,13 @@ export default function AssetLibraryPickerModal({ open, onClose, onPick, multiSe
     }
   };
 
+  const box = useRef<HTMLDivElement>(null);
+  useDialogKeys(box, open, onClose);
+
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4 py-8 overflow-y-auto">
+    <div ref={box} role="dialog" aria-modal="true" aria-label="에셋 라이브러리" className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4 py-8 overflow-y-auto">
       <div className={light ? "w-full max-w-2xl bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col max-h-[85vh]" : "w-full max-w-2xl bg-slate-900 border border-white/10 rounded-2xl shadow-2xl flex flex-col max-h-[85vh]"} onClick={(e) => e.stopPropagation()}>
         <div className={light ? "px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0" : "px-6 py-4 border-b border-white/10 flex items-center justify-between shrink-0"}>
           <div className="flex items-center gap-3">
