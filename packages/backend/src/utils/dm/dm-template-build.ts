@@ -32,6 +32,7 @@ import { dmImageLocalPath } from './dm-viewer-utils';
 import { renderDmViewerHtml } from './dm-viewer';
 import { brandFrameOf, frameLabel, type BrandFrame } from './dm-brand-frame';
 import { TPL_BLOCK_FIELDS, isTemplateEmail, EVENT_NOTICE_CTA } from './dm-template-blocks';
+import { templateExampleOf } from './dm-template-examples';
 import { isTemplateDm, templateBlocksFor, templateWizardFor, templatesFor, templateLabelFor, TEMPLATE_AGES, TEMPLATE_AGE_LABEL, TEMPLATE_INDUSTRY_LABEL, templateIndustryOf, type DmTemplate, type TemplateBlock, type TemplateChannel } from './dm-template-registry';
 import { getBrandBasicInfo } from '../brand-basic-info';
 import type { DmPublishBlock } from './dm-publish-core';
@@ -264,6 +265,7 @@ export async function templateGalleryOf(companyId: string, channel: TemplateChan
     templates: templatesFor(channel).map((t) => ({
       key: t.key, branch: t.branch, ...templateLabelFor(t, channel), industry: t.industry, ages: t.ages,
       poster: !!t.posterPrompt && channel === 'dm', wizard: templateWizardFor(t, channel), blocks: templateBlocksFor(t, channel), quote: templateQuoteOf(t, channel),
+      example: { brand: templateExampleOf(t).brand, subject: templateExampleOf(t).subject },
     })),
     live_events: await liveTemplateEvents(companyId),
   };
@@ -615,26 +617,22 @@ function assembleTemplateSections(tpl: DmTemplate, blocks: TemplateBlock[], c: A
 }
 
 /**
- * 갤러리 카드 · 휴대폰 틀 미리보기(0-1) = 만들기와 같은 섹션 조립 + 공개 뷰어 렌더 · 칸 값 = 칸 이름(견본) · 사진 = 빈 틀 그림.
- * ponytail: 시안 그림 = 칸 이름 견본 · Harold 시안 결정(0-⑨) 뒤 업종 견본 사진으로 바꾼다.
- * ★ §26-5 F 메일 판 = 같은 견본 + 메일 블록 줄 · 메일 렌더(폭 600 · 견본 이벤트 DM = 시험 링크)
+ * 갤러리 카드 · 템플릿 창 미리보기(0-1) = 만들기와 같은 섹션 조립 + 공개 뷰어 렌더 · 글 · 사진 = 예시 브랜드(templateExampleOf · ★1208 C180 §3) · 꼬리 사업자 칸 = ○○.
+ * ★ §26-5 F 메일 판 = 같은 예시 + 메일 블록 줄 · 메일 렌더(폭 600 · 예시 이벤트 DM = 시험 링크)
  */
 export function templatePreviewHtml(tpl: DmTemplate, age: 'base' | 'senior', channel: TemplateChannel = 'dm'): string {
-  const SAMPLE_IMG = '/templates/dm-sample.svg';
-  const copy: Record<string, string> = {};
-  for (const [block, rows] of Object.entries(TPL_BLOCK_FIELDS)) for (const r of rows) if (r.kind === 'text' || r.kind === 'long') copy[`${block}.${r.id}`] = r.label;
-  const human: Record<string, string> = { price: '39000', sale_price: '29000', benefit: '혜택', period: '기간', cta_url: 'https://example.invalid', title_hint: '기획전 이름', store_address: '매장 주소', total_quantity: '100' };
+  const ex = templateExampleOf(tpl);
   const m: TemplateMaterials = {
-    human,
-    product: { name: '상품 이름', text: '', photoUrl: SAMPLE_IMG, photoPath: '' },
-    products: Array.from({ length: 6 }, (_, i) => ({ name: `상품 ${i + 1}`, price: 39000, sale_price: 29000, image: SAMPLE_IMG, url: 'https://example.invalid', group: i < 3 ? '추천' : '신상품' })),
-    prizes: [{ name: '1등 경품', count: 1, probability: 5, image: '' }, { name: '2등 경품', count: 10, probability: 15, image: '' }, { name: '3등 경품', count: 100, probability: 30, image: '' }],
+    human: ex.human,
+    product: { name: ex.product.name, text: '', photoUrl: ex.product.photo, photoPath: '' },
+    products: ex.products,
+    prizes: ex.prizes,
     winMode: 'random',
     entry: 'token_only',
-    eventDm: { id: 'sample', code: 'sample', title: '이벤트 DM 제목', kinds: ['roulette'], period: '기간', draw_at: '', still: '/templates/event-wheel.png', token_only: true },
+    eventDm: { id: 'sample', code: 'sample', title: ex.eventDm.title, kinds: ['roulette'], period: ex.eventDm.period, draw_at: '', still: ex.eventDm.still, token_only: true },
   };
-  const frame = { brand_name: '브랜드 이름', company_name: '○○ 주식회사', ceo_name: '○○○', business_number: '000-00-00000', address: '○○시 ○○구 ○○로 00', cs_phone: '0000-0000' } as BrandFrame;
-  const sections = assembleTemplateSections(tpl, templateBlocksFor(tpl, channel), { m, copy, posterUrl: null, cuts: [SAMPLE_IMG, SAMPLE_IMG, SAMPLE_IMG], age, frame, ff: { head: { brand_name: frame.brand_name }, frame: { ...frame } } });
+  const frame = { brand_name: ex.brand, company_name: '○○ 주식회사', ceo_name: '○○○', business_number: '000-00-00000', address: '○○시 ○○구 ○○로 00', cs_phone: '0000-0000' } as BrandFrame;
+  const sections = assembleTemplateSections(tpl, templateBlocksFor(tpl, channel), { m, copy: ex.copy, posterUrl: null, cuts: ex.cuts, age, frame, ff: { head: { brand_name: frame.brand_name }, frame: { ...frame } } });
   if (channel === 'email') return renderEmailSections(sections, { brandKit: null, design: null, publicBase: process.env.PUBLIC_BASE_URL });
   return renderDmViewerHtml({ id: 'template-preview', title: tpl.name, layout_mode: 'scroll', sections }, '/api/dm/v');
 }

@@ -12,7 +12,9 @@ import { readDmEntry, readMakeEntryLine, takeMakeImages } from '../utils/make-en
 import { goBackOr } from '../lib/scroll-restoration';
 import { DmMiniCover } from '../components/dm/DmThumbnails';
 import DmBlockBuilder from '../components/dm/build/DmBlockBuilder';
-import DmTemplateGallery from '../components/dm/template/DmTemplateGallery';   // ★ 1206 §26-4 템플릿 갤러리 · 마법사
+import DmTemplateGallery from '../components/dm/template/DmTemplateGallery';   // ★ 1206 §26-4 템플릿 갤러리 · 마법사 · ★ 1208 C180 큰 창
+import { useTplGallery } from '../components/dm/tpl-api';
+import { HubTemplateCard, HubCatalogCard, HubShortUrlCard, HubMineDmCard } from '../components/make/hub/HubCards';   // ★ 1208 C180 첫 화면 입구 카드 넷
 import axios from 'axios';
 import { attachCreditInterceptor } from '../lib/credit-interceptor';
 import { useDmBuilderStore, getEditSession, selectAllSectionsFlat } from '../stores/dmBuilderStore';
@@ -57,7 +59,7 @@ import ModalBase, { ModalButton } from '../components/dm/modals/ModalBase';
 import '../styles/dm-builder.css';
 // ★ 2026-09-27 만들기 개편 — 첫 화면(만들기 카드 · 다른 방법 접힘 · 카드칩 · 상세 창) · 수정 화면(DmEditScreen) · 보내기 창
 import '../styles/make.css';
-import { ArrowLeft, Link as LinkIcon, Layers, BookOpen, Smartphone, Sparkles, Package, FilePlus2, Images, FolderOpen } from 'lucide-react';
+import { ArrowLeft, Layers, Smartphone, Sparkles, FilePlus2, Images, FolderOpen } from 'lucide-react';
 import { MK_LINE_EXTRA_BTN } from '../utils/make-ui';
 import ZoneFrame from '../components/zone/ZoneFrame';
 import { SurfaceToneProvider } from '../components/zone/surface-tone';
@@ -65,7 +67,7 @@ import { zoneModule } from '../constants/ai-operator-modules';
 import DmEditScreen from '../components/make/DmEditScreen';
 import MakeSendModal from '../components/make/MakeSendModal';
 import DmDetailModal from '../components/make/DmDetailModal';
-import { ListHead, DmChip, Meter, fmtDate } from '../components/make/HomeParts';
+import { MinePagerModal, DmChip, fmtDate } from '../components/make/HomeParts';
 import { dmChipStatus, fixItemsOf, makeResultPath, type ChipStatus, type FixItem } from '../utils/make-flow';
 // ★ 2026-10-05 한줄로 시그니처(설계서 docs/2026-10-05-hanjul-signature-design.md §5) — 한 줄 판정 · 확인 창 혜택 칸 · 완성도 줄
 import ZoneCompletion from '../components/zone/ZoneCompletion';
@@ -228,8 +230,12 @@ export default function DmBuilderPage() {
   const [listFilter, setListFilter] = useState<'all' | ChipStatus>('all');
   const [listQuery, setListQuery] = useState('');
   const [listSort, setListSort] = useState('updated');
-  const [listLimit, setListLimit] = useState(24);
   const [detail, setDetail] = useState<DmListItem | null>(null);
+  // ★ 1208 C180 첫 화면 큰 창 둘(템플릿 · 만든 DM) · 갤러리 = 한 번 불러와 부채 · 창이 같이 씀
+  const tplGallery = useTplGallery('dm');
+  const [tplOpen, setTplOpen] = useState<{ key: string | null } | null>(null);
+  const [mineOpen, setMineOpen] = useState(false);
+  useEffect(() => { if (mode !== 'list') { setTplOpen(null); setMineOpen(false); } }, [mode]);
   const [makeSendOpen, setMakeSendOpen] = useState(false);
   const [advSendSignal, setAdvSendSignal] = useState(0);
   const [pairEmailId] = useState<string | null>(entry.pair);
@@ -1158,16 +1164,13 @@ export default function DmBuilderPage() {
         />
       ) : undefined}
       start={lineAsk.hasCards ? null : {
-        items: [
-          { icon: Package, title: '재료로 만들기', desc: '행사 주소·사진만 넣으면 완성', tint: 'from-amber-400 to-orange-500', featured: true, badge: '추천', onClick: () => navigate('/quick-campaign?channel=dm'), disabled: generating },
-          { icon: Layers, title: '블록으로 직접', desc: '블록을 고르면 필요한 것만 물어봐요', tint: 'from-violet-400 to-fuchsia-500', onClick: handleStartBlockBuild, disabled: generating },
-          { icon: BookOpen, title: '카탈로그 DM', desc: '쪽 이미지를 넘겨 보는 카탈로그', tint: 'from-sky-400 to-blue-500', onClick: () => navigate('/quick-campaign?channel=catalog'), disabled: generating },
-        ],
+        // ★ 1208 C180 큰 입구 = 아래 카드 넷(템플릿 · 카탈로그 · 단축 URL · 만든 DM) · 여기는 「그 밖에」 줄만
+        items: [],
         more: [
+          { label: '블록으로 직접', icon: Layers, onClick: handleStartBlockBuild, disabled: generating },
           { label: '빈 화면에서', icon: FilePlus2, onClick: handleCreateNew },
           { label: uploadingImages ? '업로드 중' : '완성 이미지로', icon: Images, onClick: () => { if (!generating && !uploadingImages) { uploadModeRef.current = 'catalog'; completedImagesInputRef.current?.click(); } }, disabled: generating || uploadingImages },
           { label: '저장 소재에서', icon: FolderOpen, onClick: () => { if (!generating && !uploadingImages) setLibPickerOpen(true); }, disabled: generating || uploadingImages },
-          { label: '단축 URL 만들기', icon: LinkIcon, onClick: () => setShortLinkOpen(true) },
         ],
       }}
       blocks={[
@@ -1237,8 +1240,42 @@ export default function DmBuilderPage() {
           onPickMany={handleLibraryImagesSelected}
         />
 
-        {/* ★ 1206 §26-4 0-1 템플릿 갤러리 · 마법사(새 입구 · 지금 길 = 0줄 변화) — 만든 초안은 지금 편집 화면으로 */}
+        {/* ★ 1208 C180 첫 화면 입구 카드 넷(목업 dm-start-4buttons v3) — 템플릿 · 카탈로그 · 단축 URL · 만든 DM */}
+        {(() => {
+          const cnt: Partial<Record<ChipStatus, number>> = {};
+          list.forEach((d) => { const st = dmChipStatus(d); cnt[st] = (cnt[st] || 0) + 1; });
+          const lastCatalog = list.find((d) => d.catalog) || null;
+          const phase = listLoading || !listFetched ? 'loading' as const : listFailed ? 'failed' as const : 'ok' as const;
+          const locked = generating || uploadingImages;
+          return (
+            <section className="mh mh-dm mh-hub" aria-label="DM 입구">
+              <HubTemplateCard channel="dm" g={tplGallery.g} failed={tplGallery.failed} onReload={tplGallery.reload} disabled={locked}
+                onOpen={(front) => setTplOpen({ key: front?.key ?? null })} />
+              <div className="mh-mid">
+                <HubCatalogCard cover={lastCatalog?.section_summary?.cover || null} title={lastCatalog?.title || ''} disabled={locked}
+                  onOpen={() => navigate('/quick-campaign?channel=catalog')} />
+                <HubShortUrlCard onOpen={() => setShortLinkOpen(true)} />
+              </div>
+              <HubMineDmCard
+                phase={phase}
+                hasData={listFetched && !listFailed}
+                total={list.length}
+                counts={cnt}
+                items={list.slice(0, 12).map((d) => ({ id: d.id, cover: d.section_summary?.cover || null, title: d.title || '(제목 없음)', status: dmChipStatus(d) }))}
+                onOpen={() => setMineOpen(true)}
+                onEmpty={() => setTplOpen({ key: null })}
+                onReload={() => { void refreshList(); }}
+              />
+            </section>
+          );
+        })()}
+
+        {/* ★ 1206 §26-4 0-1 템플릿 갤러리 · 마법사 — ★ 1208 C180 큰 창 · 만든 초안은 지금 편집 화면으로 */}
         <DmTemplateGallery
+          open={!!tplOpen}
+          onClose={() => setTplOpen(null)}
+          gallery={tplGallery}
+          initialKey={tplOpen?.key ?? null}
           onBuilt={(id, n) => {
             void refreshList();
             void handleEdit(id, 'scroll');
@@ -1252,7 +1289,8 @@ export default function DmBuilderPage() {
           }}
         />
 
-        {/* ★ 2026-09-27 만들기 개편 — 내 DM = 요약 한 줄 + 상태 거름 칩 + 찾기·정렬 + 휴대폰 모양 카드칩(목업 마 ①) · 누르면 상세 창 · 초안 = 이어서 만들기 */}
+        {/* ★ 2026-09-27 만들기 개편 — 내 DM = 상태 거름 칩 + 찾기·정렬 + 휴대폰 모양 카드칩 · 누르면 상세 창 · 초안 = 이어서 만들기
+            ★ 1208 C180 인라인 목록 → 「만든 DM」 큰 창(다섯 장씩 넘김) · 입구 = 위 만든 DM 카드 */}
         {(() => {
           const rows = list.map((d) => ({ d, st: dmChipStatus(d) }));
           const cnt: Record<string, number> = { all: rows.length, draft: 0, scheduled: 0, sent: 0, stopped: 0 };
@@ -1261,63 +1299,49 @@ export default function DmBuilderPage() {
           let shown = rows.filter(({ d, st }) => (listFilter === 'all' || st === listFilter) && (!q || (d.title || '').toLowerCase().includes(q)));
           if (listSort === 'title') shown = shown.slice().sort((a, b) => (a.d.title || '').localeCompare(b.d.title || '', 'ko'));
           else if (listSort === 'views') shown = shown.slice().sort((a, b) => (b.d.view_count || 0) - (a.d.view_count || 0));
+          const openRow = (d: typeof list[number], st: ChipStatus) => { if (st === 'draft') void handleEdit(d.id, d.layout_mode); else setDetail(d); };
           return (
-            <section className="pt-5">
-              <ListHead
-                title="내 DM"
-                filters={[
-                  { key: 'all' as const, label: '전체', count: cnt.all },
-                  { key: 'draft' as const, label: '초안', count: cnt.draft || 0 },
-                  // ★ 2026-10-03 예약 발송 = 보냄과 따로(남지현 접수)
-                  { key: 'scheduled' as const, label: '예약', count: cnt.scheduled || 0 },
-                  { key: 'sent' as const, label: '보냄', count: cnt.sent || 0 },
-                  { key: 'stopped' as const, label: '중지', count: cnt.stopped || 0 },
-                ]}
-                filter={listFilter === 'failed' ? 'all' : listFilter}
-                onFilter={(f) => { setListFilter(f); setListLimit(24); }}
-                query={listQuery}
-                onQuery={setListQuery}
-                sort={listSort}
-                onSort={setListSort}
-                sortOptions={[{ value: 'updated', label: '최근 수정 순' }, { value: 'views', label: '열람 많은 순' }, { value: 'title', label: '이름 순' }]}
-              />
-              {listLoading ? (
-                <div className="py-16 text-center text-slate-500 text-[13px]">불러오는 중</div>
-              ) : list.length === 0 ? (
-                <div className="mt-4 rounded-2xl border border-dashed border-slate-300 py-12 px-5 text-center">
-                  <div className="text-[15px] font-bold text-slate-900">아직 만든 DM이 없어요</div>
-                  <div className="text-[13px] text-slate-500 mt-1.5">사진과 글만 넣으면 첫 DM이 완성돼요.</div>
-                  <div className="flex items-center justify-center gap-3 mt-4">
-                    <button type="button" onClick={() => navigate('/quick-campaign?channel=dm')} className="h-10 px-5 rounded-xl text-[13.5px] font-bold text-white bg-indigo-600 hover:bg-indigo-700">만들기</button>
-                    <button type="button" onClick={handleStartBlockBuild} disabled={generating} className="h-10 px-4 rounded-xl text-[13px] font-semibold text-slate-700 border border-slate-300 hover:bg-slate-100">블록으로 첫 DM 만들기</button>
-                  </div>
-                </div>
-              ) : shown.length === 0 ? (
-                <div className="py-14 text-center text-[13px] text-slate-400">조건에 맞는 DM이 없어요.</div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4 mt-4">
-                  {shown.slice(0, listLimit).map(({ d, st }) => (
-                    <DmChip
-                      key={d.id}
-                      cover={d.section_summary?.cover || null}
-                      fallback={<DmMiniCover cover={null} types={d.section_summary?.types} accent={d.section_summary?.accent} pageCount={d.page_count} />}
-                      status={st}
-                      catalog={!!d.catalog}
-                      title={d.title || '(제목 없음)'}
-                      meta={st === 'draft' ? `${fmtDate(d.updated_at)} 수정` : `${fmtDate(d.updated_at)} · 블록 ${d.section_summary?.count ?? 0}개`}
-                      metric={st !== 'draft' ? <Meter label={`열람 ${(d.view_count || 0).toLocaleString()}`} pct={null} /> : undefined}
-                      onOpen={() => { if (st === 'draft') void handleEdit(d.id, d.layout_mode); else setDetail(d); }}
-                      onContinue={() => { void handleEdit(d.id, d.layout_mode); }}
-                      onDelete={st === 'draft' ? () => { void handleDelete(d.id); } : undefined}
-                    />
-                  ))}
-                </div>
+            <MinePagerModal
+              open={mineOpen}
+              onClose={() => setMineOpen(false)}
+              tone="dm"
+              title="만든 DM"
+              desc="다섯 장씩 넘겨 봐요 · 초안은 이어서 만들기, 보낸 DM은 누르면 결과"
+              filters={[
+                { key: 'all' as const, label: '전체', count: cnt.all },
+                { key: 'draft' as const, label: '초안', count: cnt.draft || 0 },
+                // ★ 2026-10-03 예약 발송 = 보냄과 따로(남지현 접수)
+                { key: 'scheduled' as const, label: '예약', count: cnt.scheduled || 0 },
+                { key: 'sent' as const, label: '보냄', count: cnt.sent || 0 },
+                { key: 'stopped' as const, label: '중지', count: cnt.stopped || 0 },
+              ]}
+              filter={listFilter === 'failed' ? 'all' : listFilter}
+              onFilter={setListFilter}
+              query={listQuery}
+              onQuery={setListQuery}
+              queryPlaceholder="DM 이름 찾기"
+              sort={listSort}
+              onSort={setListSort}
+              sortOptions={[{ value: 'updated', label: '최근 수정 순' }, { value: 'views', label: '열람 많은 순' }, { value: 'title', label: '이름 순' }]}
+              rows={shown}
+              rowKey={(r) => r.d.id}
+              emptyText="조건에 맞는 DM이 없어요."
+              footNote="열람 = 공용·개인화 링크 누적 열람 수 · 요약 = 최근 30일"
+              renderRow={({ d, st }) => (
+                <DmChip
+                  cover={d.section_summary?.cover || null}
+                  fallback={<DmMiniCover cover={null} types={d.section_summary?.types} accent={d.section_summary?.accent} pageCount={d.page_count} />}
+                  status={st}
+                  catalog={!!d.catalog}
+                  title={d.title || '(제목 없음)'}
+                  meta={st === 'draft' ? `${fmtDate(d.updated_at)} 수정` : `${fmtDate(d.updated_at)} · 블록 ${d.section_summary?.count ?? 0}개`}
+                  views={d.view_count || 0}
+                  onOpen={() => openRow(d, st)}
+                  onAction={() => openRow(d, st)}
+                  onDelete={st === 'draft' ? () => { void handleDelete(d.id); } : undefined}
+                />
               )}
-              {shown.length > listLimit && (
-                <div className="flex justify-center mt-5"><button type="button" onClick={() => setListLimit((v) => v + 24)} className="h-9 px-4 rounded-lg text-[12.5px] font-semibold text-slate-600 border border-slate-300 hover:bg-slate-100">더 보기 ({(shown.length - listLimit).toLocaleString()})</button></div>
-              )}
-              <p className="text-[10px] text-slate-400 italic mt-4">열람 = 공용·개인화 링크 누적 열람 수 · 요약 = 최근 30일</p>
-            </section>
+            />
           );
         })()}
       </div>

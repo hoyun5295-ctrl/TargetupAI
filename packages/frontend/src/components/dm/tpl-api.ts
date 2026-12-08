@@ -1,5 +1,6 @@
 // ★ 1206 §26-4 템플릿 블록(tpl) — 서버 렌더 한 곳(dm-template-blocks)을 편집 캔버스 · 칸 표 · 갤러리가 같이 읽는다(React 미러 0)
 import axios from 'axios';
+import { useCallback, useEffect, useState } from 'react';
 import { watchProxyRefusals } from '../../utils/team-proxy-mode';
 import { attachCreditInterceptor } from '../../lib/credit-interceptor';
 
@@ -46,11 +47,29 @@ export type TplWizardField = {
 export type TplCard = {
   key: string; branch: 'A' | 'B' | 'C'; name: string; summary: string; industry: string | null; ages: string[]; poster: boolean;
   wizard: TplWizardField[]; blocks: Array<{ type: string; block?: string }>; quote: { copy: number; poster: number; total: number };
+  /** ★ 1208 C180 미리보기를 채운 예시 브랜드(가상) · 메일 제목 — 카드 표 · 메일 창 머리 */
+  example?: { brand: string; subject: string };
 };
 export type TplOption = { value: string; label: string };
 /** 진행 중 이벤트 = 이벤트 섹션이 있는 발행 DM(메일 C 알림이 고른다) */
 export type TplLiveEvent = { id: string; code: string; title: string; kinds: string[]; period: string; draw_at: string; still: string; token_only: boolean };
 export type TplGallery = { industry: string; industries: TplOption[]; ages: TplOption[]; templates: TplCard[]; live_events?: TplLiveEvent[] };
+
+/** ★ 1208 C180 갤러리 = 화면이 한 번 불러와 입구 부채 · 템플릿 창이 같이 쓴다 */
+export function useTplGallery(channel: TplChannel): { g: TplGallery | null; failed: boolean; reload: () => void } {
+  const [g, setG] = useState<TplGallery | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setFailed(false);
+    tplApi.get(TPL_DOORS[channel].list)
+      .then((r) => { if (live) setG(r.data as TplGallery); })
+      .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [channel, tick]);
+  return { g, failed, reload: useCallback(() => setTick((t) => t + 1), []) };
+}
 
 const previews = new Map<string, Promise<string>>();
 /** 카드 · 휴대폰 틀 미리보기 HTML(서버 = 만들기와 같은 섹션 조립 + 공개 뷰어 · 메일 판 = 메일 렌더) · 템플릿 · 글자 단계 · 채널마다 한 번 */

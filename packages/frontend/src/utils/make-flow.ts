@@ -228,6 +228,8 @@ export function readCardUseNote(c: ReadCardLike): { tone: 'ok' | 'plain'; text: 
 
 export type ChipStatus = 'draft' | 'scheduled' | 'sent' | 'stopped' | 'failed';
 export const CHIP_STATUS_LABEL: Record<ChipStatus, string> = { draft: '초안', scheduled: '예약', sent: '보냄', stopped: '중지', failed: '보내지 못함' };
+/** ★ 1208 C180 만든 것 카드 아래 동작 단추 글(상태마다 한 곳) */
+export const CHIP_ACTION_LABEL: Record<ChipStatus, string> = { draft: '이어서 만들기', scheduled: '예약 보기', sent: '결과 보기', stopped: '결과 보기', failed: '다시 보내기' };
 
 /** DM 목록 행 → 칩 상태(발행 축 status 가 먼저 · 중지 = stopped) */
 export function dmChipStatus(dm: { status?: string | null; short_code?: string | null; has_send_history?: boolean; scheduled_at?: string | null }): ChipStatus {

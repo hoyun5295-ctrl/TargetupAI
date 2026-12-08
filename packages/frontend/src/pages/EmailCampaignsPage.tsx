@@ -1,6 +1,5 @@
 import ZoneFrame from '../components/zone/ZoneFrame';
 import { zoneModule } from '../constants/ai-operator-modules';
-import { Package, FolderOpen as ZFolderOpen } from 'lucide-react';
 import { MK_LINE_EXTRA_BTN } from '../utils/make-ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -32,7 +31,9 @@ import EmailEventsModal from '../components/email/EmailEventsModal';
 // 비주얼 빌더 에디터
 import EmailVisualEditor from '../components/email/EmailVisualEditor';
 import EmailTemplateGalleryModal from '../components/email/EmailTemplateGalleryModal';
-import DmTemplateGallery from '../components/dm/template/DmTemplateGallery';   // ★ 1206 §26-5 템플릿 메일
+import DmTemplateGallery from '../components/dm/template/DmTemplateGallery';   // ★ 1206 §26-5 템플릿 메일 · ★ 1208 C180 큰 창
+import { useTplGallery } from '../components/dm/tpl-api';
+import { HubTemplateCard, HubMineEmailCard } from '../components/make/hub/HubCards';   // ★ 1208 C180 첫 화면 입구 카드 둘
 // ★ 2026-07-13 디자인 3.0 — 캠페인 단위 design(테마·프리헤더) 타입
 import type { EmailDesign } from '../utils/email-themes';
 import EmailAnalyticsModal from '../components/email/EmailAnalyticsModal';
@@ -51,7 +52,7 @@ import LineStepsModal, { lineStepsFailNotice, type LineStepsOpen } from '../comp
 import EmailDetailModal from '../components/make/EmailDetailModal';
 import MakeSendModal from '../components/make/MakeSendModal';
 import SmtpConnectModal from '../components/email/SmtpConnectModal';
-import { ListHead, EmailChip, Meter, fmtDate } from '../components/make/HomeParts';
+import { MinePagerModal, EmailChip, fmtDate } from '../components/make/HomeParts';
 import { emailChipStatus, emailCoverOf, type ChipStatus } from '../utils/make-flow';
 import '../styles/make.css';
 
@@ -184,9 +185,15 @@ export default function EmailCampaignsPage() {
   const [listFilter, setListFilter] = useState<'all' | ChipStatus>('all');
   const [listQuery, setListQuery] = useState('');
   const [listSort, setListSort] = useState('recent');
-  const [listLimit, setListLimit] = useState(24);
   // ★ 2026-10-25 원장 #86 — 서버 쪽 다음 쪽 · 전체 지표(옛: 최근 50개만 불러와 51번째부터 사라지고 평균도 50개로 셈)
-  const [listMore, setListMore] = useState<{ before: string; beforeId: string } | null>(null);
+  // ★ 1208 C180 커서 = 이어 붙일 목록 판의 세대를 함께 든다(설계서 §2-2) · 목록 조회 상태 소유 = loadAll 하나
+  const [listMore, setListMore] = useState<{ before: string; beforeId: string; gen: number } | null>(null);
+  const [listPhase, setListPhase] = useState<'loading' | 'ok' | 'failed'>('loading');
+  const listGen = useRef(0);    // 요청 세대(loadAll 끼리 늦은 응답 버리기 전용)
+  const shownGen = useRef(0);   // 화면 목록 판의 세대(loadAll 의 자기 세대 성공 응답만 씀)
+  const tplGallery = useTplGallery('email');
+  const [tplOpen, setTplOpen] = useState<{ key: string | null } | null>(null);
+  const [mineOpen, setMineOpen] = useState(false);
   const [listTotals, setListTotals] = useState<{ total: number; sentCampaigns: number; sent: number; opens: number; clicks: number; bounces: number } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [detail, setDetail] = useState<EmailCampaign | null>(null);
@@ -215,6 +222,10 @@ export default function EmailCampaignsPage() {
   };
 
   const loadAll = async () => {
+    // ★ 1208 C180 목록 조회 상태 소유 = 여기 하나 · 자기 세대 성공 응답만 목록 · 커서 · 전체 수를 함께 넣고 'ok' · 자기 세대의 그 밖 끝 = 'failed' · 남의 세대 = 안 씀
+    const gen = ++listGen.current;
+    let listOk = false;
+    setListPhase('loading');
     setLoading(true);
     setError(null);
     try {
@@ -239,20 +250,25 @@ export default function EmailCampaignsPage() {
         setSmtpFromName(String(statusData.from_name || ''));
       }
       if (configData.success && configData.config) setSmtpConfig(configData.config);
-      if (listData.success) {
+      if (listData.success && gen === listGen.current) {
+        shownGen.current = gen;
         setCampaigns(listData.campaigns || []);
-        setListMore(listData.hasMore && listData.next ? listData.next : null);
+        setListMore(listData.hasMore && listData.next ? { before: listData.next.before, beforeId: listData.next.beforeId, gen } : null);
         setListTotals(listData.totals || null);
+        listOk = true;
       }
     } catch (e: any) {
       setError(e?.message || '조회 중 오류');
       showToast(e?.message || '조회 중 오류', 'error');
     } finally {
+      if (gen === listGen.current) setListPhase(listOk ? 'ok' : 'failed');
       setLoading(false);
     }
   };
 
   useEffect(() => { loadAll(); }, []);
+  // ★ 1208 C180 편집 화면이 열리면 입구 큰 창 둘을 닫는다(설계서 §2-5)
+  useEffect(() => { if (editing || visualEditor) { setTplOpen(null); setMineOpen(false); } }, [editing, visualEditor]);
 
   // ────────────────────────────────────────────────────────────────
   // SMTP 설정 저장 / 삭제 / 테스트
@@ -809,14 +825,17 @@ export default function EmailCampaignsPage() {
   }, [campaigns, listTotals]);
 
   const loadMoreCampaigns = async () => {
-    if (!listMore || loadingMore) return;
+    // ★ 1208 C180 커서의 판 세대 = 화면 목록 판 세대일 때만 보내고 · 돌아왔을 때도 같은 비교로 다르면 버린다(옛 판 커서가 새 판에 붙지 않게)
+    const cur = listMore;
+    if (!cur || loadingMore || cur.gen !== shownGen.current) return;
     setLoadingMore(true);
     try {
-      const r = await fetch(`/api/email/campaigns?limit=50&before=${encodeURIComponent(listMore.before)}&before_id=${encodeURIComponent(listMore.beforeId)}`, { headers: authHeaders() });
+      const r = await fetch(`/api/email/campaigns?limit=50&before=${encodeURIComponent(cur.before)}&before_id=${encodeURIComponent(cur.beforeId)}`, { headers: authHeaders() });
       const d = await r.json().catch(() => ({}));
+      if (cur.gen !== shownGen.current) return;
       if (!r.ok || !d?.success) { showToast(d?.error || '더 불러오지 못했어요.', 'error'); return; }
       setCampaigns((prev) => { const seen = new Set(prev.map((c) => c.id)); return [...prev, ...((d.campaigns || []) as EmailCampaign[]).filter((c) => !seen.has(c.id))]; });
-      setListMore(d.hasMore && d.next ? d.next : null);
+      setListMore(d.hasMore && d.next ? { before: d.next.before, beforeId: d.next.beforeId, gen: cur.gen } : null);
     } finally {
       setLoadingMore(false);
     }
@@ -907,11 +926,12 @@ export default function EmailCampaignsPage() {
         />
       ) : undefined}
       start={lineQ.hasCards ? null : {
-        items: [
-          { icon: Package, title: '재료로 만들기', desc: '행사 주소·사진만 넣으면 완성', tint: 'from-blue-400 to-cyan-500', featured: true, badge: '추천', onClick: () => navigate('/quick-campaign?channel=email'), disabled: genStep !== null },
-          { icon: Layers, title: '블록으로 직접', desc: '빈 캔버스에서 블록을 직접 조립해요', tint: 'from-violet-400 to-fuchsia-500', onClick: () => setVisualEditor({ sections: [], isAd: true, aiGenerated: false }), disabled: genStep !== null },
-          { icon: LayoutTemplate, title: '템플릿에서', desc: '완성된 골격을 한 번에 · 크레딧 0', tint: 'from-emerald-400 to-teal-500', onClick: () => setShowGallery(true), disabled: genStep !== null },
-          { icon: ZFolderOpen, title: '라이브러리에서', desc: '저장 소재를 골라 이미지 이메일로', tint: 'from-amber-400 to-orange-500', onClick: () => setStartLibOpen(true), disabled: genStep !== null },
+        // ★ 1208 C180 큰 입구 = 아래 카드 둘(템플릿 · 만든 이메일) · 여기는 「그 밖에」 줄만
+        items: [],
+        more: [
+          { label: '블록으로 직접', icon: Layers, onClick: () => setVisualEditor({ sections: [], isAd: true, aiGenerated: false }), disabled: genStep !== null },
+          { label: '기본 골격에서 · 크레딧 0', icon: LayoutTemplate, onClick: () => setShowGallery(true), disabled: genStep !== null },
+          { label: '저장 소재에서', icon: FolderOpen, onClick: () => setStartLibOpen(true), disabled: genStep !== null },
         ],
       }}
       blocks={[
@@ -933,9 +953,38 @@ export default function EmailCampaignsPage() {
         {customerGate.isEmpty && <CustomerDataRequiredBanner className="mb-4" />}
         <div className="text-[10px] text-slate-400 italic -mt-1">구체 혜택은 직접 입력</div>
 
-        {/* ★ 1206 §26-5 템플릿 메일(다솜 템플릿의 메일 판 · 같은 등록부) — 만든 초안 = 지금 메일 편집기로 */}
+        {/* ★ 1208 C180 첫 화면 입구 카드 둘(목업 email-start v1) — 템플릿 · 만든 이메일 */}
+        {(() => {
+          const cnt: Partial<Record<ChipStatus, number>> = {};
+          campaigns.forEach((c) => { const st = emailChipStatus(c); cnt[st] = (cnt[st] || 0) + 1; });
+          return (
+            <section className="mh mh-email mh-hub mh-two" aria-label="이메일 입구">
+              <HubTemplateCard channel="email" g={tplGallery.g} failed={tplGallery.failed} onReload={tplGallery.reload} disabled={genStep !== null}
+                onOpen={(front) => setTplOpen({ key: front?.key ?? null })} />
+              <HubMineEmailCard
+                phase={listPhase}
+                hasData={listTotals !== null}
+                total={listTotals ? listTotals.total : campaigns.length}
+                counts={listMore ? null : cnt}
+                items={campaigns.slice(0, 12).map((c) => {
+                  const st = emailChipStatus(c);
+                  return { id: c.id, cover: emailCoverOf(c.sections as any), from: c.fromName, subject: c.subject, date: fmtDate(c.sentAt || c.createdAt), status: st, openPct: st === 'sent' && c.sentCount > 0 ? (c.openCount / c.sentCount) * 100 : null };
+                })}
+                onOpen={() => setMineOpen(true)}
+                onEmpty={() => setTplOpen({ key: null })}
+                onReload={() => { void loadAll(); }}
+              />
+            </section>
+          );
+        })()}
+
+        {/* ★ 1206 §26-5 템플릿 메일(다솜 템플릿의 메일 판 · 같은 등록부) — ★ 1208 C180 큰 창 · 만든 초안 = 지금 메일 편집기로 */}
         <DmTemplateGallery
+          open={!!tplOpen}
+          onClose={() => setTplOpen(null)}
           channel="email"
+          gallery={tplGallery}
+          initialKey={tplOpen?.key ?? null}
           onBuilt={(id, n) => {
             void loadAll();
             void (async () => {
@@ -953,7 +1002,8 @@ export default function EmailCampaignsPage() {
           }}
         />
 
-        {/* ★ 2026-09-27 만들기 개편 — 내 이메일 = 요약 한 줄 + 상태 거름 칩 + 찾기·정렬 + 받은편지함 모양 카드칩(목업 마 ③) · 누르면 상세 창 · 초안 = 이어서 고치기 */}
+        {/* ★ 2026-09-27 만들기 개편 — 내 이메일 = 상태 거름 칩 + 찾기·정렬 + 받은편지함 모양 카드칩 · 누르면 상세 창 · 초안 = 이어서 고치기
+            ★ 1208 C180 인라인 목록 → 「만든 이메일」 큰 창(다섯 장씩 넘김) · 입구 = 위 만든 이메일 카드 · 끝 쪽 = 지난 메일 더 불러오기(문구 · 동작 그대로) */}
         {(() => {
           const rate = (c: EmailCampaign) => (c.sentCount > 0 ? c.openCount / c.sentCount : -1);
           const rows = campaigns.map((c) => ({ c, st: emailChipStatus(c) }));
@@ -963,68 +1013,58 @@ export default function EmailCampaignsPage() {
           let shown = rows.filter(({ c, st }) => (listFilter === 'all' || st === listFilter) && (!q || `${c.name} ${c.subject}`.toLowerCase().includes(q)));
           if (listSort === 'open') shown = shown.slice().sort((a, b) => rate(b.c) - rate(a.c));
           else if (listSort === 'title') shown = shown.slice().sort((a, b) => (a.c.name || '').localeCompare(b.c.name || '', 'ko'));
-          const sentCampaigns = campaigns.filter((c) => c.sentCount > 0).length;
+          const openRow = (c: EmailCampaign, st: ChipStatus) => { if (st === 'draft') openEditor(c); else if (st === 'failed') setPageSend(c); else setDetail(c); };
           return (
-            <section className="pt-3">
-              <ListHead
-                title="내 이메일"
-                filters={[
-                  { key: 'all' as const, label: '전체', count: cnt.all || 0 },
-                  { key: 'draft' as const, label: '초안', count: cnt.draft || 0 },
-                  { key: 'scheduled' as const, label: '예약', count: cnt.scheduled || 0 },
-                  { key: 'sent' as const, label: '보냄', count: cnt.sent || 0 },
-                  { key: 'failed' as const, label: '보내지 못함', count: cnt.failed || 0 },
-                ]}
-                filter={listFilter === 'stopped' ? 'all' : listFilter}
-                onFilter={(f) => { setListFilter(f); setListLimit(24); }}
-                query={listQuery}
-                onQuery={setListQuery}
-                sort={listSort}
-                onSort={setListSort}
-                sortOptions={[{ value: 'recent', label: '최근 순' }, { value: 'open', label: '오픈율 높은 순' }, { value: 'title', label: '이름 순' }]}
-              />
-              {loading ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-12 mt-4 flex justify-center text-slate-500"><Loader2 className="w-5 h-5 animate-spin" /></div>
-              ) : campaigns.length === 0 ? (
-                <div className="mt-4 rounded-2xl border border-dashed border-slate-300 py-12 px-5 text-center">
-                  <div className="text-[15px] font-bold text-slate-900">아직 만든 이메일이 없어요</div>
-                  <div className="text-[13px] text-slate-500 mt-1.5">사진과 글만 넣으면 첫 이메일이 완성돼요.</div>
-                  <button type="button" onClick={() => navigate('/quick-campaign?channel=email')} className="mt-4 h-10 px-5 rounded-xl text-[13.5px] font-bold text-white bg-indigo-600 hover:bg-indigo-700">만들기</button>
-                </div>
-              ) : shown.length === 0 ? (
-                <div className="py-14 text-center text-[13px] text-slate-400">조건에 맞는 이메일이 없어요.</div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 mt-4">
-                  {shown.slice(0, listLimit).map(({ c, st }) => (
-                    <EmailChip
-                      key={c.id}
-                      from={c.fromName}
-                      subject={c.subject}
-                      cover={emailCoverOf(c.sections as any)}
-                      status={st}
-                      title={c.name}
-                      meta={st === 'draft' ? `${fmtDate(c.createdAt)} 만듦${c.completed ? ' · 완성' : ''}`
-                        : st === 'scheduled' ? `${c.scheduledAt ? new Date(c.scheduledAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''} 예약`
-                          : st === 'failed' ? <span className="text-rose-700">보내지 못했어요 · 다시 보내기</span>
-                            : c.status === 'sending' ? `보내는 중 · ${c.sentCount.toLocaleString()}명`
-                              : `${fmtDate(c.sentAt)} · ${c.sentCount.toLocaleString()}명`}
-                      metric={st === 'sent' && c.sentCount > 0 ? <Meter label={`오픈 ${((c.openCount / c.sentCount) * 100).toFixed(1)}% · 클릭 ${((c.clickCount / c.sentCount) * 100).toFixed(1)}%`} pct={(c.openCount / c.sentCount) * 100} /> : undefined}
-                      onOpen={() => { if (st === 'draft') openEditor(c); else setDetail(c); }}
-                      onDelete={st === 'draft' ? () => handleDeleteCampaign(c) : undefined}
-                    />
-                  ))}
-                </div>
+            <MinePagerModal
+              open={mineOpen}
+              onClose={() => setMineOpen(false)}
+              tone="email"
+              title="만든 이메일"
+              desc="다섯 장씩 넘겨 봐요 · 초안은 이어서 만들기, 보낸 메일은 누르면 결과"
+              filters={[
+                { key: 'all' as const, label: '전체', count: cnt.all || 0 },
+                { key: 'draft' as const, label: '초안', count: cnt.draft || 0 },
+                { key: 'scheduled' as const, label: '예약', count: cnt.scheduled || 0 },
+                { key: 'sent' as const, label: '보냄', count: cnt.sent || 0 },
+                { key: 'failed' as const, label: '보내지 못함', count: cnt.failed || 0 },
+              ]}
+              filter={listFilter === 'stopped' ? 'all' : listFilter}
+              onFilter={setListFilter}
+              query={listQuery}
+              onQuery={setListQuery}
+              queryPlaceholder="이름 · 제목 찾기"
+              sort={listSort}
+              onSort={setListSort}
+              sortOptions={[{ value: 'recent', label: '최근 순' }, { value: 'open', label: '오픈율 높은 순' }, { value: 'title', label: '이름 순' }]}
+              rows={shown}
+              rowKey={(r) => r.c.id}
+              emptyText="조건에 맞는 이메일이 없어요."
+              footNote="오픈율 = 보낸 수 중 연 수"
+              renderRow={({ c, st }) => (
+                <EmailChip
+                  from={c.fromName}
+                  subject={c.subject}
+                  cover={emailCoverOf(c.sections as any)}
+                  status={st}
+                  title={c.name}
+                  meta={st === 'draft' ? `${fmtDate(c.createdAt)} 만듦${c.completed ? ' · 완성' : ''}`
+                    : st === 'scheduled' ? `${c.scheduledAt ? new Date(c.scheduledAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''} 예약`
+                      : st === 'failed' ? <span className="text-rose-700">보내지 못했어요</span>
+                        : c.status === 'sending' ? `보내는 중 · ${c.sentCount.toLocaleString()}명`
+                          : `${fmtDate(c.sentAt)} · ${c.sentCount.toLocaleString()}명`}
+                  openPct={st === 'sent' && c.sentCount > 0 ? (c.openCount / c.sentCount) * 100 : null}
+                  onOpen={() => openRow(c, st)}
+                  onAction={() => openRow(c, st)}
+                  onDelete={st === 'draft' ? () => handleDeleteCampaign(c) : undefined}
+                />
               )}
-              {shown.length > listLimit && (
-                <div className="flex justify-center mt-5"><button type="button" onClick={() => setListLimit((v) => v + 24)} className="h-9 px-4 rounded-lg text-[12.5px] font-semibold text-slate-600 border border-slate-300 hover:bg-slate-100">더 보기 ({(shown.length - listLimit).toLocaleString()})</button></div>
-              )}
-              {shown.length <= listLimit && listMore && (
+              end={listMore ? (
                 <div className="flex flex-col items-center gap-2 mt-5">
                   <p className="text-[12px] text-slate-500">최근 {campaigns.length.toLocaleString()}개를 불러왔어요{listTotals ? ` · 전체 ${listTotals.total.toLocaleString()}개` : ''}. 거름 · 찾기는 불러온 메일 안에서 해요.</p>
                   <button type="button" onClick={() => { void loadMoreCampaigns(); }} disabled={loadingMore} className="h-9 px-4 rounded-lg text-[12.5px] font-semibold text-slate-600 border border-slate-300 hover:bg-slate-100 disabled:opacity-50 inline-flex items-center gap-1.5">{loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}지난 메일 더 불러오기</button>
                 </div>
-              )}
-            </section>
+              ) : undefined}
+            />
           );
         })()}
       </div>
