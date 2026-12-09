@@ -309,13 +309,14 @@ export const PITCH_RATE = { windowMs: 10 * 60 * 1000, max: 30 } as const;
  * 응답 정책 — 이 경로는 helmet 앞에 마운트돼(페이지가 인라인 스크립트를 쓴다) 정책을 직접 건다.
  * 저장 안 함 · 검색 로봇 금지 · 주소가 다른 사이트로 새지 않음 · 다른 사이트에 끼워 넣지 못함 · 페이지가 밖으로 통신하지 못함(글꼴 · 그림은 파일 안에 넣은 것만).
  * ★1203 connect-src 'self' = 같은 주소(한줄로 서버)로만 통신 — 제안 페이지 열람 상세이력 신호(/api/public/visits) · 다른 곳으로는 여전히 0.
+ * ★1209 media-src data: = 파일 안에 넣은 영상(예시 CF)만 재생 — 그림 · 글꼴과 같은 규칙(바깥 주소 영상 0).
  */
 export const PITCH_RESPONSE_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store',
   'X-Robots-Tag': 'noindex, nofollow, noarchive',
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
 
 /** 페이지 파일을 두는 서버 폴더 — 저장소 밖(깃에 안 들어간다 · nginx 가 정적으로 내주는 자리가 아니다) */

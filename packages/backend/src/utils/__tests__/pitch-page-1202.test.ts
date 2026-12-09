@@ -142,6 +142,8 @@ describe('주소 하나 — 열기 · 닫기 · 응답 정책', () => {
     expect(csp).toContain("script-src 'unsafe-inline'"); // 발표 페이지의 넘기기 스크립트
     expect(csp).toContain('font-src data:');             // 안에 넣은 글꼴
     expect(csp).toContain('img-src data:');              // 안에 넣은 포스터
+    expect(csp).toContain('media-src data:');            // ★1209 안에 넣은 예시 CF 영상
+    expect(csp).not.toMatch(/media-src[^;]*(https?:|\*|'self')/); // 바깥 주소 영상 0
     expect(csp).toContain("connect-src 'self'");         // ★1203 열람 기록 신호(/api/public/visits) · 다른 곳 0
     expect(csp).not.toMatch(/connect-src[^;]*(https?:|\*)/);
   });
