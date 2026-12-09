@@ -3,7 +3,7 @@
 > 접수 = 2026-11-22 Harold 「다음 과제들은 안할건가?」 → 「추천대로 시작」 → 흐름 표 「빠진 길 없음」 → 설계안 「설계안대로」.
 > 흐름 표 · 결함 장부 = [docs/2026-11-22-c160-unknown-variable-flow-ledger.md](2026-11-22-c160-unknown-variable-flow-ledger.md)(F1 ~ F7 · D1 ~ D3 · 서버 실측).
 > 순서 = `status/DEFECT-PLAYBOOK.md` · 뿌리 = `docs/ROOT-LEDGER.md` R50(없는 변수가 발송 때 조용히 빈칸이 된다 · 여정에서만 닫힘) + 새 뿌리 하나(§2 S1).
-> ★ **진행(1122 이어 받은 세션)** = 설계 Codex 5R approve → Harold 「설계대로 구현」 → 구현(시험 먼저) → 구현 Codex 8R approve → 단위 · 실 PG 전체 · tsc · 프론트 빌드 → 배포 원장 C160-S0(배포 앞 실측) → C160-H1 · **커밋 · 배포 = Harold**(경로 목록 `scratch/c160/paths.txt`).
+> ★ **진행(1122 이어 받은 세션)** = 설계 Codex 5R approve → Harold 「설계대로 구현」 → 구현(시험 먼저) → 구현 Codex 8R approve → 단위 · 실 PG 전체 · tsc · 프론트 빌드 → C160-S0 = 0행 → 커밋 23f66e0f → **배포 1123(서버 확인 끝 · 원장 C160-H1)** · 남은 = S1(§6 직원 지시문).
 
 ## §0 접수 대조표
 

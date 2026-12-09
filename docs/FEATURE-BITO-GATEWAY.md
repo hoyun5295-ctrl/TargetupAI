@@ -522,6 +522,7 @@ cd /var/lib/bito-agent-control/<AGENT>/package-v1.0.20 && bash install.sh --conf
 ⛔ **누적값 append 금지** — 한줄로가 `SUM()+GROUP BY`로 읽어서, 매 주기 누적 스냅샷을 새 행으로 쌓으면 **청구액이 배수로 부풀어 그대로 고객사에 나간다.** 그래서 스냅샷 UPSERT(한 키 한 행 덮어쓰기)이고, **그 형태를 테스트가 고정한다**(`reporter_test.go` 8건 — 누적으로 바꿔 주입하면 실패하는 것 확인).
 
 **착수 절차(업체 붙일 때)** — ①`pay_cust_id` 발급 + `pay_report_enabled=true` ②한줄로 `company_agent_ids`에 그 값 ↔ 회사 등록 ③유형 단가 설정. **셋 중 하나라도 빠지면 그 업체 발송이 청구에서 통째로 빠진다.**
+**★1118 선불 · 후불 = 비토 · 한줄로 두 쪽이 같아야 한다(콜비서 · 직원이 대표님께 보낸 접수)** — 한줄로 고객사 「충전 요청」 탭 · 대시보드의 「발송ID 잔액」은 한줄로 `company_agent_ids.billing_type = 'prepaid'` 인 발송ID만 그리고(`utils/pay-stats.ts` `queryPayAgentBalances`), 그 잔액은 비토가 **비토에서 선불인** V 발송ID에 한해 지갑 잔액을 `RSRM_SalesMst.RemAmt` 로 올린 값이다(`internal/gateway/paystats/reporter.go` 발급명 대표 행 · `pay_report_enabled` 필요). 한줄로 월 정산은 발행 시점에 후불인 발송ID를 청구한다(`utils/billing-ledger.ts`). 비토는 선불 · 후불을 정하지 않으면 **선불**로 판정하고(`agent_effective_billing_type` 기본값 `'prepaid'`) 선불이면 발송마다 지갑에서 차감 · 모자라면 NO_BALANCE 로 실패시킨다(`dispatch_billing.go`). → 두 쪽이 어긋나면 ① 비토 선불 + 한줄로 후불 = 잔액이 안 보이고 월 정산이 지갑에서 이미 빠진 사용분을 또 청구 · 지갑이 비어도 한줄로에서 모름 ② 그 반대 = 잔액 칸에 「잔액 확인 불가」. 콜비서(V0009 · V0010 · V0011 = callbiseo-1 · 2 · 3) = 비토 선불(발송계정 · Agent · 사업자 셋 다 · 지갑 하나 공유 · 1118 잔액 2,138,846.88원) · 한줄로 매핑이 직원 실수로 후불 → 1118 Harold 선불로 바로잡음(11월 정산 발행 전 · 코드 수정 0). 업체를 붙일 때 착수 절차 ② 에서 **비토 쪽 판정과 같은 값**으로 등록한다. 대조 조회(.65 · 읽기) = `docker exec -i bito-bench-postgres psql -U bito -d bito_gateway -P pager=off -c "SELECT aa.pay_cust_id, aa.agent_id, agent_effective_billing_type(aa.agent_id) AS effective, bw.balance FROM agent_account aa LEFT JOIN billing_wallet bw ON bw.id = wallet_id_for_agent(aa.agent_id) WHERE aa.pay_cust_id IN ('V…') ORDER BY 1;"` ↔ 한줄로 `SELECT agent_send_id, billing_type FROM company_agent_ids WHERE agent_send_id IN ('V…')`. 같은 지갑을 쓰는 발송ID가 여럿이면 잔액 카드 칸마다 같은 금액이 나온다(합계 아님 · 표시 개선은 미착수).
 **★0820 접두 `V` 확정(Harold) — 1호 발급 = `V0001`(api-rabd-api-01, 수동 UPDATE).** 운영 DB 접속 = `.65` 네이티브 PG(`psql "postgres://…127.0.0.1:5432/bito_gateway"` — compose의 bito-postgres 컨테이너는 로컬 개발용, 운영엔 없다 0820 실측).
 
 **★0820 첫 적재 실측 성공** — `V0001` 행 2개(8/19·8/20 각 `K·OkCnt=1`) `SysId=65`로 적재, 소급 3일(lookback) 동작 확인. 개통 과정에서 걷어낸 막힘 둘(다음 업체 개통 때는 없다):
@@ -581,6 +582,16 @@ cd /var/lib/bito-agent-control/<AGENT>/package-v1.0.20 && bash install.sh --conf
 - **옛 메뉴를 지울 때 그 화면이 지키던 계약도 같이 지우면 안 된다.** Token 직접 입력 금지·빈 body 계약 2건을 남은 테스트로 옮겼다.
 
 검증 = 대시보드 계약 25건 · api 400건 · Go 게이트웨이 패키지 전량 · 프로덕션 빌드 통과.
+
+## 13. 한줄로 발신번호 → 비토 허용 발신번호 거울 (★2026-11-25 배포 · 한줄로 C161 · B-1124-3)
+
+한줄로에서 승인된 비토엔진 업체(발송 ID V…) 번호를 비토 관리 API 작업자가 60초마다 그 고객사 허용 발신번호에 **넣기만** 한다(지우기 · 끄기 0 · 직원이 끈 행이 이긴다) · 결과는 한줄로 슈퍼관리자 발신번호 목록 「비토 허용번호」 칸. 첫 회차 = V0007 161개 registered. 같은 날 「허용 발신번호」 화면 번호 표 10개씩 + 검색(비토 6837fbe).
+- 운영 · 켜기 · 끄기 · 화면 = [스포크 FEATURE-GW-WEB-API §10](bito-gateway/FEATURE-GW-WEB-API.md) · 설계 · Codex 경위 = [설계서](2026-11-24-callback-bito-sync-design.md) · 배포 기록 = `status/DEPLOY-LEDGER.md` C161
+
+## 14. 한줄로 승인 알림톡 템플릿 → 비토 카카오 발신프로필 등록부 자동 연결 (★2026-11-27 배포 · 한줄로 C168)
+
+한줄로에서 승인된 V 발송ID 회사의 알림톡 템플릿(코드 · 발신프로필 키)을 비토 관리 API 일꾼이 60초마다 당겨 가 그 발송계정 카카오 등록부(kakao_template_map)에 **넣기만** 한다(같은 키 프로필이 사용 중으로 이미 있을 때만 · 손 연결 · 프로필 고치기 · 지우기 · 만들기 0 · 등록부 없는 계정 = 쓰기 0). 결과는 한줄로에 돌려주고 한줄로는 사람이 고칠 것만 운영 경보. 1127 켤 때 등록부가 있는 계정 = 베네통(51 · V0015) 하나 · same 98 · 넣은 줄 0.
+- 운영 · 켜기 · 끄기 = [스포크 FEATURE-GW-WEB-API §11](bito-gateway/FEATURE-GW-WEB-API.md) · 설계 · Codex 경위 = [설계서](2026-11-27-bito-template-auto-link-design.md) · 배포 기록 = `status/DEPLOY-LEDGER.md` C168
 
 ## 9. 관련 문서
 

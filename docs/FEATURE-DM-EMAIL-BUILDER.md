@@ -74,6 +74,8 @@
 | 2026-09-16 | 이메일 커버리지(기계 파생 · 토큰 대조) | `email-editor-coverage.test.ts` |
 | 2026-10-14 | **구조 묶음**: DM 커버리지(구문 트리 · 행동 탐침 · 원장 · 래칫) · 완료 문구 장치 하나 · LineListInput · 발행본 편집 1단계 가드 · 이메일 사본 묶기 · 죽은 키 4개 기본값·타입에서 제거 · 미러 키 4개 정합 | [설계서](2026-10-14-dm-email-structure-design.md) · BUGS B-1014-2 |
 | 2026-10-15 | 보내기 창(`MakeSendModal`) 「고칠 곳 N곳」 = 검수 항목을 만들기 화면과 같은 변환기(`fixItemsOf` · must)로 목록 표시 + 「만들기 화면에서 고치기」(창 닫기 → 레일의 [고치기]) · 막는 판정·문구 무변경(B-1015-5 · 임은지) | `staff-tickets-1015b.test.ts` |
+| 2026-12-08 | **C180 첫 화면** = 인라인 템플릿 목록 · 내 DM · 내 이메일 목록 → 입구 카드(DM 넷 · 이메일 둘) + 큰 창(템플릿 창 · 만든 것 창 다섯 장씩) · 템플릿 미리보기 = 가상 예시 브랜드 · 사진(백엔드 CT `utils/dm/dm-template-examples.ts:templateExampleOf` · DB · AI 0 · 발행 렌더 무접촉) · 큰 창 틀 `components/make/hub/HubModal.tsx` = 이미지 · 인앱 · 영상 스튜디오 공용 · a903943f 배포 1208 · 닫힘 | [설계서](2026-12-08-c180-dm-email-first-screen-design.md)(§10 = 배포 기록) · `dm-template-examples-1208.test.ts` |
+| 2026-12-09 | DM 블록 지우기 키 · 붙은 블록 창 ESC = 편집 화면이 맨 위 층일 때만(겹친 창 판정 `lib/dialog-keys.ts` 한 곳 · C182 와 한 배포 d2354863) | [C182 설계서](2026-12-08-c182-video-studio-design.md) §12 · `credit-confirm-dialog-1209.test.ts` |
 
 ## 6) 다음 축(기록 · 착수 판단 = Harold님)
 

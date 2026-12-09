@@ -273,3 +273,16 @@
 - 「AI 다듬기」 = 요금 결정(무료 · N크레딧) 뒤 별도.
 - §3 표의 뺀 것 · 바꾼 것.
 - 배포 = 프론트만(백엔드 · DB 0) · 예시 그림 8장 `public/hub/inapp/`.
+
+## 9. 배포 기록(배포 원장 C181-H1 원문 · 1208 닫힘)
+
+#### C181-H1 · 한줄로 배포(이미지 스튜디오 · 인앱 첫 화면 입구 카드 · 저장소 카드 고정 통일 · 프론트만 · DDL 0 · ENV 0)
+- 카드: C181
+- 단계: 한줄로 배포
+- 선행: Codex 설계 7R approve(설계서 docs/2026-12-08-c181-inapp-studio-first-screen-design.md) · Codex 구현 5R approve(gpt-6.2-sol · high · 하위 0) · frontend tsc 0 · c181-inapp-studio-hub-1208.test.ts 22 통과 · 백엔드 단위 전체 914/915 파일(root-ledger 3건 = 실행 도중 임시 확인 파일을 지운 때 · 단독 재실행 497 통과) · 커밋(Harold · 경로 지정 · status 공용 문서 · 목업 · DmBuilderPage 제외) · push
+- 의미 바꿈: 예(DM · 이메일 · 이미지 · 인앱 「만든 것」 카드 = 움직임 0 · 이미지 스튜디오 첫 화면 = 입구 카드 둘 + 템플릿 창(세 종류 브리핑 · 예시 포스터) · 라이브러리 창(서버 찾기 · 지우기) · 인앱 첫 화면 = 템플릿 카드(휴대폰) + 만든 인앱 카드 · 유형 창 여덟 · 빈칸만 묻는 마법사 · 만든 인앱 창 다섯 장씩)
+- 기대: OPS §2-2 = pull → 프론트 build:safe 만(백엔드 바뀐 파일 = 시험 하나 · tsconfig exclude 라 dist 무관 = 백엔드 빌드 · 재시작 0 · 97be7612 와 같은 꼴 · package.json 변경 0 = npm install 없음)
+- 확인: 서버 HEAD · 프론트 빌드 성공 줄 · frontend dist/hub/inapp 그림 8 · restarts 그대로 · 화면(hanjul.ai 이미지 스튜디오 · 인앱 첫 화면 · DM · 이메일 만든 것 카드 고정)
+- 결과: 1208 Harold = 커밋 50683bd7(경로 지정 24 파일 · 다른 세션 미커밋 · 목업 · status 공용 문서 제외) · 첫 push = pre-push 1 실패(이 원장 §0 에 C181 카드 줄 빠짐 → 넣고 재 push) · push a903943f..50683bd7(pre-push 통과 915 파일) · 서버 pull Fast-forward 24 files(package.json 0) · 프론트 build:safe(Harold 「빌드 끝났어」 · 출력 줄은 받지 못함) · 확인 = HEAD 50683bd7 · frontend dist/index.html 12-08 17:04 · dist/hub/inapp 8 · targetup-backend online · restarts 7 그대로 · uptime 5h · unstable 0 · 화면 확인 = 1208 Harold 「화면 정상」(이미지 스튜디오 · 인앱 첫 화면 · DM · 이메일 만든 것 카드 고정) = H1 끝
+
+- 닫힘 = 1208 Harold 「화면 정상」(이미지 스튜디오 · 인앱 첫 화면 · 만든 것 카드 고정) · 원장에서 옮김 1209

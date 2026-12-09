@@ -314,6 +314,8 @@ cd /home/administrator/targetup-app/packages/backend && /usr/bin/ts-node -T scri
 | 2026-11-08 | **할인 포스터 8종 + 템플릿 글자 바닥 + 제작 화면 정리(C114 · 로드맵 V2)** · 배포 b374ed44 | [설계서](2026-11-08-c114-roadmap-v2-design.md) · §2-8 · §4-1-F |
 | 2026-11-08 | **용도별 제작(C118 · D114)** — 인앱 1:1 · 모바일 DM · 이메일 4:3 · 자유 3:4 · 여러 개 = 고른 수 × 2크레딧 · 인앱용 = 꽉 찬 정사각 + 글 자리 · 배포 5fc2d527 → 실사용 보정 6건 b05a4dca(만드는 중 안내 · 로고 기본 꺼짐 · 할인 = 인앱 글 자리 위 · 장 빼기 · 앱 기본형 그림 = 원본 비율 + 잘림 안내 · 할인 인앱 안전 칸) → 모바일 DM 2:3 a06e041b(카탈로그 쪽 창 = 3:4) | [설계서](2026-11-08-c118-studio-per-use-inapp-app-design.md) §10 · §11 · §2-6 |
 | 2026-11-08 | **할인 · 혜택 24(C119 · D115)** — 혜택 꼴 × 보편 디자인(업종 0) · 배치 둘 · 예시 24장 = 빈 제품 자리(OpenAI) · 배포 f0e7ea30 | [설계서](2026-11-08-c119-discount-templates-20-design.md) · §4-1-F |
+| 2026-12-08 | **첫 화면 = 입구 카드 둘 + 큰 창(C181)** — 왼쪽 = 템플릿 창(제품 포스터 · 행사 포스터 · 할인 포스터 브리핑 · 실제 예시 포스터) · 오른쪽 = 라이브러리 카드(고정 그림 · 창 = 서버 찾기 · 지우기) · 라이브러리 띠 → 템플릿 갤러리 → 탭 셋이 한 화면이던 것(Harold 「정신없잖아」) · 생성 · 크레딧 · 카탈로그 무변경 · 프론트만 · 50683bd7 배포 1208 · 닫힘 | [C181 설계서](2026-12-08-c181-inapp-studio-first-screen-design.md)(§9 = 배포 기록) |
+| 2026-12-08 | **숏츠 CF 탭 빠짐 → 영상 스튜디오**(C182) — `IMAGE_STUDIO_TABS` = 포스터 · 바이럴 작업지시서 · 숏츠 CF 직접 쓰기 화면(`/image-studio/shorts-cf`)은 주소 그대로 영상 스튜디오 소속 · d2354863 배포 1209 | [FEATURE-VIDEO-STUDIO.md](FEATURE-VIDEO-STUDIO.md) |
 
 ---
 
@@ -351,4 +353,6 @@ cd /home/administrator/targetup-app/packages/backend && /usr/bin/ts-node -T scri
 - 소재 라이브러리·발사대 배관 = `project_2026_0719_p4_image_studio`
 - 인앱 이미지 클릭 랜딩(같은 세션 산출·별 축) = `project_2026_0731_inapp_image_link_studio_event_track`
 - 사고 이력 = `status/lessons/LESSONS_BACKEND.md` · `status/lessons/LESSONS_FRONTEND.md`
+- 영상(숏츠 CF · 업종 예시 CF) = [FEATURE-VIDEO-STUDIO.md](FEATURE-VIDEO-STUDIO.md)(1208 이미지 스튜디오 탭에서 독립)
+- ★1208 첫 화면 = [C181 설계서](2026-12-08-c181-inapp-studio-first-screen-design.md)
 - ★1107 ~ 1108 설계서 = [C112 로고 층](2026-11-07-c112-studio-brand-logo-design.md) · [C114 로드맵 V2](2026-11-08-c114-roadmap-v2-design.md) · [C118 용도별 제작](2026-11-08-c118-studio-per-use-inapp-app-design.md) · [C119 할인 24](2026-11-08-c119-discount-templates-20-design.md) · 인앱 앱 채널 쪽 = [인앱메세지전용.md](인앱메세지전용.md) §10-F

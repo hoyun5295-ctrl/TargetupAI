@@ -214,3 +214,16 @@
 - 목업과 다른 점 셋: C 대표 사진 줄 없음(블록 줄에 없는 칸) · 카탈로그 카드 쪽 번호 표시 뺌(저장값 아닌 숫자) · 이메일 카드 지표 = 오픈율만(클릭률은 상세 창).
 - 이메일 상태 칩 = 다 불러오기 전에는 안 그림(§2-2).
 - 같은 파일 다른 세션 미커밋 변경이 섞임(머리 줄) · 커밋 0 · 배포 0.
+
+## 10. 배포 기록(배포 원장 C180-H1 원문 · 1208 닫힘)
+
+#### C180-H1 · 한줄로 배포(DM · 이메일 첫 화면 입구 카드 · 큰 창 둘 · 템플릿 미리보기 예시 채움 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C180
+- 단계: 한줄로 배포
+- 선행: Codex 설계 5R approve(설계서 docs/2026-12-08-c180-dm-email-first-screen-design.md) · Codex 구현 2R approve(gpt-6.2-sol · high · 하위 0) · backend · frontend tsc 0 · 단위 전체(push 게이트) · 커밋(Harold · 경로 지정 · DmBuilderPage 의 1203 watchProxyRefusals 두 줄은 커밋 동안만 빼고 되돌림) · push
+- 의미 바꿈: 예(DM · 이메일 첫 화면 = 인라인 템플릿 목록 · 내 DM · 내 이메일 목록 → 입구 카드 DM 넷 · 이메일 둘 + 템플릿 창 · 만든 것 창(다섯 장씩 넘김) · 템플릿 미리보기 = 가상 예시 브랜드 · 사진(templateExampleOf · DB · AI 0) · 안내 글 mobile-dm · email-campaign steps 네 줄)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 reload(package.json 변경 0 = npm install 없음)
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep templateExampleOf · 프론트 dist/templates/examples 사진 12 · 화면(hanjul.ai DM · 이메일 첫 화면 입구 카드 · 템플릿 창 미리보기 사진 = 로컬에서 절대 주소라 못 본 것) · 에러 로그 재시작 뒤 새 줄
+- 결과: 1208 Harold = 커밋 a903943f(경로 지정 27 파일 · DmBuilderPage 의 1203 watchProxyRefusals 두 줄은 커밋 동안만 빼고 되돌림 · git log -S 로 커밋에 없음 확인 · 목업 · 공용 문서 제외) · 앞서 실 PG 137파일 1,287 통과(스탬프 · 첫 실행 로그인 시험 retryAfterSeconds 61 1건 = 재실행 통과) · push a903943f(pre-push 통과 · a785565b..a903943f) · 서버 pull Fast-forward 27 files(package.json 0) · 백엔드 build:safe 12:30 [verify-dist] 통과(.js 980 · 두 판 3920 일치 · app.js 70777 bytes) · 프론트 build:safe(lazy 청크 62 실존 · 비literal 동적 import 0) · loading=0 → pm2 reload targetup-backend(id 4 ✓) · 12:38 확인 = HEAD a903943f · online · uptime 2m · restarts 7 · unstable 0 · script path dist/app.js · dist templateExampleOf 1 · dist/templates/examples 12 · 에러 로그 재시작 뒤 새 줄 = 12:36:49 [demo-data] 7일 창 밖 안내 1(재시작마다 나는 같은 종류) · 화면 확인 = 1208 Harold 「화면 정상」 = H1 끝
+
+- 닫힘 = 1208 Harold 「화면 정상」(DM · 이메일 첫 화면) · 원장에서 옮김 1209

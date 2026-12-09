@@ -342,3 +342,25 @@ DDL 0(레시피 id = 기존 `ai_video_jobs.brief` JSON · 갈래 = 기존 `submi
 - 어려운 낱말 목록 `CF_RISKY_WORDS:33` 에 1208 받아쓰기 엇갈린 낱말(울 · 소요웨어 · 꼬인) 넣을지 = Harold 귀 확인은 통과 · 받아쓰기만 엇갈림 · 넣으면 대사 표현이 바뀜.
 - 업종 추가(수영복 · 속옷) = 레시피 하나 더 · 엔진 검열 실측 뒤.
 - Codex 리뷰 도구 상태에 31시간째 「starting」 잡 하나(`review-mxcsu5jz-1fdtj6` · 이 세션 것 아님 · 손대지 않음).
+
+## 12. 배포 기록(배포 원장 C182-H1 · C182-H2 원문 · 1209 닫힘)
+
+#### C182-H1 · 한줄로 배포(영상 스튜디오 독립 메뉴 + 겹친 창 맨 위 판정 한 곳 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C182
+- 단계: 한줄로 배포
+- 선행: Codex 설계 6R approve(설계서 docs/2026-12-08-c182-video-studio-design.md) · Codex 구현 11R approve · 겹친 창 판정(공용 크레딧 확인 창 · 판정 셋 → 한 곳 · 세션 만료 경고 · 처리 덮개 · 공용 창 틀 ModalBase · DM 블록 지우기) Codex 8R approve(gpt-6.2-sol · high · 하위 0) · backend · frontend tsc 0 · 단위 전체(push 게이트) · 실 PG 1,288 통과(1209 00:05 뒤 · 스탬프) · 배포 전 확인 SQL(갈래 값 없이 제출된 초안 = submit_check 에 body 있고 engine 없는 줄) = 0(1209 Harold 서버 출력) · 커밋(Harold · 경로 지정) · push
+- 의미 바꿈: 예(AI 허브 영상 스튜디오 카드 · /video-studio = 업종 예시 CF 다섯(누르면 소리) · 빈칸만 묻는 마법사 · 레시피 CT · 엔진 갈래 CT(꼴 표 빈 = 지금 엔진 그대로) · 이미지 스튜디오 탭에서 숏츠 CF 빠짐 · 맨 위 창 판정 = lib/dialog-keys 한 곳(화면 가운데 점 · 허브 창 · 여정 창 껍데기 · 관리자 창 껍데기 · 공용 크레딧 확인 창 · 세션 만료 경고가 같은 판정) · 공용 크레딧 확인 창 = 몸 끝 dialog · 열면 초점 · Tab 창 안 · 세션 만료 경고 = 열면 [세션 연장] 초점 · Tab 경고 안 · 단축 URL 창 ESC = 확인 창만 · 맨 위 = 화면 가운데 요소의 층(가장 가까운 고정 조상) · 처리 중 덮개 셋(이미지 스튜디오 · 숏츠 CF · 바이럴) = 초점 · Tab 덮개 안 · ESC 무동작 · 공용 창 틀 ModalBase 17곳 = 같은 키 처리(열면 초점 · 맨 위만 ESC · 블록 창 · 카탈로그 창 closeOnEsc 덧댐 지움) · 진단 닫기 확인 = 몸 끝 dialog · 인앱 입구 화면 ESC = 맨 위일 때만 · DM 블록 지우기 키 · 붙은 블록 창 ESC = 편집 화면이 맨 위 층일 때만 · 함께 실림 = 싱크에이전트 멈춤 · 정체 경보 사건당 한 통(비토엔진-1128 세션 · Codex 3R · system-monitor-worker.ts · 따로 커밋 cc1cb7c0) · DM 편집기 Team 대신 작업 막힘 안내 연결 여섯(1203 Team 세션 · 254bfb21 에 안 실린 것 · C182 커밋에 같이 · Harold 「여섯 같이 실어」))
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 reload(package.json 변경 0 = npm install 없음 · 영상 엔진 ENV 는 넣지 않음 = 영상 스튜디오 「준비 중」 그대로 · 엔진 켜기 = 실측 ③ 뒤 따로)
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep draftEngineOf · 프론트 dist/hub/video mp4 5 · 화면(hanjul.ai 영상 스튜디오 카드 · 예시 재생 · 「준비 중」 · 이미지 스튜디오 탭에 숏츠 CF 없음 · 크레딧 확인 창 Tab) · 에러 로그 재시작 뒤 새 줄 · 배포 순간 멈춰 있는 싱크에이전트마다 경보 한 통(새 키 · 그 뒤 사건당 한 통) · 서버 HEAD → 비토엔진-1128 세션
+- 결과: 1209 Harold = 커밋 cc1cb7c0(싱크 경보 · 경로 지정 2 파일) · d2354863(C182 · 경로 지정 60 파일 · 1203 Team 막힘 안내 연결 여섯 포함 · Harold 「여섯 같이 실어」 · 원장 · SCHEMA · 다른 세션 미커밋 제외) · push 50683bd7..d2354863(pre-push 통과) · 서버 pull Fast-forward 62 files(package.json 0) · 백엔드 build:safe 09:47 [verify-dist] 통과(.js 981 · 두 판 3924 일치 · app.js 70777 bytes) · 프론트 build:safe(lazy 청크 63 실존 · 비literal 동적 import 0) · loading=0 → pm2 restart targetup-backend --update-env(원장 restart-env · 새 env 이름 0 · id 4 ✓) · 확인 = HEAD d2354863 · dist video-cf-jobs.js draftEngineOf 7 · system-monitor-worker.js ONCE_PER_INCIDENT_MS 3 · dist/hub/video mp4 5 · online · ↺ 1 두 번 읽기 그대로 · 메모리 243.7mb · 에러 로그 재시작 뒤 = 부팅 때 늘 나오는 [demo-data] 안내 한 줄(00:05 · 06:11 같은 줄)뿐 · 화면 확인 = 남음(Harold)
+
+#### C182-H2 · 한줄로 배포(영상 예시 카드 = 무슨 CF 가 큰 글씨 · 가상 브랜드 작게 + 제작 도구 줄 이미지 · 영상 · SNS · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C182
+- 단계: 한줄로 배포
+- 선행: C182-H1 · Codex 구현 2R approve(gpt-6.2-sol · high · 하위 0 · 1R 지적 = 320px 예시 카드 글 말줄임 → 예시 카드만 줄바꿈) · backend · frontend tsc 0 · 단위 전체 918 파일 15,232 통과(1209 10:13 · 1R 뒤 · 2R 수정 = CSS 한 줄 · className 하나 · 시험 줄 → c182 45 통과) · 실브라우저 폭 320 ~ 1920 훑기(입구 카드 세 칸 이름 겹침 0 · 예시 목록 카드 글 잘림 0) · 커밋 a1f05b29(Harold · 경로 지정 7 파일) · 소개 페이지 제작 도구 커밋 4ce23f7d(Harold 「넣어줘」 · 경로 지정 2 파일 · Codex 2R approve · 개발 서버 /intro 실화면 확인) · push
+- 의미 바꿈: 예(예시 레시피 labels.title 지움 → kind(무슨 CF) · item(예시 상품) · 예시 목록 카드 큰 글씨 = kind · 작은 글씨 = 「가상 브랜드 {brand} · {item}」 · 업종 칩 「{업종} 예시」 · 목록 머리 「업종별 예시 CF」 · 보기 머리 「{업종} 예시 CF · {kind}」 · 보기 「가상 브랜드 {brand}로 만든 예시」 · 만들기 「이 예시처럼」 · 입구 카드 세 칸 이름 = kind(칸 안 두 줄) · AI 허브 제작 도구 줄 = 이미지 스튜디오 · 영상 스튜디오 · SNS 채널 · 공개 소개 페이지 /intro 제작 도구도 같은 셋 · 같은 순서(만들기 빠짐 · 12가지 그대로))
+- 기대: OPS §2-2 = pull → 백엔드 build:safe(video-cf-recipes.ts = /api/video-cf/quote 가 labels 를 화면에 줌) → 프론트 build:safe → 적재 0 한 줄 재시작(원장 계산 도구가 내는 꼴 · package.json 변경 0 = npm install 없음)
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 「신상 세럼 소개」(utils/video-cf-recipes.js) · 화면(hanjul.ai AI 허브 제작 도구 줄 순서 · hanjul.ai/intro 제작 도구 · 영상 스튜디오 입구 카드 세 칸 이름 · 예시 목록 카드 「가상 브랜드」 · 보기 · 만들기 머리) · 에러 로그 재시작 뒤 새 줄
+- 결과: 1209 Harold = 커밋 a1f05b29 · 4ce23f7d(경로 지정 7 + 2 파일) · push d2354863..4ce23f7d(pre-push 통과) · 서버 pull Fast-forward 9 files(package.json 0) · 백엔드 build:safe 11:43 [verify-dist] 통과(.js 981 · 두 판 3924 일치 · app.js 70777 bytes) · 프론트 build:safe(lazy 청크 63 실존 · 비literal 동적 import 0) · loading=0 → pm2 restart targetup-backend --update-env(원장 restart-env · id 4 ✓) · 확인 = HEAD 4ce23f7d · dist video-cf-recipes.js 「신상 세럼 소개」 1 · 프론트 assets 「업종별 예시 CF」 1 · 「예시 고르고 빈칸만 채우면 15초 CF」 1 · css mh-vc.ex 1 · online · ↺ 2 · unstable 0 · 에러 로그 재시작 뒤 = 부팅 때 늘 나오는 [demo-data] 안내 한 줄(12:02)뿐(12:00 ContinuousOperator 안부 기준선 통지 미발송 줄은 재시작 전 옛 프로세스 · 이 배포와 무관) · 화면 확인 = 남음(Harold)
+
+- 닫힘 = 1209 Harold 「화면 확인했어 닫아줘」(H1 · H2 함께) · 원장에서 옮김 1209

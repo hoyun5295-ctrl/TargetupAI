@@ -101,6 +101,8 @@
 | 79 | sync_consent_passes **(★2026-11-04 운영 CREATE 완료 · C101-DDL-1 · Harold 확인 출력 = 표 이름 · 기본 키)** | 같은 번호 수신동의 **세대 패스**(에이전트 1.7.6 고객 실행 한 번 = 한 행 · 상태 collecting → collected → applying → done · abandoned · retiring). 상세 = 아래 「sync_consent_* (세대 표 셋)」 |
 | 80 | sync_consent_stage **(★2026-11-04 운영 CREATE 완료 · C101-DDL-1)** | 세대 패스가 모은 번호별 요약(거부 · 수신 · 모름 있었나) |
 | 81 | sync_consent_marks **(★2026-11-04 운영 CREATE 완료 · C101-DDL-1)** | 회사 × 번호 올리기 기준(마지막 거부 관측 · 처음 미룬 시각) |
+| 82 | bito_sender_sync **(★2026-11-25 운영 CREATE 완료 · C161-DDL-1 · Harold 확인 출력 = 8칸)** | 비토엔진 허용번호 거울 결과(비토 동기화 작업자가 회차마다 적는다 · 한 줄 = 회사 × 번호 × V) · 슈퍼관리자 발신번호 목록 「비토 허용번호」 칸의 원천 · 상세 = 아래 표 · 설계서 docs/2026-11-24-callback-bito-sync-design.md |
+| 83 | bito_sender_sync_round **(★2026-11-25 운영 CREATE 완료 · C161-DDL-1 · 2칸)** | 마지막으로 받은 비토 동기화 회차 시각 한 행(id = 1 고정) · 늦게 닿은 옛 회차 거절(409) · 화면 「확인 지연」 판정 |
 | - | sync_releases **(★2026-11-04 `company_id` ADD 완료 · C101-DDL-2 · Harold 확인 출력 = uuid · NULL 허용)** | 싱크 에이전트 원격 업데이트 릴리스. 회사 칸 NULL = 그 티어 전체 · 값 = 그 회사 에이전트만. 상세 = 아래 「sync_releases」 |
 | - | ai_training_logs | 문안 학습 로그 (회사별 tenant_ref HMAC 격리). ★ 2026-07-03 실측: `ck_training_message_type` CHECK = message_type IN ('SMS','LMS','MMS','KAKAO','EMAIL','DM') — DM 추가(전 채널 학습 통합 Phase 1). 적재=fire-and-forget 격리(발송 무영향), source_ref 멱등 |
 | - | ai_training_logs (클릭·전환 컬럼) | `click_count int` · `conversion_count int` — Tier1 반응 신호(DM·이메일 클릭 환류, 랭커/검색기 클릭 우선 정렬). **★2026-08-11 information_schema 실측 = 둘 다 실존**(0704 "ADD 대기" 표기는 낡은 기록 — `operator_proposals.conversion_attributed_at`·`operator_proposal_variants.sent/click/conversion_count`도 같은 실측으로 실존 확인). ⚠값 유입은 DM·이메일 클릭뿐 — SMS/LMS 클릭(short-url→변이 테이블)은 이 원장에 미배선(자기 개선 루프 설계의 Phase 0) |
@@ -378,7 +380,7 @@
 | user_isolation_enabled | boolean | ★ 실측 |
 | cdp_auto_execute_enabled | boolean | ★ 실측 (자동마케팅 C게이트) |
 | agency_send_enabled | boolean NOT NULL DEFAULT false | ★2026-08-22 ALTER 실행완료(information_schema 실측). 대행발송 셀프 접수 스위치 — 슈퍼관리자가 회사별로 켠다. 실제 이용 = 이 값 AND 유료(`canUseAgencySend`). 메뉴 자체는 모든 회사에 보인다(미끼). 설계 = docs/2026-08-22-agency-send-design.md |
-| spam_diag_enabled | boolean NOT NULL DEFAULT false | ★2026-11-24 새 칸(DDL-4 · 실행 전 = 1124 information_schema 실측 「없음」 · 실행 뒤 이 줄을 「실행완료」로). 스팸 검사 「막힌 부분 다시 확인」(확인 판) 회사 스위치 — 슈퍼관리자 회사 상세 기본 탭(`PATCH /api/admin/companies/:id/spam-diag`). 판정 = `spam-diag-gate.ts diagEnabledFor`(to_jsonb 로 읽어 칸 없음 = 꺼짐). 설계 = docs/2026-11-23-spam-block-cause-hint-design.md §9 |
+| spam_diag_enabled | boolean NOT NULL DEFAULT false | ★2026-11-24 새 칸(DDL-4 실행완료 1124 · 커밋 a8f0123c 기록 · 실행 전 = 1124 information_schema 실측 「없음」) · ★1126 배포 B(42b44a54) 뒤 = 꺼진 회사는 「닿는 글 찾기」 카드 · 판 0(설계서 docs/2026-11-25-spam-diag-rewrite-design.md) · 1126 켠 회사 = 주식회사 인비토(Harold 서버 출력). 스팸 검사 「막힌 부분 다시 확인」(확인 판) 회사 스위치 — 슈퍼관리자 회사 상세 기본 탭(`PATCH /api/admin/companies/:id/spam-diag`). 판정 = `spam-diag-gate.ts diagEnabledFor`(to_jsonb 로 읽어 칸 없음 = 꺼짐). 설계 = docs/2026-11-23-spam-block-cause-hint-design.md §9 |
 | cdp_auto_execute_max_recipients | integer | ★ 실측 |
 | cdp_auto_execute_max_cost_krw | integer | ★ 실측 |
 | cdp_auto_execute_max_risk | varchar | ★ 실측 |
@@ -1026,7 +1028,7 @@ id company_id caller_phone customer_id(NULL 가능) transcript ai_response durat
 | campaign_id | uuid NULL — ★ 2026-10-03 **DDL 실행완료(배포 뒤 Harold 실행 · information_schema 실측 = uuid · is_nullable YES)** · 이 토큰을 만든 발송 캠페인(예약·취소·실제 발송 시각 판정 · B-1003-6). 코드는 information_schema 로 존재를 확인하고 없으면 종전 동작(`dm-recipient-token.ts hasDmTokenCampaignColumn`) · FK 없음 |
 
 ### dm_custom_short_links (고객사 자체 URL 단축 — hlj.kr) ★ 2026-07-10 신규 (CREATE Harold 실행)
-> 박성용 신기능(Harold 100크레딧 확정). 고객사 외부 MDM URL→hlj.kr/<code>. /s/:code 3순위 조회(토큰→발행 페이지→커스텀) — 발급 시 3축 코드 충돌 확인. 검증=dm-custom-short-link-core(오픈 리다이렉터 차단).
+> 박성용 신기능(발급 단가 = 크레딧 CT `utils/ai-credit-calc.ts` 'dm-custom-short-link' · 100 → 20(0916) → 2(1117 Harold)). 고객사 외부 MDM URL→hlj.kr/<code>. /s/:code 3순위 조회(토큰→발행 페이지→커스텀) — 발급 시 3축 코드 충돌 확인. 검증=dm-custom-short-link-core(오픈 리다이렉터 차단).
 
 | 컬럼 | 타입 |
 |------|------|
@@ -1711,7 +1713,7 @@ companies 5칸: `plan_term_expires_on date`(만료일 KST · NULL = 관리 대�
 ### system_alert_state (시스템 알림 쿨다운 영속 — 2026-06-25 실측 생성)
 | 컬럼 | 타입 |
 |------|------|
-| dedup_key | text PK — 예: agent-down:<agentId> / sync-stalled:<agentId> / queue-delay:<campaignId> |
+| dedup_key | text PK — 예: agent-down:<agentId>:<마지막 신호 ms> / sync-stalled:<agentId>:<마지막 동기화 ms>(★1209 사건당 한 행) / queue-delay:<campaignId> |
 | last_sent_at | timestamptz NOT NULL DEFAULT now() |
 
 ### sync_logs (동기화 로그)
@@ -2244,9 +2246,10 @@ kind별 payload 키:
 | message_content_lms | text (nullable) | LMS 테스트 메시지 본문 |
 | message_hash | varchar(64) (nullable) | 메시지 해시 (앱 매칭용) |
 | spam_check_number | varchar(20) (nullable) | 스팸 체크 번호 |
-| source | varchar(20) DEFAULT 'manual' | 발원지: manual / auto_campaign(코드는 auto_ai) / **trial**(★2026-09-25 미가입 무료 체험 · 회사당 3회 · 차감 0 · 청구·비용 집계 제외 = `spam-trial.ts spamBillableTestSql`) · **auto_ai_free** · **spam_diag**(★2026-11-24 확인 판 · 막힌 검사에서 의심 부분을 뺀 글을 막힌 통신사 단말에만 · 청구 제외 · 자동 목록 · 고객 목록 · 건수 제외 = `spamCustomerTestSql` · 설계서 docs/2026-11-23-spam-block-cause-hint-design.md) · ★1124 `pg_constraint` 실측 = 이 표 CHECK 제약 0 |
-| variant_id | varchar(10) (nullable) | A/B 테스트 변형 ID (A/B) · 확인 판은 통신사 머리 글자 + 판 번호(`K1` · `L2` 등) · ★1124 information_schema 실측 = varchar(10)(옛 문서의 varchar(2) 는 틀렸음) |
-| diag_of | uuid (nullable) | ★1124 **추가 예정(DDL 대기 · 설계서 §9 DDL-1)** — 확인 판의 부모 검사 id(FK 없음) · 일반 검사는 NULL · 유일 부분 인덱스 `uq_spam_filter_tests_diag (diag_of, variant_id) WHERE diag_of IS NOT NULL`(DDL-2 · 1124 실측 = 아직 없음) |
+| source | varchar(20) DEFAULT 'manual' | 발원지: manual / auto_campaign(코드는 auto_ai) / **trial**(★2026-09-25 미가입 무료 체험 · 회사당 3회 · 차감 0 · 청구·비용 집계 제외 = `spam-trial.ts spamBillableTestSql`) · **auto_ai_free** · **spam_diag**(★2026-11-24 확인 판 · ★1126 배포 B 뒤 = 막힌 검사의 글을 목적(주소 · 혜택 숫자)을 지킨 채 바꾼 판 R1 ~ R3 을 막힌 통신사 단말에만(1124 ~ 1126 옛 판 = 의심 부분을 뺀 글) · 청구 제외 · 자동 목록 · 고객 목록 · 건수 제외 = `spamCustomerTestSql` · 설계서 docs/2026-11-23-spam-block-cause-hint-design.md) · ★1124 `pg_constraint` 실측 = 이 표 CHECK 제약 0 |
+| variant_id | varchar(10) (nullable) | A/B 테스트 변형 ID (A/B) · 확인 판 = ★1126 배포 B 뒤 `R1` ~ `R3`(보낸 순 · `spam-diag.ts` 가 `^R[1-3]$` 만 판으로 읽음) · 옛 판(1124 ~ 1126) = 통신사 머리 글자 + 판 번호(`K1` · `L2` 등 · 지금 코드는 읽지 않음) · ★1124 information_schema 실측 = varchar(10)(옛 문서의 varchar(2) 는 틀렸음) |
+| diag_of | uuid (nullable) | ★1124 DDL-1 실행완료(커밋 c4114953 기록 · 설계서 docs/2026-11-23-spam-block-cause-hint-design.md §9) — 확인 판의 부모 검사 id(FK 없음) · 일반 검사는 NULL · 유일 부분 인덱스 `uq_spam_filter_tests_diag (diag_of, variant_id) WHERE diag_of IS NOT NULL`(DDL-2 실행완료 · DDL-3 유효 확인 1124) |
+| diag_plan | jsonb (nullable) | ★1126 DDL-5 실행완료(Harold 서버 출력 = diag_plan_type jsonb · 원장 C164-DDL-5) — 확인 판 계획 · **판 행에만** 쓴다(소유 · 종류 · 원문 · 고칠 줄 · 바꿈 목록 · 주소 · 닫힘 · 끝 = `spam-diag.ts` 머리 주석) · 일반 검사는 NULL · 칸이 없으면 화면 입구 503 DB_MIGRATION_PENDING · 판 읽기 · 닫기는 「판 없음」(설계서 docs/2026-11-25-spam-diag-rewrite-design.md §11) |
 | batch_id | uuid (nullable) | 배치 그룹화 ID (자동 테스트용) |
 | subject | text (nullable) | LMS 제목 (2026-06-13 information_schema 실측 확인) |
 | first_recipient | jsonb (nullable) | 첫 수신자 정보 (2026-06-13 information_schema 실측 확인) |
@@ -2379,6 +2382,25 @@ kind별 payload 키:
 - INDEX: status WHERE status = 'pending'
 - INDEX: requested_by
 
+### bito_sender_sync (비토엔진 허용번호 거울 결과) — ★ 2026-11-25 C161 B-1124-3 · 원장 C161-DDL-1 실행완료 1125(Harold · information_schema 8칸)
+| 컬럼 | 타입 | 설명 |
+|------|------|------|
+| company_id | uuid NOT NULL | 한줄로 회사(비토엔진 업체 = 발송 ID 가 V 로 시작) |
+| phone | varchar(20) NOT NULL | 한줄로 등록 번호(회사 단위 판정 `getRegisteredCallbackSet` 이 준 원문) |
+| agent_send_id | varchar(100) NOT NULL | 비토 에이전트 발송 ID(V…) |
+| customer_id | integer | 비토 고객사(엔진 해석 = COALESCE(활성 발송계정 고객사, 에이전트 고객사)) · 해석 못 하면 NULL |
+| outcome | varchar(24) NOT NULL | registered · manual_ok · manual_blocked · blocked_in_bito · invalid · unmapped · agent_inactive · customer_inactive · mapping_conflict · sync_error(`utils/bito-sender-sync.ts` BITO_SYNC_OUTCOMES) |
+| reason | text | 사유 |
+| round_at | timestamptz NOT NULL | 그 결과를 낸 비토 회차 시각 |
+| saved_at | timestamptz NOT NULL DEFAULT NOW() | 저장 시각 |
+- PK: (company_id, phone, agent_send_id) · 쓰기 = `saveBitoSyncResults` 하나(회차 행 잠금 → 새 회차만 덮기) · 읽기 = `loadBitoSyncViews`(표 없으면 42P01 = 빈 결과)
+
+### bito_sender_sync_round (마지막 받은 비토 동기화 회차) — ★ 2026-11-25 C161-DDL-1
+| 컬럼 | 타입 | 설명 |
+|------|------|------|
+| id | smallint PK DEFAULT 1 CHECK (id = 1) | 한 행 |
+| round_at | timestamptz NOT NULL | 마지막으로 받은 회차 시각 · `UPDATE … WHERE round_at < $1` 로 옛 회차 거절 |
+
 ### sender_owner_verifications (기타명의 무선 발신번호 명의자 본인인증) — ★ 2026-11-20 C148 T3 · 원장 C148-DDL-1 실행완료 1120(Harold · information_schema 12칸 확인)
 | 컬럼 | 타입 | 설명 |
 |------|------|------|
@@ -2477,6 +2499,13 @@ kind별 payload 키:
 - UNIQUE: (company_id, source, idempotency_key) — D145 idempotent 패턴 정합
 - INDEX: company_id, status, created_at DESC
 
+### cafe24_stock_states (카페24 상품 · 품목 재고 상태 · C178 관심 재입고) — ★2026-12-05 **CREATE 실행 대기**(배포 원장 C178-DDL-2 · 배포 앞)
+
+설계 = `docs/2026-12-05-c178-cafe24-order-cs-alimtalk-design.md` §5-8 재입고 한 번. SQL 원문 = `status/DEPLOY-LEDGER.md`(여기는 뜻만).
+
+`company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE, mall_id text NOT NULL, product_no text NOT NULL, variant_code text NOT NULL DEFAULT '', available boolean NOT NULL, seen_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (company_id, mall_id, product_no, variant_code)`
+> 행 = 지난번에 우리가 본 그 몰 · 그 상품(variant_code 빈 글자 = 90150 상품 단위) · 그 품목(90075 = variant_code) 재고(available = `cafe24ProductAvailability` · 품목은 `cafe24VariantAvailability` ok) · seen_at = 그때. 읽고 쓰는 곳 = `utils/cafe24-restock-interest.ts recordRestockInterest` 하나(재고 웹훅 처리 · 잠금 안). 행 없음 = 처음 봄.
+
 ### cdp_api_call_log (API 호출 누적 — 요금제 게이팅) — D172 신규
 
 | 컬럼 | 타입 | 비고 |
@@ -2522,6 +2551,10 @@ kind별 payload 키:
   - `store_code` = 우커머스 밖 몰도 연결 때 고른 분류코드(★1028 N6 · 살아 있는 몰의 코드 바꾸기 = 거절).
   - 비밀 키 `woo_consumer_key` · `woo_consumer_secret` · `godo_key` · `app_client_secret` = `enc:v1:` 암호문 또는 평문(K8).
 - ★1028 M24 승인 묶기 = `cdp_webhook_deliveries` 의 `webhook_event = 'oauth_state'` 행 payload 에 `pending`(암호문 토큰) · `confirm_hash`(확정 표 sha256) · `store_code` · 1시간 정리 그대로.
+- ★2026-12-05 C178 카페24 전용 meta 키(DDL 0 · 설계서 docs/2026-12-05-c178-cafe24-order-cs-alimtalk-design.md §5-9 · §5-10):
+  - `webhook_log_cursor`(문자열) = 빠진 웹훅 보완 워커가 마지막으로 읽은 카페24 `webhooks/logs` 의 `log_id`(불투명 글자). 쓰는 곳 · 읽는 곳 = `cafe24-webhook-reconcile-worker.ts reconcileCafe24WebhookLogs` 하나(쪽마다 저장 · 없으면 최근 3일부터).
+  - `cafe24_member_import`(객체) = 기존 회원 가져오기 진행 상태 `{phase: 'T'|'F'(sms 동의 갈래), since(다음 쪽 since_member_id · null = 처음), started_at, finished_at?, imported, skipped}`. 쓰는 곳 = `cafe24-member-import.ts continueCafe24MemberImport`(쪽마다) 하나 · 읽는 곳 = 같은 파일 `readCafe24MemberImport` · `cafe24MemberImportView`(연결 카드 진행 표시 · `GET /api/cafe24/status`). 개인정보 권한(`mall.read_privacy`) 없는 행은 시작하지 않는다.
+  - `first_import_started_at` = 위 고도몰 키와 같은 키를 카페24 회원 가져오기도 쓴다(도는 중 켬 · 실패 0 으로 끝나면 지움 · 첫 구매 보호 · 48시간 상한).
 
 ### D172-B 운영 환경 추가 실행 SQL (Harold 직접)
 
@@ -3424,7 +3457,7 @@ CREATE INDEX IF NOT EXISTS idx_journey_step_logs_execution ON journey_step_logs(
   - 재기준 UPDATE 대상 0건(활성 구매 여정 없음 — paused 1·draft 3, 활성화 시 자동 심김).
 - **★2026-08-02 실행완료(§11-5 DDL, Harold psql 실측)**:
   - **journey_entry_ledger.state_value** `varchar(100)` — 원장 상태 일반화(§3-0). `kind='state'` 행(사람 단위, store_code NULL 고정)이 이전 등급을 기억 — 등급 변동(#7) 판정 축. 활성화가 재기준(DO UPDATE), 워커가 매 회차 관측 적재(DO NOTHING), 진입 트랜잭션이 갱신.
-  - **journeys CHECK `journeys_trigger_event_registered`** — trigger_event 화이트리스트(§5-4 DB측, 레지스트리 `TRIGGER_CONTRACTS`와 1:1 · 16 → 17(0930 purchase.product) → **18(1020 journey.after)**). NOT VALID → VALIDATE 통과 = 기존 전 여정 값이 등록 집합 안임을 실증. **새 트리거 추가 시 레지스트리와 이 CHECK를 함께** — 어긋나면 저장은 되는데 DB가 거부하거나 그 반대가 된다.
+  - **journeys CHECK `journeys_trigger_event_registered`** — trigger_event 화이트리스트(§5-4 DB측, 레지스트리 `TRIGGER_CONTRACTS`와 1:1 · 16 → 17(0930 purchase.product) → **18(1020 journey.after)** → 24(C178-DDL-1 · 카페24 주문 · CS 알림 다섯 + 가입 즉시 custom_member_joined · **배포 뒤 실행 대기**)). NOT VALID → VALIDATE 통과 = 기존 전 여정 값이 등록 집합 안임을 실증. **새 트리거 추가 시 레지스트리와 이 CHECK를 함께** — 어긋나면 저장은 되는데 DB가 거부하거나 그 반대가 된다.
 - **journey_entry_ledger**(`journey_id` uuid FK→journeys CASCADE, `company_id` uuid, `store_code` varchar null, `phone` varchar, `kind` varchar 'baseline'|'entered', `created_at`) · **UNIQUE(journey_id, company_id, COALESCE(store_code,'__NONE__'), phone)** + idx(journey_id) — 신규가입 "전에 본 적 없는 식별자"만 진입. 키 = 시스템 upsert 식별자(회사+매장코드+전화번호).
 - **journey_step_campaigns**(`journey_id` uuid FK→journeys CASCADE, `step_id` uuid, `send_date` date, `campaign_id` uuid, `created_at`) · **PK(journey_id, step_id, send_date)** — 묶음 발송: (journey,step,KST날짜)당 campaign 1건 공유(발송결과 1줄 + app_etc1=campaignId 상세 검색).
   - **★2026-11-02 C96-DDL-1 실행(Harold psql · information_schema = `seq smallint 0 NO`)**: `seq smallint NOT NULL DEFAULT 0` = 같은 날 같은 칸 이어 붙임 순번(증명 못 해 닫은 적재 단위 뒤 새 캠페인 · 설계서 `docs/2026-11-02-journey-batch-send-design.md` I6). **기본 키는 아직 3열** — C96-DDL-2A(유일 색인 `journey_step_campaigns_seq_uidx` 4열 · CONCURRENTLY) · 2B(기본 키 = 그 색인 4열)는 코드 배포 · 옛 프로세스 0 뒤(원장 C96). 코드는 회차마다 pg_index 기본 키 열 수로 순번 1 이상을 연다(3열이면 순번 0만).
@@ -3539,3 +3572,23 @@ CREATE INDEX idx_gtm_company ON gateway_template_mappings (company_id);
 > `used_keys` = 만든 포스터의 시도 키 · **칸 수 = 쓴 횟수**(크레딧 원장과 무관 · 미가입 회사는 크레딧제가 적용되지 않을 수 있어 크레딧으로는 3회를 못 지킨다). 쓰는 곳 = `utils/studio-trial.ts` 하나: 신청 `TRIAL_REQUEST_SQL`(이미 있으면 그대로 = 3회가 다시 차지 않는다) · 생성 전 선점 `TRIAL_RESERVE_SQL`(한 문장 · 같은 키 두 번 · `granted` 초과는 0행) · 생성 실패 되돌림 `TRIAL_RELEASE_SQL`. 읽는 곳 = 생성 문(`routes/image-studio.ts /generate` 의 체험 길) · 로그인 직후 소개 창 갈래(`utils/v3-intro.ts`) · 슈퍼관리자 「무료체험 신청 업체」(`loadStudioTrials`). 기한 칸 없음(기한 없는 체험).
 
 > **user_intro_acks 에 더해진 뜻(C135 · DDL 0)**: `intro_key = 'studio-trial'` = 무료체험 안내 창의 판(노출 수 · 「다시 보지 않기」가 V3 소개 창과 따로) · `intro_key = '_login'` = **로그인 표식 문**(판이 아니다 · 그 계정의 최근 로그인 표식 10개 · 한 로그인에 자동 안내 창은 판을 통틀어 하나 · `dismissed_at` 을 쓰지 않는다). 선점 문장 `INTRO_CLAIM_SQL` 하나가 문과 판의 노출을 함께 잡는다.
+
+### campaign_send_rollup · campaign_carrier_results · campaign_recipient_cells · campaign_cell_results · campaign_purchase_claims (발송 원장 굴리기 · C154) — ★2026-11-22 **CREATE 실행완료**(1122 Harold · 배포 원장 C154-DDL-1 · `information_schema` 실측 = carrier_results 6 · cell_results 9 · purchase_claims 5 · recipient_cells 6 · send_rollup 23칸)
+
+설계 = `docs/2026-11-22-c154-send-ledger-rollup-design.md` §2. SQL 원문 = `status/DEPLOY-LEDGER.md`(여기는 뜻만). 다섯 표 모두 외래 키 없음(읽는 쪽이 회사로 좁힌다). 쓰는 곳 = `utils/send-ledger-rollup.ts` 10분 일꾼 하나(굴리기 단계 `V3_STAGE_ROLLUP` 가 열린 회사만 MySQL 을 읽는다 · 닫기 · 정리는 단계와 무관하게 PG 만).
+
+**campaign_send_rollup** (캠페인마다 한 줄 = 굴림 상태 · 23칸): `campaign_id uuid PK, company_id, sent_at, sent_day date, message_type, unit_cost numeric(12,2), success, fail, pending, unknown_fail, matched, unmatched, cells_state varchar(8) CHECK ('pending' | 'none' | 'open' | 'closed' | 'skipped'), seen_success, seen_fail, tried_success, tried_fail, drift, tries, next_try_at, rolled_at, tried_at, created_at`
+> `unit_cost` = 굴린 시점의 유형 단가(다시 굴려도 처음 값) · `seen_*` = 맞게 굴렸을 때 본 PG 합계 · `drift` = 낱행 합과 PG 합의 어긋남(0 = 맞음 · -1 = 읽지 못함) · `tries` 3 이면 그만둔다 · `cells_state` = 귀속 상태(open = 낱행이 있고 아직 안 닫힘 · closed = 칸 줄을 썼다 · skipped = 14일이 지나도록 합계가 안 맞아 귀속에서 뺌).
+
+**campaign_carrier_results** (캠페인 × 통신사 · 6칸): `campaign_id, company_id, carrier varchar(12) CHECK ('SKT' | 'SKT_MVNO' | 'KT' | 'KT_MVNO' | 'LGU' | 'LGU_MVNO' | 'etc' | 'unknown'), success, fail, sent_day, PK (campaign_id, carrier)`
+> 통신사가 남은 행만 통신사 줄에 · 통신사를 알 수 없는 실패는 `unknown`(성공률 계산에서 빠지고 따로 한 줄로 보인다) · 알뜰폰은 그 망의 통신사에 더해 읽는다.
+
+**campaign_recipient_cells** (캠페인 × 받은 고객 = 보낸 날의 묶음 칸 · 6칸 · **30일 뒤 삭제**): `campaign_id, company_id, customer_id, cell varchar(8), sends, sent_at, PK (campaign_id, customer_id)`
+> 귀속을 닫을 때까지의 낱행(닫히면 지운다 · 번호 0 = 고객 id 만).
+
+**campaign_cell_results** (캠페인 × 칸 = 닫힌 귀속 · 9칸): `campaign_id, company_id, cell, sent_day, recipients, sends, buyers, revenue numeric(16,2), cost numeric(16,2), PK (campaign_id, cell)`
+> 보낸 뒤 7일 안 구매를 가장 늦은 발송 하나에 귀속한 값 · 묶음별 성과(문자 1원당 매출)의 원천 · 400일 보관.
+
+**campaign_purchase_claims** (고객 × KST 날짜의 구매를 어느 캠페인이 가져갔는가 · 5칸 · 40일 보관): `company_id, customer_id, kst_day date, campaign_id, claimed_at, PK (company_id, customer_id, kst_day)`
+
+> **benchmark_company_daily 에 더해진 뜻(C154 · DDL 0)**: `metric = 'send_success:SKT|KT|LGU'` = 통신사 망별 발송 성공률(굴리기 단계가 열린 회사만 · 통신사 미상 실패 제외).

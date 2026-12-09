@@ -2,6 +2,7 @@
 
 > 2026-11-15 · Harold 지시(원문은 §0) · 목업 = `docs/mockups/2026-11-15-v3-popups-mockup.html`(A 안) · `docs/mockups/2026-11-15-hanjul-v3-page-mockup.html`
 > 순서 = 설계 → 목업 → 목업 Codex → 구현 → 구현 Codex → 보고(Harold 「바로 진행하자」)
+> ★1116 뒤 바뀐 것(아래 절과 다르면 뒤 판이 진실) = C136 배포 가(50b50da1 · 로그인 화면 V3 안내 창 · 공개 V3 페이지를 걷음 · 장면 창은 로그인 뒤에만 · 글과 그림은 서버 보관 → `docs/2026-11-16-c136-proposal-kit-trial-design.md` §2) · C138(beb01e0e · 무료체험 입구 판정을 `fetchFeatureEntry` 한 곳으로 · 로그인 뒤 안내 창 둘의 「다시 보지 않기」 제거 · 슈퍼관리자 「기능 관심 업체」 응답과 화면 → `docs/2026-11-16-c138-trial-entry-interest-design.md`)
 
 ## §0 접수 대조표(원문 → 축 · 빠진 축 0)
 

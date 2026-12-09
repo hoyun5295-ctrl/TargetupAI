@@ -7,8 +7,8 @@
 
 ## 머리
 
-- pulled_head: a7426275 · 2026-11-14 · Harold 서버 출력(git pull 로 a7426275 받음 · root 셸에서 받아 소유가 root 가 됨 → `chown -R administrator` 로 되돌림 · root_owned_left=0 · 장비 전환 뒤 새 장비 `git rev-parse --short HEAD` = a7426275) · 그 전 38c3671f · 2026-11-14 · Harold 서버 출력(git pull 5b7c709d..38c3671f · Fast-forward · 52 파일 5060+ 373- · C133 배포 A + B 38c3671f · 원장 문서 b8bda11a · 장비 = 전환 전 .62 = Xeon 6325P · tailnet 100.88.72.107) · 그 전 5b7c709d · 2026-11-13 · Harold 서버 출력(git pull f3623b12..5b7c709d · Fast-forward · 42 파일 2103+ 101- · C131 c5b199d7 · C132 5b7c709d) · 그 전 f3623b12 · 2026-11-13 오전 · C130(Harold 「배포 완료했고」 · 서버 출력 이 원장에 없음) · 그 전 ddbea40c · 2026-11-12 · Harold 서버 출력(git rev-parse HEAD = ddbea40c3fd1) · 그 전 1a3fbdbf · 2026-11-11 · Harold 서버 출력(git log -1) · 그 전 d8b5367d · 그 전 0c955aab · 2026-11-11 · Harold 서버 출력(git pull ede69d59..0c955aab · C125 14 파일 836+ 30-) · 그 전 ede69d59 · 2026-11-11 · Harold 서버 출력(C124-P1 리허설 출력의 HEAD ede69d59 · 스크립트 · 문서 · 빌드 · 재시작 없음) · 그 사이 5ed096e5(C123) pull = 1110 밤(서버 출력이 이 원장에 없음) · 그 전 23ede51c · 2026-11-10 · Harold 서버 출력(git log -1 = 23ede51c 2026-11-10 19:03:02 +0900 · C122 2차 28 파일) · 그 전 3f5f21ce · 2026-11-10 · Harold 서버 출력(git pull d7a97ce5..3f5f21ce · ecosystem.config.js · C121 원장 문서 셋) · 그 전 d7a97ce5 · 2026-11-10 · Harold 서버 출력(git log -1 = d7a97ce5 2026-11-10 13:00:22 +0900 · 1110 C121 인비토 합성 데이터 v3 1층) · 그 전 da47c9f7(원장 문서만) · 그 전 b44a9cf8(1110 C120 · 서버 출력 b44a9cf8 2026-11-10 07:12:24 +0900)
-- deployed_head: a7426275 · 2026-11-14 20:41 · 로그인 화면 서버 점검 안내 창(프론트 build:safe 만 · 백엔드 빌드 · 재시작 0 = 백엔드 dist 는 38c3671f 판 그대로 · https://hanjul.ai/login 에서 안내 창 확인 · 11-15 01:00 뒤 저절로 사라짐) · **★1114 21:50 ~ 22:15 장비 전환 = 이 판이 새 장비(58.227.193.62 = i7-10700 · 옛 .57 장비)에서 돈다**(마지막 복사가 앱 폴더 · 볼륨을 통째로 옮김 · 해시 대조 · 전환 뒤 HEAD a7426275 · C133 표 셋 · `last_state_cursor_on` 있음 · pm2 resurrect 22:11:47 online 5 · 재시작 횟수는 새 pm2 데몬이라 0 부터 · 백엔드 에러 로그 새 종류 0 · 옛 장비 = 58.227.193.57 보관 · 기록 = 미러 런북 §11 1114 줄) · 그 전 38c3671f · 2026-11-14 19:30 · C133 배포 A + B(백엔드 · 프론트 · 단계 ENV 전부 비운 채) · 백엔드 build:safe 19:26:31(「[verify-dist] 통과 — .js 876개 문법 · 두 판 3504개 파일 일치」 · app.js 62299 bytes) · 프론트 build:safe(lazy 청크 55건 실존 · 비literal 동적 import 0 · 빌드 성공) · 적재 0건 한 줄(loading=0) → pm2 restart targetup-backend --update-env(원장 restart-env) · pm2 describe = online · uptime 94s · restarts 51 · unstable restarts 0 · script path dist/app.js · dist grep 「function 이름(」 = claimIntro · runProductSignalPass · snapshotBenchmarks · parseActivationCaps · v3FeaturesFor 각 1 · 기동 로그 19:30:01 「[product-signal] 워커 시작」 · 「[benchmark] 워커 시작」 각 한 줄 · 에러 로그 재시작 뒤 = 19:31:02 「[JourneyExecutor] 적재 중 표식 정리 실패 campaign=998900e1…」(재시작 전 17:36 부터 5분마다 같은 줄 = 새 종류 아님 · B-1114-1 · C129-S1) + 합성 데이터 안내 한 줄 · 장비 = 전환 전 .62(설계서 §14 전제 「서버 전환 끝」은 Harold 1114 「배포 시작하자」로 .62 에 진행 · 미러 실행 원장 §8-1 R4 = 마지막 복사가 앱 폴더 · PG 볼륨을 통째로 옮김 → 전환 밤 대조 = HEAD 38c3671f + 새 표 셋 user_intro_acks · product_signal_daily · benchmark_company_daily) · 커밋 자족 = 로컬 사본(미커밋 45파일 되돌림 = HEAD 해시 45 일치 · 미추적 31 삭제)에서 tsc 0 · 0 · 파일 하나 빼는 변이 빨간불 · 그 전 5b7c709d · 2026-11-13 09:12 · C131(백엔드) · C132(백엔드 · 프론트) · 이 판에 C130 f3623b12 포함 · 백엔드 build:safe(「[verify-dist] 통과 — .js 871개 문법 · 두 판 3484개 파일 일치」) · 프론트 build:safe(lazy 청크 55건 실존 · 비literal 동적 import 0 · 빌드 성공) · 적재 0건 한 줄(loading=0) → pm2 restart targetup-backend --update-env(원장 restart-env) · pm2 describe = online · uptime 2m · restarts 50 · unstable restarts 0 · 에러 로그 재시작 뒤 = 09:12:29 합성 데이터 안내 한 줄뿐(08:32 「Query execution was interrupted」 두 줄 = 재시작 전 옛 프로세스 · C131-DDL-1 실행 구간 안 · 원인 미검증) · dist grep 10줄 기대값 전부 일치(아래 C130-H1 · C131-H1 · C132-H1) · 에러 로그 [queue-scan-guard] 0줄 · 그 전 f3623b12 · 2026-11-13 오전 · C130(Harold 직접 · 서버 출력 이 원장에 없음 · 확인은 이 판에서) · 그 전 ddbea40c · 2026-11-12 00:08:47 · C129(백엔드 · 프론트는 다시 빌드만 · DDL C129-DDL-1 은 재시작 뒤 실행) · 그 전 1a3fbdbf · 2026-11-11 17:55:29 · C126 · C128(백엔드) · 그 전 d8b5367d · 2026-11-11 16:42:27 · C127(프론트 16:42 · 백엔드 재빌드 16:40) · 그 전 0c955aab · 2026-11-11 13:55:40 · C125(대행발송 늦은 보고 대기 해제 · 이 판에 C123 5ed096e5 · C124 ede69d59 코드 포함) · 백엔드 build:safe 13:19:18(「두 번째 빌드(대조용)」 → 「[verify-dist] 통과 — .js 868개 문법 · 두 판 3472개 파일 일치」 → swap · app.js 61011 bytes) · 프론트 build:safe(lazy 청크 55건 실존 · 비literal 동적 import 0 · 성공) · 적재 0건 한 줄(loading=0) → pm2 reload · pm2.log 13:55:40 exited(code 0 · SIGINT) → starting → online · status online · uptime 2m · restarts 45 · script path dist/app.js · unstable restarts 0 · dist grep recoverAgencySpamErrors = utils/agency-send-worker.js 2 · routes/spam-filter.js 1 · 에러 로그 13:20 ~ 13:59 = 13:56:42 합성 데이터 안내 한 줄뿐(끼움 13:19 → 재시작 13:55 사이 36분 포함) · 메모리 = 재시작 2분 307.6MB · pm2.log(0422 부터 전부) 「exceeds」 41줄 중 마지막 = 1110 18:03:49(dist 전환 뒤 0건 · 단 끊기지 않고 돈 구간은 길어야 4시간 안팎 = 하룻밤 뒤 메모리 미검증) · 그 전 = 1111 08:38:07 다시 빌드한 판(1110 22:46 깨진 판 복구 · C124 경위 · HEAD 5ed096e5) · 그 전 23ede51c · 2026-11-10 19:12:58 · C122 2차(묶음 트랜잭션 · 직접입력 9,999 · 여정 %변수%) · 백엔드 build:safe(dist/utils/queue-load-tx.js 19:11:40 · app.js 19:11:44) · 프론트 build:safe(index.html 19:12:57) · pm2 재시작 19:12:58(pm2.log Stopping → online · 「exceeds」 줄 0) · 재시작 뒤 에러 로그 0줄 · 그 전 3f5f21ce · 2026-11-10 18:37 · 메모리 처방 = 운영 백엔드 dist 실행(ecosystem script dist/app.js) · 백엔드 build:safe 18:37:02(dist/app.js 61,011 바이트) · 적재 0건 확인 한 줄 → pm2 delete targetup-backend · pm2 start ../../ecosystem.config.js --only targetup-backend · pm2 save(새 id 5) · 확인 = script path …/backend/dist/app.js · restarts 0 · 기동 18:37:54 배너 · RSS 기동 1분 291,788KB(전 42분 1,728,732KB) · kill_timeout 들어옴 · 환경 변수 이름 대조 = 빠진 것 GEMINI_API_KEY · GEMINI_IMAGE_MODEL 은 .env 2줄 있음(dotenv) · 나머지 = pm2 내부 칸 · 기동 뒤 오류 0 · 그 전 d7a97ce5 · 2026-11-10 · 백엔드 build:safe · pm2 reload(Harold · 원장 요구는 restart-env 였으나 reload 로 실행 · C121 새 ENV 는 아직 안 넣음 · 다른 카드 ENV 항목은 그대로 대기) · 서버 확인 = src grep pushRealismOnline 2 · online · unstable 0 · 13:09:26 워커 시작 「키 2개 · 자사몰 키 0개」 · 재기동 뒤 에러 로그 0줄(마지막 줄 11:42) · DDL 0 · ENV 0 · 그 전 b44a9cf8 = 1110 프론트 build:safe(dist 07:18:29 · Harold 화면 확인 넷 정상) · 그날 아침 reload 도 실행됨(pm2 로그 07:18:47 워커 시작 · 옛 줄 「reload 실행 여부 미확인」 정정) · 그 전 1e2505c1
+- pulled_head: 4ce23f7d · 2026-12-09 11:3x · Harold 서버 출력(git pull d2354863..4ce23f7d · Fast-forward · 9 files · C182-H2 · package.json 0) · 그 전 d2354863 · 2026-12-09 09:4x · Harold 서버 출력(git pull 50683bd7..d2354863 · Fast-forward · 62 files · cc1cb7c0 싱크 경보 + C182 · package.json 0) · 그 전 50683bd7 · 2026-12-08 17:0x · Harold 서버 출력(git pull a903943f..50683bd7 · Fast-forward · 24 files · C181 · package.json 0) · 그 전 a903943f · 2026-12-08 12:2x · Harold 서버 출력(git pull a785565b..a903943f · Fast-forward · 27 files · C180 · package.json 0) · 그 전 a785565b · 2026-12-07 22:3x · Harold 서버 출력(git pull 3eb8036f..a785565b · Fast-forward · 150 files · C179) · 그 전 3eb8036f · 2026-12-07 13:2x · Harold 서버 출력(git pull 1129828c..3eb8036f · Fast-forward · 8 files · C178-H2 + e4b4d5fe 문서) · 그 전 1129828c · 2026-12-05 20:5x · Harold 서버 출력(git pull c9699f50..1129828c · Fast-forward · 59 files · C178) · 그 전 c9699f50 · 2026-12-04 14:5x · Harold 서버 출력(git pull d8ab02ab..c9699f50 · Fast-forward · 55 files · C176 ce052991 + C177 c9699f50) · 그 전 d8ab02ab · 2026-12-04 07:3x · Harold 서버 출력(git pull 82419526..d8ab02ab · Fast-forward 100 files · C172 · C173 · C175 · C175-F · 7864975e 문서) · 그 전 82419526 · 2026-12-03 22:1x · Harold 서버 출력(git pull ef50a1f7..82419526 · Fast-forward · 19 files · C174 맞춤 제안 정제) · 그 전 ef50a1f7 · 2026-12-03 20:3x · Harold 서버 출력(git pull 985fc263..ef50a1f7 · Fast-forward · 19 files · 맞춤 제안 0e3ae340 · 공통 문안 ef50a1f7 · 설계서 docs/2026-12-03-pitch-template-design.md) · 그 전 985fc263 · 2026-12-03 01:16 앞 · Harold 서버 출력(git pull fe6308e3..985fc263 · Fast-forward · 5 files · 신사에그 세션 한 커밋 · dist 에 드는 파일 0 = scripts 둘 · __tests__ 하나 · docs 둘 → 이 창 백엔드 빌드 없음 · deployed_head 는 그대로 두고 다음 백엔드 빌드 때 함께 오른다 · 서버에서 한 일 = 시드 재실행 --profile=derma --replace-drafts(옛 문안 초안 7 지우고 다시 만듦 · 함께 시작되는 12쌍 같이 받기 · 여정 9 켬 · 자동마케팅 6 · 보관함 6) → 발표 파일 새 주소로 다시 올림(01:16 · 옛 파일 삭제 · 열람 문자 · 우클릭 막기 · 가림막 = Harold 화면 확인) → .env 둘(SYNTHETIC_SYNC_KEYS 에 피부과 쌍 덧붙여 쌍 2 · WATCH_LOGIN_IDS 에 시연 아이디 덧붙임 · 백업 = 서버 홈 env-backup-backend-202612021621) → loading=0 → pm2 restart targetup-backend --update-env 01:22(새 PID 1578767 · restarts 4 · 다른 프로세스 그대로) → 2분 뒤 online · unstable 0 · script path dist/app.js · 워커 시작 줄 「키 3개 · 자사몰 키 1개」(키 = DEMO_SYNC 하나 + SYNTHETIC 쌍 둘) · 에러 로그 재시작 뒤 새 줄 1 = 자사몰 합성 키의 7일 창 밖 안내) · 그 전 fe6308e3 · 2026-12-02 23:5x · Harold 서버 출력(git pull f64d652c..fe6308e3 · Fast-forward · 37 files · C171 + 신사에그 40e51fa1 · c7b8acba) · 그 전 f64d652c · 2026-12-02 13:0x · Harold 서버 출력(원장 C170-H1 결과 줄 = 서버 pull Fast-forward 57 files · HEAD f64d652c) · 그 전 a13892b9 · 2026-11-30 08:0x · Harold 서버 출력(원장 C169-H1 결과 줄 = pull 4f5712bc..a13892b9 Fast-forward 20 파일 · bc7684d3 함께) · 그 전 4f5712bc · 2026-11-27 18:50 · Harold 서버 출력(git rev-parse = 4f5712bc · C167 · pull 출력은 받지 못함 = Harold 「실행함」) · 그 전 37bd34cc · 2026-11-27 16:37 · Harold 서버 출력(git pull 6d781a80..37bd34cc · Fast-forward · 10 파일 · C168 + 문서 c021e006) · 그 전 6d781a80 · 178cb853 = 1127 다른 세션(원장 C166 「1127 결과」 줄 · R110) · 그 전 2871b0cc · 2026-11-26 19:2x · Harold 서버 출력(배포 뒤 확인의 git log -1 = 2871b0cc 2026-11-26 17:39:46 +0900 · C165 · pull 출력은 받지 못함 = Harold 「이거까지 실행함」) · 그 전 97be7612 · 2026-11-26 15:2x · Harold 서버 출력(git log -1 = 97be7612 · 슈퍼관리자 스위치 설명 글 · C164 뒤 정리) · 그 전 42b44a54 · 2026-11-26 12:2x · Harold 서버 출력(배포 뒤 확인의 git log -1 = 42b44a54 · C164 배포 B · pull 출력은 받지 못함 = Harold 「이거까지 했어」) · 그 전 e6c10867 · 2026-11-26 08:0x · Harold 서버 출력(git pull 17367a73..e6c10867 · Fast-forward · 3 파일 · C164 배포 A) · 그 전 17367a73 · 2026-11-25 23:0x · Harold 서버 출력(git pull 6c8e4f76..17367a73 · C163 + 다른 세션 약관 커밋 fb0f42ea) · 그 전 6c8e4f76 · 2026-11-25 19:2x · Harold 서버 출력(git pull 8c920ec3..6c8e4f76 · Fast-forward · 17 파일 · C162 둘째) · 그 전 8c920ec3 · 2026-11-25 15:4x · Harold 서버 출력(git pull 1b0b3b14..8c920ec3 · Fast-forward · 36 파일 · C162) · 그 전 1b0b3b14 · 2026-11-25 · Harold 서버 출력(git pull · git rev-parse = 1b0b3b14 · 배포 직전 서버 HEAD = 81028acd = origin/main 실측 · 11-14 ~ 11-24 의 받음은 이 줄에 안 적혔다) · 그 전 a7426275 · 2026-11-14 · Harold 서버 출력(git pull 로 a7426275 받음 · root 셸에서 받아 소유가 root 가 됨 → `chown -R administrator` 로 되돌림 · root_owned_left=0 · 장비 전환 뒤 새 장비 `git rev-parse --short HEAD` = a7426275) · 그 전 38c3671f · 2026-11-14 · Harold 서버 출력(git pull 5b7c709d..38c3671f · Fast-forward · 52 파일 5060+ 373- · C133 배포 A + B 38c3671f · 원장 문서 b8bda11a · 장비 = 전환 전 .62 = Xeon 6325P · tailnet 100.88.72.107) · 그 전 5b7c709d · 2026-11-13 · Harold 서버 출력(git pull f3623b12..5b7c709d · Fast-forward · 42 파일 2103+ 101- · C131 c5b199d7 · C132 5b7c709d) · 그 전 f3623b12 · 2026-11-13 오전 · C130(Harold 「배포 완료했고」 · 서버 출력 이 원장에 없음) · 그 전 ddbea40c · 2026-11-12 · Harold 서버 출력(git rev-parse HEAD = ddbea40c3fd1) · 그 전 1a3fbdbf · 2026-11-11 · Harold 서버 출력(git log -1) · 그 전 d8b5367d · 그 전 0c955aab · 2026-11-11 · Harold 서버 출력(git pull ede69d59..0c955aab · C125 14 파일 836+ 30-) · 그 전 ede69d59 · 2026-11-11 · Harold 서버 출력(C124-P1 리허설 출력의 HEAD ede69d59 · 스크립트 · 문서 · 빌드 · 재시작 없음) · 그 사이 5ed096e5(C123) pull = 1110 밤(서버 출력이 이 원장에 없음) · 그 전 23ede51c · 2026-11-10 · Harold 서버 출력(git log -1 = 23ede51c 2026-11-10 19:03:02 +0900 · C122 2차 28 파일) · 그 전 3f5f21ce · 2026-11-10 · Harold 서버 출력(git pull d7a97ce5..3f5f21ce · ecosystem.config.js · C121 원장 문서 셋) · 그 전 d7a97ce5 · 2026-11-10 · Harold 서버 출력(git log -1 = d7a97ce5 2026-11-10 13:00:22 +0900 · 1110 C121 인비토 합성 데이터 v3 1층) · 그 전 da47c9f7(원장 문서만) · 그 전 b44a9cf8(1110 C120 · 서버 출력 b44a9cf8 2026-11-10 07:12:24 +0900)
+- deployed_head: 4ce23f7d · 2026-12-09 12:02 · C182-H2(백엔드 · 프론트 build:safe · loading=0 → pm2 restart targetup-backend --update-env · 확인 = C182-H2 결과 줄) · 그 전 d2354863 · 2026-12-09 09:5x · C182-H1(백엔드 · 프론트 build:safe · loading=0 → pm2 restart targetup-backend --update-env · 확인 = C182-H1 결과 줄) · 그 전 50683bd7 · 2026-12-08 17:04 · C181-H1(프론트 build:safe 만 · 백엔드 바뀐 파일 = 시험 하나라 빌드 · 재시작 0 · 확인 = C181-H1 결과 줄) · 그 전 a903943f · 2026-12-08 12:36 · C180-H1(백엔드 · 프론트 build:safe · loading=0 → pm2 reload targetup-backend · 확인 = C180-H1 결과 줄) · 그 전 a785565b · 2026-12-07 22:44 · C179-H1(DDL-1 ~ 4 먼저 · 백엔드 · 프론트 build:safe · loading=0 → pm2 reload targetup-backend · 확인 = C179-H1 결과 줄) · 그 전 3eb8036f · 2026-12-07 13:31 · C178-H2(백엔드 build:safe · 프론트 변경 0 · loading=0 → pm2 restart targetup-backend --update-env · 확인 = C178-H2 결과 줄) · 그 전 1129828c · 2026-12-05 21:04 · C178-H1(백엔드 · 프론트 build:safe · loading=0 → pm2 reload targetup-backend · 확인 = C178-H1 결과 줄) · 그 전 c9699f50 · 2026-12-04 15:0x · C176-H1(C177 과 한 번 · 백엔드 · 프론트 build:safe · loading=0 → pm2 restart targetup-backend --update-env · 확인 = C176-H1 결과 줄) · 그 전 d8ab02ab · 2026-12-04 07:4x · C172-H1(C173-H1 · C175-H1 · C175-F-H1 과 한 번 · 백엔드 · 프론트 build:safe · loading=0 → pm2 restart targetup-backend --update-env · 확인 = C172-H1 결과 줄) · 그 전 82419526 · 2026-12-03 22:2x · C174-H1(C174-DDL-1 먼저 · 백엔드 · 프론트 build:safe · 적재 0 한 줄 → pm2 restart targetup-backend --update-env · 확인 = C174-H1 결과 줄) · 그 전 ef50a1f7 · 2026-12-03 20:36 · 맞춤 제안 배포(새 SQL countPitchOpens 실 PG 먼저 = EXPLAIN ANALYZE 24ms · Seq Scan audit_logs 88,457행 · 백엔드 build:safe 20:32 「[verify-dist] 통과 — .js 941개 문법 · 두 판 3764개 파일 일치」 · 프론트 build:safe(lazy 청크 59건 실존 · 비literal 동적 import 0) · 적재 0 한 줄(loading=0) → pm2 restart targetup-backend --update-env(원장 restart-env) · 확인 = HEAD ef50a1f7 · online · uptime 4m · restarts 5 · unstable 0 · script path dist/app.js · dist grep 공통 문안 1 · admin-pitch 1 · PitchPage 청크 · 에러 로그 재시작 뒤 새 줄 = [demo-data] 자사몰 합성 7일 창 밖 안내 1(01:22 재시작과 같은 종류) · 이 판에 985fc263 함께 실림 = 받았지만 안 돌던 것 해소 · 여미지 F(미커밋)는 안 실림) · 그 전 fe6308e3 · 2026-12-02 23:5x · C171-H1(백엔드 build:safe 23:47 · 적재 0 restart --update-env · 프론트 변경 0 · 신사에그 40e51fa1 · c7b8acba 같은 판 · 확인 = C171-H1 결과 줄) · 그 전 f64d652c · 2026-12-02 13:26 · C170-H1(백엔드 build:safe 13:08 · 적재 0 reload · 프론트 build:safe 13:22) → C170-DDL-1 · DDL-2 → C170-H2(적재 0 reload · 확인 = C170 결과 줄) · 그 전 a13892b9 · 2026-11-30 08:0x · C169-H1(백엔드 build:safe · 적재 0 restart --update-env · 프론트 변경 0 · 확인 = C169-H1 결과 줄) · 그 전 4f5712bc · 2026-11-27 18:58 · C167-H1(백엔드 build:safe · 적재 0 reload · 프론트 build:safe 19:58 · 확인 = C167-H1 결과 줄) · 그 전 37bd34cc · 2026-11-27 16:39 · C168-H1(백엔드 build:safe · 적재 0 reload · 프론트 변경 0 · 확인 = C168-H1 결과 줄) · 그 전 178cb853 · 1127 C166-H1(원장 C166 결과 줄) · 그 전 2871b0cc · 2026-11-26 19:26 · C165-H1(프론트 build:safe 19:25:58 · 백엔드 build:safe 와 pm2 reload 도 실행됨 = 백엔드 실행 코드 변경 0 이라 C165 에는 필요 없던 단계 · 적재 0 확인 한 줄 없이 단독 reload · 확인 = C165-H1 결과 줄) · 그 전 97be7612 · 2026-11-26 15:21 · 프론트 build:safe 만 반영(백엔드 실행 코드 변경 0 = 바뀐 백엔드 파일은 시험 하나 · tsconfig exclude 라 dist 무관 · 재시작 안 함 · 확인 = HEAD 97be7612 · frontend dist/index.html 15:21 · restarts 2 그대로 · uptime 2h) · 그 전 42b44a54 · 2026-11-26 12:29 · C164-H2(백엔드 · 프론트 build:safe · 적재 0 한 줄 → pm2 restart --update-env · 확인 = C164-H2 결과 줄) · 그 전 e6c10867 · 2026-11-26 08:03 · C164-H1(백엔드 build:safe · 프론트 변경 0 · 적재 0 한 줄 → pm2 reload · 확인 = C164-H1 결과 줄) · 그 전 17367a73 · 2026-11-25 23:01 · C163-H1(백엔드 · 프론트 build:safe · pm2 reload · 함께 나간 커밋 = fb0f42ea 약관 개정 + 로그인 안내 창 · 확인 = C163-H1 결과 줄) · 그 전 6c8e4f76 · 2026-11-25 19:28 · C162-H2(백엔드 build:safe · 프론트 변경 0 · 적재 0 한 줄 → pm2 reload · 확인 = C162-H2 결과 줄) · 그 전 8c920ec3 · 2026-11-25 15:45 · C162-H1(백엔드 · 프론트 build:safe · 적재 0 한 줄 → pm2 reload · 확인 = C162-H1 결과 줄) · 그 전 1b0b3b14 · 2026-11-25 13:1x · C161-H1(백엔드 · 프론트 build:safe · ENV-1 · pm2 restart targetup-backend --update-env · 확인 = C161-H1 결과 줄) · 그 사이 81028acd 까지 = 11-15 ~ 11-24 다른 카드 배포(이 줄에 안 적힘 · 1125 배포 직전 서버 HEAD 81028acd 실측) · 그 전 a7426275 · 2026-11-14 20:41 · 로그인 화면 서버 점검 안내 창(프론트 build:safe 만 · 백엔드 빌드 · 재시작 0 = 백엔드 dist 는 38c3671f 판 그대로 · https://hanjul.ai/login 에서 안내 창 확인 · 11-15 01:00 뒤 저절로 사라짐) · **★1114 21:50 ~ 22:15 장비 전환 = 이 판이 새 장비(58.227.193.62 = i7-10700 · 옛 .57 장비)에서 돈다**(마지막 복사가 앱 폴더 · 볼륨을 통째로 옮김 · 해시 대조 · 전환 뒤 HEAD a7426275 · C133 표 셋 · `last_state_cursor_on` 있음 · pm2 resurrect 22:11:47 online 5 · 재시작 횟수는 새 pm2 데몬이라 0 부터 · 백엔드 에러 로그 새 종류 0 · 옛 장비 = 58.227.193.57 보관 · 기록 = 미러 런북 §11 1114 줄) · 그 전 38c3671f · 2026-11-14 19:30 · C133 배포 A + B(백엔드 · 프론트 · 단계 ENV 전부 비운 채) · 백엔드 build:safe 19:26:31(「[verify-dist] 통과 — .js 876개 문법 · 두 판 3504개 파일 일치」 · app.js 62299 bytes) · 프론트 build:safe(lazy 청크 55건 실존 · 비literal 동적 import 0 · 빌드 성공) · 적재 0건 한 줄(loading=0) → pm2 restart targetup-backend --update-env(원장 restart-env) · pm2 describe = online · uptime 94s · restarts 51 · unstable restarts 0 · script path dist/app.js · dist grep 「function 이름(」 = claimIntro · runProductSignalPass · snapshotBenchmarks · parseActivationCaps · v3FeaturesFor 각 1 · 기동 로그 19:30:01 「[product-signal] 워커 시작」 · 「[benchmark] 워커 시작」 각 한 줄 · 에러 로그 재시작 뒤 = 19:31:02 「[JourneyExecutor] 적재 중 표식 정리 실패 campaign=998900e1…」(재시작 전 17:36 부터 5분마다 같은 줄 = 새 종류 아님 · B-1114-1 · C129-S1) + 합성 데이터 안내 한 줄 · 장비 = 전환 전 .62(설계서 §14 전제 「서버 전환 끝」은 Harold 1114 「배포 시작하자」로 .62 에 진행 · 미러 실행 원장 §8-1 R4 = 마지막 복사가 앱 폴더 · PG 볼륨을 통째로 옮김 → 전환 밤 대조 = HEAD 38c3671f + 새 표 셋 user_intro_acks · product_signal_daily · benchmark_company_daily) · 커밋 자족 = 로컬 사본(미커밋 45파일 되돌림 = HEAD 해시 45 일치 · 미추적 31 삭제)에서 tsc 0 · 0 · 파일 하나 빼는 변이 빨간불 · 그 전 5b7c709d · 2026-11-13 09:12 · C131(백엔드) · C132(백엔드 · 프론트) · 이 판에 C130 f3623b12 포함 · 백엔드 build:safe(「[verify-dist] 통과 — .js 871개 문법 · 두 판 3484개 파일 일치」) · 프론트 build:safe(lazy 청크 55건 실존 · 비literal 동적 import 0 · 빌드 성공) · 적재 0건 한 줄(loading=0) → pm2 restart targetup-backend --update-env(원장 restart-env) · pm2 describe = online · uptime 2m · restarts 50 · unstable restarts 0 · 에러 로그 재시작 뒤 = 09:12:29 합성 데이터 안내 한 줄뿐(08:32 「Query execution was interrupted」 두 줄 = 재시작 전 옛 프로세스 · C131-DDL-1 실행 구간 안 · 원인 미검증) · dist grep 10줄 기대값 전부 일치(아래 C130-H1 · C131-H1 · C132-H1) · 에러 로그 [queue-scan-guard] 0줄 · 그 전 f3623b12 · 2026-11-13 오전 · C130(Harold 직접 · 서버 출력 이 원장에 없음 · 확인은 이 판에서) · 그 전 ddbea40c · 2026-11-12 00:08:47 · C129(백엔드 · 프론트는 다시 빌드만 · DDL C129-DDL-1 은 재시작 뒤 실행) · 그 전 1a3fbdbf · 2026-11-11 17:55:29 · C126 · C128(백엔드) · 그 전 d8b5367d · 2026-11-11 16:42:27 · C127(프론트 16:42 · 백엔드 재빌드 16:40) · 그 전 0c955aab · 2026-11-11 13:55:40 · C125(대행발송 늦은 보고 대기 해제 · 이 판에 C123 5ed096e5 · C124 ede69d59 코드 포함) · 백엔드 build:safe 13:19:18(「두 번째 빌드(대조용)」 → 「[verify-dist] 통과 — .js 868개 문법 · 두 판 3472개 파일 일치」 → swap · app.js 61011 bytes) · 프론트 build:safe(lazy 청크 55건 실존 · 비literal 동적 import 0 · 성공) · 적재 0건 한 줄(loading=0) → pm2 reload · pm2.log 13:55:40 exited(code 0 · SIGINT) → starting → online · status online · uptime 2m · restarts 45 · script path dist/app.js · unstable restarts 0 · dist grep recoverAgencySpamErrors = utils/agency-send-worker.js 2 · routes/spam-filter.js 1 · 에러 로그 13:20 ~ 13:59 = 13:56:42 합성 데이터 안내 한 줄뿐(끼움 13:19 → 재시작 13:55 사이 36분 포함) · 메모리 = 재시작 2분 307.6MB · pm2.log(0422 부터 전부) 「exceeds」 41줄 중 마지막 = 1110 18:03:49(dist 전환 뒤 0건 · 단 끊기지 않고 돈 구간은 길어야 4시간 안팎 = 하룻밤 뒤 메모리 미검증) · 그 전 = 1111 08:38:07 다시 빌드한 판(1110 22:46 깨진 판 복구 · C124 경위 · HEAD 5ed096e5) · 그 전 23ede51c · 2026-11-10 19:12:58 · C122 2차(묶음 트랜잭션 · 직접입력 9,999 · 여정 %변수%) · 백엔드 build:safe(dist/utils/queue-load-tx.js 19:11:40 · app.js 19:11:44) · 프론트 build:safe(index.html 19:12:57) · pm2 재시작 19:12:58(pm2.log Stopping → online · 「exceeds」 줄 0) · 재시작 뒤 에러 로그 0줄 · 그 전 3f5f21ce · 2026-11-10 18:37 · 메모리 처방 = 운영 백엔드 dist 실행(ecosystem script dist/app.js) · 백엔드 build:safe 18:37:02(dist/app.js 61,011 바이트) · 적재 0건 확인 한 줄 → pm2 delete targetup-backend · pm2 start ../../ecosystem.config.js --only targetup-backend · pm2 save(새 id 5) · 확인 = script path …/backend/dist/app.js · restarts 0 · 기동 18:37:54 배너 · RSS 기동 1분 291,788KB(전 42분 1,728,732KB) · kill_timeout 들어옴 · 환경 변수 이름 대조 = 빠진 것 GEMINI_API_KEY · GEMINI_IMAGE_MODEL 은 .env 2줄 있음(dotenv) · 나머지 = pm2 내부 칸 · 기동 뒤 오류 0 · 그 전 d7a97ce5 · 2026-11-10 · 백엔드 build:safe · pm2 reload(Harold · 원장 요구는 restart-env 였으나 reload 로 실행 · C121 새 ENV 는 아직 안 넣음 · 다른 카드 ENV 항목은 그대로 대기) · 서버 확인 = src grep pushRealismOnline 2 · online · unstable 0 · 13:09:26 워커 시작 「키 2개 · 자사몰 키 0개」 · 재기동 뒤 에러 로그 0줄(마지막 줄 11:42) · DDL 0 · ENV 0 · 그 전 b44a9cf8 = 1110 프론트 build:safe(dist 07:18:29 · Harold 화면 확인 넷 정상) · 그날 아침 reload 도 실행됨(pm2 로그 07:18:47 워커 시작 · 옛 줄 「reload 실행 여부 미확인」 정정) · 그 전 1e2505c1
 - 이번 창 확인 출력: (없음)
 - 마지막 해시 대조: 2026-10-28 08:27 · 같음(운영 6c12ee8b = t_tpl_closed 6c12ee8b · 덤프 + §2 DDL-1 · DDL-3 · 그 전 07:43 덤프만 043ff07c 같음 · test:pg 1파일 15건 통과)
 - 덤프: 2026-10-27 21:55 서버 파일 · server_version 15.15 · datcollate en_US.utf8 · TimeZone Etc/UTC · 머리 SELECT 2026-10-28 07:42
@@ -77,23 +77,55 @@
 | C130 | f3623b12 |
 | C131 | c5b199d7 |
 | C132 | 5b7c709d |
-| C133 | 38c3671f |
+| C133 | 38c3671f · b5be4904 |
 | C134 | f01c711f |
 | C135 | 03e5d935 |
-| C136 | 50b50da1 |
+| C136 | 50b50da1 · 35cdad33 |
 | C137 | 7e186fd7 |
-| C138 | 미커밋 |
-| C139 | 미커밋 |
+| C138 | beb01e0e |
+| C139 | 9f3470e7 |
 | C140 | e3ecc4b9 |
 | C141 | e549b318 |
 | C142 | 7d8bb591 |
-| C143 | 미커밋 |
+| C143 | 1f59f662 |
 | C144 | 8bfd3637 |
 | C145 | 2cee9d79 |
 | C146 | 092c4c57 |
 | C147 | b819fbed |
 | C148 | 미커밋 |
+| C149 | 4a72664b |
+| C150 | adb43a01 · 72894edb |
+| C151 | 72894edb |
+| C152 | 33cd446b · 2dfc5f35 |
+| C153 | 50656ca2 |
+| C154 | 80ecc433 |
+| C155 | 80ecc433 |
+| C156 | 80ecc433 |
+| C157 | 80ecc433 |
+| C158 | 80ecc433 |
+| C159 | c265eea3 |
+| C160 | 23f66e0f |
+| C161 | 1b0b3b14 |
+| C162 | 8c920ec3 · 6c8e4f76 |
+| C163 | 17367a73 |
+| C164 | e6c10867 · 42b44a54 · 97be7612 |
+| C165 | 2871b0cc |
+| C166 | 178cb853 |
+| C167 | 4f5712bc |
+| C168 | 37bd34cc |
+| C169 | a13892b9 |
+| C170 | f64d652c |
+| C171 | fe6308e3 |
+| C172 | 미커밋 |
+| C173 | 미커밋 |
 | C174 | 82419526 |
+| C175 | d8ab02ab · fc4418d0 |
+| C176 | ce052991 |
+| C178 | 1129828c · 3eb8036f |
+| C179 | a785565b |
+| C180 | a903943f |
+| C181 | 50683bd7 |
+| C182 | cc1cb7c0 · d2354863 · a1f05b29 · 4ce23f7d |
 
 ## §1 대기
 
@@ -1920,7 +1952,7 @@ ALTER TABLE agency_send_email_intake
 - 선행: .62 → .57 전환 뒤 · 출고 절차 확정(DEPLOY-RUNBOOK 에 에이전트 절 없음 · AGENT_MANUAL §16)
 - 기대: 한 대씩 새 판 → 그 대 기동 · Poller 확인 → 그 대만 report_concurrency 1 → 8 → 다음 대(옛 판에서 report_concurrency 만 올리면 같은 행 결과 순서가 깨짐)
 - 확인: 대마다 기동 · 결과 반영 순서
-- 결과: (대기 · 1113 합친 배포에서 뺌 · C131 세션 권고 · DDL 뒤 측정에서 에이전트 병목 아님)
+- 결과: (대기 · 1113 합친 배포에서 뺌 · C131 세션 권고 · DDL 뒤 측정에서 에이전트 병목 아님) · ★1119 병목 = 에이전트 결과 일꾼 1개 확정 → 1120 = Agent 1.0.35(bito-gateway `d5b210f`) 네 대 원격 배포 끝 · 네 대 모두 `report_concurrency: 4`(hanjul-04 시험 8건 결과 7 반영 · 실패 0 · 1건 폰 꺼짐 대기 → 나머지 셋 Harold 「전부 다 켜」) · 고객 배포자료 게시 08:12 끝 · 1120 10:00 18만 건 대조 = 칸마다 0 차이 · 반영 1분 약 9,500 · 일꾼 8 = 보류(Harold · 설계서 §8-3 일꾼늘리기)
 
 ### C131-S1 · 실측(백엔드 배포 뒤 하루)
 - 카드: C131
@@ -2238,7 +2270,7 @@ CREATE TABLE IF NOT EXISTS image_studio_trials (
 - 의미 바꿈: 아니오(새 표 · 옛 코드가 읽지 않음)
 - 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'proposal_trials' ORDER BY ordinal_position;
 - 확인: 스물다섯 줄 · company_id uuid NO · requested_by uuid NO · requested_at timestamp with time zone NO · src character varying YES · channel character varying NO · brief text NO · extra text YES · notify_phone character varying YES · photo_urls ARRAY NO · status character varying NO · produce_token uuid YES · produce_beat_at timestamp with time zone YES · produce_error text YES · kit jsonb NO · revision integer NO · garbage jsonb NO · produced_at timestamp with time zone YES · delivered_at timestamp with time zone YES · delivered_by uuid YES · notify_tries integer NO · notify_tried_at timestamp with time zone YES · notified_at timestamp with time zone YES · opened_at timestamp with time zone YES · used_at timestamp with time zone YES · updated_at timestamp with time zone NO
-- 결과: (대기)
+- 결과: 1117 09:0x Harold 실행(새 장비 .62 · C133-P0 · C133-DDL-6 · C133-DDL-7 과 psql 한 번 · ON_ERROR_STOP · 원장 블록 글자 그대로 · push 앞) = SET · CREATE TABLE · 확인 = information_schema 칸 수 proposal_trials 25(칸별 꼴은 따로 보지 않음 · 칸 수가 기대와 같음)
 
 > C136-DDL-1 · 배포 나 앞 · 새 표 · 되돌리기 = 남겨도 무해(옛 코드가 읽지 않음)
 
@@ -2279,7 +2311,7 @@ CREATE TABLE IF NOT EXISTS proposal_trials (
 - 선행: C136-H1 · C136-DDL-1 · 구현 Codex approve · **C133 C + D · C134 커밋 뒤**(App.tsx · Dashboard.tsx · AdminDashboard.tsx · app.ts 에 그 카드들의 미커밋 변경이 함께 있어 경로 커밋으로 가를 수 없다 · ★1116 저녁 = C134 는 f01c711f 로 커밋 끝 · 그 커밋의 파일 목록에 네 파일 없음 = 네 파일은 그대로 미커밋 → 남은 선행 = C133 C + D 커밋) · 커밋(Harold · 경로를 정해 = scratch/c136/b-paths.txt · 문안 = scratch/c136/b-msg.txt · tp-push 는 쓰지 않는다) → push(이 커밋만)
 - 기대: 설계서 docs/2026-11-16-c136-proposal-kit-trial-design.md §3 ~ §7 · 로그인 없이 /proposal?src=값 을 열면 한 줄과 로그인 단추만 · 로그인하면 제안 페이지로 돌아온다 · 사진 3 ~ 4장 + 한 줄 + 보낼 방식으로 신청(회사당 한 번) → 기계 제작(포스터 3 · 문안 3 · 모바일 DM 1 · 통신사 스팸 검사) → 슈퍼관리자 「제안 체험」 탭에서 확인 · 전달 → 담당자에게 문자 → 완성본 화면의 「명단만 올려 보내기」 = 직접발송 작성 화면에 문안 · 포스터가 채워진 채 열린다 · 신청하지 않은 회사 = 화면 · 동작 변화 0 · 발송 · 과금 코드 무수정
 - 확인: 서버 HEAD · 백엔드 build:safe([verify-dist] 통과) · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · dist grep startProposalProduce = dist/utils/proposal-trial.js 정의 · dist/routes/proposal.js 호출 · deliverProposalKit ≥ 1 · 로그인 없이 https://hanjul.ai/proposal?src=test 를 열어 한 줄과 로그인 단추만 보이는지 · curl -s -o /dev/null -w "%{http_code}" https://hanjul.ai/api/plans/proposal = 401
-- 결과: (대기)
+- 결과: 1117 09:18 배포 끝(C133-H2 · H3 와 한 배포 · 커밋 35cdad33 · 앞서 C136-DDL-1) · 서버 HEAD 35cdad33 · online · dist grep 파일 수 startProposalProduce 3 · deliverProposalKit 3 · curl /api/plans/proposal = 401 · 에러 로그 Unknown column · does not exist 0 / 미확인 = 로그인 없이 /proposal?src=test 화면(한 줄과 로그인 단추만) · C136-S1 실측
 
 ### C136-S1 · 실측(인비토 시험 회사 · 제작 대행 체험 한 바퀴)
 - 카드: C136
@@ -2319,7 +2351,7 @@ CREATE TABLE IF NOT EXISTS proposal_trials (
 - 선행: 구현 Codex approve · 커밋(Harold · 경로를 정해 = scratch/c138/paths.txt · 문안 = scratch/c138/msg.txt · 이 카드의 코드 파일은 다른 카드의 미커밋 파일과 겹치지 않는다 · tp-push 는 쓰지 않는다) → push(이 커밋만)
 - 기대: 설계 기록 docs/2026-11-16-c138-trial-entry-interest-design.md §3 · 무료체험을 신청한 미가입 회사 = AI 오퍼레이터의 「이미지 스튜디오」 카드에 「무료체험」 표시 · 누르면 스튜디오로 들어간다(그 밖 카드 = 종전 자물쇠 · 요금제 안내) · 로그인 뒤 장면 창의 단추 = 「이미지 스튜디오 보기」 · 「다음에 볼게요」 둘 · 무료체험 안내 창도 숨김 단추 없음(신청 단추 아래 「다음에 볼게요」 하나 · Harold 1116 「같이 없앰」) · 슈퍼관리자 「기능 관심 업체」 = 표 하나(무료체험 · 다시 보지 않기 칸) · 보기 · 기능 걸러 보기 · 화면 가로 전체
 - 확인: 서버 HEAD · 백엔드 build:safe([verify-dist] 통과) · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · dist grep INTRO_DISMISSED_SQL = dist/utils/v3-intro.js 정의 · dist/utils/feature-interest.js 에 loadIntroDismissals 호출 · dist/content/gated/v3-popup.js 에 「이 소개 다시 보지 않기」 0줄 · 「이 안내 다시 보지 않기」 0줄(data-act="dismiss" 0줄) · 에러 로그 새 종류 0
-- 결과: (대기)
+- 결과: 1116 Harold 서버 출력 = pull · 빌드 · 재시작은 C134-H1 과 한 번에(17:05 ~ 17:07 · pull 50b50da1..f01c711f 에 beb01e0e 가 함께 내려감 · 빌드 출력 · 재시작 방식은 그 줄의 결과 = 다른 세션 기록) · push = 50b50da1..beb01e0e(pre-push 통과) · 18:4x 확인 = 서버 HEAD f01c711f · targetup-backend online(재시작 횟수 8) · dist grep INTRO_DISMISSED_SQL 3줄(dist/utils/v3-intro.js) · loadIntroDismissals 1줄(dist/utils/feature-interest.js) · dist/content/gated/v3-popup.js 에 data-act="later" 2줄(같은 파일이 읽히는지 보는 줄) · dismiss 0줄 · 백엔드 판 끼운 시각(dist/.installed) 17:06:04 · 프론트 dist/index.html 17:07:26 · 백엔드 프로세스 시작 17:07:26 = 판을 끼운 뒤 · 에러 로그(203줄 · 00:02:58 ~ 17:08:29) 재시작 뒤 3줄 = 재시작 전에 없던 종류 2 = 둘 다 여정 파일의 줄(utils/journey-executor.ts:455 「남은 적재 단위 → 장부 확인 → 발송 확정」 1 · utils/journey-step-campaign.ts:144 「닫혀 있던 단계 캠페인을 다시 열었다」 1 = C134 의 줄 · 이 카드 커밋 경로에 여정 파일 0) + 있던 종류 1([demo-data]) = 이 카드의 새 종류 0 · 화면 확인 = 미검증(C138-S1)
 
 ### C138-S1 · 실측(요금제 미가입 시험 계정 noplan = 무료체험 신청함 · 슈퍼관리자 ceo)
 - 카드: C138
@@ -2327,7 +2359,7 @@ CREATE TABLE IF NOT EXISTS proposal_trials (
 - 선행: C138-H1
 - 기대: 설계 기록 docs/2026-11-16-c138-trial-entry-interest-design.md §11 열두 줄 전부 맞음(12번은 미신청 미가입 계정이 있을 때만)
 - 확인: 결과(날짜 · 계정 · 사람) · 다름이면 캡처
-- 결과: (대기)
+- 결과: 1116 저녁 Harold(계정 noplan · 슈퍼관리자 ceo · 서버 판 f01c711f) 「전부 맞음」 · 다름 0 · 캡처는 받지 않음 · 12번(미신청 미가입 계정이 있을 때만의 줄)을 어느 계정으로 봤는지는 받지 않음 · 직원 시트는 묶음 작업 뒤 한 번(설계 기록 §11)
 
 ### C139-H1 · 한줄로 배포(발송결과 메시지 내용 창 제목 + 여정 발송 건 변수 자리 표기 · 백엔드 + 프론트 · DDL 0 · DB 쓰기 0 · ENV 0)
 - 카드: C139
@@ -2335,7 +2367,7 @@ CREATE TABLE IF NOT EXISTS proposal_trials (
 - 선행: Codex 설계 4R · 구현 3R approve(1116) · 커밋(Harold · 경로 = scratch/c139/paths.txt · 일부 파일 = scratch/c139/partial.patch(git apply --cached) · 문안 = scratch/c139/msg.txt · journey-executor.ts · journey-message-render.ts 는 이 카드 줄만 = 다른 카드 C133 미커밋 덩어리와 한 파일 · journey-message-render.ts 의 C139 판 = 추천 자리 없는 판) → push · ★ 바로 앞 로컬 커밋 91568234(비토 대역 라벨 다시 생성 · 비토엔진 세션 · 1116 22:59 · Harold 요청이라는 전달 = 다음 배포에 함께)가 조상이라 이 push 에 함께 올라간다(Harold 1116 「C139 랑 하위세션에서 같이 배포해달라고 한거랑 같이 배포」) · push 전 단위 시험의 실 PG 통과 기록 대조 = 작업 트리 실 PG 전체 통과가 필요(1116 밤 = C133 나눠 보내기 시험 2건이 발송 창 밖 시각에 실패 · STATUS-FEED C133)
 - 기대: 설계서 docs/2026-11-16-c139-results-display-design.md · 테스트발송내역 · 채널통합조회 · 발송 내역의 메시지 내용 창 = 장문 · 그림 줄 · 캠페인에 제목 한 줄 · 알림톡 · 브랜드가 문자로 대체된 줄 = 문자 모양 창 · 받은 글 · 제목 · 그 밖 창 변화 0 · 다음 여정 발송부터 단계 캠페인 행 본문 = 보낸 꼴에서 고객 값만 넣지 않은 글(「%고객명%님」) · 배포 전 여정 행 55 = 옛 글 그대로(설계서 3절) · 미가입 · 직접발송 회사 = 메시지 내용 창 제목 한 줄 말고 변화 0
 - 확인: 서버 HEAD · 백엔드 build:safe([verify-dist] 통과) · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · dist grep deliveredViewOf ≥ 1(dist/utils/sms-result-map.js · dist/routes/campaigns.js · dist/routes/results.js) · journeySmsDisplayCopy ≥ 1 · stepCampaignDisplayCopy ≥ 1(dist/utils/journey-executor.js) · 재시작 뒤 에러 로그에 발송 내역 · 테스트 목록 조회 오류(Unknown column) 0 · 91568234 가 함께 내려왔으면 dist/utils/result-code-hanjul-band.generated.js 에 「MIME 형식 오류」 ≥ 1
-- 결과: (대기)
+- 결과: 1117 00:27 배포 끝(Harold 실행 · push = 깨끗한 worktree C:\Users\ceo\projects\targetup-push 에서 · 원격 origin/main = 9f3470e7 · 91568234 함께) · 서버 HEAD 9f3470e7 · 백엔드 dist 빌드 시각 00:27:05 · 프론트 build:safe 성공(lazy 청크 55 실존 · atomic swap) · online(재시작 뒤 35초 확인) · dist grep deliveredViewOf = sms-result-map.js 2 · campaigns.js 2 · results.js 2 · journeySmsDisplayCopy = journey-message-render.js 2 · stepCampaignDisplayCopy = journey-executor.js 1 · 32003 = 「LMS/MMS MIME 형식 오류」 · 에러 로그 Unknown column 0 / ★ 재시작은 적재 0건 한 줄 없이 `pm2 reload` 로 돌았다 → 배포 뒤 PG 실측(00:3x) = preparing · queued · processing 0행 · 최근 45분 failed 0행(sent · completed 54 · 빈 단계 completed 1 뿐) = 재시작에 걸린 적재 없음 / push 앞 막힘 둘(기록) = ① 원래 폴더에서 push 하면 실 PG 통과 기록(사용자 폴더 한 파일 · 폴더 공유)이 새 폴더 판이라 86건 어긋남 ② 새 폴더가 core.autocrlf 로 CRLF 로 풀려 줄 끝 `\n` 을 보는 소스 계약 시험 4건 실패 → 새 폴더 파일을 커밋 바이트(LF)로 되돌림(git 내용 비교 차이 0 · CRLF 로 커밋된 Billing080Modal.tsx 하나만 원래대로) 뒤 실 PG 84파일 666건 · npm test 821파일 13,084건 통과 → push
 
 ### C139-S1 · 실측(배포 다음 날 아침 · 인비토 합성 회사 여정 행)
 - 카드: C139
@@ -2352,7 +2384,7 @@ CREATE TABLE IF NOT EXISTS proposal_trials (
 - 의미 바꿈: 아니오(새 표 · 옛 코드가 읽지 않음)
 - 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT table_name, count(*) FROM information_schema.columns WHERE table_name IN ('campaign_split_tests', 'campaign_split_members') GROUP BY table_name ORDER BY table_name;
 - 확인: 두 줄 · campaign_split_members 4 · campaign_split_tests 19
-- 결과: (대기 · 배포 C 커밋 뒤 · 62 → 57 전환 뒤)
+- 결과: 1117 09:0x Harold 실행(새 장비 .62 · 배포 C 커밋 b5be4904 뒤 · push 앞 · C133-P0 · DDL-7 · C136-DDL-1 과 psql 한 번 · ON_ERROR_STOP) = SET · CREATE TABLE 둘 · CREATE INDEX 셋 · 확인 = campaign_split_members 4 · campaign_split_tests 19(기대와 같음)
 
 > C133-DDL-6 · 배포 앞 · 새 표 둘 · 되돌리기 = 남겨도 무해(옛 코드가 읽지 않음)
 
@@ -2438,7 +2470,7 @@ CREATE INDEX IF NOT EXISTS idx_campaign_split_members_grp ON campaign_split_memb
 - 선행: 없음(배포 C 의 코드 앞)
 - 기대: 여정 칸 본문 · 그 스냅숏 · 문안 후보에 「<추천상품」 글자가 든 행 0(배포 C 뒤에는 그 글자가 추천 자리로 읽힌다)
 - 확인: 세 수가 전부 0 · SELECT (SELECT count(*) FROM journey_steps WHERE message_template LIKE '%<추천상품%') AS steps, (SELECT count(*) FROM journey_step_snapshots WHERE message_body LIKE '%<추천상품%') AS snaps, (SELECT count(*) FROM journey_step_variants WHERE message_template LIKE '%<추천상품%') AS variants; · 0 이 아니면 그 행을 보고 멈춘다
-- 결과: (대기 · 배포 C 커밋 뒤)
+- 결과: 1117 09:0x Harold 실행(배포 C 커밋 b5be4904 뒤 · 서버 셸에 한글을 넣지 않으려고 '%<추천상품%' 을 같은 값의 U&'%<\CD94\CC9C\C0C1\D488%' 로) = steps 0 · snaps 0 · variants 0
 
 ### C133-H2 · 한줄로 배포(한줄로 V3 배포 C = 추천 상품 자리 · 상품 묶음 앞세우기 · 받는 사람용 반응 숫자 · 나눠 보내기 · 백엔드 + 프론트 · DDL 1 = C133-DDL-6 배포 앞 · V3_STAGE_RECO · V3_STAGE_SPLIT 비운 채)
 - 카드: C133
@@ -2446,7 +2478,7 @@ CREATE INDEX IF NOT EXISTS idx_campaign_split_members_grp ON campaign_split_memb
 - 선행: C133-H1(배포 A + B 가 먼저 = 발송 길을 바꾸는 배포는 한 번에 하나) · Codex 구현 C-1 4R · C-2 2R · C-3 3R approve(1114) · 커밋(Harold · 다른 세션 파일 뺌 · 경로 = 설계서 §18 「배포 C + D 커밋 경로」 = C 와 D 한 커밋) → push · C133-P0 · C133-DDL-6
 - 기대: 설계서 docs/2026-11-13-hanjul-v3-design.md §5-3 · §5-4 · §6 · §18 · 두 ENV 가 비어 있는 동안 바뀌는 것 = 0(추천 줄 · 상품 묶음의 「관심 상품을 앞에」 칸 · 나눠 보내기 패널과 현황 줄 = 그리지 않음 · 나눠 보내기 주소 = 403 · 워커 = 분당 빈 표 조회 한 번) · 상품 묶음의 「반응 숫자 표시」 칸은 배포 A 의 V3_STAGE_PRODUCT_INSIGHT 를 연 회사에만 보인다 · 발송 · 과금 경로 변화 0(직접발송 배관 파일 무수정)
 - 확인: 서버 HEAD · 백엔드 build:safe([verify-dist] 통과) · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · uptime · dist grep advanceSplit ≥ 1 · discardSplitStart ≥ 1 · pickRecoIndex ≥ 1 · markRecoFront ≥ 1 · shortenUrlsStrict ≥ 1 · 기동 로그 「[campaign-split-worker] 시작」 한 줄 · 재시작 뒤 에러 로그에 새 종류 0
-- 결과: (대기)
+- 결과: 1117 09:18 배포 끝(Harold 실행 · 배포 D C133-H3 · C136-H2 와 한 배포 · 커밋 b5be4904(C133 C + D) · 35cdad33(C136 나) · push = 깨끗한 worktree 에서 9f3470e7..35cdad33(pre-push 826파일 13,357 통과) · 앞서 C133-P0 0 · 0 · 0 · C133-DDL-6 · DDL-7 · C136-DDL-1) · 서버 HEAD 35cdad33 · 백엔드 dist 빌드 09:16:55 · online(재시작 횟수 10) · dist grep 파일 수 advanceSplit 4 · discardSplitStart 4 · pickRecoIndex 5 · markRecoFront 3 · shortenUrlsStrict 3 · 기동 로그 09:18:43 「[campaign-split-worker] 시작」 한 줄 · 에러 로그(300줄) Unknown column · does not exist 0 / 받지 못한 출력 = git pull · 두 build:safe 출력(성공 여부는 HEAD · dist 빌드 시각 · 워커 기동으로만 봄) · 재시작 줄(적재 0건 한 줄로 돌았는지) · 업무 시간(09:18) 배포 = Harold 결정 · 단계 ENV(V3_STAGE_RECO · V3_STAGE_SPLIT) 빈 채
 
 ### C133-ENV-2 · 사내 회사에 단계 열기(V3_STAGE_RECO · V3_STAGE_SPLIT = 인비토 회사 id 하나)
 - 카드: C133
@@ -2480,7 +2512,7 @@ CREATE INDEX IF NOT EXISTS idx_campaign_split_members_grp ON campaign_split_memb
 - 의미 바꿈: 아니오(새 표 · 옛 코드가 읽지 않음)
 - 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT table_name, count(*) FROM information_schema.columns WHERE table_name IN ('inbound_numbers', 'inbound_messages', 'inbound_settings', 'inbound_kb_items') GROUP BY table_name ORDER BY table_name;
 - 확인: 네 줄 · inbound_kb_items 8 · inbound_messages 23 · inbound_numbers 8 · inbound_settings 10
-- 결과: (대기 · 배포 D 커밋 뒤 · 62 → 57 전환 뒤)
+- 결과: 1117 09:0x Harold 실행(새 장비 .62 · 배포 D 커밋 b5be4904 뒤 · push 앞 · C133-DDL-6 과 psql 한 번) = SET · CREATE TABLE 넷 · CREATE INDEX 일곱(유일 색인 하나 포함) · 확인 = inbound_kb_items 8 · inbound_messages 23 · inbound_numbers 8 · inbound_settings 10(기대와 같음)
 
 > C133-DDL-7 · 배포 앞 · 새 표 넷 · 되돌리기 = 남겨도 무해(옛 코드가 읽지 않음)
 
@@ -2560,7 +2592,7 @@ CREATE INDEX IF NOT EXISTS idx_inbound_kb_company ON inbound_kb_items (company_i
 - 선행: C133-H2(배포 C 가 먼저) · Codex 설계 D 3R approve · 구현 Codex approve · 커밋(C 와 한 커밋 · 경로 = 설계서 §18 「배포 C + D 커밋 경로」) → push · C133-DDL-7
 - 기대: 설계서 docs/2026-11-13-hanjul-v3-design.md §7 · §18 「배포 D」 · 두 ENV 가 비어 있는 동안 바뀌는 것 = 0(헤더의 「상담함」 · 편집기의 「상담 번호 넣기」 = 그리지 않음 · 상담함 주소 = 403 · 수신 입구 = 404 · 워커 = 분당 빈 표 조회 둘) · 슈퍼관리자에 「답장 상담」 탭이 생긴다(번호 0 · 미배정 0) · 발송 · 과금 경로 변화 0(직접발송 배관 파일 무수정)
 - 확인: 서버 HEAD · 백엔드 build:safe([verify-dist] 통과) · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · uptime · dist grep receiveInbound ≥ 1 · decideInbound ≥ 1 · sendClaimedReply ≥ 1 · discardSplitStart ≥ 1 · 기동 로그 「[inbound-worker] 시작」 한 줄 · 재시작 뒤 에러 로그에 새 종류 0
-- 결과: (대기)
+- 결과: 1117 09:18 배포 끝(C133-H2 와 한 배포 · 그 줄의 결과 참고) · dist grep 파일 수 receiveInbound 4 · decideInbound 2 · sendClaimedReply 1 · discardSplitStart 4 · 기동 로그 09:18:43 「[inbound-worker] 시작」 한 줄 · 에러 로그 Unknown column · does not exist 0 · V3_STAGE_INBOX · INBOUND_SMS_KEY 빈 채(여는 것 = C133-ENV-3 · Harold 결정 둘 뒤)
 
 ### C133-ENV-3 · 답장 상담 열기(V3_STAGE_INBOX = 인비토 회사 id 하나 · INBOUND_SMS_KEY = 수신 배선과 맞춘 열쇠)
 - 카드: C133
@@ -2670,25 +2702,9 @@ ALTER TABLE diagnosis_trial_grants ALTER COLUMN diagnosis_id DROP NOT NULL;
 ### C143-H1 · 한줄로 배포(SMS 90바이트 전 발송 길 + 관리자 고정 상한 목록 다섯 · 백엔드 + 프론트 · DDL 0 · ENV 0)
 - 카드: C143
 - 단계: 한줄로 배포
-- 선행: Codex 설계 4R · 구현 4R approve(1118) · 커밋(Harold · 다른 세션의 미커밋 줄과 한 파일인 문서는 이 세션 줄만)
+- 선행: Codex 설계 4R · 구현 4R approve(1118) · 커밋 1f59f662(1118 Harold · 47파일 · 공유 문서 셋은 이 세션 줄만 = scratch/c143/docs.patch)
 - 기대: [설계서](../docs/2026-11-18-c143-sms-length-admin-lists-design.md) §2 · 넘는 SMS 글 = 쓰는 자리마다 400 · 막힘 문장(「SMS는 90바이트까지」) · 여정은 그 고객만 실패 sms_too_long · 적재 CT 가 넘는 줄을 빼고 그 몫 환불 · 직접발송 창 「SMS로 보내기(넘는 분 제외)」 · 자동마케팅 승인 카드 「발송비 · LMS」(올린 안) · 관리자 목록 다섯 「최근 N건만 보여요」
 - 확인: 서버 HEAD · 백엔드 build:safe([verify-dist] 통과) · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · dist grep `smsRowOverLimit` ≥ 1(dist/utils/sms-queue.js) · dist/utils/sms-length.js 있음 · `finalCosts` ≥ 1(dist/utils/continuous-operator.js) · `SMS_TOO_LONG` ≥ 1(dist/routes/spam-filter.js) · 재시작 뒤 에러 로그 새 종류 0 · does not exist 0
-- 결과:
-
-### C143-S1 · 실측(배포 뒤 하루 · 넘는 줄이 실제로 걸렸는가)
-- 카드: C143
-- 단계: 사후
-- 선행: C143-H1
-- 기대: pm2 로그 `[sms-queue][SMS_TOO_LONG]` 줄(회사 · 출처 · 건수 · 최장) = 0 이어도 정상(쓰는 자리가 먼저 막음) · 있으면 그 회사 · 출처를 보고 앞 판정이 빠진 길을 찾는다 · 여정 로그 error_reason = 'sms_too_long' 건수
-- 확인: 서버 셸 한 줄(pm2 로그 grep) + PG 한 줄(journey_step_logs · 명령은 배포 뒤 그 창에서)
-- 결과:
-
-### C143-M1 · 실측(알림톡 단문 대체 S · A 가 90 을 넘을 때 게이트웨이 결과 · 처방 앞)
-- 카드: C143
-- 단계: 사후(실측 먼저 · 처방은 결과 뒤 새 카드)
-- 선행: C143-H1 · Harold 님 라인그룹 확인
-- 기대: 대체 문자 S · A 의 90 초과 행 결과 코드 분포 → 실패면 같은 판정 CT 를 알림톡 대체 저장 · 적재에 거는 카드
-- 확인: 그 라인그룹 표만(`k_next_type IN ('S','A')` · 명령은 라인그룹 확인 뒤)
 - 결과:
 
 ### C144-P0 · 배포 앞 확인(읽기 전용 · JBN 판을 만들 공개 유료 요금제 · plans 칸 · 제약)
@@ -3077,6 +3093,752 @@ UPDATE cdp_assets SET filename = pg_temp.c148_fix_name(filename)
 - 확인: 직원 시트 · 서버 셸 한 줄(PG) `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT status, count(*), count(dup_key_hash) FROM sender_owner_verifications GROUP BY 1;"`
 - 결과: (대기)
 
+### C149-H1 · 한줄로 배포(고객 문구에서 스팸 검사 방식 낱말 지우기 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C149
+- 단계: 한줄로 배포
+- 선행: 구현 Codex 1R approve(1121) · 실 PG 전체 · 단위 전체 초록 · 커밋(Harold · 이 세션 파일 여덟만 = 카드 C149 「커밋 경로」)
+- 기대: 자동마케팅 제안 카드 · 소개 페이지 한 줄 · 도움말 자동 스팸 검사 · 요금제 기능 안내 둘 · 여정 점검 「확인 중」 · 공개 매뉴얼에 「테스트폰 · 시험 폰 · 실제 휴대폰으로」 0 · 글자만 바뀜(발송 · 과금 · DB 무변경)
+- 확인: 서버 HEAD · 백엔드 build:safe · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · 서버 셸 한 줄 `cd /home/administrator/targetup-app/packages && grep -rlE "테스트폰|시험 폰|실제 휴대폰으로" backend/dist/content backend/dist/utils/journey-check.js frontend/dist/manual/index.html | wc -l` = 0
+- 결과: 1121 Harold 실행 · 커밋 4a72664b(8파일) · push 3e7db87a..4a72664b(push 전 검사 통과) · 서버 HEAD 3e7db87a → git pull Fast-forward 8파일(이 커밋 하나만) · 백엔드 build:safe 16:21:44(「[verify-dist] 통과 — .js 912개 문법 · 두 판 3648개 파일 일치」 · app.js 66030 bytes) · 프론트 build:safe(lazy 청크 57건 실존 · 비literal 동적 import 0 · 빌드 성공) · 적재 0건 한 줄(loading=0) → pm2 reload targetup-backend ✓ · pm2 status = targetup-backend online ↺25(앞 배포 뒤 24 + 이번 1 · 373.8mb) · 확인 칸 grep = 0 · 재시작 직후 16:26:07 운영자 경보 「스팸 검사 판정이 굳은 뒤 수신 보고 … LGU 1건」 = 하루 측정이 재시작으로 한 번 더 돈 것(`spam-probe.ts` 의 `_measuredDay` 가 메모리에만 있다 · 이번 변경과 무관 · LGU 늦은 보고 실측은 따로)
+
+### C150-H1 · 한줄로 배포(스팸 검사 통신사 늦은 전달 판정 + 재검사 대기 · 백엔드만 · DDL 0 · ENV 0)
+- 카드: C150
+- 단계: 한줄로 배포
+- 선행: 설계 Codex 3R approve · 구현 Codex approve · 실 PG 전체 · 단위 전체 초록 · 커밋(Harold · 이 세션 파일만 = 카드 C150 「커밋 경로」)
+- 기대: 자동 검사 시간 초과 줄이 닫힌 뒤 10 ~ 30분에 닿으면 통과로 고쳐지고 운영 메일 0 · 자동 검사 확인 중 → 확인 문자가 닫힌 뒤 1분에 나감 · 대행 보류가 검사가 굳은 뒤 30초 안 다시 집힘 · 하루 측정 경보 = 그날 한 통 · 사람 검사 · 체험 · 고객 화면 = 변화 0
+- 확인: 서버 HEAD · 백엔드 build:safe(프론트 빌드 없음) · 적재 0건 한 줄 → 재시작 · online · S1 ~ S3 = 다음 자연 발생 때 서버 셸 한 줄씩(PG · 배포 시각을 넣어 실행)
+- S1: `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SET statement_timeout='20s'; SELECT r.carrier, count(*) FILTER (WHERE r.first_result = 'timeout' AND r.result = 'pass' AND r.received_at - t.completed_at > INTERVAL '10 minutes') AS fixed_10_30, count(*) FILTER (WHERE r.late_report_at IS NOT NULL) AS late_stamped FROM spam_filter_test_results r JOIN spam_filter_tests t ON t.id = r.test_id WHERE t.created_at >= TIMESTAMPTZ '<배포 시각>+09' AND t.source IN ('auto_ai', 'auto_ai_free') GROUP BY 1 ORDER BY 1;"`
+- S2: `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SET statement_timeout='20s'; SELECT to_char(h.created_at AT TIME ZONE 'Asia/Seoul','MM-DD HH24:MI:SS') AS hold_kst, h.payload->>'verdict' AS verdict, (SELECT n.kind FROM agency_send_events n WHERE n.request_id = h.request_id AND n.created_at > h.created_at ORDER BY n.created_at LIMIT 1) AS next_kind, (SELECT round(extract(epoch FROM (n.created_at - h.created_at))) FROM agency_send_events n WHERE n.request_id = h.request_id AND n.created_at > h.created_at ORDER BY n.created_at LIMIT 1) AS gap_s FROM agency_send_events h WHERE h.kind = 'spam_check_hold' AND h.created_at >= TIMESTAMPTZ '<배포 시각>+09' ORDER BY h.created_at;"`
+- S3: `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT dedup_key, to_char(last_sent_at AT TIME ZONE 'Asia/Seoul','MM-DD HH24:MI:SS') AS sent_kst FROM system_alert_state WHERE dedup_key LIKE 'spam-verdict-after-decided%' ORDER BY last_sent_at DESC LIMIT 5;"`
+- 결과: 1121 Harold 실행 · 커밋 adb43a01(13파일) · push 4a72664b..adb43a01 · 서버 git pull Fast-forward 13파일(이 커밋 하나만) · 백엔드 build:safe 19:30:37(「[verify-dist] 통과 — .js 912개 문법 · 두 판 3648개 파일 일치」 · app.js 66030 bytes) · pm2 reload targetup-backend ✓(적재 0건 한 줄 출력 없이 reload) · pm2 status = targetup-backend online ↺26(앞 25 + 이번 1 · 351.7mb) · 시작 로그 19:31:18 「[agency-send][worker] 시작 (5분 주기 · 보류 감시 30초)」(앞 판 16:25:37 = 「5분 주기」) · S1 ~ S3 = 다음 자연 발생 때
+
+### C150-H2 · 한줄로 배포(하루 측정 경보 창 = 날짜 · C149 빈틈 「검사폰 · 검사 단말」 고객 문구 일곱 줄 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C150
+- 단계: 한줄로 배포
+- 선행: C150-H1 · 구현 Codex approve · 실 PG 전체 · 단위 전체 초록 · 커밋(Harold · 이 세션 파일만 = 카드 C150 「2차 커밋 경로」)
+- 기대: 재시작 · 늦은 시작에도 하루 측정 경보 = 그날 창([전날 09시, 그날 09시)) 한 통 · 1121 은 키 spam-verdict-after-decided:20261121 이 19:31 에 기록돼 오늘 더 안 감 · 고객 화면 · 안내 글 · 결과표 이름에 「검사폰 · 검사 단말」 0(글자만 · 판정 · 발송 · 과금 무변경)
+- 확인: 서버 HEAD · 백엔드 build:safe · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · 서버 셸 한 줄 `cd /home/administrator/targetup-app/packages && grep -hoE "검사폰 확인 불가|검사폰 확인이 늦어|도착 확인 불가|도착 확인이 늦어" backend/dist/utils/sms-result-map.js backend/dist/utils/journey-pretest-validator.js | sort | uniq -c` = 「도착 확인 불가」 1 · 「도착 확인이 늦어」 1 · 검사폰 0(빌드본에 주석이 남아 낱말 전체 검색은 주석을 센다 · 프론트 번들은 글자가 바뀌어 검색 판정 안 함 = 소스 계약 R11 이 근거 · C136 선례)
+- 결과: 1121 Harold 실행(C151-H1 과 한 창) · push adb43a01..72894edb(pre-push 시험 통과) · 서버 HEAD 72894edb(2026-11-21 21:31:18 커밋) · 백엔드 dist/app.js 21:49:37(66030 bytes) · 프론트 dist/index.html 21:51:22 · pm2 targetup-backend created at 21:51:23 KST · online · restarts 27(C150-H1 26 + 1) · unstable 0 · 확인 시점 uptime 60m · 확인 grep = 「도착 확인 불가」 1 · 「도착 확인이 늦어」 1 · 검사폰 0 · 빌드 출력([verify-dist] 줄) · 재시작 방법(적재 0건 한 줄 여부) = 이 원장에 출력 없음(Harold 「내가 배포를 했을수도」 · 확인 명령으로 사후 대조)
+
+### C151-H1 · 한줄로 배포(한 줄로 묻기 · 새 화면 /ai-ask · 주소 /api/ai-line/ask/* 다섯 · 백엔드 + 프론트 · DDL 0 · ENV 0 · C150-H2 와 같은 빌드 한 번)
+- 카드: C151
+- 단계: 한줄로 배포
+- 선행: 구현 Codex approve · 실 PG 전체 · 단위 전체 초록 · C150 2차와 한 커밋(Harold) · push
+- 기대: AI 한줄로 위 탭 셋째 「한 줄로 묻기」 · /ai-ask 처음 화면 · 1단계 묶음 숫자 = 그 회사 고객 · 미가입 회사 = 요금제 안내(서버 403) · AI 한줄로 · 직접발송 동작 무변경
+- 확인: 서버 HEAD · 백엔드 build:safe · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · 서버 셸 한 줄 `cd /home/administrator/targetup-app/packages && grep -c "ask/compose" backend/dist/routes/ai-line.js && ls frontend/dist/assets | grep -c "^AiAskPage"` = 둘 다 1 이상
+- S1: 시험 계정으로 설계서 §6 직원 지시문 1 ~ 8 (문안 2크레딧 · 검사 문자 요금 · 발송은 하지 않음)
+- 결과: 1121 Harold 실행(C150-H2 와 같은 창 · 같은 빌드 · 같은 재시작) · 서버 HEAD 72894edb · pm2 created at 21:51:23 KST · online · restarts 27 · unstable 0 · 확인 grep = backend/dist/routes/ai-line.js 「ask/compose」 2 · frontend/dist/assets 「AiAskPage」 청크 1 → 서버 단계 통과 · 남은 = S1(화면 · 직원 지시문 1 ~ 8)
+
+### C152-H1 · 한줄로 배포(스냅 대조 버전업 2차 = 대시보드 넷째 카드 · 질문에 답하기 · 묶음별 평균 구매액 · 같이 산 상품 · 유입 경로 · 효과 증명 첫 줄 · 통신사 띠 내 값 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C152
+- 단계: 한줄로 배포
+- 선행: 설계 Codex 6R approve · 구현 Codex approve · 실 PG 전체 · 단위 전체 초록 · 커밋(Harold · 이 세션 파일만 = 카드 C152 「커밋 경로」) · push
+- 기대: 대시보드 맨 위 카드 넷(둘째 = 「한 줄로 묻기」 · 미가입 회사도 보이고 누르면 그 기능 안내 창) · /ai-ask 에서 질문을 적으면 확인 줄 → 답 화면(5크레딧 · 같은 요청은 한 번만 걷음) · 1단계 묶음 줄에 1인 평균 구매액 · 성과리포트 = 숫자 카드 바로 아래 효과 증명 카드 · 상품 구역에 같이 산 상품 탭(상품 반응이 열린 회사) · 유입 경로 카드(방문이나 주문이 있는 회사) · 분류코드로 나뉜 담당자의 /ai-explain = 403 · 직접발송 · 예약 · 차감 · 큐 무변경
+- 확인: 서버 HEAD · 백엔드 build:safe([verify-dist] 통과) · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · 서버 셸 한 줄 `cd /home/administrator/targetup-app/packages && grep -c "ask/answer" backend/dist/routes/ai-line.js && grep -c "inflow-channels" backend/dist/routes/ai.js && grep -c "/pairs" backend/dist/routes/product-insight.js && ls backend/dist/services | grep -c "^ask-answer.js" && ls frontend/dist/assets | grep -c "^AiAskPage"` = 다섯 다 1 이상
+- S1: 시험 계정으로 설계서 §6 직원 지시문 1 ~ 9 (답 받기 5크레딧 · 발송은 하지 않음)
+- 결과: 1122 Harold 실행(pull · 백엔드 build:safe · 프론트 build:safe · pm2 reload = 조건 줄 없이 실행) · 서버 HEAD 33cd446b(2026-11-22 03:17:39 +0900) · 확인 출력 03:26 이전 · 확인 grep = ai-line.js 「ask/answer」 2 · ai.js 「inflow-channels」 3 · product-insight.js 「/pairs」 2 · dist/services 「ask-answer.js」 2 · frontend/dist/assets 「AiAskPage」 청크 1 · targetup-backend online · restarts 27 → 28 · 재시작 뒤 적재 단계(preparing · queued · processing) 캠페인 0 → 서버 단계 통과 · 남은 = S1(화면 · 직원 지시문 1 ~ 9) · ★ 2차(1122 Harold 실행 · 뒤로 단추 = 대시보드 · 2dfc5f35 커밋 03:45:43) = 서버 HEAD 2dfc5f35 · backend dist/app.js 04:13:45 · frontend dist/index.html 04:15:31 · 프론트 build:safe 「빌드 성공 + atomic swap 완료」 · pm2 reload(조건 줄 없이) · online · restarts 28 → 29 · 재시작 뒤 적재 단계 캠페인 0 · 남은 = 화면에서 한 줄로 묻기 첫 화면 뒤로 → 대시보드
+
+### C153-H1 · 한줄로 배포(한 줄로 묻기 3단계 재작성 = 내용 필수 · 혜택 · 오실 곳 · 종류 · 이 화면에서 발송 · 예약 · 도착 확인 늦은 보고 이어 읽기 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C153
+- 단계: 한줄로 배포
+- 선행: 설계 Codex 5R approve · 구현 Codex approve · 실 PG 전체 · 단위 전체 초록 · 커밋(Harold · 이 세션 파일만 = 카드 C153 「커밋 경로」) · push
+- 기대: 한 줄로 묻기 2단계 「다음」에서 문안이 만들어지지 않는다(크레딧 0) · 3단계 = 알릴 내용 · 혜택 · 오실 곳 · 종류 폼 → 「문안 만들기」를 눌러야 생성 · 고른 종류마다 카드 · 4단계에서 지금 보내기 / 예약(직접발송 창으로 넘어가지 않는다) · 도착 확인 칩 = 늦는 통신사는 「도착 확인이 늦어요」였다가 도착하면 통과 · AI 한줄로 칩도 같은 글 · 직접발송 · 예약 · 차감 · 큐 무변경
+- 확인: 서버 HEAD · 백엔드 build:safe([verify-dist] 통과) · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · 서버 셸 한 줄 `cd /home/administrator/targetup-app/packages && grep -c "LINE_REQUIRED" backend/dist/routes/ai-line.js && grep -c "ask/sent" backend/dist/routes/ai-line.js && grep -c "reusableLineSpamTest" backend/dist/services/ai-line-spam.js && grep -c "askGroupLine" backend/dist/utils/ask-segments.js` = 앞 셋 1 이상 · 넷째 0
+- S1: 시험 계정으로 설계서 §6 직원 지시문 1 ~ 10 (문안 한 안 2크레딧 · 검사 문자 요금 · 9번 예약은 확인 뒤 취소 · 10번 지금 보내기는 합성 번호 회사에서만)
+- 결과: 1122 Harold 실행(pull · 백엔드 build:safe · 프론트 build:safe · pm2 reload = 조건 줄 없이 실행) · 서버 HEAD 50656ca2(2026-11-22 07:19:00 +0900) · backend dist/app.js 07:27:11 · frontend dist/index.html 07:29:00 · 확인 grep = ai-line.js 「LINE_REQUIRED」 1 · 「ask/sent」 2 · ai-line-spam.js 「reusableLineSpamTest」 3 · ask-segments.js 「askGroupLine」 0 · targetup-backend online · restarts 29 → 30 · 재시작 뒤 적재 단계(preparing · queued · processing) 캠페인 0 → 서버 단계 통과 · ★ 프론트 = index.html 시각(빌드 성공 뒤에만 바뀐다 = safe-build 의 dist-new → 스왑)으로 확인 · 이 세션이 확인 줄에 덧붙인 프론트 dist 글자 grep 「ask/sent/」 = 0 은 판정 근거가 아니다(운영 빌드의 난독화 stringArray base64 · 확률 0.5 · LESSONS_DEPLOY 「프론트 배포 확인」 0914 · 1001 의 재발) · ★ 프론트 화면 확인 = 1122 Harold 캡처(3단계 「무엇을 알릴까요?」 폼 = 알릴 내용 · 혜택 칸 + 「혜택 없이」 · 오실 곳 칩 셋 · 종류 칩 「우리 문자처럼 · 혜택 먼저 · 짧게」 · 「문안 만들기 2크레딧」 잠긴 모양 + 「알릴 내용을 5자 이상 적어 주세요」 · 오른쪽 「만들기 전에는 크레딧이 들지 않아요」) = 지시문 1번의 화면 · 2번 · 남은 = S1(1번의 크레딧 수치 · 직원 지시문 3 ~ 10)
+
+### C154-DDL-1 · 발송 원장 굴리기 표 다섯(설계서 docs/2026-11-22-c154-send-ledger-rollup-design.md §2 S1 · S3 · S4 · S5) · ★ 배포 앞
+- 카드: C154
+- 단계: DDL
+- 선행: 없음(새 표 · 새 코드는 표가 없으면 로그 한 줄 뒤 쉰다)
+- 의미 바꿈: 아니오(새 표 다섯)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT table_name, count(*) FROM information_schema.columns WHERE table_name IN ('campaign_send_rollup', 'campaign_carrier_results', 'campaign_recipient_cells', 'campaign_cell_results', 'campaign_purchase_claims') GROUP BY 1 ORDER BY 1;
+- 확인: campaign_carrier_results 6칸 · campaign_cell_results 9칸 · campaign_purchase_claims 5칸 · campaign_recipient_cells 6칸 · campaign_send_rollup 23칸
+- 결과: 1122 Harold 실행(커밋 80ecc433 뒤 · push 앞 · 서버 셸 heredoc · ON_ERROR_STOP) · SET · CREATE TABLE 5 · CREATE INDEX 6 · information_schema 실측 = campaign_carrier_results 6 · campaign_cell_results 9 · campaign_purchase_claims 5 · campaign_recipient_cells 6 · campaign_send_rollup 23(기대와 같음)
+
+> C154-RB-1(되돌리기 · 새 코드를 내린 뒤에만) = DROP TABLE IF EXISTS campaign_purchase_claims, campaign_cell_results, campaign_recipient_cells, campaign_carrier_results, campaign_send_rollup;
+
+```sql ddl:C154-DDL-1
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS campaign_send_rollup (
+  campaign_id uuid PRIMARY KEY,
+  company_id uuid NOT NULL,
+  sent_at timestamptz NOT NULL,
+  sent_day date NOT NULL,
+  message_type varchar(10),
+  unit_cost numeric(12, 2),
+  success integer NOT NULL DEFAULT 0,
+  fail integer NOT NULL DEFAULT 0,
+  pending integer NOT NULL DEFAULT 0,
+  unknown_fail integer NOT NULL DEFAULT 0,
+  matched integer NOT NULL DEFAULT 0,
+  unmatched integer NOT NULL DEFAULT 0,
+  cells_state varchar(8) NOT NULL CHECK (cells_state IN ('pending', 'none', 'open', 'closed', 'skipped')),
+  seen_success integer,
+  seen_fail integer,
+  tried_success integer,
+  tried_fail integer,
+  drift integer NOT NULL DEFAULT 0,
+  tries integer NOT NULL DEFAULT 0,
+  next_try_at timestamptz,
+  rolled_at timestamptz,
+  tried_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_campaign_send_rollup_company_order ON campaign_send_rollup (company_id, sent_at, campaign_id);
+CREATE INDEX IF NOT EXISTS idx_campaign_send_rollup_retry ON campaign_send_rollup (next_try_at) WHERE drift <> 0;
+CREATE TABLE IF NOT EXISTS campaign_carrier_results (
+  campaign_id uuid NOT NULL,
+  company_id uuid NOT NULL,
+  carrier varchar(12) NOT NULL CHECK (carrier IN ('SKT', 'SKT_MVNO', 'KT', 'KT_MVNO', 'LGU', 'LGU_MVNO', 'etc', 'unknown')),
+  success integer NOT NULL DEFAULT 0,
+  fail integer NOT NULL DEFAULT 0,
+  sent_day date NOT NULL,
+  PRIMARY KEY (campaign_id, carrier)
+);
+CREATE INDEX IF NOT EXISTS idx_campaign_carrier_results_company_day ON campaign_carrier_results (company_id, sent_day);
+CREATE TABLE IF NOT EXISTS campaign_recipient_cells (
+  campaign_id uuid NOT NULL,
+  company_id uuid NOT NULL,
+  customer_id uuid NOT NULL,
+  cell varchar(8) NOT NULL,
+  sends integer NOT NULL DEFAULT 1,
+  sent_at timestamptz NOT NULL,
+  PRIMARY KEY (campaign_id, customer_id)
+);
+CREATE INDEX IF NOT EXISTS idx_campaign_recipient_cells_customer ON campaign_recipient_cells (company_id, customer_id, sent_at, campaign_id);
+CREATE TABLE IF NOT EXISTS campaign_cell_results (
+  campaign_id uuid NOT NULL,
+  company_id uuid NOT NULL,
+  cell varchar(8) NOT NULL,
+  sent_day date NOT NULL,
+  recipients integer NOT NULL DEFAULT 0,
+  sends integer NOT NULL DEFAULT 0,
+  buyers integer NOT NULL DEFAULT 0,
+  revenue numeric(16, 2) NOT NULL DEFAULT 0,
+  cost numeric(16, 2) NOT NULL DEFAULT 0,
+  PRIMARY KEY (campaign_id, cell)
+);
+CREATE INDEX IF NOT EXISTS idx_campaign_cell_results_company_day ON campaign_cell_results (company_id, sent_day);
+CREATE TABLE IF NOT EXISTS campaign_purchase_claims (
+  company_id uuid NOT NULL,
+  customer_id uuid NOT NULL,
+  kst_day date NOT NULL,
+  campaign_id uuid NOT NULL,
+  claimed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (company_id, customer_id, kst_day)
+);
+CREATE INDEX IF NOT EXISTS idx_campaign_purchase_claims_day ON campaign_purchase_claims (kst_day);
+```
+
+### C154-H1 · 한줄로 배포(발송 원장 굴리기 = 통신사별 발송 성공률 + 고객 묶음별 성과 · 백엔드 + 프론트 · DDL 1 = C154-DDL-1 배포 앞 · V3_STAGE_ROLLUP 비운 채 · C155 ~ C157 과 같은 빌드 한 번)
+- 카드: C154
+- 단계: 한줄로 배포
+- 선행: 설계 Codex 4R approve · 구현 Codex approve · 실 PG 전체 · 단위 전체 초록 · 변이 23건 전부 잡힘 · 커밋(Harold · 이 세션 파일만) · push · C154-DDL-1
+- 기대: 설계서 docs/2026-11-22-c154-send-ledger-rollup-design.md · V3_STAGE_ROLLUP 이 비어 있는 동안 바뀌는 것 = 0(일꾼 = 10분마다 PG 조회 몇 개 · MySQL 낱행 읽기 0 · 성과 화면 「고객 묶음별 성과」 카드 · 통신사별 발송 성공률 띠 · 한 줄로 묻기 묶음 줄의 「문자 1원당 매출」 = 그리지 않음 · 주소 /api/ai-line/ask/group-performance = live:false · 업종 평균 응답에 새 칸 없음) · 발송 · 과금 · 결과 동기화 경로 변화 0(읽기만)
+- 확인: 서버 HEAD · 백엔드 build:safe([verify-dist] 통과) · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · 서버 셸 한 줄 `cd /home/administrator/targetup-app/packages && grep -c "startSendLedgerRollupWorker" backend/dist/app.js && grep -c "group-performance" backend/dist/routes/ai-line.js && ls frontend/dist/assets | grep -c "^AiAskPage" && stat -c %y frontend/dist/index.html` · 기동 로그 「[send-ledger-rollup] 워커 시작」 한 줄 · 재시작 뒤 에러 로그에 새 종류 0(프론트 dist 안의 글자는 grep 하지 않는다 = 난독화)
+- 결과: 1122 Harold 실행 · 커밋 80ecc433(68파일 · C154 ~ C158 한 커밋) · push(push 전 검사 통과) · 서버 pull → 백엔드 build:safe(app.js 14:09:45) → 프론트 build:safe(index.html 14:11:30) → pm2 reload targetup-backend · HEAD 80ecc433 · online ↺31(가동 2분 뒤에도 31) · 재시작 뒤 에러 로그 새 종류 0(14:12:33 demo-data 한 줄 = 배포 때마다 나오던 줄) · 재시작 전 적재 0건 한 줄은 실행하지 않음 → 사후 확인 = 최근 3시간 캠페인 completed 32 · scheduled 10 · 적재 중 상태 0 · dist startSendLedgerRollupWorker 1 · group-performance 3 · AiAskPage 1 · 기동 로그 「[send-ledger-rollup] 워커 시작」 14:11:32 · DDL = C154-DDL-1 배포 앞 실행 끝 · V3_STAGE_ROLLUP 비움(닫힘)
+
+### C154-M1 · 켜기 전 관문 — 여는 범위의 캠페인이 실제로 쓰는 큐 · 이력 표의 색인 · 실행 계획 · 한 쪽 읽는 시간(읽기 전용 · 스크립트 · 설계서 D2 · §7)
+- 카드: C154
+- 단계: 배포 뒤
+- 선행: C154-H1(스크립트가 pull 된 뒤)
+- 기대: 서버 packages/backend 에서 `npx ts-node scripts/c154-m1-queue-facts.ts <인비토 회사 id>`(C154-ENV-1 앞) · 전체를 열기 전에는 `npx ts-node scripts/c154-m1-queue-facts.ts all`(C154-ENV-2 앞). 범위의 회사에서 창 안 확정 캠페인 **전부**(표본 없음)가 낱행을 두는 표를 굴리기와 같은 함수로 모아(표의 합집합 · 읽는 꼴마다), 표마다 색인 → 캠페인 칸 색인이 있으면 **그 표에 줄이 가장 많은 캠페인**의 id 로 첫 쪽과 둘째 쪽의 EXPLAIN · 첫 쪽을 읽는 시간을 낸다(읽은 줄은 출력하지 않는다 · 번호 0 · 색인이 없는 표는 읽지 않고 FAIL). `all` 은 창 안 낱행 전체의 캠페인 칸 색인을 한 번 훑는다 → **발송이 한가한 시간에** 실행
+- 확인: 마지막 줄 `M1 verdict pass` · `M1 verdict FAIL <표…>` 이면 그 표 줄(index-on-campaign no · type=ALL · 한 쪽 3초 초과 · error)을 보고하고 단계를 열지 않는다 · extra 에 filesort 가 보이면 그 줄도 같이 보고한다(한 쪽 비용이 캠페인 줄 수에 비례) · `largest` 가 100만을 넘으면 그 캠페인은 굴리지 않는다(실패 시도 = 설계 S1)
+- 결과: (대기)
+
+### C154-ENV-1 · 사내 회사에 굴리기 단계 열기(V3_STAGE_ROLLUP = 인비토 회사 id 하나)
+- 카드: C154
+- 단계: ENV
+- 선행: C154-H1 · C154-M1(그 회사 id 로 실행 · verdict pass)
+- 의미 바꿈: 예(그 회사의 결과가 확정된 문자 캠페인 35일 치 낱행을 10분마다 최대 20캠페인씩 MySQL 에서 읽어 PG 에 굴린다(회차 읽기 예산 40초 · 첫 캠페인만 한 건 상한 120초) = 읽기만 · 성과 화면에 통신사별 발송 성공률 띠 · 고객 묶음별 성과 카드 · 한 줄로 묻기 묶음 줄의 1원당 매출이 열린다(띠는 V3_STAGE_BENCHMARK 도 열린 회사에만) · 비우면 낱행 읽기 0 · 화면 닫힘 = 되돌리기 · 이미 굴린 줄 · 열린 귀속의 닫기 · 정리는 계속 돈다)
+- 기대: .env 에 V3_STAGE_ROLLUP = 인비토 회사 id(쉼표 없이 하나 · 비밀값 아님) → 적재 0건 확인 → `pm2 restart targetup-backend --update-env`
+- 확인: 재시작 뒤 12분 안 로그 「[send-ledger-rollup] 굳힘 a · 닫음 b · 굴림 n · 어긋남 d · 실패 f」 · 서버 셸 한 줄 `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT cells_state, count(*) AS n, sum((drift<>0)::int) AS drifted FROM campaign_send_rollup GROUP BY 1 ORDER BY 1;"` · 실패 · 어긋남이 굴림보다 많으면 멈추고 그 로그 줄부터
+- 결과: (대기)
+
+### C154-P1 · 실측(ENV-1 뒤 · 읽기 전용 · 사내 회사 = 합성 번호)
+- 카드: C154
+- 단계: 배포 뒤
+- 선행: C154-ENV-1(굴림 로그가 한 번 나온 뒤)
+- 기대: ① 발송 결과 화면에서 캠페인 3건의 통신사별 성공 · 실패 수 = 그 캠페인의 campaign_carrier_results 여덟 키 줄(알뜰폰 따로) ② 그 3건의 상태 줄 success · fail = campaigns.success_count · fail_count · drift 0 ③ 성과 화면 띠의 통신사 성공률 = ①의 30일 합으로 손 계산한 값(알뜰폰을 그 망에 더함 · 미상 실패 제외) ④ 발송 3일 안에 굴린 캠페인 = cells_state open · matched + unmatched = 성공한 번호 수
+- 확인: 넷 다 일치 · 다르면 멈추고 원인부터(명령은 그때 하나씩)
+- 결과: (대기)
+
+### C154-ENV-2 · 굴리기 전체 열기(V3_STAGE_ROLLUP = *)
+- 카드: C154
+- 단계: ENV
+- 선행: C154-P1 일치 · 하루 관찰(실패 · 어긋남 로그 0 · MySQL 부하 이상 없음) · **C154-M1 을 `all` 로 다시 실행해 verdict pass**(전 회사의 창 안 캠페인이 쓰는 표 전부)
+- 의미 바꿈: 예(요금제가 되는 전 회사의 확정 캠페인 낱행을 읽는다 · 한 회차 40초 예산 · 20캠페인 · 5,000줄씩 · 문장마다 5초 상한)
+- 기대: .env 의 V3_STAGE_ROLLUP = * → 적재 0건 확인 → restart --update-env
+- 확인: 굴림 로그 · 밀림(끝난 지 하루 넘게 상태 줄이 없는 캠페인 수) = 서버 셸 한 줄(그때 안내) · 발송 시간대의 큐 지연 변화 없음
+- 결과: (대기)
+
+### C154-S1 · 직원 실측(ENV-1 뒤 열흘 = 첫 귀속이 닫힌 뒤)
+- 카드: C154
+- 단계: 사후
+- 선행: C154-ENV-1 + 10일(귀속 창 7일 + 여유 3일)
+- 기대: 설계서 §6 직원 지시문(성과 화면 「고객 묶음별 성과」 카드의 숫자 · 「이 묶음에 보내기」 → 한 줄로 묻기 2단계 · 통신사 띠 · 담당자 계정에는 카드가 없음)
+- 확인: 지시문 줄마다 본 대로
+- 결과: (대기)
+
+### C155-H1 · 한줄로 배포(한 줄로 묻기 답 화면 = 대화 이어 가기 + 표 위 막대 그래프 · 백엔드 + 프론트 · DDL 0 · ENV 0 · C154 · C156 · C157 과 같은 빌드 한 번)
+- 카드: C155
+- 단계: 한줄로 배포
+- 선행: 설계 Codex 2R approve · 구현 Codex approve · 단위 전체 초록 · 커밋(Harold) · push
+- 기대: 설계서 docs/2026-11-22-c155-ask-answer-conversation-design.md · 답 화면 아래 「이어서 묻기」 입력 + 「묻기 n크레딧」 · 문답이 위에서 아래로 쌓인다 · 앞 문답의 표는 「표 n개 보기」로 접힘 · 표 위 막대 · 칩은 입력 칸에 넣기만 · 열 문답이면 「새 대화」 · 옛 화면 번들의 요청(앞 문답 없음) = 지금과 같은 응답 · 미가입 · 직접발송 무변화
+- 확인: C154-H1 과 같은 배포 · 서버 셸 한 줄 `cd /home/administrator/targetup-app/packages && grep -c "HISTORY_INVALID" backend/dist/routes/ai-line.js && grep -c "citationMessages" backend/dist/utils/citations.js` · 화면 = 사내 계정으로 한 번 묻고 이어 묻기(크레딧 5 + 5)
+- S1: 설계서 §6 직원 지시문 1 ~ 5
+- 결과: C154-H1 과 같은 배포(1122 14:11 · 80ecc433) · dist HISTORY_INVALID 1 · citationMessages 3 · 화면 확인(이어 묻기) = 아직
+
+### C156-S0 · 배포 앞 확인(읽기 전용 · 지난 페이지뷰에 표식 글자가 든 줄 0) · ★ 배포 앞
+- 카드: C156
+- 단계: 사전
+- 선행: 없음(새 코드가 없어도 돈다)
+- 기대: 최근 40일 페이지뷰 가운데 주소의 쿼리에 hanjul_link=1 칸이 든 줄 = 0(배포 뒤에는 그 칸으로 시작한 방문이 「한줄로 메시지 링크」 줄로 읽힌다)
+- 확인: 0 · 서버 셸 한 줄 `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT count(*) AS marked FROM cdp_events WHERE event_name = 'page_view' AND occurred_at > NOW() - INTERVAL '40 days' AND COALESCE(substring(split_part(properties->>'url', '#', 1) from '[?](.*)$') ~ '(^|&)hanjul_link=1(&|$)', false);"` · 0 이 아니면 push 하지 않고 그 수를 보고(표식 이름을 바꾼다)
+- 결과: 1122 Harold 실행(커밋 80ecc433 뒤 · push 앞) · marked = 0(최근 40일 페이지뷰에 hanjul_link=1 칸이 든 줄 없음) → 표식 이름 그대로
+
+### C156-H1 · 한줄로 배포(문자 링크 유입 가리기 · 백엔드 + 프론트 · DDL 0 · SHORT_URL_INFLOW_TAG 비운 채 · C154 · C155 · C157 과 같은 빌드 한 번)
+- 카드: C156
+- 단계: 한줄로 배포
+- 선행: 설계 Codex 3R approve · 구현 Codex approve · 실 PG · 단위 초록 · C156-S0 = 0 · 커밋(Harold) · push
+- 기대: 설계서 docs/2026-11-22-c156-message-link-inflow-design.md · 명단(SHORT_URL_INFLOW_TAG)이 비어 있는 동안 추적 링크가 넘겨주는 주소 = 지금과 글자 그대로 같다(넘겨주기 길에 DB 읽기 · 대기 추가 0 · 등록 도메인 기억 채우기도 조회 0) · 유입 경로 카드 = 표식으로 시작한 세션이 없으므로 줄 변화 0 · 수집 허용 도메인 비교 = 같은 식(함수만 옮김)
+- 확인: C154-H1 과 같은 배포 · 서버 셸 한 줄 `cd /home/administrator/targetup-app/packages && grep -c "inflowRedirectUrl" backend/dist/routes/short-url.js && grep -c "startInflowOriginRefresher" backend/dist/app.js` · 추적 링크 하나를 눌러 주소가 그대로인지(사내 계정)
+- 결과: C154-H1 과 같은 배포(1122 14:11 · 80ecc433) · dist inflowRedirectUrl 1 · startInflowOriginRefresher 1 · C156-S0 = 0 · SHORT_URL_INFLOW_TAG 비움(닫힘) · 추적 링크 눌러 보기 = 아직
+
+### C156-ENV-1 · 사내 회사에 유입 표식 열기(SHORT_URL_INFLOW_TAG = 인비토 회사 id 하나)
+- 카드: C156
+- 단계: ENV
+- 선행: C156-H1
+- 의미 바꿈: 예(그 회사의 추적 링크가 등록된 자사몰 도메인의 단순한 주소로 넘어갈 때 주소 끝에 hanjul_link=1 한 칸이 붙는다 · 그 밖 주소 · 다른 회사 = 그대로 · 60초마다 등록 도메인 조회 하나 · 비우면 닫힘 = 되돌리기)
+- 기대: .env 에 SHORT_URL_INFLOW_TAG = 인비토 회사 id → 적재 0건 확인 → restart --update-env
+- 확인: 설계서 §6 직원 지시문 1 ~ 4(자사몰 주소 = 표식 붙음 · 블로그 주소 · # 이 든 주소 = 그대로 · 성과 화면 「유입 경로」에 「한줄로 메시지 링크」 줄)
+- 결과: (대기)
+
+### C156-ENV-2 · 유입 표식 전체 열기(SHORT_URL_INFLOW_TAG = *)
+- 카드: C156
+- 단계: ENV
+- 선행: C156-ENV-1 확인 · 하루 관찰(링크가 깨졌다는 접수 0)
+- 의미 바꿈: 예(자사몰 도메인을 등록한 전 회사의 추적 링크 · 한 회사의 링크가 깨지면 명단을 회사 id 목록으로 바꿔 그 회사만 뺀다)
+- 기대: .env 의 SHORT_URL_INFLOW_TAG = * → 적재 0건 확인 → restart --update-env
+- 확인: 추적 링크 누름 뒤 에러 로그 0 · 유입 경로 카드의 새 줄
+- 결과: (대기)
+
+### C157-H1 · 한줄로 배포(한 줄로 묻기 보내는 방법 넓히기 = 문자 종류 · 칼럼 더 넣기 · 고객별 매장 번호 · 나눠 보내기 · 서버 적재 · 백엔드 + 프론트 · DDL 0 · ENV 0 · C154 · C155 · C156 과 같은 빌드 한 번)
+- 카드: C157
+- 단계: 한줄로 배포
+- 선행: 설계 Codex 6R approve · 구현 Codex approve · 실 PG · 단위 초록 · 커밋(Harold) · push
+- 기대: 설계서 docs/2026-11-22-c157-ask-send-options-design.md · 한 줄로 묻기 2단계에 「문자 종류」 칩(SMS · LMS · MMS + 1통 값) · 3단계 카드의 「칼럼 더 넣기」 · MMS 이미지 줄 · 4단계 「고객별 매장 번호」 · 「나눠 보내기」 · 보내기 = 서버가 명단을 싣고 고정(POST /api/ai-line/ask/stage)한 뒤 확인 창 · 확정에 명단 서명 · 옛 화면 번들(배포 때 열려 있던 탭)은 /ask/audience 가 남아 있어 끝까지 보낸다 · AI 한줄로의 서버 적재 = 같은 순서 · 같은 응답(마감 함수만 옮김) · 미가입 · 직접발송 무변화
+- 확인: C154-H1 과 같은 배포 · 서버 셸 한 줄 `cd /home/administrator/targetup-app/packages && grep -c "/ask/stage" backend/dist/routes/ai-line.js && grep -c "sealServerStaging" backend/dist/routes/ai.js backend/dist/routes/ai-line.js` · 화면 = 사내 계정으로 2단계의 문자 종류 칩이 보이는지
+- S1: 설계서 §6 직원 지시문 1 ~ 6(6 = 합성 번호 회사에서만)
+- 결과: C154-H1 과 같은 배포(1122 14:11 · 80ecc433) · dist /ask/stage 3 · sealServerStaging 1 · 화면 확인(문자 종류 칩) = 아직 · S1 대기
+
+### C158-H1 · 한줄로 배포(대행발송 접수 거절 = 반려 + 사유 · 고객 글 「장비 문제」 삭제 · 다시 진행 뒤 장애 셈 · 대기 새로 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C158
+- 단계: 한줄로 배포
+- 선행: 구현 Codex approve · 단위 전체 · 실 PG 초록 · 커밋(Harold · 이 세션 파일만)
+- 기대: 검사 문자가 차단된 URL 등 문안 사유로 접수 거절되면 첫 검사에서 바로 멈추고 「사유: …」 문자 · 15분 재검사 0 · 「장비 문제」 글 0 · 다시 진행하면 15분 대기 없이 검사 · 그 밖의 검사(통과 · 차단 · 시간 초과) = 변화 0
+- 확인: 서버 HEAD · 백엔드 build:safe + 프론트 빌드 · 적재 0건 한 줄 → 재시작 · online · S1 = 다음 자연 발생 때(접수 거절 건의 사건이 spam_rejected 로 남는지)
+- S1: `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT to_char(created_at AT TIME ZONE 'Asia/Seoul','MM-DD HH24:MI:SS') AS at, kind, left(payload::text, 160) AS payload FROM agency_send_events WHERE kind IN ('spam_rejected', 'spam_check_error') AND created_at > NOW() - INTERVAL '7 days' ORDER BY created_at DESC LIMIT 10;"`
+- 당일 조치: 1122 · BUGS B-1122-3 · 12:33 접수 a0d9fb37 = test_failed · 13:00 · 승인 없음 → 12:36:04 운영자 강제 승인(Harold 실행 · status approved · final_test_at NOW · 사건 approved via operator_force) → 12:39:03 queued(count 96866 · staged 96866 · 캠페인 a64ab381) → 12:44 캠페인 scheduled 13:00 · sent_count 96866 · 수신거부 = 그 회사 목록 0건 · 치환 변수 0
+- 결과: C154-H1 과 같은 배포(1122 14:11 · 80ecc433) · dist spamGatewayRejectionOf 1 · buildSendRejectedNotify 2 · S1 = 다음 자연 발생 때
+
+### C159-H1 · 한줄로 배포(접수 거절 사유를 스팸 검사를 쓰는 전 기능에 표시 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C159
+- 단계: 한줄로 배포
+- 선행: 설계 Codex 3R approve · 구현 Codex 2R approve · 단위 전체 13,892 · 실 PG 전체 1,020 통과(1122) · 커밋(Harold · 이 세션 파일만 = scratch/c154/paths-c159.txt 30개)
+- 기대: 설계서 docs/2026-11-22-c159-spam-send-rejection-all-flows-design.md · 검사 문자가 문안 사유로 접수 거절되면 자동발송 · 자동마케팅 · 플래너 · 여정 · AI 한줄로가 「검사를 마치지 못했어요」가 아니라 사유를 말한다 · 글자 반려 · 통과 · 차단 · 시간 초과 = 변화 0 · 미가입 · 직접발송 = 변화 0
+- 확인: 서버 HEAD · 백엔드 build:safe + 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · 서버 셸 한 줄 `cd /home/administrator/targetup-app/packages && grep -c "runSpamVariantWithRegenerate" backend/dist/utils/spam-test-queue.js && grep -c "operatorRejectedReason" backend/dist/utils/continuous-operator-policy.js && grep -c "plannerRejectedReason" backend/dist/utils/planner-copy.js` · 재시작 뒤 에러 로그 새 종류 0
+- S1: 설계서 §6 직원 지시문 1 · 2(사내 계정 · 시험 주소) 또는 자연 발생 때 `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT to_char(created_at AT TIME ZONE 'Asia/Seoul','MM-DD HH24:MI:SS') AS at, kind, left(payload::text, 160) AS payload FROM agency_send_events WHERE kind = 'spam_rejected' AND created_at > NOW() - INTERVAL '7 days' ORDER BY created_at DESC LIMIT 5;"`
+- 결과: 배포 1122 16:23(c265eea3 · Harold 실행 = pull · 백엔드 build:safe · 프론트 build:safe · pm2 reload) · 서버 HEAD c265eea3 · dist runSpamVariantWithRegenerate 3 · operatorRejectedReason 3 · plannerRejectedReason 4 · targetup-backend online(↺ 31 → 32 · unstable restarts 0 · uptime 2m 시점) · 재시작 뒤 에러 로그 = 부팅 때마다 찍히는 demo-data 한 줄뿐(새 종류 0) · 적재 중 0건 · S1 = 자연 발생 또는 직원 지시문 때
+
+### C160-S0 · 배포 앞 실측(읽기 전용 · 켜진 자동발송의 저장 문안에 든 %조각%)
+- 카드: C160
+- 단계: 사전
+- 선행: 없음(코드 무관 · 읽기 전용 SELECT · 시험 그릇 t_tpl 에서 문법 확인 1122)
+- 기대: 설계서 docs/2026-11-22-c160-unknown-variable-design.md §7 · 배포하는 순간 켜진 자동발송 가운데 그 회사 매핑에 없는 조각이 든 것은 「빈칸으로 나감」에서 「그 회차 실패 + 사유」로 바뀐다 → 건마다 먼저 본다. 출력 = 자동발송마다 조각 이름들 · 그 회사 커스텀 칼럼 이름들 → AI 가 기본 칼럼 이름 · 별칭(standard-field-map)과 대조해 없는 이름만 골라 보고(16진수 두 글자 조각 = 주소 인코딩이면 무시 · 배포 뒤에는 조각이 아니다)
+- 확인: 서버 셸 한 줄 `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT ac.company_id, ac.id, ac.campaign_name, array_agg(DISTINCT m[1]) AS tokens, (SELECT array_agg(d.field_label ORDER BY d.field_label) FROM customer_field_definitions d WHERE d.company_id = ac.company_id AND (d.is_hidden = false OR d.is_hidden IS NULL)) AS custom_labels FROM auto_campaigns ac CROSS JOIN LATERAL unnest(ARRAY[ac.message_content, ac.fallback_message_content, ac.generated_message_content]) AS t(txt) CROSS JOIN LATERAL regexp_matches(coalesce(t.txt, ''), '%([가-힣A-Za-z_][^%[:space:]]{0,19})%', 'g') AS m WHERE ac.status = 'active' GROUP BY ac.company_id, ac.id, ac.campaign_name ORDER BY ac.company_id, ac.campaign_name;"`
+- 결과: 1123 Harold 서버 출력 = 0행(켜진 자동발송 가운데 저장 문안 셋에 %조각% 이 든 것 0건) = 배포로 「그 회차 실패」로 바뀌는 켜진 자동발송 0 · 일시정지 · 삭제 상태는 이 셈 밖(다시 켜면 회차 실행 판정이 본다)
+
+### C160-H1 · 한줄로 배포(없는 변수 = 확정 · 저장에서 막음 + 사유 · 주소 인코딩 보존 · 확정 때 커스텀 칼럼 매핑 싣기 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C160
+- 단계: 한줄로 배포
+- 선행: C160-S0 출력을 Harold 와 같이 본 뒤 · 설계 Codex 5R approve · 구현 Codex 8R approve · 단위 전체 846파일 13,980건 · 실 PG 전체 112파일 1,023건 통과(1122) · 백엔드 · 프론트 tsc 0 · 프론트 production 빌드 통과 · 커밋(Harold · 이 세션 코드 · 시험 · 문서 = scratch/c160/paths.txt · status 기록은 공용이라 미커밋)
+- 기대: 설계서 §0-1 · §4 · 본문에 그 회사 매핑에 없는 %이름% 이 든 글 = 캠페인 생성 · 발송 · 직접발송 · 예약 수정 · 공용 발송 길 · 자동발송 저장에서 400 「고객 정보에 없는 변수(%…%)는 보낼 때 빈칸이 돼요. 있는 항목으로 바꾸거나 지워 주세요.」 · 자동발송 회차 = 실패 + 사유(2시간 전 담당자 알림에 줄 둘) · 플래너 = 보류 + 문안비 되돌림 · 한글 주소 링크의 인코딩 글자가 그대로 나간다 · 변수가 없는 글 · 주소록 칸 · 매핑에 있는 이름 = 변화 0
+- 확인: 서버 HEAD · 백엔드 build:safe + 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · 서버 셸 한 줄 `cd /home/administrator/targetup-app/packages && grep -c "findSendCopyIssue" backend/dist/utils/send-placeholder-gate.js && grep -c "encodedPercentStarts" backend/dist/utils/var-tokens.js && grep -c "UNKNOWN_VARIABLE" backend/dist/utils/planner-executor.js && grep -c "mergeStoredVarMappings" backend/dist/utils/direct-send-worker.js` · 재시작 뒤 에러 로그 새 종류 0
+- S1: 설계서 §6 직원 지시문 1 ~ 6(사내 테스트 계정 · 받는 번호 = 직원 본인 휴대폰)
+- 결과: 배포 1123(23f66e0f · Harold 실행 = git pull · 백엔드 build:safe · 프론트 build:safe · pm2 reload · ★ 적재 0건 한 줄 조건 없이 reload · 배포 뒤 적재 단계(preparing · queued · processing) 캠페인 0행(1123 Harold 출력) = 걸려 남은 적재 0) · 서버 HEAD 23f66e0f(커밋 2026-11-23 07:15:25 +0900) · dist findSendCopyIssue 3 · encodedPercentStarts 6 · UNKNOWN_VARIABLE 2 · mergeStoredVarMappings 1 · frontend/dist/index.html 11-23 07:39 · targetup-backend online(uptime 43s · restarts 33 · unstable restarts 0 · script path dist/app.js) · 에러 로그 마지막 줄 00:41(재시작 전 메트로시티 싱크 속도 제한 · demo-data) = 재시작 뒤 새 줄 0 · S1 = 설계서 §6 직원 지시문 때
+
+### C161-DDL-1 · 비토엔진 발신번호 거울 결과 표 둘(B-1124-3 · 설계서 docs/2026-11-24-callback-bito-sync-design.md §3 DDL-1 · DDL-2) · ★ 배포 앞
+- 카드: C161
+- 단계: DDL
+- 선행: 없음(새 표 둘 · 새 코드는 표가 없으면 관리 화면 칸 없음 · 결과 저장 503 DB_MIGRATION_PENDING)
+- 의미 바꿈: 아니오(새 표)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT table_name, count(*) FROM information_schema.columns WHERE table_name IN ('bito_sender_sync', 'bito_sender_sync_round') GROUP BY 1 ORDER BY 1;
+- 확인: bito_sender_sync 8칸 · bito_sender_sync_round 2칸
+- 결과: 1125 Harold 서버 출력 = SET · CREATE TABLE · CREATE TABLE · bito_sender_sync 8 · bito_sender_sync_round 2(서버 HEAD 81028acd 에서 · push 전)
+
+> C161-RB-1(되돌리기 · 새 코드를 내린 뒤에만) = DROP TABLE IF EXISTS bito_sender_sync, bito_sender_sync_round;
+
+```sql ddl:C161-DDL-1
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS bito_sender_sync (
+  company_id uuid NOT NULL,
+  phone varchar(20) NOT NULL,
+  agent_send_id varchar(100) NOT NULL,
+  customer_id integer,
+  outcome varchar(24) NOT NULL,
+  reason text,
+  round_at timestamptz NOT NULL,
+  saved_at timestamptz NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (company_id, phone, agent_send_id)
+);
+CREATE TABLE IF NOT EXISTS bito_sender_sync_round (
+  id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  round_at timestamptz NOT NULL
+);
+```
+
+### C161-H1 · 한줄로 배포(1124 오류접수 넷 = 화면 글자 복사 B-1124-1 · 대행 스팸 그대로 보내기 B-1124-2 · 발신번호 비토 거울 입구 B-1124-3 · 백엔드 + 프론트 · DDL 1 = C161-DDL-1 배포 앞 · ENV 0 = 비토 입구는 BITO_SENDER_SYNC_TOKEN 이 비어 있는 동안 503)
+- 카드: C161
+- 단계: 한줄로 배포
+- 선행: C161-DDL-1 · 복사 Codex 구현 2R approve · 대행 Codex 구현 13R approve · 비토 거울 Codex 구현 13R approve(1125) · 실 PG 전체(1125 · 117 / 1,059) · 단위 전체(1125 · 14,112 전부 통과) · 커밋(Harold · 이 세션 파일만 · 다른 세션 미커밋 제외) · push
+- 기대: 설계서 셋(docs/2026-11-24-copy-selection-root-design.md · docs/2026-11-24-agency-spam-override-design.md · docs/2026-11-24-callback-bito-sync-design.md) · 대행 그대로 보내기 = 통신사 막힘 접수의 로그인 상세에만 단추 · 비토 입구 = ENV 넣기 전 503 · 슈퍼관리자 발신번호 목록 「비토 허용번호」 칸 = 결과가 오기 전엔 V 회사 번호에 「확인 중」
+- 확인: 서버 HEAD · 백엔드 build:safe · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · 서버 셸 한 줄로 dist grep(overrideSpamBlockTx · listBitoSenderCompanies · installSelectionClickGuard 각 1 이상) · 재시작 뒤 에러 로그 새 종류 0
+- 결과: 1125 Harold 서버 출력 = push 1b0b3b14(pre-push 단위 전체 통과 · 실 PG 스탬프 119 / 1,069) · git pull · HEAD 1b0b3b14 · 백엔드 build:safe 13:06(「[verify-dist] 통과 — .js 924개 문법 · 두 판 3696개 파일 일치」 · app.js 67198 bytes) · 프론트 build:safe(lazy 청크 58건 실존 · 비literal 동적 import 0) · C161-ENV-1 을 같은 창에서 먼저 넣음 · 적재 0(loading=0 · MySQL 큐 11표 대기 0) → pm2 restart targetup-backend --update-env · online · uptime 20s · restarts 3 · unstable 0 · script path dist/app.js · dist grep overrideSpamBlockTx 2 · listBitoSenderCompanies 2(프론트 함수 이름은 빌드가 줄여 grep 대상에서 뺌) · 토큰 없이 GET /api/bito-sync/sender-numbers = 403(ENV 읽음 · 503 아님 · 로그 「[bito-sync] 입구 거절 403 ip=58.227.193.62」) · 재시작 뒤 에러 로그 새 종류 0(10:2x 「File is password-protected」 = 재시작 전 고객 업로드) · 재확인 13:38 = 재시작 뒤 줄 = 시험 403 한 줄 + 합성 데이터 안내 한 줄(새 종류 0) · 동기화 회차 1초 전
+
+### C161-ENV-1 · 비토 거울 한줄로 입구 열기(BITO_SENDER_SYNC_TOKEN · BITO_SENDER_SYNC_IPS)
+- 카드: C161
+- 단계: ENV
+- 선행: C161-H1 · C161-DDL-1
+- 의미 바꿈: 예(비토 서버 58.227.193.65 가 전용 토큰으로 V 회사 등록 번호 목록을 읽고 결과를 적는다 · 그 밖의 출발지 · 토큰 = 403 · 401)
+- 기대: .env 에 BITO_SENDER_SYNC_TOKEN = 새로 만든 긴 무작위 값(비밀값 · 화면 · 문서 · 채팅에 남기지 않는다) · BITO_SENDER_SYNC_IPS = 58.227.193.65 → 적재 0건 확인 → `pm2 restart targetup-backend --update-env`
+- 확인: 비토 서버(.65)에서 토큰을 실은 GET /api/bito-sync/sender-numbers = 200 · 다른 곳에서 같은 요청 = 403(nginx 경유 실측 · 설계서 §6 1R #8)
+- 결과: 1125 = .env 두 줄(이름 · 길이만 출력 = TOKEN 64 · IPS 13 · 값 비출력 · 토큰 원본 노트북 임시 파일은 ENV-2 뒤 지움 = TOKEN_FILE_REMOVED) · C161-H1 재시작에 함께 실음(--update-env) · 62번에서 토큰 없이 = 403(ip=58.227.193.62) · .65 에서 토큰 실은 목록 GET 200 = ENV-2 첫 회차가 목록을 받아 161개를 넣고 결과를 저장함(bito_sender_sync_round 13:31:43 KST)
+
+### C161-ENV-2 · 비토 동기화 작업자 켜기(HANJUL_SENDER_SYNC_URL · HANJUL_SENDER_SYNC_TOKEN · 비토 관리 API drop-in)
+- 카드: C161
+- 단계: ENV
+- 선행: C161-ENV-1 · 비토 관리 API 배포(비토 커밋 ddbe15d · 비토 저장소 status/DEPLOY-RUNBOOK.md §3-1 · 파일 = web/api/workers/hanjul-sender-sync-worker.js · web/api/server.js · 배포만으로 작업자 꺼짐 = 동작 변화 0)
+- 의미 바꿈: 예(60초마다 V 회사 번호를 비토 허용 발신번호에 넣기만 · 지우기 · 끄기 0 · 금강제화 첫 회차에 161개)
+- 기대: 비토 관리 API drop-in(root 600 · 기존 zz-ai-mapping.conf 와 같은 방식)에 HANJUL_SENDER_SYNC_URL = https://hanjul.ai · HANJUL_SENDER_SYNC_TOKEN = C161-ENV-1 과 같은 값 → 비토 관리 API 재시작(비토 런북)
+- 확인: 2분 뒤 한줄로 슈퍼관리자 발신번호 관리 「금강제화」 번호 = 「비토 등록됨」 · 비토 콘솔 금강제화 허용 발신번호 161개(등록자 hanjul-sync) · 비토 관리 API 로그 「[hanjul-sender-sync]」 오류 0
+- 결과: 1125 Harold 서버 출력 = 비토 관리 API 배포(ddbe15d · 런북 §3-1-a 워커 --create GW_DEPLOY_OK 13:22 · §3-1 server.js GW_DEPLOY_OK 13:23 · 새 PID 93117 ERROR 0 · sync_lines 0) → 특부가 admin-security.js(비토 5446b99 · 그쪽 카드 1 ~ 6 · PID 93517 ERROR 0 · 직원 세션 60분 실측 id 383 · 긴 세션 0) → /etc/bito-gateway/hanjul-sender-sync.env(root 0600) + drop-in zz-hanjul-sender-sync.conf · daemon-reload · restart · active · URL len 17 · TOKEN len 64(값 비출력) · 새 PID 94695 ERROR 0 · 「[hanjul-sender-sync]」 0줄 · 비토 customer_sender_number created_by hanjul-sync 161 · audit HANJUL_SYNC_INSERT 161 · 한줄로 bito_sender_sync = bb1fc50b… V0007 registered 161 · 마지막 회차 13:31:43 KST(조회 41초 전) · 비토 push 3a78671..5446b99(ddbe15d · 5446b99) · 화면 확인 = C161-S1
+
+### C161-S1 · 직원 실측(설계서 셋의 직원 지시문 · 복사 §5 · 대행 §5 · 비토 거울 §5)
+- 카드: C161
+- 단계: 직원 실측
+- 선행: C161-H1(복사 · 대행) · C161-ENV-2(비토 거울)
+- 기대: 지시문 줄마다 「맞음」 · 비토 거울 §5 8번(모듈 실발송 둘)은 Harold
+- 확인: 직원 시트 회신
+
+### C162-H1 · 한줄로 배포(대행 접수 실수 잡기 = 빈 자리 OOO점 · [매장명] · 점점 · 빈 값 행 + 한 파일 여러 건 = 시세이도 1안 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C162
+- 단계: 한줄로 배포
+- 선행: 설계 Codex 7R · 구현 Codex 9R approve · 여정 시험 파싱 한 번(push 관문 60초 초과 · Harold 「고치고 진행」 · Codex 2R approve) · 실 PG 전체(1125 · 119 / 1,071 · 스탬프) · 단위 전체(1125 · 14,168 전부 통과 · pre-push 와 같은 npm test) · 커밋(Harold · 이 세션 36 파일만 = scratch/c162/paths.txt · 다른 세션 미커밋 제외) · push
+- 기대: 설계서 docs/2026-11-25-agency-intake-slip-multisheet-design.md · 원스텝 = 빈 자리 상자(명단 열 · 직접 이름 · 그대로 두기) · 요청서 여러 건 파일 = 건 칩 · 메일 = 짝마다 접수 · 이미지 이름 맞추기 · 승인 = 빈 자리 있으면 확인 한 번(409 BLANK_ACK_REQUIRED) · 미가입 · 직접발송만 쓰는 회사 = 변화 0
+- 확인: 서버 HEAD · 백엔드 build:safe · 프론트 build:safe · 적재 0건 한 줄 → 재시작 · online · dist grep(findAgencyBlanks · planAgencyWorkbook · BLANK_ACK_REQUIRED 각 1 이상) · 이메일 접수 워커 시작 줄 · 재시작 뒤 에러 로그 새 종류 0
+- 결과: 1125 Harold 서버 출력 = push 8c920ec3(pre-push 단위 전체 통과 · 실 PG 스탬프 119 / 1,071) · git pull 1b0b3b14..8c920ec3 Fast-forward 36 파일 2739+ 130- · 백엔드 build:safe 15:40:53(「[verify-dist] 통과 — .js 926개 문법 · 두 판 3704개 파일 일치」 · app.js 67198 bytes) · 프론트 build:safe(lazy 청크 58건 실존 · 비literal 동적 import 0 · 빌드 성공) · 적재 0(loading=0) → pm2 reload targetup-backend · online · uptime 67s · restarts 4 · unstable 0 · script path dist/app.js · HEAD 8c920ec3 · dist grep findAgencyBlanks 3 · planAgencyWorkbook 2 · BLANK_ACK_REQUIRED 2 · 15:44:43 「[agency-mail] 이메일 접수 워커 시작」 · 재시작 뒤 에러 로그 = 15:45:44 [demo-data] 한 줄(13:11:45 와 같은 종류 · 새 종류 0)
+
+### C162-H2 · 한줄로 배포(대행 여러 건 접수 고침 = 짝의 기준 요청서 바로 뒤 시트 · 같은 뜻 이름 고객명 = 이름 = 성함 · 한 파일 안 짝 건 수 상한 없음 · 짝 파일 한 번 읽기 · 백엔드만 · DDL 0 · ENV 0 · 프론트 0)
+- 카드: C162
+- 단계: 한줄로 배포
+- 선행: C162-H1 · Codex 상한 1R · 짝 8R · 같은 뜻 8R approve · 실 PG 전체(1125 · 119 / 1,073 · 스탬프) · 단위 전체(1125 · 861 파일 14,220 실패 0 · pre-push 와 같은 npm test) · 커밋(Harold · 이 세션 17 파일만 = scratch/c162/paths2.txt · 약관 세션 미커밋 4 파일 제외) · push
+- 기대: 설계서 docs/2026-11-25-agency-intake-slip-multisheet-design.md §6-1-2 · 명단 시트 이름이 「…리스트」 · 「…명단」이거나 휴대폰 열이 있으면 요청서 바로 뒤 시트가 그 요청서의 명단 · 문안 [고객명] · %고객명% ↔ 명단 「이름」 · 「성함」 열을 저절로 잇고 회신 · 알림 줄에 적음 · 한 파일 12짝 = 12건 · 숨김 탭이 있는 여러 건 파일 = 안내 반려 · 화면 접수(직접 작성) · 미가입 · 직접발송만 쓰는 회사 = 변화 0
+- 확인: 서버 HEAD · 백엔드 build:safe · 적재 0건 한 줄 → 재시작 · online · dist grep(agencyRowsLookLikeList · synonymColumn · readAgencyWorkbook 각 1 이상 · 셋 다 이 커밋에서 처음 들어온 이름 = git log -S) · 이메일 접수 워커 시작 줄 · 재시작 뒤 에러 로그 새 종류 0
+- 결과: 1125 Harold 서버 출력 = push 6c8e4f76(pre-push 단위 전체 통과) · git pull 8c920ec3..6c8e4f76 Fast-forward 17 파일 878+ 152- · 백엔드 build:safe 19:23:34(「[verify-dist] 통과 — .js 926개 문법 · 두 판 3704개 파일 일치」 · app.js 67198 bytes) · 프론트 빌드 없음(변경 0) · 적재 0(loading=0) → pm2 reload targetup-backend · online · uptime 2m · restarts 5 · unstable 0 · script path dist/app.js · HEAD 6c8e4f76 · dist grep agencyRowsLookLikeList 2 · synonymColumn 7 · readAgencyWorkbook 1 · 19:28:27 「[agency-mail] 이메일 접수 워커 시작」 · 재시작 뒤 에러 로그 = 19:29:28 [demo-data] 한 줄(15:45:44 와 같은 종류 · 새 종류 0) · 재시작 전 18:35:28 campaigns.ts:1930 PG 22001(문자열 길이 초과 · 직접발송 준비분 적재 자리 · 이번 변경 파일 아님 · 8c920ec3 판에서 난 것 · 어느 열 · 누구 요청인지 미확인) = 기록만
+
+### C162-S1 · 실측(인비토 시험 회사 · 도달 불가 합성 번호)
+- 카드: C162
+- 단계: 실측
+- 선행: C162-H1 · C162-H2
+> 1126 직원 지시문(10단계 · 인비토 계정 · 세 짝 한 파일 · OOO점 · [고객명] · ㅇㅇㅇ님 · 메일 재접수 · 끝나면 전부 발송 취소) = 대화로 Harold 에게 전달 · 원문 = 설계서 docs/2026-11-25-agency-intake-slip-multisheet-design.md §17
+- 기대: 원스텝에 시세이도 꼴 파일(요청서 · 고객리스트 짝 다섯) = 「요청서 5건」 칩 · 첫 건 빈 자리 상자 · 접수 뒤 상세 이름 「파일명 / 정기문자(생일_PT)」 · 오른쪽 테스트 명단 = 담당자 · (H2) 메일에 팀장 시험 파일 꼴(요청서 시트 + 「…리스트」 시트 다섯 짝 · 명단 열 「이름」 · 문안 [고객명]) = 5건 접수 · 회신에 「문안의 [고객명] 자리는 명단 「이름」 열 값으로 고객마다 채웁니다.」
+- 확인: Harold 화면 · 직원 메일 회신
+
+### C163-H1 · 한줄로 배포(번호 칸 폭 판정 한 곳 = 뿌리 R108 · 직접발송 · 알림톡 적재 · 주소록 · 대행 접수 · 브랜드 · 옛 동기 · 080 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C163
+- 단계: 한줄로 배포
+- 선행: Codex 설계 5R · 구현 7R approve · 계약 R108-0 ~ 7 · 변이 15개 빨간불 · 실 PG 전체(1125 · 120 / 1,084 · 스탬프) · 단위 전체(1125 · 862 / 14,251) · 커밋(Harold · 이 세션 22 파일만 = scratch/c163/paths.txt · ROOT-LEDGER.md · BUGS.md 는 다른 세션 미커밋이 있어 제외) · push
+- 기대: 설계서 docs/2026-11-25-phone-width-root-design.md · 번호(숫자) · 회신번호가 20자를 넘는 행만 적재에서 빠지고 확인 창 「번호 오류 제외 N명」 · 주소록 이름 50 · 기타 100 · 그룹 100 넘으면 400 그 문장 · 대행 담당자 다 넘으면 반려 · 칸 폭 안 값만 있는 요청 = 지금과 같은 응답 · 화면 · 건수(미가입 · 직접발송만 쓰는 회사 변화 0)
+- 확인: 서버 HEAD · 백엔드 · 프론트 build:safe · 재시작 · online · dist grep(fitsPhoneColumn · varcharFitsSql · pickPhonesWithinWidth 각 1 이상) · 이메일 접수 워커 시작 줄 · 재시작 뒤 에러 로그 새 종류 0 · 적재 중 발송 0
+- 결과: 1125 Harold 서버 출력 = push 17367a73(fb0f42ea..17367a73 · pre-push 단위 전체) · git pull 6c8e4f76..17367a73(다른 세션 약관 커밋 fb0f42ea = 약관 개정 + 로그인 안내 창 2쪽 · 화면만 · 이 배포로 함께 나감) · 백엔드 · 프론트 build:safe(Harold 「실행함」 · 출력 미첨부) · pm2 reload targetup-backend(적재 0건 한 줄 없이 실행 · 확인 시점 적재 중 0건) · HEAD 17367a73 · dist grep fitsPhoneColumn 3 · varcharFitsSql 2 · pickPhonesWithinWidth 2 · 프론트 dist/index.html 11-25 23:01 · online · uptime 36s · restarts 6 · unstable 0 · script path dist/app.js · 23:01:48 「[agency-mail] 이메일 접수 워커 시작」 · 재시작 뒤 에러 로그 새 줄 0 · 적재 중(preparing · queued · processing) 0건
+
+### C163-S1 · 직원 확인(인비토 시험 회사 · 직원 본인 휴대폰 + 숫자 21개 잘못된 번호)
+- 카드: C163
+- 단계: 직원 실측
+- 선행: C163-H1
+- 기대: 설계서 §7 지시문 6줄 = 직접발송 확인 창 「발송 대상 1명」 · 「번호 오류 제외 1명」 · 주소록 「1건 저장 완료」 · 알림톡 확인 창 「번호 오류 제외 1명」
+- 확인: 직원 시트 회신
+
+### C164-H1 · 한줄로 배포 A(스팸 확인 판 재작성의 읽기 울타리 · 백엔드만 · DDL 0 · ENV 0 · 프론트 0)
+- 카드: C164
+- 단계: 한줄로 배포
+- 선행: 0단계 서버 확인(1126 Harold 출력 = diag_plan 칸 0 · 확인 판 3 · 열린 판 0 · 여섯 이름표 밖 판 0 · 대행 진단 대기 0 · 스위치 켠 회사 = 테스트계정) · Codex 구현 1R approve · 실 PG 전체(1126 · 120 / 1,085 · 스탬프) · 단위 전체(862 / 14,251) · 커밋(Harold · 3 파일 = scratch/c164/paths-a.txt) · push
+- 기대: 설계서 docs/2026-11-25-spam-diag-rewrite-design.md §15 2번 · 판 읽기(readDiagChecks)가 이름표 S1 · S2 · K1 · K2 · L1 · L2 만 판으로 본다 · 운영에서 읽기가 달라지는 행 0 · 이 판 = 배포 B 되돌리기 하한
+- 확인: 서버 HEAD · 백엔드 build:safe · 재시작 · online · dist grep(spam-diag.js 「SKL」 1) · 이메일 접수 워커 시작 줄 · 재시작 뒤 에러 로그 새 종류 0 · 적재 중 발송 0
+- 결과: 1126 Harold 서버 출력 = push 17367a73..e6c10867(pre-push 단위 전체 통과) · git pull 17367a73..e6c10867(Fast-forward · 3 파일) · 백엔드 build:safe(08:01:44 · 「[verify-dist] 통과」 .js 927 · 두 판 3,708 일치 · 빌드 성공 · app.js 67198 bytes) · 적재 0건 한 줄(loading=0) → pm2 reload targetup-backend(원장 도구의 restart-env 요구 = 다른 카드 대기 ENV 항목 · 이 커밋 새 env 이름 0 이라 reload) · pm2 status online · HEAD e6c10867 · dist grep 1 · uptime 3m · restarts 1(지난 확인 때 6 → 그 사이 셈이 0 으로 돌아가 있었음 · 원인 미검증) · unstable 0 · script path dist/app.js · 08:03:19 「[agency-mail] 이메일 접수 워커 시작」 · 재시작 뒤 에러 로그 = 08:04:20 demo-data 줄 하나(06:34 에도 있던 종류) · 적재 중(preparing · queued · processing) 0건
+
+### C164-DDL-5 · spam_filter_tests.diag_plan(확인 판 계획 · 설계서 docs/2026-11-25-spam-diag-rewrite-design.md §11) · ★ 배포 앞
+- 카드: C164
+- 단계: DDL
+- 선행: C164-H1 · 슈퍼관리자에서 테스트계정 스위치 끔(설계서 §15 4번)
+- 의미 바꿈: 아니오(빈 칸 추가 · 옛 코드(배포 A)는 읽지 않는다 · 새 코드는 칸이 없으면 화면 입구 503 · 일꾼 · 대행은 판 없음으로 접는다)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT (SELECT data_type FROM information_schema.columns WHERE table_name = 'spam_filter_tests' AND column_name = 'diag_plan') AS diag_plan_type, (SELECT COUNT(*) FROM companies WHERE spam_diag_enabled) AS switch_on, (SELECT COUNT(*) FROM spam_filter_tests WHERE source = 'spam_diag' AND status IN ('queued', 'active')) AS plates_open;
+- 확인: SET · ALTER TABLE · jsonb · 0 · 0 한 줄
+- 결과: 1126 Harold 서버 실행(테스트계정 스위치 끈 뒤 · psql 한 줄) = SET · ALTER TABLE · diag_plan_type jsonb · switch_on 0 · plates_open 0 = 기대와 같음
+
+> C164-DDL-5 · 배포 앞 · 빈 칸 추가(표 다시 쓰기 0) · 되돌리기 = 남겨도 무해(일반 검사 문장이 읽지 않는다 · 설계서 §15)
+
+```sql ddl:C164-DDL-5
+SET lock_timeout = '3s';
+ALTER TABLE spam_filter_tests ADD COLUMN IF NOT EXISTS diag_plan jsonb;
+```
+
+### C164-H2 · 한줄로 배포 B(스팸 확인 판 재작성 본 구현 · 백엔드 + 프론트)
+- 카드: C164
+- 단계: 한줄로 배포
+- 선행: 본 구현(설계서 §12 · tdd) · Codex 구현 approve · 실 PG · 단위 전체 · 커밋 · push · 그날 = 슈퍼관리자에서 테스트계정 스위치 끔 → DDL-5(spam_filter_tests.diag_plan jsonb · 원문 = 설계서 §11 · 배포 직전에 이 원장의 「배포 앞」 항목으로 올린다) → 배포
+- 기대: 설계서 §15 4번 · 배포 뒤 확인 → 스위치 켬 · 스위치 꺼진 회사 = 동작 변화 0(§13)
+- 확인: 서버 HEAD · 백엔드 · 프론트 build:safe · 재시작 · online · dist grep · 에러 로그 새 종류 0
+- 결과: 1126 Harold = 커밋 42b44a54(35 파일 · scratch/c164/paths-b.txt) · 테스트계정 스위치 끔 → C164-DDL-5(결과 = 그 항목) → push e6c10867..42b44a54(pre-push 단위 전체 통과) · git pull · 백엔드 · 프론트 build:safe(Harold 「이거까지 했어」 · 세 출력은 받지 못함 · 아래 확인으로 대조) · 적재 0건 한 줄(loading=0) → pm2 restart targetup-backend --update-env(원장 도구가 이 커밋의 추가 줄에서 env 이름 DM_SHORT_LINK_BASE 를 잡아 restart-env 요구 · 그 이름은 앞 판에도 쓰던 것 · .env 변경 0) · 배포 뒤 확인(서버 출력) = HEAD 42b44a54 · dist app.js 「startSpamRewriteWorker」 1 · dist spam-diag.js 「readPlates」 6 · 프론트 dist/index.html 12:27 · online · restarts 2 · uptime 74s · unstable 0 · script path dist/app.js · created at 03:29:16Z(12:29:16) · 12:29:17 「[agency-mail] 이메일 접수 워커 시작」 · 재시작 뒤 에러 로그 = 12:30:18 demo-data 줄 하나(06:34 · 08:04 에도 있던 종류) · .env 의 DM_SHORT_LINK_BASE 줄 수 1(값 출력 0) · 적재 중 0건 · 스위치 켬(1126 Harold 서버 출력 = spam_diag_enabled 인 회사 「주식회사 인비토」 한 곳 · 직원 테스트용 · 테스트계정은 끈 채) · 그때 online · restarts 2 · uptime 11m · unstable 0 · 에러 로그 새 줄 0 · 남은 = C164-S1
+
+### C164-H3 · 한줄로 배포(슈퍼관리자 스위치 설명 글을 배포 B 동작으로 · 프론트만 · DDL 0 · ENV 0 · 백엔드 재시작 없음)
+- 카드: C164
+- 단계: 한줄로 배포
+- 선행: C164-H2 · Codex 3R approve(gpt-6.2-sol · high · 하위 0 · 로그 대조) · 바뀐 시험 · 스탬프 시험 · root-ledger 3 파일 639 통과 · frontend tsc 0 · 커밋(Harold · 3 파일 = scratch/c164/paths-c.txt) · push(pre-push 단위 전체)
+- 기대: 회사 상세 「막힌 부분 다시 확인」 설명 글 = ON 「표현을 바꾼 글을 막힌 통신사로 보내 닿는 글을 찾습니다 …」 · OFF 「새 확인 0 · 받기 단추 닫힘」 · 동작 코드 0
+- 확인: 서버 HEAD · frontend dist/index.html 시각 · restarts 그대로
+- 결과: 1126 Harold 서버 출력 = HEAD 97be7612 · frontend dist/index.html 2026-11-26 15:21 · targetup-backend online · restarts 2(배포 B 뒤 그대로 = 재시작 0) · uptime 2h · unstable 0 · push · pull · 빌드 출력은 받지 못함 · 슈퍼관리자 화면 눈 확인 = 미검증
+
+### C164-S1 · 직원 확인(테스트계정 · 발신번호 1800-8125 · LMS · 폴라초이스 원래 글)
+> 1126 Harold = 직원이 「주식회사 인비토」 계정으로 테스트(스위치를 그 회사에 켬) · 지시문은 Harold 가 직원에게 전달(대화 1126) · 그 계정 · 그 발신번호에서 같은 글이 막히는지는 미검증(1125 실측은 테스트계정 · 1800-8125)
+- 카드: C164
+- 단계: 직원 실측
+- 선행: C164-H2 · 스위치 켬
+- 기대: 설계서 §14 지시문 S1 아홉 줄(동작 · 볼 결과만)
+- 확인: 직원 시트 회신 · 판 행 · 차감 0 · hlj.kr 링크 수 확인 SQL(구현 때 information_schema 확인 뒤 작성)
+> ★1126 Harold 「스팸 걸리는 부분 찾아주는 건 아직 해결할 게 남았다고 디버깅이 올라와서 그건 다시 추가 수정해야 하는 걸로 기록」 = 추가 수정 필요(BUGS B-1126-4 · 접수 원문 미수령 = 이 기록에 현상 없음) · 그 디버깅이 이 S1 의 직원 결과인지 미확인 · 추가 수정 배포 뒤 S1 다시
+
+### C165-H1 · 한줄로 배포(재시작 공백 때 대시보드 0 · 프론트만 · 서버 0 · DDL 0 · ENV 0)
+- 카드: C165
+- 단계: 한줄로 배포
+- 선행: Codex 설계 7R · 구현 3R approve · 단위 전체(865 / 14,310) · 커밋 · push · 배포 전 확인 = `grep -rn "error_page" /etc/nginx/`(설계서 §9 · 읽기만)
+- 기대: 설계서 docs/2026-11-26-restart-gap-reread-design.md §7 = pull · 프론트 build:safe 만 · **백엔드 재시작 없음**(백엔드 실행 코드 변경 0)
+- 확인: 서버 HEAD · frontend dist/index.html 시각 · pm2 restarts 그대로
+- 결과: 1126 Harold = 커밋 2871b0cc(7 파일) → push(로컬 origin/main = 2871b0cc · push 출력은 받지 못함) · git pull · 백엔드 · 프론트 build:safe · pm2 reload targetup-backend(Harold 「이거까지 실행함」 · 네 출력은 받지 못함 · 설계서 §7 은 프론트만 · 재시작 없음이었으나 표준 순서대로 백엔드 빌드 · reload 도 실행 · 적재 0 확인 한 줄 없이 단독 reload) · 배포 뒤 확인(서버 출력) = HEAD 2871b0cc 2026-11-26 17:39:46 +0900 · frontend dist/index.html 19:25:58 · 확인 때 적재 중 0건(reload 순간의 적재 수는 출력 없음 = 미검증) · targetup-backend online · restarts 3(C164 뒤 2 → 이번 reload 1) · uptime 칸 없음(pm2 status 표) · nginx 설정 읽기 = 1126 Harold 서버 출력 = `grep -rn "error_page\|proxy_intercept_errors" /etc/nginx/` 0줄(`/etc/nginx/` 아래 설정에 사용자 정의 오류 화면 · 백엔드 실패 가로채기 없음) · 남은 = C165-S1
+
+### C165-S1 · 직원 확인(Harold 가 백엔드를 다시 켤 때 · 테스트계정)
+- 카드: C165
+- 단계: 직원 실측
+- 선행: C165-H1 · 다음 백엔드 재시작
+- 기대: 설계서 §6 지시문 세 줄
+- 확인: 직원 회신 · 재시작 시각 nginx access.log
+> Harold 1126 「실측해야 하는 걸로 기록」 · 판정이 실제 재시작에서 서는지(nginx 기본 오류 화면 = 설계서 §9 출력)는 이 실측으로만 닫힌다 · 1126 19:26 reload 는 직원이 화면을 띄워 둔 상태가 아니라 S1 아님
+
+### C166-DDL-1 · team_bridge_companies(Team 한줄로로 데이터 주기 스위치 · 새 표 · 설계서 = Team 저장소 docs/design.md §9-7) · ★ 배포 앞
+- 카드: C166
+- 단계: DDL
+- 선행: 없음(새 표 하나 · 기존 표 · 칸 변경 0)
+- 의미 바꿈: 아니오(새 표 · 옛 코드는 읽지 않는다 · 새 코드는 표가 없으면 503 DB_MIGRATION_PENDING)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'team_bridge_companies') AS cols, (SELECT count(*) FROM team_bridge_companies) AS rows_n;
+- 확인: SET · CREATE TABLE · 4 · 0 한 줄
+- 결과: 1127 14:1x Harold 실행 = SET · CREATE TABLE · 4 · 0(C166-H1 「1127 결과」 줄에 적힌 것을 이 칸에 옮김 · 1202)
+
+```sql ddl:C166-DDL-1
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS team_bridge_companies (company_id uuid PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE, enabled boolean NOT NULL DEFAULT true, updated_by uuid, updated_at timestamptz NOT NULL DEFAULT now());
+```
+
+> C166-DDL-1 · 배포 앞 · 새 표(companies 에는 FK 하나 · 짧은 잠금은 lock_timeout 3초) · 되돌리기 = 남겨도 무해(Team 다리 라우트만 읽는다)
+
+### C169-DDL-1 · team_produce_attempts(Team 다리 만들기 시도 표 = 끝난 결과의 보관함 · 새 표 · 설계서 = Team 저장소 docs/design.md §23-3 ④) · ★ 배포 앞
+- 카드: C169
+- 단계: DDL
+- 선행: C166-DDL-1(다리 스위치 표 · 이미 운영)
+- 의미 바꿈: 아니오(새 표 · 옛 코드는 읽지 않는다 · 새 다리 문은 표가 없으면 503 DB_MIGRATION_PENDING)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'team_produce_attempts') AS cols, (SELECT count(*) FROM team_produce_attempts) AS rows_n;
+- 확인: SET · CREATE TABLE · 14 · 0 한 줄
+- 결과: 1130 08:0x Harold 실행(.62 · psql 한 번 · here-document · ON_ERROR_STOP · 원장 블록 글자 그대로 + 확인 SELECT · 커밋 a13892b9 push 뒤 · 서버 pull 앞) = SET · CREATE TABLE · 확인 = cols 14 · rows_n 0(기대와 같음)
+
+```sql ddl:C169-DDL-1
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS team_produce_attempts (attempt_token uuid PRIMARY KEY, company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE, kind text NOT NULL CHECK (kind IN ('message', 'dm', 'email', 'sns', 'poster')), user_id uuid NOT NULL, state text NOT NULL CHECK (state IN ('running', 'done', 'failed', 'unknown')), holder uuid NOT NULL, lease_until timestamptz NOT NULL, result jsonb, credits numeric(12, 2) NOT NULL DEFAULT 0, error_code text, error_text text, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), ended_at timestamptz);
+```
+
+> C169-DDL-1 · 배포 앞 · 새 표(companies 에는 FK 하나 · 짧은 잠금은 lock_timeout 3초) · 되돌리기 = 남겨도 무해(다리 만들기 문만 읽고 쓴다)
+
+### C169-H1 · 한줄로 배포(Team 다리 만들기 문 · 백엔드만 · 백엔드 재시작 1회)
+- 카드: C169
+- 단계: 한줄로 배포
+- 선행: C169-DDL-1 · Codex approve · 단위 전체 · 실 PG · 커밋(Harold · 이 카드 파일만) · push · 그 뒤 Team 저장소 status/OPS.md §18(Team DDL 012 · Team 배포)
+- 기대: 새 파일 = utils/team-produce.ts · utils/reply-capture.ts · 고친 파일 = routes/team-bridge.ts(문 넷) · routes/ai.ts · sns.ts · dm.ts · email.ts · event-campaigns.ts · image-studio.ts(처리 함수 이름 붙이기 · ensureEmailAccess 내보냄 · /upload-product 판정 = addStudioSource) · utils/request-context.ts(차감 합) · login-issue.ts(tokenUserType) · upload.ts(같은 함수) · team-bridge.ts(isTeamBridgeEnabled) · image-studio.ts(addStudioSource) · dm/dm-image-upload.ts(dmImageFileOk · storeDmImage) · 프론트 0 · 기존 라우트 응답 0 변화
+- 확인: 서버 HEAD · 백엔드 build:safe · 적재 0건 한 줄(C166-H1 과 같은 명령) → pm2 restart targetup-backend --update-env · online · 서버 안 curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3000/internal/team-bridge/v1/produce/quote = 401(키 없음 · 문 있음) · 바깥 주소(키 없이) curl -s -w ' %{http_code}' -X POST https://hanjul.ai/internal/team-bridge/v1/produce/quote | tail -c 80 → 합격 = 403(앱의 루프백 거절) 또는 nginx 응답 · **401 = 실패**(C166-H1 과 같은 까닭) · pm2 로그 [team-produce] 줄 0
+- 결과: 1130 08:0x Harold 실행 = 서버 pull 4f5712bc..a13892b9 Fast-forward 20 파일(백엔드 17 + bc7684d3 백업 스크립트 저장소 사본 3 · 크론은 /home/administrator/backups/ 판 그대로) · HEAD a13892b9 → 백엔드 build:safe 08:04:48 시작(verify-dist .js 933 · 두 판 3732 일치 · app.js 67956 bytes) → loading=0 → pm2 restart targetup-backend --update-env(id 4 ✓) · 다른 프로세스 넷 그대로 → 20초 뒤 online · restarts 7 · unstable 0 · uptime 84s · script path dist/app.js · 루프백 POST /internal/team-bridge/v1/produce/quote(키 없음) = 401 · 바깥 https://hanjul.ai 같은 주소 POST = nginx 405 Not Allowed(401 0) · pm2 로그 team-produce 줄 0 = H1 끝.
+
+### C166-ENV-1 · TEAM_BRIDGE_KEY(Team 다리 서비스 키 · targetup 백엔드 .env)
+- 카드: C166
+- 단계: ENV
+- 선행: C166-DDL-1 · 이 단계가 키를 처음 만든다(Team 쪽은 아직 없어도 된다) → 그 뒤 Team 저장소 status/OPS.md §3 의 make-env.sh 가 이 값을 읽어 Team .env 에 넣는다(양쪽 일치 = make-env 출력 「다리 키 = targetup .env 의 값」)
+- 의미 바꿈: 아니오(키가 없으면 다리 문이 늘 닫힘 = 401 · 다른 경로 무관)
+- 기대: 다리 키를 만드는 유일한 자리(Team 의 make-env.sh 는 읽기만) · 명령(administrator) = bash /home/administrator/targetup-app/packages/backend/scripts/team-bridge-key.sh · 올바른 키(정확히 한 줄 · hex 64자)가 있으면 그대로 · 없으면 만들어 붙임(마지막 줄 개행 보장 · 붙인 뒤 다시 읽어 확인) · 빈 키 · 두 줄 · 읽기 전용 · 파일 없음 = 손대지 않고 멈춤 · 값은 출력하지 않음
+- 확인: 출력 끝 = 「✅ [team-bridge-key] 이미 있음(그대로)」 또는 「✅ … 넣음」(❌ 줄이면 멈추고 그 줄을 보냄) · 재시작 = pm2 restart targetup-backend --update-env(적재 0건일 때 · H1 과 함께)
+
+### C166-H1 · 한줄로 배포(Team 한줄로 다리 · 백엔드 + 프론트 · 백엔드 재시작 1회)
+- 카드: C166
+- 단계: 한줄로 배포
+- 선행: C166-DDL-1 · C166-ENV-1 · Codex approve · 단위 전체 · 실 PG · 커밋(Harold · 이 카드 파일만) · push
+- 기대: 새 파일 = utils/team-bridge.ts · routes/team-bridge.ts · components/admin/TeamBridgeSwitch.tsx · scripts/team-bridge-key.sh · 고친 파일 = app.ts(등록 줄 셋) · CompaniesTab.tsx(표 · 단추 · 창) · 보호 파일 다섯 0줄 · 기존 라우트 동작 0 변화
+- 확인: 서버 HEAD · 백엔드 · 프론트 build:safe · 적재 0건 한 줄 → pm2 restart targetup-backend --update-env · online · 서버 안 curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/internal/team-bridge/v1/companies = 401(키 없음) · 같은 주소에 .env 의 키를 실어 = 200(값은 출력하지 않는 명령 · Team OPS 와 같은 키) · 바깥 주소(키 없이) curl -s -w ' %{http_code}' https://hanjul.ai/internal/team-bridge/v1/companies | tail -c 80 → 합격 = 403(앱의 루프백 거절) 또는 nginx 응답(404 · HTML 첫 화면) · **401 = 실패**(바깥 요청이 루프백 판정을 지나 키 검사까지 왔다는 뜻 · Codex C166 2R #2) · 슈퍼관리자 회사 목록 「Team 켜기」 단추
+
+- 1127 결과: DDL-1 = SET · CREATE TABLE · 4 · 0(14:1x) · 커밋 178cb853 push(pre-push 통과) · 서버 pull 2871b0cc..178cb853 · ENV-1 「넣음」 · 백엔드 build:safe(verify-dist 930 · 두 판 3720 일치) · 프론트 build:safe · loading=0 → pm2 restart targetup-backend --update-env · 20초 뒤 online · restarts 4 그대로 · unstable 0 · 루프백 키 없이 401 · 키로 {"companies":[]} 200 · 바깥(로컬에서 hanjul.ai · sys.hanjullo.com 같은 경로) = 첫 화면 HTML 200 · app.hanjul.ai 404 · 401 0건 = H1 끝.
+
+### C166-S1 · 인비토 자사 Team 켜기 → Team 운영 대시보드에서 업체 열기(배포 뒤 · Harold)
+- 카드: C166
+- 단계: 배포 뒤
+- 선행: C166-H1 · Team 가 배포(Team 저장소 status/OPS.md)
+- 기대: 슈퍼관리자 주식회사 인비토 「Team 켜기」 → team.hanjullo.com 관리 · 업체 열기 창에 인비토가 보인다 → 열기 · 담당 배정
+- 확인: 화면 · Team 서버 로그 [bridge] 줄 0
+- 1127 결과: 켜기 전 Team 업체 열기 창 = 「열 수 있는 회사가 없어요」(team_bridge_companies 0행 · [bridge] 오류 0) → 인비토 Team 켜기 뒤 = Team 에서 인비토 열림 · 담당 임은지 · 「업체를 열었어요」 = S1 끝.
+
+### C167-H1 · 한줄로 배포(오류접수 셋 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C167
+- 단계: 한줄로 배포
+- 선행: Codex 설계 B 2R · A 3R · C 5R · 구현 B 1R · A 3R · C(설계서 §11) approve · 단위 전체 · 실 PG 전체(스탬프) · 커밋(Harold · 이 세션 파일 + C168 세션 문서 · 목록 = 마무리 보고) · push
+- 기대: 설계서 셋 §배포 = pull → 백엔드 build:safe → **적재 0 확인 뒤** pm2 reload(백엔드 먼저 = 한줄로 묻기 /ask/segments opt080 · 대행 판정 · 링크 새 주소) → 프론트 build:safe(옛 서버 응답 = 080 「번호 확인 중」 · 배포 창 몇 초)
+- 확인: 서버 HEAD · pm2 online · 프론트 dist/index.html 시각 · 대행 링크 /api/agency-approve/info 200(아무 유효 토큰 없음 = 404 그대로)
+- 결과: 1127 = 서버 HEAD 4f5712bc(git rev-parse · pull 출력은 받지 못함) · 백엔드 build:safe 18:50:48 시작(verify-dist 931 · 두 판 3724 일치 · app.js 67956 bytes) · loading=0 → pm2 reload(id 4 ✓) · 기동 줄 18:58:17 · 프론트 build:safe(lazy 청크 58 실존 · 비literal 0 · index.html 19:58:08) · pm2 online · restarts 6 · unstable 0 · uptime 62m · script path dist/app.js · dist grep agency-send-change 5 · agency-spam-diag 4 · agency-send-actions 3 · agency-send-workbook 1 · ai-line 3 · agency-approve 3 · POST /api/agency-approve/spam-override(토큰 없음) = 「유효하지 않거나 만료된 주소입니다.」(새 입구 · 없는 입구 문구와 다름) · 에러 로그 reload 뒤 새 줄 = 기동 합성 데이터 안내 한 줄뿐
+
+### C167-S1 · 직원 확인(테스트계정 · 직원 휴대폰 · 세 지시문)
+- 카드: C167
+- 단계: 직원 실측
+- 선행: C167-H1
+- 기대: 대조판(1127 배포 뒤 · 화면 소스 글자) S1-B = docs/2026-11-27-c167-agency-mms-image-share-design.md §7-1 · S1-A = docs/2026-11-27-c167-ad-preview-ct-design.md §7-1 · S1-C = docs/2026-11-27-c167-agency-spam-choice-design.md §8-1 · 1127 Harold 전달
+- 확인: 직원 회신(맞음 / 다름 · 캡처)
+- 결과: (회신 뒤 적음)
+
+### C168-H1 · 한줄로 배포(템플릿 목록 · 결과 입구 · 백엔드만 · DDL 0 · ENV 0)
+- 카드: C168
+- 단계: 한줄로 배포
+- 선행: Codex 설계 7R · 구현 3R approve · 단위 전체 · 실 PG 전체(도장) · 커밋 37bd34cc · push
+- 의미 바꿈: 아니오(입구 둘 추가 · 비토 일꾼이 켜지기 전까지 부르는 쪽 0 · 기존 발신번호 거울 입구 무변경)
+- 기대: 백엔드 build:safe · 적재 0 한 줄 → pm2 reload · online · 새 입구 루프백 403
+- 확인: 서버 HEAD · verify-dist · pm2 describe · curl 127.0.0.1:3000/api/bito-sync/kakao-templates = 403 · sender-numbers = 403
+- 결과: 1127 = pull 6d781a80..37bd34cc(Fast-forward · 10 파일 · c021e006 함께) · build:safe 16:37(verify-dist 931 · 두 판 3724 일치) · 프론트 변경 0 · loading=0 → pm2 reload 16:39 · online · uptime 15s · restarts 5 · unstable 0 · dist grep 5 · kakao-templates=403 · sender-numbers=403 · 에러 로그 새 줄 = 확인 curl 의 403 둘뿐
+
+### C168-GW1 · 비토 관리 API 배포(일꾼 · 등록부 CT · server.js · 비토 d26a4e7 · 스위치 전 = 일꾼 꺼짐)
+- 카드: C168
+- 단계: 비토 배포(비토 저장소 status/DEPLOY-RUNBOOK.md §3-1-b)
+- 선행: C168-H1 · 비토 커밋 d26a4e7 push(616f53a..d26a4e7)
+- 의미 바꿈: 아니오(스위치 없음 = 일꾼 start 안 함)
+- 기대: 서버 server.js · 등록부 CT 가 616f53a 판과 같음 확인 → 등록부 CT 교체 → 일꾼 --create → server.js 교체 · GW_DEPLOY_OK × 3
+- 확인: 새 PID 오류 줄 0 · [hanjul-template-sync] 0줄 · health ok
+- 결과: 1127 = SAME_AS_616f53a 둘 · WORKER_ABSENT · ALL_HASH_OK · GW_DEPLOY_OK 16:43:22 · 16:43:25(신규) · 16:43:27 · 새 PID 298695 error_lines 0 · template_sync_lines 0 · health ok · API_UPLOAD_CLEAN
+
+### C168-ENV-1 · 비토 스위치(HANJUL_TEMPLATE_SYNC_ENABLED · dryrun → true)
+- 카드: C168
+- 단계: ENV
+- 선행: C168-GW1 · 배포 전 비교(설계서 §5 · 켜는 조건 = 경보 대상 0 · 프로필 없음 0 · 섞인 계정 0)
+- 의미 바꿈: 예(60초마다 V 회사 승인 템플릿을 등록부에 넣기만 · 등록부 있는 계정 = 베네통 하나)
+- 기대: drop-in /etc/systemd/system/bito-admin-api.service.d/zz-hanjul-template-sync.conf · dryrun 첫 회차 = 계정 51 same=98 → true
+- 확인: 비토 로그 · 한줄로 nginx GET · POST results 200 · auto_rows
+- 결과: 1127 = dryrun 16:44 「(미리보기) 계정=51 … V=V0015 결과 수 same=98」 · V0006 agent_inactive · 그 밖 0 → true 16:45 · 75초 두 회차 = V0006 줄 하나 · 보내기 실패 0 · auto_rows 0 · 한줄로 nginx GET 200(69,511B) · POST results 200 16B 16:45:39 · 16:46:39
+
+### C168-S1 · 첫 자동 넣기 확인 + 전환 날 키 없는 알림톡(배포 뒤 · Harold)
+- 카드: C168
+- 단계: 배포 뒤
+- 선행: C168-ENV-1 · 베네통 새 승인 템플릿 · 12/2 전환
+- 기대: 새 승인 템플릿 → 60초 안 비토 로그 「넣음 계정=51 코드=…」 · 한줄로 로그 「비토 등록부 자동 연결 1건」 · created_by hanjul-template-sync:<베네통 회사 id> · audit HANJUL_TEMPLATE_SYNC_INSERT 1 · 12/2 전환 시험에 그 코드로 키 없는 알림톡 1건 1800
+- 확인: 비토 journalctl [hanjul-template-sync] · kakao_template_map created_by · 한줄로 pm2 out log · 전환 날 고객 행 STATUS_CODE
+
+### C170-H1 · 한줄로 배포(그룹웨어 오류접수 넷 · 백엔드 + 프론트 · DDL 0 · ENV 0 · 1단계 = 알림톡 발송 판정 지금과 같음)
+- 카드: C170
+- 단계: 한줄로 배포
+- 선행: Codex 설계 11R · 구현 5R approve(1201 · gpt-6.2-sol · high · 하위 0 로그 대조) · 단위 전체 · 실 PG 전체(스탬프) · 커밋(Harold · 경로 = scratch/c170/paths.txt · ROOT-LEDGER = scratch/c170/rootledger.patch(git apply --cached · 이 카드 줄 다섯만) · 문안 = scratch/c170/msg.txt · tp-push 는 쓰지 않는다) · push
+- 의미 바꿈: 아니오(설계서 §6 1단계 = 휴면 · 차단 · 중지 발송 막음 0 · 날짜축 회차 번호 칸 없음 = 옛 적재 그대로 · 화면 = 지도 카드 날짜 · 행 더보기 메뉴 · 장면 힌트 칸)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 적재 0 한 줄 → pm2 reload targetup-backend → 프론트 build:safe
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · uptime · 화면 셋(여정 지도 카드 기준일 · 발송일 글자 · 콘솔 행 「⋯」 메뉴 · 이미지 스튜디오 장면 힌트 칸)
+- 결과: 1202 push a13892b9..f64d652c(pre-push 통과) · 서버 pull Fast-forward 57 files · HEAD f64d652c · 13:08 백엔드 build:safe [verify-dist] 통과(.js 935 · 두 판 3740 일치) · loading=0 → pm2 reload targetup-backend 성공 · 13:22 프론트 build:safe 성공(lazy 58 실존 · 비literal 0 · FloatingMenu · KakaoStateChip 청크) · pm2 5개 online · targetup-backend ↺1(reload 한 번) · 화면 셋 = 확인 전
+
+### C170-DDL-1 · kakao_templates 카카오 쪽 상태 칸 셋(설계서 docs/2026-12-01-c170-groupware-four-tickets-design.md §5 · §3-B) · ★ 배포 뒤
+- 카드: C170
+- 단계: DDL
+- 선행: C170-H1(순서를 바꾸면 안 된다 = 옛 배포본에서 칸이 채워지면 옛 판정(R · S · D 막음)이 살아난다 · 설계서 §6) · 적재 0
+- 의미 바꿈: 아니오(빈 칸 셋 · 새 코드 1단계 판정 = 전부 보냄 · 칸이 채워지면 화면 칩 · 고르는 창 경고만)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'kakao_templates' AND column_name IN ('imc_template_status', 'imc_dormant_yn', 'imc_block_yn') ORDER BY 1;
+- 확인: 3줄(imc_block_yn character · imc_dormant_yn character · imc_template_status character varying)
+- 결과: 1202 C170-H1 뒤 · loading=0 · SET · ALTER TABLE · 확인 3줄(imc_block_yn character · imc_dormant_yn character · imc_template_status character varying)
+
+> C170-RB-1(되돌리기 · 새 코드를 내린 뒤에만) = ALTER TABLE kakao_templates DROP COLUMN IF EXISTS imc_template_status, DROP COLUMN IF EXISTS imc_dormant_yn, DROP COLUMN IF EXISTS imc_block_yn; (칸을 남긴 채 옛 코드로 내리면 옛 판정의 R · S · D 막음이 살아난다 · 설계서 §6)
+
+```sql ddl:C170-DDL-1
+SET lock_timeout = '3s';
+ALTER TABLE kakao_templates ADD COLUMN IF NOT EXISTS imc_template_status varchar(10), ADD COLUMN IF NOT EXISTS imc_dormant_yn char(1), ADD COLUMN IF NOT EXISTS imc_block_yn char(1);
+```
+
+### C170-DDL-2 · 날짜축 여정 회차 번호 칸 둘(설계서 §3-A2 · §5) · ★ 배포 뒤
+- 카드: C170
+- 단계: DDL
+- 선행: C170-H1 · 적재 0 · DDL 직전 SHOW server_version(상수 기본값 칸 더하기 = PG 11 이후 표 다시 쓰기 0 · 저장소 compose = postgres:15)
+- 의미 바꿈: 예(칸 생긴 뒤 = 겹친 다음 회차 칸도 그날 적재 · 표식에 회차 번호 · 기준일 · D-N 고침의 다시 나감 확인이 회차 번호로 · 칸 없음 = 옛 동작)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT table_name, column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE (table_name = 'journeys' AND column_name = 'anchor_cycle_seq') OR (table_name = 'journey_anchor_dispatch' AND column_name = 'anchor_cycle') ORDER BY 1;
+- 확인: 2줄(journey_anchor_dispatch.anchor_cycle integer YES · journeys.anchor_cycle_seq integer NO 0)
+- 결과: 1202 C170-DDL-1 뒤 · loading=0 · server_version_num 150015 · SET · ALTER TABLE 둘 · 확인 2줄(journey_anchor_dispatch.anchor_cycle integer YES 기본값 없음 · journeys.anchor_cycle_seq integer NO 0)
+
+> C170-DDL-2 · 되돌리기 = 남겨도 무해(옛 코드는 두 칸을 읽지 않는다 · 옛 적재 문장은 anchor_cycle 을 비워 두고 · anchor_cycle_seq 는 기본값 0)
+
+```sql ddl:C170-DDL-2
+SET lock_timeout = '3s';
+ALTER TABLE journeys ADD COLUMN IF NOT EXISTS anchor_cycle_seq integer NOT NULL DEFAULT 0;
+ALTER TABLE journey_anchor_dispatch ADD COLUMN IF NOT EXISTS anchor_cycle integer;
+```
+
+### C170-H2 · 백엔드 재시작(C170-DDL-1 · DDL-2 뒤 · 칸 없음 기억 최대 6시간 · 칸 목록 캐시를 비움)
+- 카드: C170
+- 단계: 한줄로 배포
+- 선행: C170-DDL-1 · C170-DDL-2 결과
+- 의미 바꿈: 예(두 칸 묶음을 새 코드가 쓰기 시작)
+- 기대: OPS §2-2 5번 적재 0 한 줄 → pm2 reload targetup-backend → online
+- 확인: pm2 online · uptime · 30분 뒤 SELECT count(*) AS total, count(imc_template_status) AS filled FROM kakao_templates; = filled 가 0 보다 큼(30분 동기화가 칸을 채움)
+- 결과: 1202 C170-DDL-2 뒤 · loading=0 → pm2 reload targetup-backend 성공 · online · 13:26:53 동기화 워커 시작(첫 회차 = 부팅 60초 뒤 · kakao-template-sync-worker.ts:21 · 「30분 뒤」 아님) · 첫 회차 뒤 분포 = 전체 4716 · 상태 칸 채움 4637(A·휴면Y 1536 · A·N·N 1428 · R·휴면Y 1230 · R·N·N 439 · A·차단Y 4) · 상태 빈 값·N·N 41 · 셋 다 빈 칸 38(IMC 매칭 없음) · S · D 0
+
+### C170-M1 · 실측(설계서 §5 M-1 · C170-H2 첫 30분 동기화 뒤) → 설계서 §8-1 결정(휴면 · 차단 · 중지 · 대기(R) 발송 막기)
+- 카드: C170
+- 단계: 실측
+- 선행: C170-H2
+- 기대: 휴면 · 차단 · 중지 · 대기(R) 템플릿 수 → 그 템플릿 · 휴면 · 차단 발신프로필로 최근 보낸 알림톡 결과 코드(7300 포함) · 대체발송 여부 · R 템플릿 첫 발송 결과(라인그룹은 그때 Harold 께 질의)
+- 확인: SQL 출력
+- 결과: (1/2 템플릿 수 · 1202 C170-H2 첫 회차 뒤) 휴면 2766(A 1536 · R 1230) · 대기 R 1669(휴면 겹침 1230 포함) · 차단 4(A) · 중지 S 0 · D 0 · 상태 빈 값 41 · 매칭 없음 38 / (2/2 결과 코드 · 대체발송 = 라인그룹 질의 뒤)
+
+### C170-S1 · 직원 확인(설계서 §7 시트 넷 · 테스트계정 · 직원 본인 휴대폰)
+- 카드: C170
+- 단계: 직원 실측
+- 선행: C170-H1(시트 B 상태 칩은 C170-H2 뒤)
+- 기대: 시트 A 날짜 여정(임은지) · B 알림톡 상태(박성용) · C 장면 힌트(남지현) · D 더보기 메뉴(박성용)
+- 확인: 직원 회신(맞음 / 다름 · 캡처)
+- 결과: 1202 Harold 확인 = 시트 B 1번 꼴(슈퍼관리자 「발송 관리」 → 「템플릿 관리」 휴면 칩 보임) · 그 밖은 Harold 「애들한테 체크하라고」 = 직원 회신 대기
+
+### C171-H1 · 한줄로 배포(Team 승계 로그인 다리 문 넷 · 고객사 로그인 관문 CT · 백엔드만 · DDL 0 · ENV 0)
+- 카드: C171
+- 단계: 한줄로 배포
+- 선행: Codex 구현 4R approve(1202 · gpt-6.2-sol · high · 하위 0 로그 대조) · 단위 전체 · 실 PG 전체(스탬프) · 커밋(Harold · 경로 = scratch/c171/paths.txt · 문안 = scratch/c171/msg.txt · tp-push 는 쓰지 않는다) · push · 그 뒤 Team 저장소 status/OPS.md §19(Team DDL 013 · Team 배포) · 같은 push · 빌드 · 재시작에 함께 실림 = 신사에그 세션 커밋 40e51fa1(임시 공개 페이지) · c7b8acba(시연 프로필 · 둘 다 DDL 0 · 배포 뒤 단계는 그 세션 · Harold 1202 「함께 한 번에」)
+- 의미 바꿈: 아니오(hanjul.ai 로그인 판정 = CT utils/customer-login.ts 로 글자 그대로 옮김 · 회귀 실 PG 시험 customer-login-regression-1202 · 다리 로그인 문 = Team 새 판이 부르기 전까지 부르는 쪽 0 · 미가입 · 직접발송만 쓰는 회사 = 동작 변화 0)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 적재 0 한 줄(재시작 자리 = 원장 계산이 요구하는 꼴) · 프론트 0
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · uptime · dist grep enterTeamLogin · 루프백 POST /internal/team-bridge/v1/auth/verify(키 없음) = 401(옛 판 = 404) · 바깥 https://hanjul.ai 같은 주소 POST = nginx 응답(405 · 403 · HTML) · **401 = 실패**(C166-H1 과 같은 까닭) · 에러 로그 재시작 뒤 새 줄 · hanjul.ai 로그인 한 번(Harold)
+- 결과: 1202 Harold 서버 출력 = push f64d652c..fe6308e3(pre-push 통과 · 신사에그 40e51fa1 · c7b8acba 함께) · 서버 pull Fast-forward 37 files · 23:47 백엔드 build:safe [verify-dist] 통과(.js 938 · 두 판 3752 일치 · app.js 68492 bytes) · loading=0 → pm2 restart targetup-backend --update-env(id 4 ✓ · 새 PID 1508967 · 다른 프로세스 넷 그대로) · 53초 뒤 online · restarts 3 · unstable 0 · script path dist/app.js · HEAD fe6308e3 · dist routes/team-bridge.js enterTeamLogin 2 · 루프백 verify 401 · 바깥 hanjul.ai verify 405(401 0) · 에러 로그 재시작 뒤 새 줄 0(마지막 21:28 Woo Sync) · hanjul.ai 로그인 화면 = Harold 「로그인 됨」 = H1 끝
+
+### C172-DDL-1 · Team 안내 문자 상한 표 team_notice_sends(설계서 team-hanjullo docs/design.md §25-5 D5 · §25-6) · 배포 앞
+- 카드: C172
+- 단계: DDL
+- 선행: 없음(새 표 · 옛 코드는 이 표를 읽지 않는다)
+- 의미 바꿈: 아니오(새 표 하나 · 다리 문 /v1/notice 만 쓴다 · 표가 없을 때 그 문 = 503 DB_MIGRATION_PENDING)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'team_notice_sends' ORDER BY ordinal_position;
+- 확인: 4줄(id uuid NO · audience character varying NO · phone_hash character NO · created_at timestamp with time zone NO)
+- 결과: 1203 23:0x Harold 서버 실행(C172-DDL-2 · C173-DDL-1 과 한 명령 · ON_ERROR_STOP) = SET · CREATE TABLE · CREATE INDEX ×2 · 칸 수 team_notice_sends 4
+
+> C172-DDL-1 · 되돌리기 = 새 코드를 내린 뒤 DROP TABLE IF EXISTS team_notice_sends; (남겨도 무해 · 옛 코드는 읽지 않는다)
+
+```sql ddl:C172-DDL-1
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS team_notice_sends (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  audience varchar(10) NOT NULL CHECK (audience IN ('staff', 'member', 'invite', 'urgent')),
+  phone_hash char(64) NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS team_notice_sends_created_idx ON team_notice_sends (created_at);
+CREATE INDEX IF NOT EXISTS team_notice_sends_phone_idx ON team_notice_sends (phone_hash, created_at);
+```
+
+### C172-DDL-2 · 이메일 이번 발송 시도의 기준 시각 칸 email_campaigns.send_base_at(Team 캠페인 목록 문의 보낸 시각 · Codex 3R) · 배포 앞
+- 카드: C172
+- 단계: DDL
+- 선행: 없음(빈 칸 하나 · 옛 코드는 이 칸을 읽지도 쓰지도 않는다 · 새 코드는 칸이 없으면 보내는 중으로 바꾸는 UPDATE 넷이 이 칸을 빼고 종전 문장으로 쓴다)
+- 의미 바꿈: 아니오(보내는 중으로 바뀌는 순간 = 즉시 · 다시 보내기 · 예약 선점 · 플래너 길 발송 엔진이 이번 시도의 기준 시각 = 예약 도래면 예약 시각 · 그 밖 = 그때 를 적는다 · 이메일 화면 · 발송 동작 0)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'email_campaigns' AND column_name = 'send_base_at';
+- 확인: 1줄(send_base_at timestamp with time zone YES)
+- 결과: 1203 23:0x Harold 서버 실행(C172-DDL-1 과 한 명령) = ALTER TABLE · send_base_at | timestamp with time zone | YES | (기본값 없음)
+
+> C172-DDL-2 · 되돌리기 = 새 코드를 내린 뒤 ALTER TABLE email_campaigns DROP COLUMN IF EXISTS send_base_at; (남겨도 무해 · 옛 코드는 읽지 않는다)
+
+```sql ddl:C172-DDL-2
+SET lock_timeout = '3s';
+ALTER TABLE email_campaigns ADD COLUMN IF NOT EXISTS send_base_at timestamptz;
+```
+
+### C172-H1 · 한줄로 배포(Team 묶음 2 다리 문 · 백엔드 + 프론트 · ENV 1)
+- 카드: C172
+- 단계: 한줄로 배포
+- 선행: C172-DDL-1 결과 · C172-DDL-2 결과 · Codex approve · 단위 전체 · 실 PG 전체(스탬프) · 커밋(Harold) · push
+- 의미 바꿈: 아니오(새 다리 문 · 새 CT · 공개 청구서 주소 식을 함수 하나로 옮김(같은 글자) · 클릭 합계 함수가 새 링크 수 함수를 거침(같은 값) · 슈퍼관리자 추가 항목 창에 라벨 채우는 단추 하나 · 미가입 · 직접발송만 쓰는 회사 = 동작 변화 0)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → .env 에 TEAM_CLIENT_ORIGIN=https://team.hanjul.ai → 적재 0 한 줄 → pm2 restart targetup-backend --update-env → 프론트 build:safe
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · uptime · 루프백 POST /internal/team-bridge/v1/notice(키 없음) = 401(옛 판 = 404) · 에러 로그 재시작 뒤 새 줄 · 그 뒤 Team 저장소 status/OPS.md §20
+- 결과: 1204 07:3x ~ 07:4x Harold 서버 실행(C173-H1 · C175 · 여미지 F 와 한 번 · Harold 「같이 실어」) = 커밋 254bfb21(이 카드 · C173) · fc4418d0(여미지 F) · d8ab02ab(C175) · push 82419526..d8ab02ab(pre-push 통과 · 7864975e 문서 함께) · 1203 23:12 첫 push 는 pre-push 실패 4건(1203 디버깅 세션 C175 수정 중 · 이 카드 0)으로 막혀 그 세션 초록 뒤 다시 · 서버 pull Fast-forward 100 파일 · package.json 0 → npm install 건너뜀 · 백엔드 build:safe 07:39 [verify-dist] 통과(.js 948 · 두 판 3792 일치 · app.js 69325 bytes) · 프론트 build:safe 성공(lazy 청크 60 실존) · .env TEAM_CLIENT_ORIGIN=https://team.hanjul.ai 1줄 · loading=0 → pm2 restart targetup-backend --update-env(id 4 ✓ · 다른 프로세스 넷 restarts 0 그대로) · 3분 뒤 online · restarts 1 · unstable 0 · script path dist/app.js · HEAD d8ab02ab · dist/app.js team-proxy 3 · 루프백 notice 401 · 바깥 https://hanjul.ai 같은 주소 POST 405(401 0) · 에러 로그 재시작 뒤 새 줄 = [demo-data] 안내 1줄(07:46:55 · 같은 글 06:12 에도 있음 · 배포 무관) = H1 끝 · 66 동기화 = 정지 중이라 안 함
+
+### C173-DDL-1 · Team 대리 접속 허가 · 넘긴 것 표 + 회사별 한줄로AI 화면 로그인 칸(설계서 team-hanjullo docs/design.md §25-3 ⑩ · §25-5 B) · 배포 앞
+- 카드: C173
+- 단계: DDL
+- 선행: 없음(새 표 둘 · 다리 표에 기본값 true 칸 하나 · 옛 코드는 셋 다 읽지 않는다)
+- 의미 바꿈: 아니오(team_bridge_companies.hanjul_web 기본 true = 모든 회사 지금처럼 hanjul.ai 로그인 · 새 표 = 대리 문과 다리 캠페인 목록(/v1/campaigns 의 대신 작업 발송 표지 · Team 집행 잇기 후보)만 읽음 · 표가 없을 때 그 문들 = 503 DB_MIGRATION_PENDING = C173-H1 보다 먼저 · 칸이 없을 때 로그인 관문 = 지금 그대로)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT table_name, count(*) FROM information_schema.columns WHERE table_name IN ('team_proxy_grants', 'team_proxy_items') GROUP BY 1 ORDER BY 1; 와 SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name = 'team_bridge_companies' AND column_name = 'hanjul_web';
+- 확인: team_proxy_grants 24 · team_proxy_items 7 · hanjul_web boolean NO true
+- 결과: 1203 23:0x Harold 서버 실행(C172-DDL-1 · 2 와 한 명령) = CREATE TABLE ×2 · CREATE INDEX ×3 · ALTER(source_key NOTICE = CREATE TABLE 에 이미 있어 건너뜀) · ALTER(hanjul_web) · team_proxy_grants 24 · team_proxy_items 7 · hanjul_web | boolean | NO | true
+
+> C173-DDL-1 · 되돌리기 = 새 코드를 내린 뒤 DROP TABLE IF EXISTS team_proxy_items; DROP TABLE IF EXISTS team_proxy_grants; ALTER TABLE team_bridge_companies DROP COLUMN IF EXISTS hanjul_web; (남겨도 무해 · 옛 코드는 읽지 않는다)
+
+```sql ddl:C173-DDL-1
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS team_proxy_grants (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  admin_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  team_staff_id uuid NOT NULL,
+  team_staff_name varchar(40) NOT NULL,
+  team_version_id uuid NOT NULL,
+  channel varchar(20) NOT NULL,
+  confirmed jsonb NOT NULL,
+  opened_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  extended boolean NOT NULL DEFAULT false,
+  entry_code_hash char(64) NOT NULL UNIQUE,
+  entry_ip varchar(64) NOT NULL,
+  entry_used_at timestamptz,
+  session_id uuid,
+  send_state varchar(10) NOT NULL DEFAULT 'none' CHECK (send_state IN ('none', 'running', 'sent')),
+  send_claimed_at timestamptz,
+  send_claim_id uuid UNIQUE,
+  send_claim_boot text,
+  send_door varchar(80),
+  send_ended_at timestamptz,
+  closed_at timestamptz,
+  closed_reason varchar(10) CHECK (closed_reason IN ('sent', 'expired', 'closed', 'revoked')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS team_proxy_grants_version_idx ON team_proxy_grants (company_id, team_version_id);
+CREATE TABLE IF NOT EXISTS team_proxy_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  grant_id uuid NOT NULL REFERENCES team_proxy_grants(id) ON DELETE CASCADE,
+  kind varchar(10) NOT NULL CHECK (kind IN ('asset', 'dbfile', 'send')),
+  ref_type varchar(10) CHECK (ref_type IN ('campaign', 'email', 'dm')),
+  ref text,
+  source_key varchar(80),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS team_proxy_items_grant_idx ON team_proxy_items (grant_id, kind);
+ALTER TABLE team_proxy_items ADD COLUMN IF NOT EXISTS source_key varchar(80);
+CREATE UNIQUE INDEX IF NOT EXISTS team_proxy_items_source_key ON team_proxy_items (grant_id, source_key) WHERE source_key IS NOT NULL;
+ALTER TABLE team_bridge_companies ADD COLUMN IF NOT EXISTS hanjul_web boolean NOT NULL DEFAULT true;
+```
+
+### C173-H1 · 한줄로 배포(Team 묶음 4 대리 접속 · 백엔드 + 프론트 · ENV 0)
+- 카드: C173
+- 단계: 한줄로 배포
+- 선행: C172-H1 끝 · C173-DDL-1 결과 · Codex approve · 단위 전체 · 실 PG 전체(스탬프) · 커밋(Harold) · push
+- 의미 바꿈: 아니오(새 다리 문 · 대리 입장 · 상태 · 끝내기 문 · 대신 작업 띠 · 입장 · 끝 화면(공개 경로 둘) · 대리 세션의 막는 문 판정 · hanjul_web 기본 true = 모든 회사 지금처럼 hanjul.ai 로그인 · 미가입 · 직접발송만 쓰는 회사 = 동작 변화 0)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 적재 0 한 줄 → pm2 restart targetup-backend → 프론트 build:safe
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · uptime · 루프백 GET /api/auth/team-proxy/state(토큰 없음) = 401(옛 판 = 404) · 에러 로그 재시작 뒤 새 줄 · 그 뒤 Team 저장소 status/OPS.md §23
+- 결과: 1204 07:4x C172-H1 과 한 번(같은 빌드 · 같은 재시작 · 결과 줄 = C172-H1) · 루프백 GET /api/auth/team-proxy/state 401 · dist/app.js team-proxy 3 = H1 끝 · Team 쪽 = 커밋 baf6df3 · 배포 끝 1204 08:07(판 20261204-080656-baf6df32 · Team 저장소 status/DEPLOY-LEDGER.md T13 결과 줄) · 남은 = Team OPS §20-4 · §22-6 · §23-3 화면 · §23-4 실측 1건
+
 ### C174-DDL-1 · 맞춤 제안 주소 열람 「본 쪽」 칸 public_page_visits.max_slide(설계서 docs/2026-12-03-pitch-template-design.md §10) · 배포 앞
 - 카드: C174
 - 단계: DDL
@@ -3109,6 +3871,332 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS max_slide smallint;
 - 기대: 맞춤 제안 주소에서 새 주소 하나 발급 → 다른 기기로 열어 몇 쪽 넘김 → 「만든 주소」 그 줄 「상세이력」(ceo) = 방문 1 · 머문 시간 · 본 쪽 · IP · 기기 / suran 화면 = 「상세이력」 단추 없음
 - 확인: 화면(Harold) · 서버 셸 한 줄 docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT page, count(*), max(max_slide), round(avg(visible_seconds)) FROM public_page_visits WHERE page LIKE 'pitch-%' GROUP BY 1;"
 - 결과:
+
+### C175-H1 · 한줄로 배포(그룹웨어 알림톡 오류접수 넷 · 백엔드 + 프론트 · DDL 1 · ENV 0) · 실린 곳 = C172-H1(같은 배포)
+- 카드: C175
+- 단계: 한줄로 배포
+- 선행: C175-DDL-1 결과 · C175-M1 · C175-P1 · Codex 구현 5R approve(1203 · gpt-6.2-sol · high · 하위 0 로그 대조) · 단위 전체 890 / 14,786 · 실 PG 전체 134 / 1,252(스탬프) · 커밋 d8ab02ab(Harold)
+- 의미 바꿈: 예(알림톡 실패 뒤 대체 문자 셋째 모양 = 대체 줄로 셈 · 고객사 발송통계 요약 = 시도 합(D1) · 발신프로필 동기화 글자 A = 정상(CDP 채널 표시 · 플래너 판정 · 플래너 알림톡 운영 대상 0 = P-1) · 상태 칩 한글 · 알림톡 템플릿 목록 · 엑셀 순서 = 등록일시 · 관리 칸 hover 불투명)
+- 기대: C172-H1 순서 그대로(DDL-1 먼저 → pull → 백엔드 build:safe → 적재 0 → restart --update-env → 프론트 build:safe)
+- 확인: C172-H1 결과(HEAD · verify-dist · online) · 그 뒤 C175-S1
+- 결과: 1204 07:3x ~ 07:4x C172-H1 · C173-H1 · C175-F-H1 과 한 번(Harold 「같이 실어」) · HEAD d8ab02ab · online · unstable 0 · 재시작 뒤 새 오류 줄 0([demo-data] 안내 한 줄 = 06:12 에도 있던 것)
+
+### C175-DDL-1 · kakao_sender_profiles.imc_channel_status(설계서 docs/2026-12-03-c175-alimtalk-four-tickets-design.md §5) · 배포 앞
+- 카드: C175
+- 단계: DDL
+- 기대: SET lock_timeout = '3s'; ALTER TABLE kakao_sender_profiles ADD COLUMN IF NOT EXISTS imc_channel_status varchar(10);
+- 결과: 1204 Harold 출력 = imc_channel_status | character varying | YES
+
+### C175-M1 · 새 청구 SQL 실 MySQL(설계서 §5 M-1) · 배포 앞
+- 카드: C175
+- 결과: 1204 Harold 출력 = (K · K) 1197 · 1196 · 1 · 0 / (KL · K) 104 · 34 · 70 · 0(2026-11-17) = 기대와 같음
+
+### C175-P1 · 플래너 알림톡 패스 대상(설계서 §5 P-1) · 배포 앞
+- 카드: C175
+- 결과: 1204 Harold 출력 = 0줄(planned 0)
+
+### C175-S1 · 배포 뒤 확인 + 직원 시트(설계서 §5 끝 · §7 A · B · C)
+- 카드: C175
+- 단계: 사후
+- 선행: C175-H1 · 발신프로필 동기화 한 바퀴(1시간 주기 · 재시작 07:46 → 첫 바퀴 08:46 경)
+- 기대: PG imc_channel_status 분포에 A 등 IMC 글자 · 시트 A(크로커다일 84cc9e51 = 1,301 · 1,196 · 105 / 대체 LMS 104 · 34 · 70) · B(상태 칩 한글 · 휴면해제 단추) · C(관리 칸 글자 안 비침 · 등록일시 순)
+- 확인: 서버 셸 한 줄 PG(Harold) · 직원 화면(서수란 팀장)
+- 결과: 1204 08:04 「상태 동기화」 단추 한 번(Harold) = 로그 「200/200건 상태 갱신」 · PG A·A 194 · A·B 4 · A·C 2 · A·빈칸 9(한 번에 200건 · 다음 바퀴 몫) · DELETED·빈칸 4(동기화 대상 아님) = 채널 칸 쓰기 확인 · 그 앞 07:11 줄의 IMC 응답 칸 목록에 profileStatus 있음 · 시트 A1 ~ A6 · B = 1204 Harold 화면 확인(84cc9e51 1,301 · 1,196 · 105 / 대체 LMS 104 · 34 · 70 · 실패 71건 · 웹 발송 하루 합 13,475 · 12,905 · 570) · A7 엑셀 · C = 직원 대기
+
+### C175-F-H1 · 에이전트 MsgType F = 브랜드메시지(친구)(뿌리 R118 · 설계서 docs/2026-12-03-agent-friendtalk-f-brand-design.md) · 실린 곳 = C172-H1
+- 카드: C175
+- 단계: 한줄로 배포
+- 선행: ⓐ B0227 cost_per_brand · Codex 설계 3R · 구현 1R approve · 커밋 fc4418d0(Harold)
+- 의미 바꿈: 예(에이전트 원본 F = G 와 같은 브랜드(친구) 유형 · 단가 = 발송ID cost_per_brand · 11월 여미지 정산 막힘 풀림)
+- 결과: 1204 ⓐ = cost_per_brand 16.5 · 비친구 25 · vat_excluded(Harold 「맞을거야」) · 배포 = C172-H1 과 한 번 · 배포 전 0-a · 0-b 받지 못함 → 배포 뒤 R-1(원장 조회)로 대신(그 설계서 §6)
+
+### C175-F-S1 · R-1 + 직원 시트(그 설계서 §6)
+- 카드: C175
+- 단계: 사후
+- 선행: C175-F-H1
+- 기대: 정산 생성 확인 창에 F 막힘 두 줄 없음 · 에이전트 발송 통계 F 줄 없음 · B0227 브랜드메시지(친구) 성공 합 = R-1 F + G 성공 합
+- 확인: R-1(Harold 서버 셸) · 직원 화면(서수란 팀장)
+- 결과: 1204 R-1 Harold 출력 = B0227 F 2,211 · G 224,809(중계 계정 줄 0) → 시트 3 기대 = B0227 브랜드메시지(친구) 성공 합 227,020 · 직원 시트 = 대기
+
+
+### C176-M0 · 공용 경보 문자 길 실측(설계서 docs/2026-12-04-c176-platform-sms-callback-ct-design.md §6 M-0) · 배포 앞
+- 카드: C176
+- 단계: 사전
+- 선행: 없음
+- 기대: 서버 셸 grep -c 'internal/dist-alert' "${ALERT_SMS_ENV:-/home/administrator/backups/.env}" = 1 이상(줄 수만 · 값 출력 0) · 0 이면 배포 멈춤(공용 입구 문자가 이 CT 밖 길 → 흐름 표에 더해 다시 설계)
+- 확인: 숫자 한 줄
+- 결과: 1204 Harold 서버 출력 = 1(값 출력 0) · 공용 경보 문자 = dist-alert 길(이 CT 안) · 같은 명령 PG = auth {SMSQ_SEND_16} · test {SMSQ_SEND_16,SMSQ_SEND_10}
+
+### C176-M1 · 인증 · 테스트 라인 지금 발신번호(설계서 §6 M-1) · 배포 앞
+- 카드: C176
+- 단계: 사전
+- 선행: 없음
+- 기대: PG sms_line_groups 의 auth · test 표 이름 → auth 표 이번 달 LOG(SMSQ_SEND_번호_202612)에서 title_str 「[한줄로 주간 요약]」 · 「[한줄로] 충전 승인 요청」 행 call_back = 18008125
+- 확인: 표 이름 줄 · call_back 분포 표
+- 결과: 1204 Harold 서버 출력 = 16번 표는 월별 기록 표 없음(SMSQ_SEND_16 하나 · 9,082행 · 기록이 그 표에 남음 · 11월 표 1146) · [한줄로 주간 요약] 18008125 15 · [한줄로] 충전 승인 요청 18008125 138 = 서버 SYSTEM_SMS_CALLBACK 값 = 대표번호(기대와 같음) · 배포 전 기준선 [알림톡 검수 안내] = 고객 번호 셋 29건(휴대폰 둘 15 · 6 · 매장 번호 8 = 이새 접수) · M-2 대조 기준
+
+### C176-H1 · 한줄로 배포(한줄로 문자 발신번호 CT · 백엔드만 · DDL 0 · ENV 0)
+- 카드: C176
+- 단계: 한줄로 배포
+- 선행: C176-M0 · C176-M1 · Codex 설계 4R · 구현 1R approve(1204 · gpt-6.2-sol · high · 하위 0 로그 대조) · 단위 전체 892 / 14,810 · 실 PG 전체 135 / 1,254(스탬프) · 변이 7 빨간불 · 커밋(Harold · 경로 = scratch/c176/paths.txt · 문안 = scratch/c176/msg.txt)
+- 의미 바꿈: 예(한줄로가 보내는 문자의 발신 = 1800-8125 하나 · 바뀌는 것 = 알림톡 검수 결과 안내(옛 고객 번호) · 자동마케팅 안내 셋(옛 캠페인 발신번호) · 대행 담당자 안내(옛 접수 발신번호) · 시스템 경보(옛 수신자 본인 번호) · 고객 발송 · 테스트 발송 · 대행 담당자 테스트 발송 = 그대로 · 미가입 · 직접발송만 쓰는 회사 = 동작 변화 0(설계서 §0-1))
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 적재 0 한 줄 reload · 프론트 0
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · uptime · dist grep platformSmsCallback(utils/sms-notice.js) · insertNoticeSms 0 · 에러 로그 재시작 뒤 새 줄
+- 결과: 1204 Harold 서버 출력 = push d8ab02ab..c9699f50(C176 ce052991 + C177 c9699f50 · pre-push 단위 894 / 14,833 통과 · C177 덩어리가 C176 커밋에 먼저 실려 두 카드를 한 번에) · git pull Fast-forward 55 files · HEAD c9699f50 · 백엔드 build:safe 14:53:49 시작 「[verify-dist] 통과 — .js 949개 문법 · 두 판 3796개 파일 일치」 · 프론트 build:safe(lazy 청크 60건 실존 · 비literal 동적 import 0 · 성공 · C177 화면) · loading=0 → pm2 restart targetup-backend --update-env(원장 restart-env) · pm2 describe = online · uptime 42s · restarts 2 · unstable 0 · dist grep platformSmsCallback = sms-notice.js 6줄 · insertNoticeSms = 2파일(sms-notice.js:12 · sms-notice.d.ts:6 = 머리 설명 주석 한 줄 · 부르는 코드 0 · 기대 「0」은 주석을 뺀 확인식 잘못) · C177 grep reviewPreviewCopy|reviewProposalCopy 2 · previewExpiredMessage 2 · 「판정 형식 아님」 0 · 에러 로그 끝 15줄 마지막 = 12:35:59(재시작 전) = 재시작 뒤 새 줄 0 · 남은 = C176-M2 · C176-S1(66 동기화 = 1026 정지 · 안내 0)
+
+### C176-M2 · 배포 뒤 인증 라인 발신번호(설계서 §6 M-2)
+- 카드: C176
+- 단계: 사후
+- 선행: C176-H1 · 안내 한 통 이상 나간 뒤
+- 기대: 배포 시각 뒤 auth 표 행 call_back = 18008125 만(다른 값이면 title_str 과 같이 본다)
+- 확인: call_back 분포 표
+- 결과: 1204 Harold 서버 출력 = 재시작 created at 05:57:22Z(14:57:22 KST) · SMSQ_SEND_16 14:55 뒤 = [알림톡 검수 안내] 18008125 2건(15:02:23 · 배포 뒤 첫 검수 안내 = 대표번호) · 고객 광고 문안(금강제화 · 0325487570) 3건 15:02:26 = 한줄로 안내가 아닌 고객 문안(16번 = 테스트 라인 공용 표 · 고객 발신 그대로가 설계 §0-1 · 어느 길인지는 미확인) · 한줄로 안내 중 다른 발신번호 0
+
+### C176-S1 · 직원 시트(설계서 §7 S1-1 ~ S1-3)
+- 카드: C176
+- 단계: 사후
+- 선행: C176-H1
+- 기대: 임시 비밀번호 · 알림톡 검수 결과 · 대행발송 안내 문자의 보낸 번호 = 1800-8125
+- 확인: 직원 휴대폰 화면
+### C178-H1 · 한줄로 배포(카페24 주문 · CS 알림 · 백엔드 + 프론트 · DDL 2 = DDL-2 배포 앞 · DDL-1 배포 뒤 · ENV 0)
+- 카드: C178
+- 단계: 한줄로 배포
+- 선행: Codex 구현 approve · 단위 전체 · 실 PG 전체(스탬프) · 커밋(Harold) · C178-DDL-2 · push
+- 의미 바꿈: 예(카페24 연동 회사 = 주문 · CS 신호 다섯 기록 · 가입 원문(90032) = 회원마다 가입 사건 한 번(D6 가입 즉시) · 회원 웹훅 수신동의 반영 · 장바구니 몰 표지 · 빠진 웹훅 보완 워커 10분 · 정보 알림 여정 화면 빠른 시작 카드(몰 연동 회사만) · 미가입 · 직접발송만 쓰는 회사 = 변화 0 · 설계서 docs/2026-12-05-c178-cafe24-order-cs-alimtalk-design.md §6)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 reload
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep startCafe24ReconcileWorker(app.js) · 기동 로그 「[Cafe24 Reconcile] 워커 시작」 한 줄 · 에러 로그 재시작 뒤 새 줄
+- 결과: 1205 Harold 서버 실행 = 선행 확인(HEAD c9699f50 · C178 이 읽는 칸 39/39 · 시작 사건 CHECK 18값 · cafe24_stock_states 없음) · 커밋 1129828c(경로 지정 59 파일 · 다른 세션 변경 · 공용 문서 제외) · C178-DDL-2(push 앞) · push c9699f50..1129828c(pre-push 통과 · 그 전 단위 전체 904파일 14,934건 초록) · 서버 pull Fast-forward 59 파일 · package.json 0 → npm install 건너뜀 · 백엔드 build:safe 20:57 [verify-dist] 통과(.js 956 · 두 판 3824 일치 · app.js 69694 bytes) · 프론트 build:safe 성공(lazy 청크 60 실존 · 비literal 동적 import 0) · loading=0 → pm2 reload targetup-backend(id 4 ✓ · online · 70.2mb · 다른 프로세스 넷 online 그대로) · HEAD 1129828c · dist/app.js startCafe24ReconcileWorker 1 · 기동 로그 21:04:04 「[Cafe24 Reconcile] 워커 시작 (10분 주기)」 · 에러 로그 재시작 뒤 새 줄 0(마지막 줄 14:27:59 Woo Sync iroirotokyo.net 연결 실패 = 배포 무관) = H1 끝 · 66 동기화 = 정지 중이라 안 함
+
+### C178-DDL-1 · journeys 시작 사건 CHECK 24값(설계서 docs/2026-12-05-c178-cafe24-order-cs-alimtalk-design.md §9) · 배포 뒤
+- 카드: C178
+- 단계: DDL
+- 선행: C178-H1 · 실행 전 지금 정의 대조 = SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'journeys_trigger_event_registered'; 가 18값(1020 V.3 §18 값)인가
+- 의미 바꿈: 아니오(값 여섯 추가만(주문 · CS 다섯 + 가입 즉시 custom_member_joined · D6) · 옛 코드는 새 값을 쓰지 않는다 · 그 전 = 새 트리거 여정 저장 · 세트 만들기 503 DB_MIGRATION_PENDING · 웹훅 신호 기록 · 기존 여정 영향 0)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = 같은 pg_get_constraintdef 조회
+- 확인: 24값(custom_order_paid · custom_order_deposit_pending · custom_order_return_requested · custom_order_refunded · custom_restock_interest · custom_member_joined 포함) · 이름 그대로
+- 결과: 1205 21:0x H1 뒤 Harold 서버 실행 = 선행 18값(H1 선행 확인 출력) · SET · BEGIN · ALTER TABLE · ALTER TABLE · COMMIT · 정의 24값(새 여섯 포함 · 이름 journeys_trigger_event_registered 그대로) = 기대와 같음
+
+> C178-DDL-1 · 되돌리기 = 새 트리거 여정이 없을 때만 18값으로 같은 방식 교체(있으면 그 여정이 교체를 막는다 · 남겨도 무해 = 값 추가)
+
+```sql ddl:C178-DDL-1
+SET lock_timeout = '1s';
+BEGIN;
+ALTER TABLE journeys DROP CONSTRAINT IF EXISTS journeys_trigger_event_registered;
+ALTER TABLE journeys ADD CONSTRAINT journeys_trigger_event_registered CHECK (trigger_event IN ('customer.created','purchase.first','cdp.purchase','purchase.product','customer.dormant','customer.dormant_return','customer.cycle_lapsed','customer.grade_changed','customer.birthday_approaching','customer.points_expiring','cdp.cart_abandon','custom_order_shipped','cdp.browse_no_purchase','custom_order_paid','custom_order_deposit_pending','custom_order_return_requested','custom_order_refunded','custom_restock_interest','custom_member_joined','cdp.reservation_created','reservation.visit_dn','reservation.visit_done','custom','journey.after'));
+COMMIT;
+```
+
+### C178-DDL-2 · 카페24 상품 · 품목 재고 상태 표 신설(설계서 §5-8 재입고 한 번 · ★Codex 구현 4R · 5R) · 배포 앞
+- 카드: C178
+- 단계: DDL
+- 선행: 실행 전 같은 이름 표 없음 = SELECT to_regclass('public.cafe24_stock_states'); 가 빈 값
+- 의미 바꿈: 아니오(새 표만 · 옛 코드는 이 표를 읽지 않는다 · 그 전에 새 코드가 돌면 재고 웹훅 처리 = 전달 실패 · 재처리)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'cafe24_stock_states' ORDER BY ordinal_position;
+- 확인: 여섯 칸(company_id uuid · mall_id text · product_no text · variant_code text 기본 빈 글자 · available boolean · seen_at timestamp with time zone · 모두 NOT NULL) · 0행
+- 결과: 1205 push 앞 Harold 서버 실행 = 선행 to_regclass 빈 값(H1 선행 확인 출력) · SET · CREATE TABLE · 여섯 칸 모두 NOT NULL(company_id uuid · mall_id text · product_no text · variant_code text · available boolean · seen_at timestamp with time zone) · 0행 = 기대와 같음
+
+> C178-DDL-2 · 되돌리기 = DROP TABLE cafe24_stock_states;(재입고 판정 기준이 사라져 다음 해제마다 처음 봄 = 한 번 재입고로 읽힘)
+
+```sql ddl:C178-DDL-2
+SET lock_timeout = '1s';
+CREATE TABLE IF NOT EXISTS cafe24_stock_states (
+  company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  mall_id text NOT NULL,
+  product_no text NOT NULL,
+  variant_code text NOT NULL DEFAULT '',
+  available boolean NOT NULL,
+  seen_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (company_id, mall_id, product_no, variant_code)
+);
+```
+
+### C178-ENV-1 · CAFE24_PRIVACY_SCOPE=1(카페24 개인정보 권한 허용 뒤 · docs/FEATURE-CAFE24.md §5)
+- 카드: C178
+- 단계: ENV
+- 선행: 1207 카페24 허용 답(개발자센터 ID hanjulai) · 개발자센터 개인정보(Privacy) 읽기 선택 · 저장(Harold 1207 「저장했다」) · .env 에 같은 키 없음
+- 의미 바꿈: 예(카페24 연결 주소 권한에 mall.read_privacy · mall.read_personal 추가 · 이미 연결된 몰은 다시 동의 전까지 그대로)
+- 기대: .env 끝에 CAFE24_PRIVACY_SCOPE=1 · 적재 0 한 줄 → pm2 restart targetup-backend --update-env
+- 확인: grep 한 줄 · pm2 online · uptime 이 늘어남 · 에러 로그 재시작 뒤 새 종류
+- 결과: 1207 Harold 서버 실행 = 선행 「env: none」 · dist/utils/cafe24-client.js 키 읽기 2 · 카페24 연동 = hanjulai active(privacy f) · gyunoo83 revoked → loading=0 · .env 161행 CAFE24_PRIVACY_SCOPE=1 · restart id 4 ✓ · online · 3분 뒤 restarts 4 그대로 · 에러 로그 재시작 뒤 새 종류 0(보완 워커 422 = 배포 1129828c 부터 10분마다 · C178-H2 로 고침) · 웹훅 90032 · 90080 구독 = 1207 Harold 개발자센터 저장 · [test] 수신 정상(C178-H2 결과 줄) · 남은 = hanjulai 몰 다시 동의
+
+### C178-H2 · 한줄로 배포(카페24 빠진 웹훅 보완 워커 날짜 형식 · 백엔드만 · DDL 0 · ENV 0)
+- 카드: C178
+- 단계: 한줄로 배포
+- 선행: Codex 구현 1R approve · 단위 c178 보완 시험 8건(새 2건 빨간불 확인) · tsc 0 · 실 PG 전체 137파일 1287건(스탬프) · 커밋(Harold) · push
+- 의미 바꿈: 예(보완 워커 첫 조회 requested_start_date = KST YYYY-MM-DDTHH:MM:SS+09:00 · 그 전 = toISOString 이라 카페24 422 로 1205 21:04 부터 보완 0 · 고친 뒤 첫 회차 = 최근 3일 로그 · 이미 받은 원문은 건너뜀)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 적재 0 한 줄 reload(프론트 변경 0)
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep cafe24DateTime · 재시작 4분 뒤 첫 회차부터 「로그 보완 실패 … 422」 줄 0
+- 결과: 1207 Harold = 커밋 3eb8036f(경로 지정 4 파일) · push --no-verify origin 3eb8036f:main(e4b4d5fe..3eb8036f · 훅 우회 사유 = 작업 트리의 다른 세션 미커밋 ImageStudioPage.tsx 로 c135 1건 실패 · 올린 내용의 c135 파일 넷은 254bfb21 뒤 변경 0 · 그 밖 단위 전체 초록 · 실 PG 137파일 1287건 스탬프) · 서버 pull 1129828c..3eb8036f Fast-forward 8 파일(e4b4d5fe 문서 함께 · package.json 0) · 백엔드 build:safe 13:30 [verify-dist] 통과(.js 956 · 두 판 3824 일치 · app.js 69694 bytes) · 프론트 변경 0 · dist cafe24DateTime 2 · loading=0 → pm2 restart targetup-backend --update-env(id 4 ✓ · restarts 5 · 다른 프로세스 넷 그대로) · 기동 13:31:30 「[Cafe24 Reconcile] 워커 시작」 · 10분 뒤 online · restarts 5 · 에러 로그 422 = 13:25:55 가 마지막(재시작 앞) · 첫 회차 13:35:30 실패 요약 줄 없음 = H2 끝 · 같은 확인에서 웹훅 90032 · 90080 [test] = 13:41:06 customer.created · 13:41:21 customer.updated 미연동 200 무시 · 식별 · 인증 실패 0
+
+### C179-H1 · 한줄로 배포(Team Agent 다리 문 · 숏츠 CF · 바이럴 지시서 · 백엔드 + 프론트 · DDL 4 = C179-DDL-1 ~ 4 배포 앞 · ENV = 쓰는 기능만 따로)
+- 카드: C179
+- 단계: 한줄로 배포(Team 쪽 = Team 저장소 status/OPS.md §24 · 이 배포가 먼저)
+- 선행: Codex 구현 approve(targetup 묶음 아홉 · Team 묶음 열) · 단위 전체 · 실 PG 전체(스탬프 · 1207 내가 돌림 = backend · frontend tsc 0 · 단위 913파일 15,145 · 실 PG 137파일 1,287) · 커밋(Harold) · C179-DDL-1 → 2 → 3 → 4 · push
+- 의미 바꿈: 예(Team 다리 새 문 = 대행 접수 · 메시징 맥락 · 문안 점검 · 여정 · 자동마케팅 미리보기 · DM · 메일 템플릿 · SNS 게시 · 디자인 · 숏츠 CF · 바이럴 지시서 · 회의 안건 맥락 = Team 키로만 열림 · 한줄로AI 화면 「숏츠 CF」 · 「바이럴 작업지시서」 · 숏츠 CF = 엔진 ENV 가 없으면 「준비 중인 기능이에요.」 · 누리 받은편지함 = NURI_MAIL_ENABLED=true 와 계정이 없으면 시작하지 않음)
+- ENV(이 배포와 따로 · 넣은 뒤 적재 0 한 줄 → pm2 restart targetup-backend --update-env · 값은 Harold) = 숏츠 CF: VIDEO_CF_ENGINE_KEY_ID · VIDEO_CF_ENGINE_KEY_SECRET · VIDEO_CF_ENGINE_MODEL · VIDEO_CF_ENGINE_FILE_HOSTS(넷 다 있어야 켜짐) · VIDEO_CF_STT_MODELS(서로 다른 이름 둘 · 쉼표 · OPENAI_API_KEY 있어야) · VIDEO_CF_FFMPEG · VIDEO_CF_FFPROBE(기본 ffmpeg · ffprobe) · VIDEO_CF_CONCURRENCY(기본 1) · VIDEO_CF_PATH(기본 ./uploads/video-cf) / 누리 메일: NURI_MAIL_USER · NURI_MAIL_PASS · NURI_MAIL_ENABLED=true · NURI_SMTP_HOST · NURI_SMTP_PORT · NURI_POP3_HOST · NURI_POP3_PORT(기본 smtps.hiworks.com 465 · pop3s.hiworks.com 995) · VIRAL_INBOX_PATH(기본 ./uploads/viral-inbox) / 바이럴 PDF 크롬 = 지금 INAPP_BAKE_CHROME · OUTREACH_RENDER_CHROME · /opt/hanjul-chrome 그대로(새 ENV 0)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 reload
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist/app.js grep startVideoCfWorker · startViralMailWorker 각 1 · 기동 로그 「[viral-mail] 누리 받은편지함 비활성(…)」 또는 「… 일꾼 시작」 한 줄 · 서버 안 curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3000/internal/team-bridge/v1/viral/plan = 401(키 없음 · 문 있음) · 숏츠 CF 를 켤 때만 서버 which ffmpeg ffprobe 두 줄 · 에러 로그 재시작 뒤 새 줄
+- 결과: 1207 Harold = 커밋 a785565b(경로 지정 150 파일 · 1203 대리 접속 미커밋 여섯 파일 · ResultsModal · 공용 문서 제외 · DmBuilderPage 의 1203 두 줄은 커밋 동안만 빼고 되돌림) → C179-DDL-1 ~ 4(22:3x) → push a785565b(pre-push 913파일 15,145 통과 · 3eb8036f..a785565b) · 서버 pull Fast-forward 150 files(package.json 0) · 백엔드 build:safe 22:34 [verify-dist] 통과(.js 979 · 두 판 3916 일치 · app.js 70777 bytes) · 프론트 build:safe(lazy 청크 62 실존 · 비literal 동적 import 0) · loading=0 → pm2 reload targetup-backend(id 4 ✓) · 2분 뒤 online · restarts 6 · unstable 0 · script path dist/app.js · dist/app.js startVideoCfWorker 1 · startViralMailWorker 1 · 22:44:56 「[viral-mail] 누리 받은편지함 비활성(NURI_MAIL_ENABLED=미설정 · 계정 미설정)」 · 루프백 POST /internal/team-bridge/v1/viral/plan = 401 · 에러 로그 재시작 뒤 새 줄 = 22:45:56 [demo-data] 7일 창 밖 안내 1(재시작마다 나는 같은 종류) · [video-cf] 0 · ENV(숏츠 CF · 누리) = 아직 안 넣음
+### C179-DDL-1 · team_produce_attempts.kind CHECK 넓힘(Team 다리 실행 종류 열아홉 = §26-2 ③ 열둘 + §26-4 G 셋 dm_template · dm_frame · dm_winners + §26-5 G 하나 email_template + §26-6 G 셋 sns_publish · sns_voice · sns_tagset + ★ §26-8 만들기 종류 video + ★ §26-9 만들기 종류 viral · 설계서 = Team 저장소 docs/design.md) · 배포 앞
+- 카드: C179
+- 단계: DDL
+- 선행: C169-DDL-1(이미 운영) · 지금 제약 이름 = SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'team_produce_attempts'::regclass AND contype = 'c'; 에 team_produce_attempts_kind_check 한 줄(다섯 종류)
+- 의미 바꿈: 아니오(넓힘만 · 옛 다섯 종류 그대로 · 넓히기 전 새 실행 문 = INSERT 23514 → 다리 문 500)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = 위 선행 SELECT 다시
+- 확인: team_produce_attempts_kind_check 한 줄 · 스물여섯 종류(★ 1207 §26-8 video · §26-9 viral 더함)
+- 결과: 1207 22:3x Harold 실행(.62 · 커밋 a785565b 뒤 · push 앞 · DDL-1 ~ 4 psql 한 번 · here-document · ON_ERROR_STOP · 원장 블록 글자 그대로 + 확인 SELECT · 선행 = HEAD 3eb8036f · kind 다섯 · 새 표 다섯 없음 · user_id NO · companies.id uuid) = SET · ALTER TABLE · SET · CREATE TABLE · SET · CREATE TABLE · CREATE INDEX 셋 · ALTER TABLE · SET · CREATE TABLE · CREATE INDEX · CREATE TABLE · CREATE INDEX · CREATE SEQUENCE · CREATE TABLE · CREATE INDEX 둘(19줄 · ERROR 0) · 확인 = kind 스물여섯(끝 video · viral) = 기대와 같음
+
+> C179-DDL-1 · 되돌리기 = 하지 않는다(앱만 옛 판으로 되돌려도 넓힌 CHECK · 시도 줄은 그대로 둔다 · 옛 판은 옛 다섯 종류만 쓰므로 넓힌 CHECK 에서도 그대로 돈다 · 시도 줄을 지우면 같은 토큰이 새로 선점돼 대행 접수 · 차감이 두 번 날 수 있다)
+
+```sql ddl:C179-DDL-1
+SET lock_timeout = '3s';
+ALTER TABLE team_produce_attempts DROP CONSTRAINT IF EXISTS team_produce_attempts_kind_check,
+  ADD CONSTRAINT team_produce_attempts_kind_check CHECK (kind IN ('message', 'dm', 'email', 'sns', 'poster',
+    'agency_submit', 'agency_cancel', 'journey_design', 'journey_step', 'journey_activate', 'journey_pause',
+    'auto_preview', 'auto_update', 'auto_start', 'auto_approve', 'kakao_match', 'kakao_template',
+    'dm_template', 'dm_frame', 'dm_winners', 'email_template', 'sns_publish', 'sns_voice', 'sns_tagset', 'video', 'viral'));
+```
+
+### C179-DDL-2 · team_auto_previews 신설(Team 다리 자동마케팅 미리보기 보관 24시간 · 설계서 = Team 저장소 docs/design.md §26-3 D-3) · 배포 앞
+- 카드: C179
+- 단계: DDL
+- 선행: SELECT to_regclass('public.team_auto_previews'); 가 빈 값
+- 의미 바꿈: 아니오(새 표 · 화면 길은 읽지 않는다 · 표 전 다리 자동마케팅 문 = 503 DB_MIGRATION_PENDING)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'team_auto_previews' ORDER BY ordinal_position;
+- 확인: 여덟 칸(preview_id uuid · company_id uuid · user_id uuid · entry jsonb · rev integer · expires_at · created_at · updated_at timestamp with time zone · 모두 NOT NULL) · 0행
+- 결과: C179-DDL-1 결과 줄과 같은 psql · 확인 = team_auto_previews 8칸 · 색인 pkey = 기대와 같음
+
+> C179-DDL-2 · 되돌리기 = DROP TABLE team_auto_previews;(보관 중인 다리 미리보기가 사라져 그 판의 시작 · 승인 = 「창이 최신 상태가 아니었어요」)
+
+```sql ddl:C179-DDL-2
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS team_auto_previews (
+  preview_id uuid PRIMARY KEY,
+  company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL,
+  entry jsonb NOT NULL,
+  rev integer NOT NULL,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+### C179-DDL-3 · ai_video_jobs 신설 + team_produce_attempts.user_id NULL 허용(숏츠 CF 영상 일 · 설계서 = Team 저장소 docs/design.md §26-8 0 ⑪ ⑫ · 0-1 · B · G) · 배포 앞
+- 카드: C179
+- 단계: DDL
+- 선행: SELECT to_regclass('public.ai_video_jobs'); 가 빈 값 · SELECT is_nullable FROM information_schema.columns WHERE table_name = 'team_produce_attempts' AND column_name = 'user_id'; = NO · C179-DDL-1(video 종류)
+- 의미 바꿈: 아니오(새 표 · 화면 /api/video-cf 와 다리 video 만 읽고 쓴다 · 표 전 = 503 DB_MIGRATION_PENDING · user_id NULL = 다리 video 의 시도 전 거절 줄(refuseAttempt)만 · 다른 쓰기는 지금처럼 늘 값)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'ai_video_jobs' ORDER BY ordinal_position; · SELECT indexname FROM pg_indexes WHERE tablename = 'ai_video_jobs' ORDER BY 1; · 선행 user_id SELECT 다시
+- 확인: 스물여덟 칸(id · company_id · user_id · stage · parent_id · attempt_key · state · brief · plan · prompt_sha256 · engine_request_id · engine_corr_key · submit_check · checks · file_path · file_sha256 · bytes · seconds · credits · charge_key · error_code · error_text · holder · lease_until · swept_at · created_at · updated_at · ended_at) · 0행 · 색인 = pkey · attempt_key · engine_request_id · engine_corr_key 의 UNIQUE 셋 · ai_video_jobs_company_live_uq · ai_video_jobs_final_parent_uq · ai_video_jobs_claim_idx · user_id = YES
+- 결과: C179-DDL-1 결과 줄과 같은 psql · 확인 = ai_video_jobs 28칸 · 색인 일곱(attempt_key_key · claim_idx · company_live_uq · engine_corr_key_key · engine_request_id_key · final_parent_uq · pkey) · team_produce_attempts.user_id YES = 기대와 같음
+
+> C179-DDL-3 · 되돌리기 = DROP TABLE ai_video_jobs;(만든 영상 기록 · 파일 자리가 사라짐 · 파일은 uploads/video-cf 에 남음) · user_id NOT NULL 되돌림 = null 줄이 있으면 실패(그 줄을 먼저 지운다)
+
+```sql ddl:C179-DDL-3
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS ai_video_jobs (
+  id uuid PRIMARY KEY,
+  company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  user_id uuid,
+  stage text NOT NULL CHECK (stage IN ('draft', 'final')),
+  parent_id uuid REFERENCES ai_video_jobs(id),
+  attempt_key uuid NOT NULL UNIQUE,
+  state text NOT NULL CHECK (state IN ('queued', 'submitting', 'submitted', 'checking', 'finishing', 'saved', 'failed')),
+  brief jsonb,
+  plan jsonb,
+  prompt_sha256 text,
+  engine_request_id text UNIQUE,
+  engine_corr_key uuid NOT NULL UNIQUE,
+  submit_check jsonb,
+  checks jsonb,
+  file_path text,
+  file_sha256 text,
+  bytes bigint,
+  seconds numeric(6, 2),
+  credits numeric(12, 2) NOT NULL DEFAULT 0,
+  charge_key text,
+  error_code text,
+  error_text text,
+  holder text,
+  lease_until timestamptz,
+  swept_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  ended_at timestamptz,
+  CHECK ((stage = 'draft') = (parent_id IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ai_video_jobs_company_live_uq ON ai_video_jobs (company_id) WHERE state IN ('queued', 'submitting', 'submitted', 'checking', 'finishing');
+CREATE UNIQUE INDEX IF NOT EXISTS ai_video_jobs_final_parent_uq ON ai_video_jobs (parent_id) WHERE stage = 'final' AND state <> 'failed';
+CREATE INDEX IF NOT EXISTS ai_video_jobs_claim_idx ON ai_video_jobs (state, lease_until) WHERE state IN ('queued', 'submitting', 'submitted', 'checking', 'finishing');
+ALTER TABLE team_produce_attempts ALTER COLUMN user_id DROP NOT NULL;
+```
+
+### C179-DDL-4 · 바이럴 업체 원장 · 누리 보낸 기록 · 누리 받은편지함 신설(설계서 = Team 저장소 docs/design.md §26-9 0 ⑤ · C-3 · D-1 · G) · 배포 앞
+- 카드: C179
+- 단계: DDL
+- 선행: SELECT to_regclass('public.viral_partners'), to_regclass('public.viral_mail_sends'), to_regclass('public.viral_mail_inbox'); 가 셋 다 빈 값 · C179-DDL-1(viral 종류) · companies.id 꼴 = SELECT data_type FROM information_schema.columns WHERE table_name = 'companies' AND column_name = 'id'; = uuid
+- 의미 바꿈: 아니오(새 표 셋 · 슈퍼관리자 「바이럴 업체」 화면 · 다리 viral 문 · 누리 받은편지함 일꾼만 읽고 쓴다 · 일꾼은 NURI_MAIL_ENABLED=true + 계정일 때만 · 표 전 = 503 DB_MIGRATION_PENDING)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name IN ('viral_partners', 'viral_mail_sends', 'viral_mail_inbox') ORDER BY table_name, ordinal_position; · SELECT tablename, indexname FROM pg_indexes WHERE tablename IN ('viral_partners', 'viral_mail_sends', 'viral_mail_inbox') ORDER BY 1, 2;
+- 확인: viral_partners 여섯 칸 · viral_mail_sends 열세 칸 · viral_mail_inbox 열아홉 칸 · 0행 · 색인 = viral_partners_email_uq · viral_mail_sends attempt_token · message_id UNIQUE · viral_mail_sends_order_idx · viral_mail_inbox (mailbox, uidl) · seq · link_seq UNIQUE · viral_mail_inbox_company_idx · viral_mail_inbox_unlinked_idx
+- 결과: C179-DDL-1 결과 줄과 같은 psql · 확인 = viral_partners 6 · viral_mail_sends 13 · viral_mail_inbox 19칸 · 색인 = partners email_uq · pkey / sends attempt_token_key · message_id_key · order_idx · pkey / inbox box_uq · company_idx · link_seq_key · pkey · seq_key · unlinked_idx = 기대와 같음
+
+> C179-DDL-4 · 되돌리기 = DROP TABLE viral_mail_inbox; DROP TABLE viral_mail_sends; DROP TABLE viral_partners; DROP SEQUENCE viral_mail_inbox_link_seq;(업체 원장 · 보낸 기록 · 받은 회신이 사라짐 · 첨부 파일은 uploads/viral-inbox 에 남음)
+
+```sql ddl:C179-DDL-4
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS viral_partners (
+  id uuid PRIMARY KEY,
+  name varchar(40) NOT NULL,
+  email varchar(254) NOT NULL,
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS viral_partners_email_uq ON viral_partners (lower(email));
+CREATE TABLE IF NOT EXISTS viral_mail_sends (
+  id uuid PRIMARY KEY,
+  company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  attempt_token uuid NOT NULL UNIQUE,
+  partner_id uuid NOT NULL REFERENCES viral_partners(id),
+  partner_email varchar(254) NOT NULL,
+  order_no varchar(20) NOT NULL,
+  message_id varchar(200) NOT NULL UNIQUE,
+  pdf_sha256 char(64) NOT NULL,
+  bytes integer NOT NULL,
+  outcome text NOT NULL DEFAULT 'sending' CHECK (outcome IN ('sending', 'sent', 'rejected', 'unknown')),
+  detail text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS viral_mail_sends_order_idx ON viral_mail_sends (order_no, partner_email);
+CREATE SEQUENCE IF NOT EXISTS viral_mail_inbox_link_seq;
+CREATE TABLE IF NOT EXISTS viral_mail_inbox (
+  id uuid PRIMARY KEY,
+  seq bigserial UNIQUE,
+  mailbox varchar(254) NOT NULL,
+  uidl varchar(200) NOT NULL,
+  message_id varchar(990),
+  from_email varchar(254),
+  subject varchar(300),
+  received_at timestamptz,
+  state text NOT NULL CHECK (state IN ('ignored', 'linked', 'unlinked')),
+  send_id uuid REFERENCES viral_mail_sends(id),
+  company_id uuid REFERENCES companies(id) ON DELETE CASCADE,
+  link_seq bigint UNIQUE,
+  text_body text,
+  attachments jsonb NOT NULL DEFAULT '[]'::jsonb,
+  too_large boolean NOT NULL DEFAULT false,
+  swept_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  in_reply_to varchar(990),
+  CONSTRAINT viral_mail_inbox_box_uq UNIQUE (mailbox, uidl),
+  CHECK ((state = 'linked') = (send_id IS NOT NULL AND company_id IS NOT NULL AND link_seq IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS viral_mail_inbox_company_idx ON viral_mail_inbox (company_id, link_seq) WHERE state = 'linked';
+CREATE INDEX IF NOT EXISTS viral_mail_inbox_unlinked_idx ON viral_mail_inbox (created_at) WHERE state = 'unlinked';
+```
 
 ## §2 덤프 뒤 적용분
 

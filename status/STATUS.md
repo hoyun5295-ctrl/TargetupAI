@@ -18,7 +18,7 @@
 | **프로젝트·트랙 SoT 문서·호출어를 찾을 때** | **[SOT-INDEX.md](SOT-INDEX.md)** | 해당 트랙 행만. **신규 프로젝트 SoT는 이 라우팅 표가 아니라 SOT-INDEX.md에 등재한다**(이 표는 도메인 문서 전용 상설) |
 | 시스템 구조 파악 · **서버 사양·용도·리스크**(어느 서버에서 실행하나 / 자원 여유 / 무재부팅·노출 위험) | ARCHITECTURE.md · **[SERVERS.md](SERVERS.md)** | 구조 = 해당 절만 / 서버 = 해당 서버 절 + §3 리스크. **접속 절차·운영 명령은 OPS.md가 소유**(중복 금지) |
 | 자사몰 연동·CDP·커넥터 작업 | INTEGRATIONS.md | 해당 provider 카드 / CDP 공통 절 |
-| 버그 수정 · **결함 없애기 · 오류접수 · 구조체크** | BUGS.md · **[DEFECT-PLAYBOOK.md](DEFECT-PLAYBOOK.md)** | 버그 = 해당 항목(해결분 archive/BUGS_RESOLVED.md) / 결함 = 피더 전체(순서 · 닫기 칸 · 직원 지시문) |
+| 버그 수정 · **결함 없애기 · 오류접수 · 구조체크** | BUGS.md · **[DEFECT-PLAYBOOK.md](DEFECT-PLAYBOOK.md)** · **[DEBUG-PRINCIPLES.md](DEBUG-PRINCIPLES.md)** | 버그 = 해당 항목(해결분 archive/BUGS_RESOLVED.md) / 결함 = 피더 전체(순서 · 닫기 칸 · 직원 지시문) / **디버깅 착수 전 = 디버깅 필수 원칙 전체(의무)** |
 | 과거 작업 조회·회귀 의심 | archive/INDEX.md → TASKS_YYYY-MM.md | grep 적중 항목만 |
 | 의사결정 배경 확인 | DECISIONS.md | 해당 ADR |
 | 리스크 전체 확인 | RISKS.md | 전체 |

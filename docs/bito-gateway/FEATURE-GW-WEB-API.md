@@ -347,3 +347,37 @@ API 로 붙는 고객용이라 묶음과 무관하게 그대로다.
 - **게시 자동화는 만들지 않았다.** 빌드(`build-agent.sh`)는 `/home/invito/bito-gateway/deploy/agent/`, 발급 폴더는 `/opt/bito-gateway/app/Bito Agent/`이고 안내서는 로컬 생성기(한글 폰트) 산출물이라, 자동화하려면 새 배포 스크립트가 필요하다 → 게이트웨이 `CODEX.md` 규율 2(새 배포 스크립트 = 근거 보고 먼저). 이번 KPI 정정으로 누락은 화면에서 즉시 「불가」로 보인다.
 - **[범위 밖] `web/api/test/customer-downloads-test.js`는 한 번도 실행되지 않는다**(`npm test` 목록에 없음 · 0906 슬롯 13→7·`bootstrap_version` 제거를 반영하지 않아 돌리면 실패). 아무도 안 부르는 낡은 검사 — 정리·등록 판단 대기.
 - 게시 1.0.26 체크섬 파일·안내서 부트스트랩 표기(9-5 범위 밖 2건)는 **소비처 없음으로 닫는다**: 게시 뒤 화면·발급 모두 1.0.28 그룹만 읽는다(버전 잠금).
+
+## 10. 2026-11-25 한줄로 발신번호 → 허용 발신번호 거울 작업자 + 「허용 발신번호」 화면 쪽 나눔 (한줄로 C161 · B-1124-3)
+
+**무엇** — 관리 API 안 작업자 `web/api/workers/hanjul-sender-sync-worker.js`(server.js 가 설정이 있을 때만 start · 종료 목록에 듦). 60초마다 한줄로 `GET /api/bito-sync/sender-numbers`(전용 토큰 + 출발지 IP 58.227.193.65) → V 마다 고객사 해석(엔진과 같은 식 · COALESCE(활성 발송계정 고객사, 에이전트 고객사)) → `customer_sender_number` 에 없는 번호만 INSERT(created_by `hanjul-sync` · 같은 트랜잭션 audit_log `HANJUL_SYNC_INSERT`) · 있는 행은 고치지 않고 분류만 → `POST /api/bito-sync/sender-numbers/results`.
+
+| 항목 | 값 |
+|---|---|
+| 켜기 | `/etc/bito-gateway/hanjul-sender-sync.env`(root 0600 · HANJUL_SENDER_SYNC_URL · HANJUL_SENDER_SYNC_TOKEN) + drop-in `/etc/systemd/system/bito-admin-api.service.d/zz-hanjul-sender-sync.conf`(EnvironmentFile) · 둘 중 하나라도 없으면 작업자 꺼짐 = 동작 변화 0 |
+| 끄기 | drop-in 파일을 지우고 `systemctl daemon-reload && systemctl restart bito-admin-api` · 넣은 행은 남는다(지우기는 콘솔 손 작업) |
+| 잠금 | 번호마다 한 트랜잭션 · 발송계정 · 고객사 행 FOR SHARE NOWAIT → agent_account 표 SHARE NOWAIT → 매핑 다시 셈 · lock_timeout 200ms(첫 문장 앞) · 경합 재시도 3번 · 회차 재시도 시간 = 잰 값 5초 상한 · 경합 고객사 나머지 번호는 그 회차 건너뜀 |
+| 로그 | 실패할 때만 `[hanjul-sender-sync]` 줄 · 성공 회차는 조용함 → 실측 = 한줄로 `bito_sender_sync_round` 시각 · 비토 `created_by = hanjul-sync` 수 |
+| 시험 | `web/api/test/hanjul-sender-sync-test.js`(4-6 ~ 4-9 잠금 경합 · 회차 예산) |
+| 배포 실측(1125) | 워커 --create · server.js 교체 GW_DEPLOY_OK · ENV-2 뒤 첫 회차 161 INSERT = audit 161 · 한줄로 V0007 registered 161 · 새 PID ERROR 0 |
+
+**화면** — `web/dashboard/src/pages/SenderNumberPage.jsx` 오른쪽 번호 표 = 10개씩(`NUMBER_PAGE_SIZE` · `usePagedRows` + `OpsPagination` 재사용) + 검색(`filterSenderNumbers` · 숫자 · 하이픈 · 빈칸만 = 번호로만 · 그 밖 = 라벨) · 고객사 바꾸면 검색 비움 · 대량등록 중복 판정은 그 고객사 번호 전체 그대로 · 시험 `scripts/test-sender-number-paging.mjs` · 비토 6837fbe · GW_DEPLOY_OK dashboard 1125 14:14(manifest 5fae11626f2b) · Harold 화면 확인.
+
+**남긴 것(기록 · 착수 = Harold)** — 한줄로에서 지운 번호 · V 연결을 끊은 회사의 허용번호 정리(지금 = 콘솔 손 작업) · 콘솔 매핑 바꾸기 경로와 동기화의 공통 잠금(지금은 동기화 쪽 잠금만).
+
+## 11. 2026-11-27 한줄로 승인 알림톡 템플릿 → 카카오 발신프로필 등록부 자동 연결 일꾼 (한줄로 C168)
+
+**무엇** — 관리 API 안 일꾼 `web/api/workers/hanjul-template-sync-worker.js`(server.js 가 설정이 있을 때만 start · 종료 목록에 듦). 60초마다 한줄로 `GET /api/bito-sync/kakao-templates`(발신번호 거울과 같은 토큰 + 출발지) → V → Agent(pay_cust_id) → 발송계정 → 등록부 판정(`services/kakao-sender-registry.js` `judgeHanjulTemplates`) → 같은 키 프로필이 사용 중이면 연결 INSERT ON CONFLICT DO NOTHING → 결과 `POST /api/bito-sync/kakao-templates/results`.
+
+| 항목 | 값 |
+|---|---|
+| 켜기 | drop-in `/etc/systemd/system/bito-admin-api.service.d/zz-hanjul-template-sync.conf`(`Environment=HANJUL_TEMPLATE_SYNC_ENABLED=true` · 비밀값 아님) + 거울의 주소 · 토큰(hanjul-sender-sync.env) · `dryrun` = 같은 판정 · 쓰기 0 · 결과 보내기 0 · 로그만 · 그 밖 값 · 없음 = 꺼짐 |
+| 끄기 | drop-in 파일을 지우고 `systemctl daemon-reload && systemctl restart bito-admin-api` · 넣은 줄은 남는다 |
+| 판정 | V 단위 = unmapped → agent_inactive → no_sender_account → no_registry → mapping_conflict(활성 Agent 전부가 발송ID 를 갖고 전부 그 회사 V 가 아님) → ok · 템플릿 = invalid → code_ambiguous(코드로 먼저 묶음) → same / conflict_existing(손 줄 고치지 않음) → profile_missing / profile_inactive → 넣기 |
+| 잠금 | 계정마다 한 트랜잭션 · lock_timeout 200ms · statement_timeout 2s · 발송계정 FOR KEY SHARE(손 쓰기 FOR UPDATE 와 직렬 · 엔진 접수 외래키와 안 부딪힘) → 프로필 FOR SHARE → 주인 재확인 → INSERT → audit HANJUL_TEMPLATE_SYNC_INSERT · 후보 상한 50 · 연결 획득 실패 = 그 계정만 sync_error · 잠금 경합 = busy(다음 회차) |
+| 넣은 줄 | created_by = `hanjul-template-sync:<한줄로 회사 id>` · updated_by = `hanjul-template-sync` · memo 「한줄로 승인 템플릿 자동 연결」 · 되돌리기 = 두 칸이 그대로인 줄만 |
+| 로그 | 결과가 바뀐 항목만 `[hanjul-template-sync]` 한 줄 · 경보 대상이 남으면 6시간마다 다시 · 넣으면 「넣음 계정=… 코드=…」 · 키 원문 0 |
+| 시험 | `web/api/test/hanjul-template-sync-test.js` · PG = `hanjul-template-sync-postgres-test.js`(pg-suite) |
+| 배포 실측(1127) | 등록부 CT 교체 · 일꾼 --create · server.js 교체 GW_DEPLOY_OK 16:43 · dryrun 첫 회차 = 계정 51 same=98 · V0006 agent_inactive · true 16:45 · 한줄로 POST results 200 16B 1분마다 · 넣은 줄 0 |
+
+**남긴 것(기록 · 착수 = Harold)** — 비토 발송계정 주인 이전 때 등록부(옛 프로필 · 기본 프로필 · 손 연결 · 자동 연결) 정리 확인 장치 없음 · 한줄로에서 삭제된 템플릿의 연결 정리(손 작업) · 한줄로 BUGS B-1127-1 · 2.
