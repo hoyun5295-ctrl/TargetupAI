@@ -17,6 +17,9 @@
  *    - AGENT_DOWN: 하트비트가 60분 이상 끊김 (PC 종료/에이전트 중지)
  *    - SYNC_STALLED: 하트비트는 살아 있는데 마지막 동기화가 주기의 3배(최소 3시간) 초과
  *    - 7일 이상 하트비트가 없는 에이전트는 방치/폐기로 보고 반복 통지하지 않는다.
+ *    - ★2026-12-09 사건당 한 통: 같은 멈춤(같은 마지막 신호) · 같은 정체(같은 마지막 동기화)는 다시 알리지 않는다.
+ *      종전 = 키가 에이전트뿐이라 12시간 쿨다운마다 다시 → 고객사가 일부러 꺼 둔 PC 하나에 7일간 최대 14통.
+ *      키에 사건 시각을 넣는다 = 다시 붙었다 또 끊기면 새 키 = 새 한 통(게이트웨이 운영 알림과 같은 규칙).
  *
  * 3) 싱크 적재 실패 누적 (★2026-08-14 신설 — Harold 지시 "실패 임계 알림")
  *    배경 — 이새 sync_logs에 실패 209건이 몇 달간 쌓이는 동안 아무 신호도 없었다(실패는 로그에
@@ -41,6 +44,7 @@ const QUEUE_DELAY_MIN = 60;                    // 요청 시각 경과 임계(�
 const SNAPSHOT_MIN_AGE_MS = 12 * 60 * 1000;    // 정체 판정용 직전 스냅샷 최소 간격
 const AGENT_HEARTBEAT_STALE_MS = 60 * 60 * 1000;        // 하트비트 60분 끊김 = 중단 의심
 const AGENT_ABANDONED_MS = 7 * 24 * 60 * 60 * 1000;     // 7일+ 무신호 = 방치(통지 제외)
+const ONCE_PER_INCIDENT_MS = Number.POSITIVE_INFINITY;  // 사건 키(사건 시각을 담은 키)는 한 번만 보낸다(★1209 · 정체는 신호가 살아 있어 7일 방치로 끊기지 않는다)
 const SYNC_STALL_MIN_MS = 3 * 60 * 60 * 1000;           // 동기화 정체 최소 임계 3시간
 // 3) 싱크 적재 실패 누적 임계 (★2026-08-14 — 근거는 파일 헤더)
 const SYNC_FAIL_ACUTE_THRESHOLD = 10;                   // 급성: 24시간 실패 합
@@ -233,8 +237,8 @@ async function checkDelayedQueueRows(): Promise<void> {
   log(`지연 정체 통지 — 캠페인 ${stalled.length}건 / 대기 ${totalRows}행 / 최장 ${maxOldest}분`);
 }
 
-/** 2) 싱크에이전트 중단 감지 */
-async function checkSyncAgents(): Promise<void> {
+/** 2) 싱크에이전트 중단 감지 — 사건(마지막 신호 · 마지막 동기화 시각)마다 한 통 · 같은 사건은 다시 안 보낸다 */
+export async function checkSyncAgents(): Promise<void> {
   let rows: any[] = [];
   try {
     const res = await query(
@@ -259,8 +263,8 @@ async function checkSyncAgents(): Promise<void> {
       const min = Math.floor((now - hb) / 60000);
       await sendSystemAlert({
         companyId: a.company_id,
-        dedupKey: `agent-down:${a.id}`,
-        cooldownMs: 12 * 60 * 60 * 1000,
+        dedupKey: `agent-down:${a.id}:${hb}`,
+        cooldownMs: ONCE_PER_INCIDENT_MS,
         title: '싱크에이전트가 멈춘 것으로 보입니다.',
         details: [`고객사: ${a.company_name || '(회사 미상)'}`, `마지막 신호: ${min}분 전`],
         action: '고객사 PC와 에이전트가 켜져 있는지 확인해 주세요.',
@@ -276,8 +280,8 @@ async function checkSyncAgents(): Promise<void> {
       const hours = Math.floor((now - ls) / 3600000);
       await sendSystemAlert({
         companyId: a.company_id,
-        dedupKey: `sync-stalled:${a.id}`,
-        cooldownMs: 12 * 60 * 60 * 1000,
+        dedupKey: `sync-stalled:${a.id}:${ls}`,
+        cooldownMs: ONCE_PER_INCIDENT_MS,
         title: '싱크에이전트가 연결은 되어 있는데 자료를 받아오지 못하고 있습니다.',
         details: [`고객사: ${a.company_name || '(회사 미상)'}`, `마지막 동기화: ${hours}시간 전`],
         action: '싱크에이전트 화면에서 상태를 확인해 주세요.',
