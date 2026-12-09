@@ -74,6 +74,14 @@ describe('화면', () => {
       .filter((d) => d.isDirectory()).map((d) => d.name);
     expect(dirs.filter((d) => routes.has(d))).toEqual([]);
   });
+  it('★1209 제작 도구 = AI 허브 줄과 같은 순서(이미지 · 영상 · SNS) · 열두 가지', () => {
+    const page = front('src/pages/IntroPage.tsx');
+    const tools = page.slice(page.indexOf("label: '제작 도구'"), page.indexOf("label: '고객 이해 · 분석'"));
+    expect([...tools.matchAll(/\['([^']+)', '/g)].map((m) => m[1])).toEqual(['이미지 스튜디오', '영상 스튜디오', 'SNS 채널']);
+    const groups = page.slice(page.indexOf('const FEATURE_GROUPS'), page.indexOf('const STEPS'));
+    expect(groups.match(/\['[^']+', '[^']+'\]/g)?.length).toBe(12);
+    expect(page).toContain('마케팅에 필요한 12가지를 한 화면에서');
+  });
   it('로그인 화면 소개 링크 = /intro · 옛 소개 주소도 /intro', () => {
     const login = front('src/pages/LoginPage.tsx');
     expect(login.match(/to="\/intro"/g)?.length).toBe(2);
