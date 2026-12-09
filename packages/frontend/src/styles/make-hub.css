@@ -674,6 +674,8 @@
 .mh-vc .mh-in span{display:block;font-size:11.5px;color:var(--mh-mute);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 /* ★1209 예시 카드 = 무슨 CF · 가상 브랜드 · 상품을 끝까지 읽게(좁은 폭 두 열에서 말줄임 없이 줄바꿈 · 내 영상 카드 제목은 그대로 말줄임) */
 .mh-vc.ex .mh-in b,.mh-vc.ex .mh-in span{white-space:normal;word-break:keep-all;overflow:visible}
+/* ★1209 예시 카드 = button 기본 세로 가운데 정렬을 끊고 위부터 쌓기(줄 높이가 늘어난 카드 옆에서 영상 · 제목이 내려가지 않게) */
+.mh-vc.ex{display:flex;flex-direction:column}
 .mh-vview{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:28px;padding:22px 24px 24px;overflow:auto}
 .mh-vpv{position:relative;align-self:start;width:100%;max-width:400px;margin:0 auto;aspect-ratio:9/16;border-radius:22px;overflow:hidden;background:#0f172a;box-shadow:0 30px 60px -30px rgba(15,23,42,.7);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.7)}
 .mh-vpv video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -752,6 +754,12 @@
 .mh-vc.mine.live .mh-im{background:linear-gradient(160deg,#fef3c7,#fff7ed);color:#92400e}
 .mh-vc.mine.failed .mh-im{background:linear-gradient(160deg,#fff1f2,#fff);color:#be123c}
 .mh-video .mh-pg5 .mh-vc{width:100%}
+/* ★1209 넓은 화면 = 영상 높이를 창에 남은 높이에 맞춤(폭은 9:16 으로 따라감 · 영상이 잘리지 않게) · 글 칸만 스크롤 */
+@media (min-width:901px){
+  .mh-vview{grid-template-columns:auto minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  .mh-vpv{height:100%;width:auto;max-width:none;align-self:stretch}
+  .mh-vside{min-height:0;overflow-y:auto}
+}
 @media (max-width:1100px){.mh-grid6{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:900px){
   .mh-vview{grid-template-columns:1fr}
