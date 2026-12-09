@@ -183,6 +183,24 @@
         ],
         "createdAt": "2026-11-17T00:05:59.121Z",
         "reason": "Claude 판단(1117): 목업 무대(대시보드 바탕 판) 안에 카드를 놓은 것과 지금 띠의 쿠폰을 비교용으로 옮긴 것 · 버리는 목업"
+      },
+      {
+        "rule": "nested-cards",
+        "value": "*",
+        "files": [
+          "docs/mockups/2026-11-18-jbn-page-mockup.html"
+        ],
+        "createdAt": "2026-11-18T02:53:23.690Z",
+        "reason": "Claude 판단: 기능 구역의 회색 무대(.pn) 위 흰 화면 조각(.ui)은 제품 화면 연출이며 승인된 C136 제안 페이지 목업과 같은 구조"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "marketing/proposals/2026-11-hanjul-proposal/proposal-sinsa-egg.html"
+        ],
+        "createdAt": "2026-12-02T14:12:36.931Z",
+        "reason": "Claude 판정(실측): 지적된 줄 .pt · .li 와 상자 .card · .tint 는 flex 1 + 가운데 맞춤으로 늘어난 칸이라 안쪽 여백 값 없이도 글자와 경계 사이가 크롬 1280x720 실측 18px 이상(card 18 · li 19 · tint 18 · pt 24) · .wh 제목 띠만 9px(하한 8px 이상 · 대화창 제목 줄) · 값 단위 무시 미지원"
       }
     ]
   }

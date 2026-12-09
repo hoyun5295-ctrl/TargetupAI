@@ -2,6 +2,14 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "team-server-advfmt",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/95092cff-97a3-4db4-9587-45538151e3ee/scratchpad/na-dev/server-advfmt.js"
+      ],
+      "port": 3810
+    },
+    {
       "name": "tab-test",
       "runtimeExecutable": "npx",
       "runtimeArgs": [
@@ -41,6 +49,197 @@
       "port": 8791
     },
     {
+      "name": "gihoi-mockups",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8795",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/ceo/projects/bizinfo-alert/docs/mockups"
+      ],
+      "port": 8795
+    },
+    {
+      "name": "gihoi-api",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/tsx/dist/cli.mjs",
+        "C:/Users/ceo/projects/gihoi/apps/api/src/server.ts"
+      ],
+      "port": 4300,
+      "url": "http://127.0.0.1:4300"
+    },
+    {
+      "name": "gihoi-api-admin-dev",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/tsx/dist/cli.mjs",
+        "--env-file=C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/admin-dev/admin-dev.env",
+        "C:/Users/ceo/projects/gihoi/apps/api/src/server.ts"
+      ],
+      "port": 4300,
+      "url": "http://127.0.0.1:4300"
+    },
+    {
+      "name": "gihoi-api-pay-dev",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/tsx/dist/cli.mjs",
+        "--env-file=C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/admin-dev/admin-dev.env",
+        "--env-file=C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/admin-dev/pay-dev.env",
+        "C:/Users/ceo/projects/gihoi/apps/api/src/server.ts"
+      ],
+      "port": 4300,
+      "url": "http://127.0.0.1:4300"
+    },
+    {
+      "name": "gihoi-api-fake",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/tsx/dist/cli.mjs",
+        "--env-file=C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/gihoi-dev.env",
+        "C:/Users/ceo/projects/gihoi/apps/api/src/server.ts"
+      ],
+      "port": 4300,
+      "url": "http://127.0.0.1:4300"
+    },
+    {
+      "name": "gihoi-api-real",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/tsx/dist/cli.mjs",
+        "--env-file=C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/gihoi-dev-real.env",
+        "C:/Users/ceo/projects/gihoi/apps/api/src/server.ts"
+      ],
+      "port": 4300,
+      "url": "http://127.0.0.1:4300"
+    },
+    {
+      "name": "gihoi-api-screen",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/tsx/dist/cli.mjs",
+        "--env-file=C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/screen.env",
+        "C:/Users/ceo/projects/gihoi/apps/api/src/server.ts"
+      ],
+      "port": 4300,
+      "url": "http://127.0.0.1:4300"
+    },
+    {
+      "name": "gihoi-api-docbox",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/tsx/dist/cli.mjs",
+        "--env-file=C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/screen-docbox.env",
+        "C:/Users/ceo/projects/gihoi/apps/api/src/server.ts"
+      ],
+      "port": 4300,
+      "url": "http://127.0.0.1:4300"
+    },
+    {
+      "name": "gihoi-worker-docbox",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/tsx/dist/cli.mjs",
+        "--env-file=C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/screen-docbox.env",
+        "C:/Users/ceo/projects/gihoi/apps/worker/src/worker.ts"
+      ],
+      "port": 4398
+    },
+    {
+      "name": "gihoi-api-p2a",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/tsx/dist/cli.mjs",
+        "--env-file=C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/p2a-check.env",
+        "C:/Users/ceo/projects/gihoi/apps/api/src/server.ts"
+      ],
+      "port": 4300,
+      "url": "http://127.0.0.1:4300"
+    },
+    {
+      "name": "gihoi-api-mock",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/tsx/dist/cli.mjs",
+        "--env-file=C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/mock-api.env",
+        "C:/Users/ceo/projects/gihoi/apps/api/src/server.ts"
+      ],
+      "port": 4300,
+      "url": "http://127.0.0.1:4300"
+    },
+    {
+      "name": "gihoi-worker-fake",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/tsx/dist/cli.mjs",
+        "--env-file=C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/gihoi-dev.env",
+        "C:/Users/ceo/projects/gihoi/apps/worker/src/worker.ts"
+      ],
+      "port": 4399
+    },
+    {
+      "name": "gihoi-web",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/next/dist/bin/next",
+        "dev",
+        "C:/Users/ceo/projects/gihoi/apps/web",
+        "-p",
+        "3300",
+        "-H",
+        "127.0.0.1"
+      ],
+      "port": 3300,
+      "url": "http://127.0.0.1:3300"
+    },
+    {
+      "name": "gihoi-admin",
+      "runtimeExecutable": "C:/Users/ceo/AppData/Local/nvm/v24.13.0/node.exe",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/gihoi/node_modules/next/dist/bin/next",
+        "dev",
+        "C:/Users/ceo/projects/gihoi/apps/admin",
+        "-p",
+        "3310",
+        "-H",
+        "127.0.0.1"
+      ],
+      "port": 3310,
+      "url": "http://127.0.0.1:3310"
+    },
+    {
+      "name": "gihoi-linktest",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8796",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/linktest"
+      ],
+      "port": 8796
+    },
+    {
+      "name": "gihoi-logo",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8797",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/1b66b0ca-d799-47a6-89ba-f57ef4103893/scratchpad/gihoi-logo"
+      ],
+      "port": 8797
+    },
+    {
       "name": "render-check",
       "runtimeExecutable": "python",
       "runtimeArgs": [
@@ -53,6 +252,171 @@
         "C:/Users/ceo/AppData/Local/Temp/claude/C--Users-ceo-projects-targetup/fd234e85-58cb-4d5a-beea-c6ed4490aaff/scratchpad/render"
       ],
       "port": 8793
+    },
+    {
+      "name": "gemtek-mockup",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8798",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/ceo/projects/gemtek-mockup"
+      ],
+      "port": 8798
+    },
+    {
+      "name": "invito-web-dev",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/ceo/AppData/Local/Temp/claude/2e4d59d8cf8e643a/b15c5a7f-c66f-432d-8f5b-c063163055a0/scratchpad/invito-dev.cjs",
+        "C:/Users/ceo/OneDrive/바탕 화면/projects/invito-web"
+      ],
+      "port": 3120,
+      "url": "http://127.0.0.1:3120"
+    },
+    {
+      "name": "invito-web-authtest",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/ccf3da5e-c2c4-4ab6-8654-dc42d05b75dc/scratchpad/invito-authtest.cjs",
+        "C:/Users/ceo/OneDrive/바탕 화면/projects/invito-web"
+      ],
+      "port": 3121,
+      "url": "http://127.0.0.1:3121"
+    },
+    {
+      "name": "invito-mockup",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8806",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/ceo/OneDrive/바탕 화면/projects/invito-web"
+      ],
+      "port": 8806
+    },
+    {
+      "name": "team-mockups",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8807",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/ceo/projects/team-hanjullo/docs/mockups"
+      ],
+      "port": 8807
+    },
+    {
+      "name": "team-repo-static",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8808",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/ceo/projects/team-hanjullo"
+      ],
+      "port": 8808
+    },
+    {
+      "name": "team-fake-bridge",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/ceo/AppData/Local/Temp/claude/426761536a765ac9/95092cff-97a3-4db4-9587-45538151e3ee/scratchpad/fake-bridge.js"
+      ],
+      "port": 3999
+    },
+    {
+      "name": "team-server-dev",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/ceo/projects/team-hanjullo/server/dist/server.js"
+      ],
+      "port": 3810
+    },
+    {
+      "name": "team-ops-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "C:/Users/ceo/projects/team-hanjullo/web",
+        "run",
+        "dev"
+      ],
+      "port": 5810
+    },
+    {
+      "name": "team-server-na",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/95092cff-97a3-4db4-9587-45538151e3ee/scratchpad/na-dev/server.js"
+      ],
+      "port": 3810
+    },
+    {
+      "name": "team-server-hanjul",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/95092cff-97a3-4db4-9587-45538151e3ee/scratchpad/na-dev/server-hanjul.js"
+      ],
+      "port": 3810
+    },
+    {
+      "name": "team-server-v3",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/95092cff-97a3-4db4-9587-45538151e3ee/scratchpad/na-dev/server-v3.js"
+      ],
+      "port": 3810
+    },
+    {
+      "name": "team-server-v3-keep",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/95092cff-97a3-4db4-9587-45538151e3ee/scratchpad/na-dev/server-v3-keep.js"
+      ],
+      "port": 3810
+    },
+    {
+      "name": "team-server-na2",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/ceo/AppData/Local/Temp/claude/89d4351190bd47de/95092cff-97a3-4db4-9587-45538151e3ee/scratchpad/na-dev/server-na2.js"
+      ],
+      "port": 3810
+    },
+    {
+      "name": "pitch-render",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8809",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/ceo/AppData/Local/Temp/claude/s/749946961494/scratchpad/pitch-render"
+      ],
+      "port": 8809
+    },
+    {
+      "name": "pitch-csp",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/ceo/AppData/Local/Temp/claude/s/749946961494/scratchpad/csp-serve.js"
+      ],
+      "port": 8810
     }
   ]
 }
