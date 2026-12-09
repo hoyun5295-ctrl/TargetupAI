@@ -940,7 +940,7 @@ table.map tr.on td { background: var(--ac2); }
 .msg.a { align-self: flex-start; background: var(--soft); color: var(--ink); }
 .msg.b { align-self: flex-end; background: var(--ink); color: #fff; }
 .who { font-size: 13.5px; font-weight: 700; color: var(--ink3); }
-/* ★1209 영상 쪽 — 9:16 세로 영상 · 소리는 단추로 */
+/* 영상 쪽 = 9:16 세로 영상 · 소리는 단추로 */
 .vcol { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .vbox { position: relative; width: 236px; aspect-ratio: 9 / 16; border-radius: 22px; overflow: hidden; background: #1A1A1A; box-shadow: 0 22px 44px rgba(28,25,23,.18); }
 .vbox video { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -1145,9 +1145,9 @@ const PITCH_SCRIPT = `(() => {
     if (fresh && Math.abs(e.deltaY) > 2) go(cur + (e.deltaY > 0 ? 1 : -1));
   }, { passive: false });
   [...dots.children].forEach((b, i) => b.addEventListener('click', () => go(i)));
-  // 영상 쪽(★1209 · 신사에그 제안과 같은 동작) — 보이면 소리 없이 재생 · 단추 = 처음부터 소리와 함께 / 소리 끄기
+  // 영상 쪽 = 보이면 소리 없이 재생 · 단추 = 처음부터 소리와 함께 / 소리 끄기
   //   단추 위 Enter · 스페이스만 단추 몫(방향키는 쪽 넘기기) · 쪽을 떠나면 멈춤 + 무음 + 단추 초점 놓기(다른 쪽의 Enter 가 단추를 누르지 않게)
-  //   Tab 순서 = 영상 쪽이 지금 쪽일 때만(그 밖엔 tabindex -1 · 화면 밖 단추로 Tab 이 9쪽까지 건너뛰지 않게 · ★1209 Codex 1R)
+  //   Tab 순서 = 영상 쪽이 지금 쪽일 때만(그 밖엔 tabindex -1 · 화면 밖 단추로 Tab 이 건너뛰지 않게)
   const cf = document.querySelector('.slide[data-kind="video"] video.cf'), vbtn = document.querySelector('.slide[data-kind="video"] .vbtn');
   const vlabel = () => { vbtn.textContent = cf.muted ? '소리 켜고 보기' : '소리 끄기'; vbtn.classList.toggle('on', !cf.muted); };
   const vkey = (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); };
