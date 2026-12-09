@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>이미지 스튜디오 · 첫 화면 목업 v1</title>
+<style>
+@font-face{font-family:"Pretendard";font-weight:400;src:url(src/pretendard-400.woff2)format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:500;src:url(src/pretendard-500.woff2)format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:600;src:url(src/pretendard-600.woff2)format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:700;src:url(src/pretendard-700.woff2)format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:800;src:url(src/pretendard-800.woff2)format("woff2")}
+:root{
+  --ink:#0f172a;--ink2:#334155;--mute:#64748b;--faint:#94a3b8;--line:#e2e8f0;--line2:#cbd5e1;--wash:#f1f5f9;--wash2:#f8fafc;
+  /* 메뉴 색 = 이미지 스튜디오(orange → pink) */
+  --acc:#ea580c;--accInk:#c2410c;--accWash:#fff7ed;--accLine:#fed7aa;
+  --ease:cubic-bezier(.22,.8,.24,1);
+  --shadow:0 1px 2px rgba(15,23,42,.06),0 12px 32px -16px rgba(15,23,42,.25);
+  --shadowUp:0 2px 4px rgba(15,23,42,.06),0 22px 44px -18px rgba(15,23,42,.34);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--wash);color:var(--ink);font-family:Pretendard,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,select{font:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 24px}
+.keep{word-break:keep-all}
+[hidden]{display:none !important}
+#gal{flex:1;min-height:0;display:flex;flex-direction:column}
+
+/* ── 머리 띠 ── */
+.band{background:radial-gradient(620px 220px at 6% 0%,rgba(249,115,22,.32),transparent 70%),radial-gradient(520px 200px at 92% 0%,rgba(236,72,153,.2),transparent 70%),#0f172a;color:#fff;padding-bottom:78px}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding-top:20px;padding-bottom:14px}
+.head-l{display:flex;align-items:center;gap:12px;min-width:0}
+.back{width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.7)}
+.tile{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#fb923c,#ec4899);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(0,0,0,.2)}
+.head h1{font-size:19px;font-weight:600;letter-spacing:-.02em}
+.head p{font-size:13px;color:#94a3b8;margin-top:2px}
+.kpi{margin-left:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1)}
+.kpi>div{padding:8px 16px;min-width:136px}
+.kpi>div+div{border-left:1px solid rgba(255,255,255,.1)}
+.kpi small{display:block;font-size:12px;color:#94a3b8;white-space:nowrap}
+.kpi b{display:block;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.25}
+.kpi b em{font-style:normal;font-size:13px;font-weight:600;color:#94a3b8;margin-left:3px}
+/* 지금 탭(포스터 · 숏츠 CF · 바이럴 작업지시서) 그대로 */
+.zt{display:flex;gap:6px;flex-wrap:wrap}
+.zt button{height:34px;padding:0 14px;border-radius:10px;font-size:13px;font-weight:600;color:rgba(255,255,255,.7);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1)}
+.zt button.on{background:#fff;color:var(--ink);border-color:#fff}
+
+.more{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.more span{font-size:12.5px;color:var(--mute);margin-right:4px}
+.more button{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:12.5px;font-weight:600;color:var(--ink2)}
+.more button:hover{background:var(--wash2);border-color:var(--line2)}
+
+/* ── 입구 둘 ── */
+.hub{display:grid;gap:14px;margin-top:-58px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.big{position:relative;display:flex;flex-direction:column;text-align:left;min-height:560px;border-radius:22px;border:1px solid var(--line);background:#fff;box-shadow:var(--shadow);overflow:hidden;transition:transform .25s var(--ease),box-shadow .25s,border-color .25s;outline:none}
+.big:hover,.big:focus-visible{transform:translateY(-3px);box-shadow:var(--shadowUp);border-color:var(--line2)}
+.big:focus-visible{box-shadow:0 0 0 3px rgba(234,88,12,.3),var(--shadowUp)}
+.stage{position:relative;flex:1;overflow:hidden}
+.cap{display:flex;align-items:flex-end;gap:12px;padding:18px 20px 20px;border-top:1px solid #f1f5f9;background:#fff;position:relative;z-index:2}
+.cap h3{font-size:19px;font-weight:700;letter-spacing:-.02em}
+.cap p{font-size:13px;color:var(--mute);margin-top:4px;line-height:1.45}
+.go{margin-left:auto;width:40px;height:40px;border-radius:999px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--ink2);transition:background .2s,color .2s,border-color .2s,transform .2s var(--ease)}
+.big:hover .go{background:var(--ink);border-color:var(--ink);color:#fff;transform:translateX(2px)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.chip.dark{background:rgba(15,23,42,.86);color:#fff}
+.chip.light{background:#fff;color:var(--ink2);border:1px solid var(--line)}
+.chip.acc{background:var(--accWash);color:var(--accInk);border:1px solid var(--accLine)}
+.lbl{position:absolute;left:18px;top:16px;display:flex;gap:6px;z-index:5;flex-wrap:wrap}
+
+/* ① 템플릿 무대 = 종류 셋이 나란히 · 장마다 실제 예시가 차례로 넘어감 */
+.tpl .stage{background:radial-gradient(520px 260px at 50% 110%,rgba(234,88,12,.12),transparent 70%),linear-gradient(180deg,#fffaf5,#fff)}
+.trio{position:absolute;left:18px;right:18px;top:56px;bottom:12px;display:flex;justify-content:center;align-items:center}
+.col{position:relative;width:37%;flex-shrink:0;margin:0 -3.5%;display:flex;flex-direction:column;gap:10px;transition:transform .7s var(--ease)}
+.col:nth-child(1){transform:rotate(-6deg) translateY(14px);z-index:1}
+.col:nth-child(2){z-index:2}
+.col:nth-child(3){transform:rotate(6deg) translateY(14px);z-index:1}
+.col.hot{z-index:3}
+.col:nth-child(1).hot{transform:rotate(-3deg) translateY(-6px) scale(1.04)}
+.col:nth-child(2).hot{transform:translateY(-10px) scale(1.05)}
+.col:nth-child(3).hot{transform:rotate(3deg) translateY(-6px) scale(1.04)}
+.col .dk{position:relative;aspect-ratio:3/4;border-radius:14px;box-shadow:0 20px 36px -18px rgba(15,23,42,.6);background:#e2e8f0}
+.col .dk img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:14px;border:3px solid #fff;transition:transform .8s var(--ease),opacity .6s}
+.col .dk img.out{transform:translateY(-14px) rotate(-3deg) scale(.96);opacity:0}
+.col .dk img.in{transform:translateY(16px) scale(.97);opacity:0}
+.col .nm{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:700;color:var(--ink2);transition:color .3s}
+.col .nm i{width:6px;height:6px;border-radius:9px;background:var(--line2);transition:background .3s,transform .3s}
+.col.hot .nm{color:var(--ink)}
+.col.hot .nm i{background:var(--acc);transform:scale(1.4)}
+
+/* ② 라이브러리 무대 = 4 × 3 칸 · 새 소재가 맨 앞에 톡 */
+.lib .stage{background:linear-gradient(180deg,#f8fafc,#fff)}
+.lgrid{position:absolute;left:18px;right:18px;top:62px;bottom:18px}
+.lt{position:absolute;left:0;top:0;width:calc((100% - 30px) / 4);height:calc((100% - 20px) / 3);border-radius:12px;background:#eef2f7 center/cover no-repeat;border:1px solid rgba(15,23,42,.06)}
+.lt b{position:absolute;left:6px;bottom:6px;height:18px;padding:0 6px;border-radius:6px;background:rgba(255,255,255,.92);font-size:10px;font-weight:700;color:var(--ink2);display:flex;align-items:center}
+.meter{position:absolute;right:18px;top:20px;width:150px;z-index:5}
+.meter small{display:block;font-size:11px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
+.meter i{display:block;height:5px;border-radius:9px;background:var(--line);margin-top:4px;overflow:hidden}
+.meter i u{display:block;height:100%;width:18%;background:linear-gradient(90deg,#fb923c,#ec4899);border-radius:9px}
+.emp{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:16px;padding-top:30px}
+.lib.none .emp{display:flex}
+.lib.none .lgrid,.lib.none .meter{display:none}
+.ghostp{width:130px;height:174px;border-radius:16px;border:2px dashed #cbd5e1;background:rgba(255,255,255,.75);display:flex;align-items:center;justify-content:center;animation:floaty 4.2s ease-in-out infinite}
+.plus{width:46px;height:46px;border-radius:999px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;position:relative}
+.plus::after{content:"";position:absolute;inset:-6px;border-radius:999px;border:2px solid var(--acc);opacity:0;animation:ring 2.4s var(--ease) infinite}
+.etx{text-align:center}
+.etx b{display:block;font-size:14px;font-weight:700}
+.etx span{display:block;font-size:12.5px;color:var(--mute);margin-top:3px}
+@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes ring{0%{opacity:.7;transform:scale(.85)}70%,100%{opacity:0;transform:scale(1.3)}}
+
+/* ── 창 ── */
+.ov{position:fixed;inset:0;z-index:50;background:rgba(15,23,42,.55);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;opacity:0;pointer-events:none;transition:opacity .25s}
+.ov.open{opacity:1;pointer-events:auto}
+.md{width:min(1180px,100%);height:min(860px,calc(100vh - 32px));background:#fff;border-radius:22px;box-shadow:0 40px 80px -30px rgba(15,23,42,.6);display:flex;flex-direction:column;overflow:hidden;transform:translateY(10px) scale(.985);transition:transform .35s var(--ease)}
+.ov.open .md{transform:none}
+.mh{display:flex;align-items:flex-start;gap:14px;padding:22px 24px 16px;border-bottom:1px solid #f1f5f9}
+.mh h2{font-size:21px;font-weight:700;letter-spacing:-.02em}
+.mh p{font-size:13px;color:var(--mute);margin-top:4px}
+.x{margin-left:auto;width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--mute);flex-shrink:0}
+.x:hover{background:var(--wash);color:var(--ink)}
+.tb{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 24px;border-bottom:1px solid #f1f5f9}
+.seg{display:inline-flex;height:40px;padding:3px;border-radius:12px;background:var(--wash);gap:2px;flex-wrap:wrap}
+.seg button{height:34px;padding:0 14px;border-radius:9px;font-size:13px;font-weight:600;color:var(--mute);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:background .15s,color .15s,box-shadow .15s}
+.seg button:hover{color:var(--ink)}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.seg button em{font-style:normal;font-size:11.5px;font-weight:700;color:var(--mute)}
+.seg button.on em{color:var(--acc)}
+.bk{height:40px;padding:0 12px 0 8px;border-radius:12px;border:1px solid var(--line);font-size:13px;font-weight:700;color:var(--ink2);display:inline-flex;align-items:center;gap:4px}
+.bk:hover{background:var(--wash2)}
+.srch{margin-left:auto;height:40px;width:220px;border-radius:12px;border:1px solid var(--line);padding:0 12px 0 34px;font-size:13px;outline:none;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2394a3b8' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E") no-repeat 11px center}
+.srch:focus{border-color:var(--ink)}
+.cats{display:flex;gap:6px;flex-wrap:wrap;padding:12px 24px 0}
+.cats button{height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--ink2);background:#fff}
+.cats button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+
+/* 종류 셋 브리핑 */
+.brief3{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding:22px 24px 24px}
+.bf{display:flex;flex-direction:column;min-height:0;border-radius:20px;border:1px solid var(--line);background:#fff;overflow:hidden;text-align:left;transition:transform .25s var(--ease),box-shadow .25s,border-color .25s;opacity:0;animation:rise .55s var(--ease) forwards}
+.bf:hover{transform:translateY(-3px);box-shadow:var(--shadowUp);border-color:var(--line2)}
+.bf .st{position:relative;flex:1;min-height:0;background:linear-gradient(180deg,#fffaf5,#f8fafc);overflow:hidden}
+.bf .dk{position:absolute;left:50%;top:22px;bottom:22px;aspect-ratio:3/4;transform:translateX(-50%)}
+.bf .dk img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:14px;box-shadow:0 22px 40px -22px rgba(15,23,42,.65);transition:transform .9s var(--ease),opacity .7s;transform-origin:50% 100%}
+/* 뒤에 깔린 두 장 = 살짝 비켜 보임 · 맨 앞이 넘어가면 다음 장이 올라옴 */
+.bf .dk img[data-z="0"]{z-index:3}
+.bf .dk img[data-z="1"]{z-index:2;transform:translate(9%,3%) rotate(5deg) scale(.94);opacity:.9}
+.bf .dk img[data-z="2"]{z-index:1;transform:translate(-9%,4%) rotate(-5deg) scale(.9);opacity:.7}
+.bf .dk img[data-z="3"]{z-index:0;transform:scale(.86);opacity:0}
+.bf .dk img.fly{z-index:4;transform:translate(-130%,-6%) rotate(-14deg);opacity:0}
+.bf .tag{position:absolute;left:14px;top:14px;z-index:6}
+.bf .bd{padding:16px 18px 18px;border-top:1px solid #f1f5f9}
+.bf h3{font-size:20px;font-weight:800;letter-spacing:-.03em;display:flex;align-items:center;gap:8px}
+.bf h3 small{font-size:12px;font-weight:700;color:var(--mute)}
+.lines{list-style:none;margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.lines li{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--faint);transition:color .4s}
+.lines li i{flex-shrink:0;width:20px;height:20px;border-radius:99px;background:var(--wash);color:var(--faint);font-style:normal;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;transition:background .4s,color .4s}
+.lines li.on{color:var(--ink)}
+.lines li.on i{background:var(--acc);color:#fff}
+.bf .need{display:flex;flex-wrap:wrap;gap:5px;margin-top:12px}
+.bf .need span{height:24px;padding:0 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:var(--wash);color:var(--ink2);display:inline-flex;align-items:center}
+.bf .gob{margin-top:14px;height:44px;border-radius:12px;background:var(--ink);color:#fff;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;transition:background .2s}
+.bf:hover .gob{background:var(--acc)}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+
+/* 템플릿 목록(지금 화면 그대로 · 예시 그림 = 실제 템플릿 예시) */
+.gwrap{flex:1;min-height:0;overflow:auto;padding:16px 24px 24px}
+.grid5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;grid-auto-rows:max-content}
+.tc{text-align:left;border-radius:14px;border:1px solid var(--line);background:#fff;overflow:hidden;transition:transform .2s var(--ease),box-shadow .2s,border-color .2s;opacity:0;animation:rise .45s var(--ease) forwards}
+.tc:hover{transform:translateY(-3px);box-shadow:0 16px 30px -18px rgba(15,23,42,.45);border-color:var(--line2)}
+.tc .im{position:relative;aspect-ratio:3/4;background:#f1f5f9;overflow:hidden}
+.tc .im img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .6s var(--ease)}
+.tc:hover .im img{transform:scale(1.04)}
+.tc .im .use{position:absolute;left:8px;right:8px;bottom:8px;padding:8px 10px;border-radius:10px;background:rgba(15,23,42,.82);color:#fff;font-size:11.5px;line-height:1.4;opacity:0;transform:translateY(6px);transition:opacity .25s,transform .25s var(--ease)}
+.tc:hover .im .use{opacity:1;transform:none}
+.tc .in{padding:9px 11px 11px}
+.tc b{display:block;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tc span{display:block;font-size:11.5px;color:var(--mute);margin-top:2px}
+.gnote{font-size:12px;color:var(--mute);margin-bottom:12px}
+.empty2{grid-column:1/-1;padding:60px 0;text-align:center;color:var(--mute);font-size:13px}
+
+/* 라이브러리 창 */
+.dbody{flex:1;min-height:0;overflow:auto;padding:20px 24px 24px}
+.lc{border-radius:14px;border:1px solid var(--line);background:#fff;overflow:hidden;opacity:0;animation:rise .4s var(--ease) forwards}
+.lc .im{aspect-ratio:3/4;background:#f1f5f9 center/cover no-repeat}
+.lc .in{padding:9px 11px 11px}
+.lc b{display:block;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lc span{display:block;font-size:11.5px;color:var(--mute);margin-top:2px;font-variant-numeric:tabular-nums}
+.lc .ac{display:flex;gap:6px;margin-top:8px}
+.lc .ac button{flex:1;height:30px;border-radius:9px;border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--ink2)}
+.lc .ac button:hover{background:var(--wash2)}
+
+.toast{position:fixed;left:50%;bottom:28px;z-index:70;transform:translate(-50%,20px);opacity:0;pointer-events:none;height:44px;padding:0 18px;border-radius:12px;background:var(--ink);color:#fff;font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;transition:transform .35s var(--ease),opacity .3s;box-shadow:0 16px 30px -12px rgba(15,23,42,.5)}
+.toast.on{transform:translate(-50%,0);opacity:1}
+.mock{position:fixed;right:14px;bottom:14px;z-index:60;height:34px;padding:0 4px 0 12px;border-radius:999px;background:var(--ink);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;gap:8px;box-shadow:0 8px 20px -8px rgba(15,23,42,.5)}
+.mock i{width:7px;height:7px;border-radius:99px;background:var(--acc)}
+body:has(.ov.open) .mock{display:none}
+.vsw{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;gap:2px}
+.vsw button{height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700;color:rgba(255,255,255,.75)}
+.vsw button.on{background:#fff;color:var(--ink)}
+
+@media (max-width:1100px){.grid5{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:1023px){.kpi{margin-left:0;width:100%}}
+@media (max-width:900px){
+  .brief3{grid-template-columns:1fr;overflow:auto}
+  .bf{min-height:520px}
+  .grid5{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:760px){
+  .wrap{padding:0 16px}
+  .hub{grid-template-columns:1fr}
+  .srch{margin-left:0;width:100%}
+  .grid5{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+</style>
+</head>
+<body>
+
+<div class="band">
+  <div class="wrap head">
+    <div class="head-l">
+      <button class="back" aria-label="이전 화면으로"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
+      <span class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg></span>
+      <div><h1>이미지 스튜디오</h1><p>포스터 · 상품 사진 · 홍보물 만들기</p></div>
+    </div>
+    <div class="kpi">
+      <div><small>저장 소재</small><b id="kLib">12</b></div>
+      <div><small>이번 달 만든 포스터</small><b id="kMade">5</b></div>
+      <div><small>저장 공간</small><b id="kSto">186<em>MB / 1GB</em></b></div>
+    </div>
+  </div>
+  <div class="wrap"><div class="zt" role="tablist" aria-label="스튜디오 탭"><button class="on" role="tab" aria-selected="true">포스터</button><button role="tab">숏츠 CF</button><button role="tab">바이럴 작업지시서</button></div></div>
+</div>
+
+<main class="wrap">
+  <section class="hub" aria-label="이미지 스튜디오 입구">
+    <button class="big tpl" id="openTpl" aria-haspopup="dialog">
+      <div class="stage">
+        <div class="lbl"><span class="chip dark">템플릿</span><span class="chip light">종류 셋 · 645종</span></div>
+        <div class="trio" id="trio"></div>
+      </div>
+      <div class="cap">
+        <div><h3>템플릿으로 만들기</h3><p class="keep">제품 포스터 · 행사 포스터 · 할인 포스터 중에 고르면 그 종류 템플릿만 보여 드려요</p></div>
+        <span class="go"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </div>
+    </button>
+
+    <button class="big lib" id="openLib" aria-haspopup="dialog">
+      <div class="stage">
+        <div class="lbl" id="libCnt"></div>
+        <div class="meter"><small>186MB / 1GB</small><i><u></u></i></div>
+        <div class="lgrid" id="lgrid" aria-hidden="true"></div>
+        <div class="emp" aria-hidden="true">
+          <div class="ghostp"><span class="plus"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"/><path d="M5 12h14"/></svg></span></div>
+          <div class="etx"><b>아직 저장한 소재가 없어요</b><span>만든 포스터 · 올린 사진이 여기에 모여요</span></div>
+        </div>
+      </div>
+      <div class="cap">
+        <div><h3>내 라이브러리</h3><p class="keep" id="libDesc">만든 포스터 · 상품 사진 · 올린 사진 · DM · 인앱 · 이메일에서 바로 꺼내 써요</p></div>
+        <span class="go"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </div>
+    </button>
+  </section>
+  <div class="more"><span>그 밖에</span><button>의뢰서로 만들기</button><button>사진만 올려 배경 바꾸기</button></div>
+  <div style="height:40px"></div>
+</main>
+
+<!-- 템플릿 창: 첫 판 = 종류 셋 브리핑 · 종류를 누르면 지금 템플릿 목록 -->
+<div class="ov" id="ovTpl" role="dialog" aria-modal="true" aria-labelledby="tplH">
+  <div class="md">
+    <div class="mh">
+      <div><h2 id="tplH">어떤 포스터를 만들까요?</h2><p class="keep" id="tplP">종류를 고르면 그 종류 템플릿만 보여 드려요</p></div>
+      <button class="x" data-close aria-label="닫기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="brief3" id="brief3"></div>
+    <div id="gal" hidden>
+      <div class="tb">
+        <button class="bk" id="bk"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>종류</button>
+        <div class="seg" id="kseg"></div>
+        <input class="srch" id="q" placeholder="템플릿 찾기 · 예) 케이크, 코트" aria-label="템플릿 찾기">
+      </div>
+      <div class="cats" id="cats"></div>
+      <div class="gwrap"><div class="gnote keep" id="gnote"></div><div class="grid5" id="grid"></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- 라이브러리 창 -->
+<div class="ov" id="ovLib" role="dialog" aria-modal="true" aria-labelledby="libH">
+  <div class="md">
+    <div class="mh">
+      <div><h2 id="libH">내 라이브러리</h2><p class="keep">만든 포스터와 올린 사진이 모여 있어요 · DM · 인앱 · 이메일에서 바로 꺼내 써요</p></div>
+      <button class="x" data-close aria-label="닫기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="tb"><div class="seg" id="lseg"></div><div style="margin-left:auto;font-size:12.5px;color:var(--mute)">186MB / 1GB 사용</div></div>
+    <div class="dbody"><div class="grid5" id="lgrid2"></div></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="mock" title="템플릿 그림 = 실서비스 템플릿 예시(공개 주소에서 받음) · 종류 이름 · 순서 · 설명 = 실서비스 TemplatePicker TRACK_CARDS 그대로 · 라이브러리 = 예시 소재"><i></i>목업 · 이미지 스튜디오<span class="vsw" id="vsw"><button data-v="me" class="on">쓰던 계정</button><button data-v="new">새 사용자</button></span></div>
+
+<script>
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* 실제 템플릿(카탈로그 id · 이름 · 카테고리 · 추천 용도) · 그림 = 공개 예시 */
+const T = {
+  product: [
+    ['cafe-whole-cake-stand', '홀케이크 쇼케이스', '카페·음료', '생일·기념일 홀케이크·케이크 예약 주문'],
+    ['beauty-lux-dark', '프리미엄 다크 럭셔리', '뷰티', '고가 안티에이징·시그니처 스킨케어'],
+    ['fashion-coat-wall-hook', '울 코트 월 훅', '패션', '울 코트 · 롱 아우터 단독 컷'],
+    ['pop-solid-flash', '원색 플래시 팝', '신메뉴·팝', '신메뉴 출시를 경쾌하게 알릴 때'],
+    ['minimal-stone', '스톤 미니멀', '미니멀', '제품 하나를 조용히 강조할 때'],
+    ['season-auto', '이번 시즌 무드', '시즌', '어떤 제품이든 지금 계절 무드로 빠르게'],
+    ['cafe-slice-case', '조각케이크 진열장', '카페·음료', '조각케이크·디저트 진열 메뉴'],
+    ['beauty-toner-pour-dish', '토너 유리 접시', '뷰티', '토너 · 스킨 · 첫 단계 기초'],
+    ['fashion-puffer-loft', '패딩 볼륨 로프트', '패션', '패딩 · 다운 점퍼 · 볼륨 아우터'],
+    ['pop-vending', '레트로 자판기', '신메뉴·팝', '음료·간식 신제품·키치 콘셉트'],
+    ['sale-year-best', '올해의 베스트', '세일·이벤트', '연말 결산·올해의 베스트 상품 소개'],
+    ['sale-official-only', '공식몰 단독', '세일·이벤트', '공식몰 단독 상품·단독 구성'],
+    ['email-wide-hero', '와이드 히어로', '미니멀', '이메일 상단 배너·가로형 히어로'],
+    ['season-korean-holiday', '명절 선물세트', '시즌', '명절 선물세트·귀성 선물'],
+  ],
+  discount: [
+    ['discount-price-bold-red', '가격 할인 볼드 레드', '가격 할인', '원래 가격과 판매가를 크고 강렬하게'],
+    ['discount-nplus-coral', '하나 더 코랄', '하나 더', '1+1, 2+1처럼 하나 더 주는 행사를 밝고 경쾌하게'],
+    ['discount-set-beige', '세트 묶음 베이지', '세트', '여러 제품을 묶어 세트로 · 따로 사면 가격과 비교'],
+    ['discount-period-orange', '타임세일 오렌지', '기간 특가', '오늘만, 시간 한정 특가'],
+    ['discount-price-cream', '가격 할인 크림', '가격 할인', '원래 가격과 판매가를 차분하고 고급스럽게'],
+    ['discount-nplus-neon', '하나 더 블랙 네온', '하나 더', '1+1, 2+1 행사를 강렬하고 세련되게'],
+    ['discount-price-vivid-yellow', '가격 할인 비비드 옐로', '가격 할인', '눈에 확 띄는 특가'],
+    ['discount-period-navy', '기간 특가 네이비', '기간 특가', '기간을 정한 특가 · 사은품 행사'],
+    ['discount-price-black', '가격 할인 블랙', '가격 할인', '한정 특가를 고급스럽게'],
+    ['discount-nplus-sky', '하나 더 하늘', '하나 더', '하나 더 주는 묶음 행사를 산뜻하게'],
+    ['discount-set-white', '세트 묶음 화이트', '세트', '여러 제품 세트를 깔끔하게'],
+    ['discount-price-gradient', '가격 할인 그라데이션', '가격 할인', '신상 특가 · 런칭 특가'],
+    ['discount-price-minimal-white', '가격 할인 미니멀 화이트', '가격 할인', '가격만 군더더기 없이 또렷하게'],
+    ['discount-price-cafe', '가격 할인 웜 우드', '가격 할인', '시간대 특가 · 오픈 특가'],
+    ['discount-nplus-mint', '하나 더 민트', '하나 더', '하나 더 주는 행사를 산뜻하고 가볍게'],
+    ['discount-nplus-lavender', '하나 더 라벤더', '하나 더', '하나 더 주는 행사를 부드럽고 고급스럽게'],
+  ],
+  event: [
+    ['event-open-flagship', '플래그십 오픈', '오픈·기념일', '플래그십 매장 오픈 · 대형 매장 개점'],
+    ['event-mem-vip-fitting', 'VIP 피팅 세션', '멤버십·고객감사', 'VIP 회원 피팅 초대 · 우수 고객 행사'],
+    ['event-season-outer-fair', '아우터 페어', '시즌·명절 행사', '아우터 기획전 · 겨울 준비 행사'],
+    ['event-pop-trunk-show', '트렁크 쇼', '팝업·페스티벌', '패션 트렁크 쇼 · 순회 팝업'],
+    ['event-class-makeup-oneday', '메이크업 원데이 클래스', '클래스·체험', '메이크업 클래스 · 원데이 레슨'],
+    ['event-day-graduation', '졸업 축하', '데이·기념일', '졸업 시즌 축하 이벤트·선물 기획'],
+    ['event-open-beauty-lounge', '뷰티 라운지 오픈', '오픈·기념일', '뷰티 라운지 · 체험 공간 오픈'],
+    ['event-mem-skin-consult', '피부 상담의 날', '멤버십·고객감사', '회원 피부 상담 · 뷰티 컨설팅 데이'],
+    ['event-season-layering-week', '간절기 레이어링 위크', '시즌·명절 행사', '간절기 코디 · 레이어드 기획'],
+    ['event-pop-sample-room', '샘플룸 오픈', '팝업·페스티벌', '샘플 행사 · 재고 정리 오픈 하우스'],
+    ['event-day-examticket', '수험표 이벤트', '데이·기념일', '수능 끝 수험생 대상 이벤트'],
+    ['event-class-personal-color', '퍼스널컬러 진단', '클래스·체험', '퍼스널컬러 진단 · 컬러 컨설팅 행사'],
+  ],
+};
+const img = (id) => `src/tpl/${id}.jpg`;
+/* 종류 셋(설명 문장 = 지금 트랙 카드 문장 · 이름만 Harold 명칭) · n = 카탈로그 종 수 */
+const KINDS = [
+  { k: 'product', name: '제품 포스터', n: 444, lines: ['내 상품이 주인공이에요', '제품 사진을 넣으면 원본 그대로 두고', '배경과 문구를 새로 그려요'], need: ['제품 사진', '한 줄 문구'] },
+  { k: 'event', name: '행사 포스터', n: 177, lines: ['멤버십 데이, 오픈, 시즌 행사 안내예요', '제품 없이', '행사명과 문구만으로 완성돼요'], need: ['행사명', '날짜', '혜택'] },
+  { k: 'discount', name: '할인 포스터', n: 24, lines: ['원래 가격과 판매가, 2+1, 세트가를', '정해진 자리에 크게 넣어요', '숫자만 넣으면 돼요'], need: ['상품 사진', '가격', '기간'] },
+];
+const kindOf = (k) => KINDS.find((x) => x.k === k);
+
+/* ① 템플릿 무대 = 종류 셋 나란히 · 한 칸씩 차례로 다음 예시로 넘어감 */
+const trio = $('#trio');
+trio.innerHTML = KINDS.map((K) => `<div class="col" data-k="${K.k}"><div class="dk"><img src="${img(T[K.k][0][0])}" alt=""></div><div class="nm"><i></i>${K.name}</div></div>`).join('');
+const tIdx = { product: 0, discount: 0, event: 0 };
+let turn = 0;
+function trioTick() {
+  const K = KINDS[turn % 3]; turn++;
+  const col = trio.querySelector(`[data-k="${K.k}"]`), dk = col.querySelector('.dk');
+  trio.querySelectorAll('.col').forEach((c) => c.classList.toggle('hot', c === col));
+  tIdx[K.k] = (tIdx[K.k] + 1) % T[K.k].length;
+  const old = dk.querySelector('img'), nw = new Image();
+  nw.src = img(T[K.k][tIdx[K.k]][0]); nw.alt = ''; nw.className = 'in';
+  dk.appendChild(nw);
+  requestAnimationFrame(() => requestAnimationFrame(() => { nw.classList.remove('in'); old.classList.add('out'); }));
+  setTimeout(() => old.remove(), 900);
+}
+trio.querySelector('.col').classList.add('hot');
+if (!RM) setInterval(trioTick, 1500);
+
+/* ② 라이브러리 무대(예시 소재) */
+const LIB = [
+  ['src/type-event.jpg', '포스터', '겨울 멤버십 데이', '12.7', '0.4MB'],
+  ['src/o1.jpg', '상품 사진', '메이플 라떼 · 가을 테이블', '12.6', '0.3MB'],
+  ['src/ex-ohudam-poster.jpg', '포스터', '멤버십 데이 · 그린', '12.5', '0.4MB'],
+  ['src/o2.jpg', '상품 사진', '연말 케이크', '12.4', '0.3MB'],
+  ['src/type-product.jpg', '포스터', '수분 세럼 50ml', '12.3', '0.4MB'],
+  ['src/ex-ohudam.jpg', '올린 사진', '라떼 원본', '12.3', '1.2MB'],
+  ['src/k1.jpg', '상품 사진', '세럼 · 스톤', '12.2', '0.3MB'],
+  ['src/type-poster.jpg', '포스터', '겨울 아우터 세일', '12.1', '0.4MB'],
+  ['src/o3.jpg', '상품 사진', '바닐라 빈 라떼', '11.30', '0.3MB'],
+  ['src/s1.jpg', '상품 사진', '케이블 니트 · 나무', '11.28', '0.3MB'],
+  ['src/ex-soyo.jpg', '올린 사진', '니트 원본', '11.28', '1.1MB'],
+  ['src/k2.jpg', '상품 사진', '세럼 · 창가', '11.25', '0.3MB'],
+];
+const lg = $('#lgrid');
+// 라이브러리 = 고정 그림(모션은 템플릿 쪽만 · 1208 Harold 「너무 정신사나워」)
+LIB.forEach((e, i) => { const d = document.createElement('div'); d.className = 'lt'; d.style.backgroundImage = `url(${e[0]})`; d.innerHTML = `<b>${e[1]}</b>`; d.style.transform = `translate(calc(${i % 4} * (100% + 10px)), calc(${Math.floor(i / 4)} * (100% + 10px)))`; lg.appendChild(d); });
+
+/* 창 열고 닫기(맨 위 창만 ESC) */
+const stack = [];
+function openOv(id) { const o = $(id); stack.push({ o, f: document.activeElement }); o.classList.add('open'); setTimeout(() => o.querySelector('.x').focus(), 60); document.body.style.overflow = 'hidden'; }
+function closeOv(o) { const i = stack.findIndex((x) => x.o === o); if (i < 0) return; const [{ f }] = stack.splice(i, 1); o.classList.remove('open'); if (!stack.length) document.body.style.overflow = ''; f && f.focus(); }
+document.querySelectorAll('.ov').forEach((o) => o.addEventListener('click', (e) => { if (e.target === o || e.target.closest('[data-close]')) closeOv(o); }));
+addEventListener('keydown', (e) => { const top = stack[stack.length - 1]; if (top && e.key === 'Escape') closeOv(top.o); });
+let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2400); }
+
+/* 템플릿 창 첫 판 = 종류 셋 브리핑(예시 더미가 넘어갈 때마다 설명 줄이 하나씩 켜짐) */
+const b3 = $('#brief3');
+let briefTimers = [];
+function renderBrief() {
+  briefTimers.forEach(clearInterval); briefTimers = [];
+  b3.innerHTML = KINDS.map((K, n) => `<button class="bf" data-k="${K.k}" style="animation-delay:${n * 90}ms"><div class="st"><span class="tag chip dark">템플릿 ${K.n}종</span><div class="dk">${T[K.k].slice(0, 4).map((t, i) => `<img src="${img(t[0])}" alt="" data-z="${i}">`).join('')}</div></div><div class="bd"><h3>${K.name}</h3><ul class="lines">${K.lines.map((l, i) => `<li class="${i === 0 ? 'on' : ''}"><i>${i + 1}</i>${esc(l)}</li>`).join('')}</ul><div class="need">${K.need.map((x) => `<span>${x}</span>`).join('')}</div><div class="gob">${K.name} 템플릿 보기<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div></div></button>`).join('');
+  b3.querySelectorAll('.bf').forEach((card, n) => {
+    const K = KINDS[n], dk = card.querySelector('.dk'), lis = card.querySelectorAll('.lines li');
+    let next = 4, step = 0;
+    const tick = () => {
+      const imgs = [...dk.querySelectorAll('img')].sort((a, b) => a.dataset.z - b.dataset.z);
+      const front = imgs[0]; front.classList.add('fly');
+      imgs.slice(1).forEach((im) => { im.dataset.z = String(+im.dataset.z - 1); });
+      const add = new Image(); add.src = img(T[K.k][next % T[K.k].length][0]); add.alt = ''; add.dataset.z = '3'; next++;
+      dk.appendChild(add);
+      setTimeout(() => front.remove(), 900);
+      step = (step + 1) % 3; lis.forEach((li, i) => li.classList.toggle('on', i <= step));
+    };
+    if (!RM) setTimeout(() => briefTimers.push(setInterval(tick, 2100)), n * 700);
+    card.addEventListener('click', () => openGal(K.k));
+  });
+}
+
+/* 종류를 누르면 = 지금 템플릿 목록(카테고리 · 검색 · 예시 그림) */
+let gk = 'product', gcat = '', gq = '';
+function openGal(k) {
+  gk = k; gcat = ''; gq = ''; $('#q').value = '';
+  b3.hidden = true; $('#gal').hidden = false;
+  briefTimers.forEach(clearInterval);
+  $('#tplH').textContent = `${kindOf(k).name} 템플릿`;
+  $('#tplP').textContent = '예시 그림을 보고 고르세요 · 고르면 지금처럼 문구 · 상품을 넣고 완성해요';
+  renderGal();
+}
+function backToKinds() {
+  $('#gal').hidden = true; b3.hidden = false;
+  $('#tplH').textContent = '어떤 포스터를 만들까요?'; $('#tplP').textContent = '종류를 고르면 그 종류 템플릿만 보여 드려요';
+  renderBrief();
+}
+function renderGal() {
+  $('#kseg').innerHTML = KINDS.map((K) => `<button data-k="${K.k}" class="${K.k === gk ? 'on' : ''}">${K.name}<em>${K.n}</em></button>`).join('');
+  const cats = [...new Set(T[gk].map((t) => t[2]))];
+  $('#cats').innerHTML = [['', '전체'], ...cats.map((c) => [c, c])].map(([v, l]) => `<button data-c="${esc(v)}" class="${v === gcat ? 'on' : ''}">${esc(l)}</button>`).join('');
+  const key = gq.replace(/\s+/g, '').toLowerCase();
+  const list = T[gk].filter((t) => (!gcat || t[2] === gcat) && (!key || (t[1] + t[2] + t[3]).replace(/\s+/g, '').toLowerCase().includes(key)));
+  $('#gnote').textContent = `${kindOf(gk).name} · ${gcat || '전체'} · 목업에는 ${T[gk].length}종만 담았어요(실제 ${kindOf(gk).n}종 · 열 장씩 넘김)`;
+  $('#grid').innerHTML = list.length ? list.map((t, i) => `<button class="tc" data-id="${t[0]}" style="animation-delay:${i * 35}ms"><div class="im"><img src="${img(t[0])}" alt="${esc(t[1])} 예시" loading="lazy"><div class="use keep">${esc(t[3])}</div></div><div class="in"><b>${esc(t[1])}</b><span>${esc(t[2])}</span></div></button>`).join('') : '<div class="empty2">맞는 템플릿이 없어요 · 다른 말로 찾아보세요</div>';
+}
+$('#kseg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { gk = b.dataset.k; gcat = ''; $('#tplH').textContent = `${kindOf(gk).name} 템플릿`; renderGal(); } });
+$('#cats').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { gcat = b.dataset.c; renderGal(); } });
+$('#q').addEventListener('input', (e) => { gq = e.target.value; renderGal(); });
+$('#bk').addEventListener('click', backToKinds);
+$('#grid').addEventListener('click', (e) => { const b = e.target.closest('.tc'); if (!b) return; const t = T[gk].find((x) => x[0] === b.dataset.id); closeOv($('#ovTpl')); toast(`「${t[1]}」 템플릿으로 · 지금 제작 화면(문구 · 상품 → 완성 포스터)으로 이어져요`); });
+$('#openTpl').addEventListener('click', () => { backToKinds(); openOv('#ovTpl'); });
+
+/* 라이브러리 창 */
+let lf = '전체';
+function renderLib() {
+  const kinds = ['전체', '포스터', '상품 사진', '올린 사진'];
+  $('#lseg').innerHTML = kinds.map((k) => `<button data-f="${k}" class="${k === lf ? 'on' : ''}">${k}<em>${k === '전체' ? LIB.length : LIB.filter((e) => e[1] === k).length}</em></button>`).join('');
+  $('#lgrid2').innerHTML = LIB.filter((e) => lf === '전체' || e[1] === lf).map((e, i) => `<div class="lc" style="animation-delay:${i * 35}ms"><div class="im" style="background-image:url(${e[0]})"></div><div class="in"><b>${esc(e[2])}</b><span>${e[1]} · ${e[3]} · ${e[4]}</span><div class="ac"><button>인앱에</button><button>DM에</button></div></div></div>`).join('');
+}
+$('#lseg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { lf = b.dataset.f; renderLib(); } });
+$('#openLib').addEventListener('click', () => { if (isNew) { $('#openTpl').click(); return; } lf = '전체'; renderLib(); openOv('#ovLib'); });
+
+/* 쓰던 계정 ↔ 새 사용자 */
+let isNew = false;
+function applyView(n) {
+  isNew = n;
+  $('#openLib').classList.toggle('none', n);
+  $('#libCnt').innerHTML = n ? '<span class="chip dark">저장 소재 0</span>' : `<span class="chip dark">저장 소재 ${LIB.length}</span><span class="chip light">포스터 ${LIB.filter((e) => e[1] === '포스터').length}</span><span class="chip light">상품 사진 ${LIB.filter((e) => e[1] === '상품 사진').length}</span>`;
+  $('#libDesc').textContent = n ? '첫 포스터를 만들면 여기에 모여요' : '만든 포스터 · 상품 사진 · 올린 사진 · DM · 인앱 · 이메일에서 바로 꺼내 써요';
+  $('#kLib').textContent = n ? '0' : String(LIB.length); $('#kMade').textContent = n ? '0' : '5';
+  $('#kSto').innerHTML = n ? '0<em>MB / 1GB</em>' : '186<em>MB / 1GB</em>';
+  document.querySelectorAll('#vsw button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'new') === n));
+}
+$('#vsw').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) applyView(b.dataset.v === 'new'); });
+applyView(new URLSearchParams(location.search).get('view') === 'new');
+</script>
+</body>
+</html>

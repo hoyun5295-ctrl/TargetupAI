@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>스팸 검사 막힌 부분 짚어 보기 화면 목업 v1</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{--ink:#1c1917;--sub:#57534e;--mute:#78716c;--line:#e7e5e4;--fill:#f5f5f4;--or:#f97316;--or-soft:#fff3ea;--or-line:#fed7b5;--rose:#be123c;--rose-soft:#fff1f2;--rose-line:#fecdd3;--em:#047857;--em-soft:#ecfdf5;--em-line:#a7f3d0}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Pretendard Variable',Pretendard,system-ui,sans-serif;background:#fff;color:var(--ink);-webkit-font-smoothing:antialiased;word-break:keep-all;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
+.page{max-width:1120px;margin:0 auto;padding:40px 24px 80px}
+.page>h1{font-size:26px;font-weight:800;margin:0 0 6px;letter-spacing:-.01em}
+.page>p.lead{margin:0 0 28px;color:var(--sub);font-size:14px}
+.sec{margin-top:44px}
+.sec-h{display:flex;align-items:baseline;gap:10px;margin-bottom:14px}
+.sec-h h2{font-size:19px;font-weight:800;margin:0}
+.sec-h span{font-size:12.5px;color:var(--mute)}
+.tag{display:inline-block;font-size:11px;font-weight:700;color:var(--or);border:1px solid var(--or-line);background:var(--or-soft);border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:2px}
+/* 검사 창 */
+.modal{border:1px solid var(--line);border-radius:22px;box-shadow:0 24px 60px -24px rgba(28,25,23,.25);overflow:hidden;background:#fff}
+.mh{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.mh b{font-size:16px;font-weight:800;flex:1}
+.seg{display:flex;background:var(--fill);border-radius:10px;padding:3px}
+.seg i{font-style:normal;height:28px;padding:0 12px;border-radius:8px;font-size:12.5px;font-weight:600;color:var(--sub);display:grid;place-items:center}
+.seg i.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.x{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--mute);font-size:18px}
+.mb{display:grid;grid-template-columns:250px 1fr;gap:20px;padding:20px}
+.phone{border-radius:26px;padding:6px;background:var(--fill);border:1px solid var(--line)}
+.phone .in{background:#fff;border-radius:21px;overflow:hidden;min-height:470px;display:flex;flex-direction:column}
+.phone .top{padding:12px 14px 10px;border-bottom:1px solid #f1f0ef;text-align:center}
+.phone .top b{display:block;font-size:13px}
+.phone .top small{font-size:10.5px;color:var(--mute)}
+.phone .msgs{flex:1;padding:12px;background:#fafaf9}
+.bubble{background:#fff;border:1px solid var(--line);border-radius:16px 16px 16px 4px;padding:10px 12px;font-size:12.3px;line-height:1.65;white-space:pre-wrap;color:#44403c}
+.bubble b.sj{display:block;color:var(--ink);padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+mark.sus{background:var(--or-soft);color:#9a3412;border-bottom:2px solid var(--or);padding:0 1px;border-radius:2px}
+mark.dem{background:transparent;color:var(--mute);text-decoration:line-through;text-decoration-color:#d6d3d1}
+.right{display:flex;flex-direction:column;gap:12px;min-width:0}
+.verdict{border-radius:16px;padding:14px 16px;display:flex;gap:14px;align-items:center;border:1px solid var(--rose-line);background:var(--rose-soft)}
+.verdict .ic{width:52px;height:52px;border-radius:15px;background:var(--rose);color:#fff;display:grid;place-items:center;font-size:24px;font-weight:800;flex:none}
+.verdict h4{margin:0;font-size:16px;font-weight:800;color:var(--rose)}
+.verdict p{margin:3px 0 0;font-size:12.5px;color:var(--sub)}
+.lanes{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.lane{display:flex;align-items:center;gap:12px;padding:11px 14px}
+.lane+.lane{border-top:1px solid #f1f0ef}
+.lane .lg{width:52px;height:32px;border-radius:9px;background:var(--fill);display:grid;place-items:center;font-size:12px;font-weight:800;color:#44403c;flex:none}
+.lane .t{flex:1;min-width:0}
+.lane .t b{font-size:13px}
+.lane .t small{display:block;font-size:11.5px;color:var(--sub);margin-top:1px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:99px;font-size:12px;font-weight:700;white-space:nowrap}
+.chip:before{content:"";width:7px;height:7px;border-radius:99px;background:currentColor}
+.chip.ok{background:var(--em-soft);color:var(--em);box-shadow:inset 0 0 0 1px var(--em-line)}
+.chip.no{background:var(--rose-soft);color:var(--rose);box-shadow:inset 0 0 0 1px var(--rose-line)}
+.chip.run{background:var(--or-soft);color:#c2410c;box-shadow:inset 0 0 0 1px var(--or-line)}
+/* 새 카드 */
+.hint{border:1.5px solid var(--ink);border-radius:16px;padding:16px;background:#fff}
+.hint .hh{display:flex;align-items:center;gap:8px}
+.hint .hh b{font-size:15px;font-weight:800}
+.hint .hh .car{margin-left:auto;font-size:11.5px;font-weight:700;color:#fff;background:var(--ink);border-radius:7px;padding:2px 8px}
+.hint .why{margin:6px 0 12px;font-size:12.3px;color:var(--sub);line-height:1.6}
+.sus-list{display:flex;flex-direction:column;gap:8px}
+.sus-row{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.sus-row .n{width:22px;height:22px;border-radius:7px;background:var(--or);color:#fff;font-size:12px;font-weight:800;display:grid;place-items:center;flex:none;margin-top:1px}
+.sus-row .c b{font-size:13px;font-weight:700;display:block}
+.sus-row .c code{font-family:inherit;font-size:12px;color:#9a3412;background:var(--or-soft);border-radius:5px;padding:1px 5px;margin-right:4px;display:inline-block;margin-top:3px}
+.sus-row .c small{display:block;font-size:11.8px;color:var(--sub);margin-top:3px}
+.dem-line{font-size:11.8px;color:var(--mute);margin-top:10px}
+.dem-line s{color:var(--mute)}
+.nobase{font-size:11.8px;color:var(--sub);margin-top:8px}
+.check{margin-top:12px;border-radius:12px;padding:12px;display:flex;gap:10px;align-items:center}
+.check.idle{background:var(--fill)}
+.check.wait{background:var(--or-soft);box-shadow:inset 0 0 0 1px var(--or-line)}
+.check.ok{background:var(--em-soft);box-shadow:inset 0 0 0 1px var(--em-line)}
+.check.no{background:var(--fill);box-shadow:inset 0 0 0 1px var(--line)}
+.check p{margin:0;font-size:12.8px;line-height:1.55;flex:1}
+.check p b{font-weight:800}
+.spin{width:18px;height:18px;border-radius:99px;border:2.5px solid var(--or-line);border-top-color:var(--or);animation:sp 1s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.btn{height:40px;padding:0 16px;border-radius:11px;font-size:13.5px;font-weight:700;border:0;cursor:pointer;font-family:inherit;white-space:nowrap}
+.btn.pri{background:var(--or);color:#fff}
+.btn.blk{background:var(--ink);color:#fff}
+.btn.ghost{background:#fff;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.btn.sm{height:34px;font-size:12.5px;padding:0 12px}
+.mmsnote{font-size:11.5px;color:var(--mute)}
+.mf{display:flex;justify-content:flex-end;gap:8px;padding:14px 18px;border-top:1px solid var(--line);background:#fff}
+.demo{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.demo button{height:30px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:#fff;font-family:inherit;font-size:12.5px;font-weight:600;color:var(--sub);cursor:pointer}
+.demo button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.demo span{font-size:12px;color:var(--mute);align-self:center;margin-right:4px}
+/* 경고 창 */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+.warn{border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 24px 60px -24px rgba(28,25,23,.25);max-width:460px}
+.warn h3{margin:0;font-size:18px;font-weight:800}
+.warn p{margin:8px 0 0;font-size:13px;color:var(--sub);line-height:1.6}
+.warn .line{margin-top:14px;border-radius:12px;background:var(--em-soft);box-shadow:inset 0 0 0 1px var(--em-line);padding:12px;font-size:13px;line-height:1.55}
+.warn .line b{font-weight:800}
+.warn .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+.note{font-size:12.5px;color:var(--sub);line-height:1.7;border-left:3px solid var(--or);padding:2px 0 2px 12px}
+/* 진행 기록 */
+.log{border:1px solid var(--line);border-radius:18px;padding:6px 18px}
+.ev{display:flex;gap:12px;padding:12px 0}
+.ev+.ev{border-top:1px solid #f1f0ef}
+.ev .tm{width:44px;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;flex:none;padding-top:1px}
+.ev .dot{width:9px;height:9px;border-radius:99px;margin-top:6px;flex:none;background:var(--line)}
+.ev .dot.no{background:var(--rose)}
+.ev .dot.or{background:var(--or)}
+.ev .dot.ok{background:var(--em)}
+.ev .dot.blk{background:var(--ink)}
+.ev .tx b{font-size:13.5px;font-weight:700;display:block}
+.ev .tx small{display:block;font-size:12px;color:var(--sub);margin-top:2px}
+.sms{background:var(--fill);border-radius:24px;padding:16px;max-width:340px}
+.sms .from{text-align:center;font-size:11.5px;color:var(--mute);margin-bottom:10px}
+.sms .bub{background:#fff;border-radius:18px 18px 18px 5px;padding:12px 14px;font-size:13px;line-height:1.65;white-space:pre-wrap;border:1px solid var(--line)}
+/* 메일 */
+.mail{border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.mail .mhd{padding:14px 18px;border-bottom:1px solid var(--line);background:#fafaf9}
+.mail .mhd b{display:block;font-size:15px;font-weight:800}
+.mail .mhd small{font-size:12px;color:var(--mute)}
+.mail pre{margin:0;padding:18px;font-family:inherit;font-size:13.2px;line-height:1.75;white-space:pre-wrap;color:#292524}
+.mail pre .hl{color:#9a3412;font-weight:700}
+@media (max-width:860px){.mb{grid-template-columns:1fr}.phone{display:none}.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>스팸 검사 「막힌 부분 짚어 보기」 화면 목업 v1</h1>
+  <p class="lead">설계서 docs/2026-11-23-spam-block-cause-hint-design.md §8 기준 · 합성 글(하늘몰) · 폐기 전제 목업 · 실제 화면은 지금 검사 창 구조에 카드와 단추를 더하는 꼴</p>
+
+  <!-- 1. 직접발송 검사 창 -->
+  <div class="sec">
+    <div class="sec-h"><h2>① 직접발송 스팸 검사 창</h2><span>D1 막혔을 수 있는 부분 · D2 빼고 다시 확인 · D5 글 고치러 가기</span></div>
+    <div class="demo"><span>확인 판 상태 바꿔 보기</span>
+      <button data-s="idle" class="on">처음</button>
+      <button data-s="wait">확인하고 있어요</button>
+      <button data-s="ok">주소 빼니 도착</button>
+      <button data-s="no">주소 빼도 막힘</button>
+    </div>
+    <div class="modal">
+      <div class="mh"><b>스팸 검사</b><div class="seg"><i class="on">검사</i><i>지난 검사</i></div><span class="x">×</span></div>
+      <div class="mb">
+        <div class="phone"><div class="in">
+          <div class="top"><b>1661-0000</b><small>MMS 받는 사람 화면</small></div>
+          <div class="msgs"><div class="bubble"><b class="sj">(광고) 하늘몰 겨울 대축제</b>(광고) 하늘몰 겨울 대축제 행사가 열립니다.
+
+■ 한정 보습크림 20% 더블 기획
+&gt;<mark class="sus">https://tinyurl.example/aaa111</mark>
+
+[<mark class="dem">공식몰</mark> <mark class="dem">단독</mark> 혜택]
+■ 최대 35% 할인
+■ 본품 구매 시 최대 50% 용량 <mark class="dem">사이즈업</mark>
+&gt;<mark class="sus">https://tinyurl.example/bbb222</mark>
+
+하늘몰
+무료 수신거부 : 080-000-0000</div></div>
+        </div></div>
+        <div class="right">
+          <div class="verdict"><div class="ic">!</div><div><h4>KT에서 막혔어요</h4><p>이대로 보내면 KT 고객에게는 도착하지 않을 수 있어요.</p></div></div>
+          <div class="lanes">
+            <div class="lane"><span class="lg">SKT</span><div class="t"><b>SKT 스팸 검사</b><small>문자가 잘 도착했어요</small></div><span class="chip ok">통과</span></div>
+            <div class="lane"><span class="lg">KT</span><div class="t"><b>KT 스팸 검사</b><small>통신사 스팸 차단에 걸렸어요</small></div><span class="chip no">막혔어요</span></div>
+            <div class="lane"><span class="lg">LG U+</span><div class="t"><b>LG U+ 스팸 검사</b><small>문자가 잘 도착했어요</small></div><span class="chip ok">통과</span></div>
+          </div>
+
+          <div class="hint">
+            <div class="hh"><b>막혔을 수 있는 부분</b><span class="tag">NEW</span><span class="car">KT</span></div>
+            <p class="why">통신사는 막은 이유를 알려 주지 않아요. 한줄로가 기록으로 좁힌 부분이에요.</p>
+            <div class="sus-list">
+              <div class="sus-row"><span class="n">1</span><div class="c"><b>글 속 주소예요</b><code>tinyurl.example/aaa111</code><code>tinyurl.example/bbb222</code><small>주소는 글을 다듬어도 그대로 남아요. 막힌 원인이 주소라면 주소를 바꿔야 해요.</small></div></div>
+              <div class="sus-row"><span class="n">2</span><div class="c"><b>혜택 줄</b><code>20% 더블 기획</code><code>최대 35% 할인</code><code>최대 50% 용량</code><small>주소를 빼도 막히면 이 줄을 빼고 다시 확인해요.</small></div></div>
+            </div>
+            <p class="nobase">견줄 만한 지난 글이 없어요. (같은 번호로 KT에 도착한 비슷한 글이 없어요)</p>
+            <p class="dem-line">바꿔 봤는데도 막혔던 부분이에요: <s>행사가 열립니다</s>, <s>공식몰 단독</s>, <s>사이즈업</s></p>
+
+            <div id="chk" class="check idle">
+              <p id="chkTx">주소만 뺀 글을 <b>KT로만</b> 한 통 보내 도착하는지 확인해요. 요금은 없어요.</p>
+              <button id="chkBtn" class="btn pri sm">주소 빼고 KT로 다시 확인</button>
+            </div>
+          </div>
+          <p class="mmsnote">그림은 검사에 들어가지 않았어요. 실제 통신사 판정을 미리 보는 참고 결과예요.</p>
+        </div>
+      </div>
+      <div class="mf"><button class="btn ghost">다시 검사</button><button class="btn blk">글 고치러 가기</button></div>
+    </div>
+  </div>
+
+  <!-- 2. 전송 직전 경고 -->
+  <div class="sec">
+    <div class="sec-h"><h2>② [전송하기] 직전 경고 창</h2><span>D3 · 창을 닫은 뒤에 확정된 막힘을 사람이 보는 자리</span></div>
+    <div class="two">
+      <div class="warn">
+        <h3>KT에서 막혔던 글이에요</h3>
+        <p>오늘 14:53에 검사한 같은 글이 KT에서 막혔어요. 이대로 보내면 KT 고객에게는 도착하지 않을 수 있어요.</p>
+        <div class="line">글 속 주소를 빼니 KT에 도착했어요. <b>주소를 바꿔 보세요.</b></div>
+        <div class="acts"><button class="btn ghost">그래도 보내기</button><button class="btn blk">글 고치러 가기</button></div>
+      </div>
+      <div class="note">경고 창은 지금도 「막혔던 글」을 알려 줘요. 여기에 확인 결과 한 줄만 붙어요.<br>확인을 아직 안 했으면 이 한 줄이 「막혔을 수 있는 부분: 글 속 주소」로 바뀌어요.</div>
+    </div>
+  </div>
+
+  <!-- 3. 대행발송 -->
+  <div class="sec">
+    <div class="sec-h"><h2>③ 대행발송 진행 기록과 담당자 문자</h2><span>M4 진행 기록 · M2 담당자 문자 · 주소 원인이면 한 차례에서 멈춤</span></div>
+    <div class="two">
+      <div class="log">
+        <div class="ev"><span class="tm">14:53</span><span class="dot blk"></span><div class="tx"><b>스팸 검사를 시작했어요</b><small>통신사 3곳에 잘 도착하는지 확인해요</small></div></div>
+        <div class="ev"><span class="tm">14:58</span><span class="dot no"></span><div class="tx"><b>스팸 검사에 걸렸습니다</b><small>KT 막힘, SKT와 LG U+ 도착</small></div></div>
+        <div class="ev"><span class="tm">14:58</span><span class="dot or"></span><div class="tx"><b>막힌 부분을 확인하고 있어요</b><small>글 속 주소를 뺀 글을 KT로 보냈어요</small></div></div>
+        <div class="ev"><span class="tm">15:00</span><span class="dot ok"></span><div class="tx"><b>글 속 주소를 빼니 KT에 도착했어요</b><small>주소는 글을 다듬어도 바뀌지 않아 담당자 확인으로 넘겼어요</small></div></div>
+        <div class="ev"><span class="tm">15:00</span><span class="dot blk"></span><div class="tx"><b>문안 확인을 요청했어요</b><small>담당자 번호 2곳에 문자를 보냈어요</small></div></div>
+      </div>
+      <div class="sms">
+        <div class="from">담당자 휴대폰</div>
+        <div class="bub">[대행발송] 문안이 KT 스팸 검사에 걸렸습니다.
+건: 하늘몰 겨울 대축제
+글 속 주소를 빼니 KT에 도착했습니다. 주소를 바꿔 주세요.
+로그인: hanjul.ai/agency-send</div>
+      </div>
+    </div>
+    <p class="note" style="margin-top:14px">지금은 같은 글이 세 번 다듬어지고 「세 차례 걸렸습니다」 문자만 가요. 바뀐 뒤에는 주소처럼 다듬기로 못 바꾸는 부분이 원인일 때 한 차례에서 멈추고, 무엇을 바꿀지 문자에 적어요.</p>
+  </div>
+
+  <!-- 4. 메일 접수 회신 -->
+  <div class="sec">
+    <div class="sec-h"><h2>④ 메일 접수 건 검사 결과 회신 메일</h2><span>M3 · 메일로 접수한 고객에게는 메일이 화면</span></div>
+    <div class="mail">
+      <div class="mhd"><b>[한줄로] 문안이 KT 스팸 검사에 걸렸습니다</b><small>받는 곳: 접수한 메일 주소 (그 접수 메일에 답장으로)</small></div>
+<pre>안녕하세요, 한줄로입니다.
+보내 주신 대행발송 건이 KT 스팸 검사에 걸려 예약하지 않았습니다.
+
+건: 하늘몰 겨울 대축제
+SKT 도착   KT 막힘   LG U+ 도착
+
+확인한 내용
+<span class="hl">글 속 주소를 빼니 KT에 도착했습니다.</span>
+주소를 바꿔 다시 접수해 주세요.
+
+보내 주신 글 (▶ 표시가 확인한 부분입니다)
+(광고) 하늘몰 겨울 대축제 행사가 열립니다.
+■ 한정 보습크림 20% 더블 기획
+▶ https://tinyurl.example/aaa111
+■ 최대 35% 할인
+■ 본품 구매 시 최대 50% 용량 사이즈업
+▶ https://tinyurl.example/bbb222
+하늘몰
+무료 수신거부 : 080-000-0000
+
+통신사는 막은 이유를 알려 주지 않아요. 위 내용은 한줄로가 다시 보내 확인한 결과입니다.
+로그인하여 고치기: hanjul.ai/agency-send</pre>
+    </div>
+  </div>
+</div>
+
+<script>
+const S = {
+  idle: { cls: 'idle', tx: '주소만 뺀 글을 <b>KT로만</b> 한 통 보내 도착하는지 확인해요. 요금은 없어요.', btn: '주소 빼고 KT로 다시 확인', spin: false },
+  wait: { cls: 'wait', tx: '<b>KT로 보내 확인하고 있어요.</b> 창을 닫아도 확인은 계속돼요.', btn: null, spin: true },
+  ok:   { cls: 'ok',   tx: '<b>글 속 주소를 빼니 KT에 도착했어요.</b> 주소를 바꿔 보세요.', btn: null, spin: false },
+  no:   { cls: 'no',   tx: '<b>글 속 주소를 빼도 KT에서 막혔어요.</b> 주소만의 문제는 아니에요.', btn: '혜택 줄 빼고 KT로 다시 확인', spin: false },
+};
+function show(k) {
+  const s = S[k];
+  const box = document.getElementById('chk');
+  box.className = 'check ' + s.cls;
+  box.innerHTML = (s.spin ? '<span class="spin"></span>' : '') + '<p>' + s.tx + '</p>' + (s.btn ? '<button class="btn pri sm">' + s.btn + '</button>' : '');
+  document.querySelectorAll('.demo button').forEach((b) => b.classList.toggle('on', b.dataset.s === k));
+}
+document.querySelectorAll('.demo button').forEach((b) => b.addEventListener('click', () => show(b.dataset.s)));
+document.getElementById('chk').addEventListener('click', (e) => { if (e.target.closest('button')) show('wait'); });
+</script>
+</body>
+</html>

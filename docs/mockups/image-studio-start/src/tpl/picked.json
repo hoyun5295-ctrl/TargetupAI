@@ -1,0 +1,428 @@
+{
+ "product": [
+  {
+   "id": "beauty-lux-dark",
+   "file": "beauty-lux-dark.jpg",
+   "name": "프리미엄 다크 럭셔리",
+   "category": "뷰티",
+   "useCase": "고가 안티에이징·시그니처 스킨케어. 브랜드 대표 제품을 격 있게 보일 때",
+   "kb": 273,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "beauty-toner-pour-dish",
+   "file": "beauty-toner-pour-dish.jpg",
+   "name": "토너 유리 접시",
+   "category": "뷰티",
+   "useCase": "토너 · 스킨 · 첫 단계 기초",
+   "kb": 311,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "cafe-whole-cake-stand",
+   "file": "cafe-whole-cake-stand.jpg",
+   "name": "홀케이크 쇼케이스",
+   "category": "카페·음료",
+   "useCase": "생일·기념일 홀케이크·케이크 예약 주문",
+   "kb": 346,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "cafe-slice-case",
+   "file": "cafe-slice-case.jpg",
+   "name": "조각케이크 진열장",
+   "category": "카페·음료",
+   "useCase": "조각케이크·디저트 진열 메뉴",
+   "kb": 343,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "pop-solid-flash",
+   "file": "pop-solid-flash.jpg",
+   "name": "원색 플래시 팝",
+   "category": "신메뉴·팝",
+   "useCase": "신메뉴 출시를 경쾌하게 알릴 때",
+   "kb": 160,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "pop-vending",
+   "file": "pop-vending.jpg",
+   "name": "레트로 자판기",
+   "category": "신메뉴·팝",
+   "useCase": "음료·간식 신제품·키치 콘셉트",
+   "kb": 423,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "sale-year-best",
+   "file": "sale-year-best.jpg",
+   "name": "올해의 베스트",
+   "category": "세일·이벤트",
+   "useCase": "연말 결산·올해의 베스트 상품 소개",
+   "kb": 158,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "sale-official-only",
+   "file": "sale-official-only.jpg",
+   "name": "공식몰 단독",
+   "category": "세일·이벤트",
+   "useCase": "공식몰 단독 상품·단독 구성",
+   "kb": 136,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "fashion-coat-wall-hook",
+   "file": "fashion-coat-wall-hook.jpg",
+   "name": "울 코트 월 훅",
+   "category": "패션",
+   "useCase": "울 코트 · 롱 아우터 단독 컷",
+   "kb": 347,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "fashion-puffer-loft",
+   "file": "fashion-puffer-loft.jpg",
+   "name": "패딩 볼륨 로프트",
+   "category": "패션",
+   "useCase": "패딩 · 다운 점퍼 · 볼륨 아우터",
+   "kb": 413,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "minimal-stone",
+   "file": "minimal-stone.jpg",
+   "name": "스톤 미니멀",
+   "category": "미니멀",
+   "useCase": "제품 하나를 조용히 강조할 때",
+   "kb": 114,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "email-wide-hero",
+   "file": "email-wide-hero.jpg",
+   "name": "와이드 히어로",
+   "category": "미니멀",
+   "useCase": "이메일 상단 배너·가로형 히어로가 필요할 때",
+   "kb": 189,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "season-auto",
+   "file": "season-auto.jpg",
+   "name": "이번 시즌 무드",
+   "category": "시즌",
+   "useCase": "어떤 제품이든 지금 계절 무드로 빠르게 만들 때",
+   "kb": 434,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "season-korean-holiday",
+   "file": "season-korean-holiday.jpg",
+   "name": "명절 선물세트",
+   "category": "시즌",
+   "useCase": "명절 선물세트·귀성 선물",
+   "kb": 525,
+   "w": 1400,
+   "h": 1875
+  }
+ ],
+ "discount": [
+  {
+   "id": "discount-price-cream",
+   "file": "discount-price-cream.jpg",
+   "name": "가격 할인 크림",
+   "category": "할인·혜택",
+   "useCase": "원래 가격과 판매가를 한눈에. 차분하고 고급스럽게",
+   "kb": 188,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-price-black",
+   "file": "discount-price-black.jpg",
+   "name": "가격 할인 블랙",
+   "category": "할인·혜택",
+   "useCase": "한정 특가를 고급스럽게. 가격을 강하게 강조할 때",
+   "kb": 214,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-price-cafe",
+   "file": "discount-price-cafe.jpg",
+   "name": "가격 할인 웜 우드",
+   "category": "할인·혜택",
+   "useCase": "따뜻하고 편안하게 가격을 알릴 때. 시간대 특가, 오픈 특가",
+   "kb": 243,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-nplus-coral",
+   "file": "discount-nplus-coral.jpg",
+   "name": "하나 더 코랄",
+   "category": "할인·혜택",
+   "useCase": "1+1, 2+1처럼 하나 더 주는 행사를 밝고 경쾌하게",
+   "kb": 171,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-nplus-sky",
+   "file": "discount-nplus-sky.jpg",
+   "name": "하나 더 하늘",
+   "category": "할인·혜택",
+   "useCase": "하나 더 주는 묶음 행사를 산뜻하고 깨끗하게",
+   "kb": 177,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-period-navy",
+   "file": "discount-period-navy.jpg",
+   "name": "기간 특가 네이비",
+   "category": "할인·혜택",
+   "useCase": "기간을 정한 특가, 사은품 행사. 날짜와 증정을 함께 알릴 때",
+   "kb": 216,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-set-beige",
+   "file": "discount-set-beige.jpg",
+   "name": "세트 묶음 베이지",
+   "category": "할인·혜택",
+   "useCase": "여러 제품을 묶어 세트로 팔 때. 따로 사면 가격과 세트가를 비교",
+   "kb": 151,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-set-white",
+   "file": "discount-set-white.jpg",
+   "name": "세트 묶음 화이트",
+   "category": "할인·혜택",
+   "useCase": "여러 제품 세트를 깔끔하게. 군더더기 없는 구성 비교",
+   "kb": 90,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-price-bold-red",
+   "file": "discount-price-bold-red.jpg",
+   "name": "가격 할인 볼드 레드",
+   "category": "할인·혜택",
+   "useCase": "원래 가격과 판매가를 크고 강렬하게. 시즌 세일, 대형 특가",
+   "kb": 293,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-price-minimal-white",
+   "file": "discount-price-minimal-white.jpg",
+   "name": "가격 할인 미니멀 화이트",
+   "category": "할인·혜택",
+   "useCase": "가격만 군더더기 없이 또렷하게. 깔끔한 특가 안내",
+   "kb": 276,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-price-vivid-yellow",
+   "file": "discount-price-vivid-yellow.jpg",
+   "name": "가격 할인 비비드 옐로",
+   "category": "할인·혜택",
+   "useCase": "눈에 확 띄는 특가. 밝고 신나는 할인 행사",
+   "kb": 139,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-price-gradient",
+   "file": "discount-price-gradient.jpg",
+   "name": "가격 할인 그라데이션",
+   "category": "할인·혜택",
+   "useCase": "감각적이고 트렌디하게 가격을 알릴 때. 신상 특가, 런칭 특가",
+   "kb": 184,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-period-orange",
+   "file": "discount-period-orange.jpg",
+   "name": "타임세일 오렌지",
+   "category": "할인·혜택",
+   "useCase": "오늘만, 시간 한정 특가. 마감 기간과 판매가를 함께",
+   "kb": 215,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-nplus-neon",
+   "file": "discount-nplus-neon.jpg",
+   "name": "하나 더 블랙 네온",
+   "category": "할인·혜택",
+   "useCase": "1+1, 2+1 행사를 강렬하고 세련되게",
+   "kb": 175,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-nplus-mint",
+   "file": "discount-nplus-mint.jpg",
+   "name": "하나 더 민트",
+   "category": "할인·혜택",
+   "useCase": "하나 더 주는 행사를 산뜻하고 가볍게",
+   "kb": 148,
+   "w": 1400,
+   "h": 1867
+  },
+  {
+   "id": "discount-nplus-lavender",
+   "file": "discount-nplus-lavender.jpg",
+   "name": "하나 더 라벤더",
+   "category": "할인·혜택",
+   "useCase": "하나 더 주는 행사를 부드럽고 고급스럽게",
+   "kb": 181,
+   "w": 1400,
+   "h": 1867
+  }
+ ],
+ "event": [
+  {
+   "id": "event-mem-vip-fitting",
+   "file": "event-mem-vip-fitting.jpg",
+   "name": "VIP 피팅 세션",
+   "category": "멤버십·고객감사",
+   "useCase": "VIP 회원 피팅 초대 · 우수 고객 행사",
+   "kb": 371,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "event-mem-skin-consult",
+   "file": "event-mem-skin-consult.jpg",
+   "name": "피부 상담의 날",
+   "category": "멤버십·고객감사",
+   "useCase": "회원 피부 상담 · 뷰티 컨설팅 데이",
+   "kb": 250,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "event-open-flagship",
+   "file": "event-open-flagship.jpg",
+   "name": "플래그십 오픈",
+   "category": "오픈·기념일",
+   "useCase": "플래그십 매장 오픈 · 대형 매장 개점",
+   "kb": 434,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "event-open-beauty-lounge",
+   "file": "event-open-beauty-lounge.jpg",
+   "name": "뷰티 라운지 오픈",
+   "category": "오픈·기념일",
+   "useCase": "뷰티 라운지 · 체험 공간 오픈",
+   "kb": 402,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "event-season-layering-week",
+   "file": "event-season-layering-week.jpg",
+   "name": "간절기 레이어링 위크",
+   "category": "시즌·명절 행사",
+   "useCase": "간절기 코디 · 레이어드 기획",
+   "kb": 446,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "event-season-outer-fair",
+   "file": "event-season-outer-fair.jpg",
+   "name": "아우터 페어",
+   "category": "시즌·명절 행사",
+   "useCase": "아우터 기획전 · 겨울 준비 행사",
+   "kb": 571,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "event-pop-trunk-show",
+   "file": "event-pop-trunk-show.jpg",
+   "name": "트렁크 쇼",
+   "category": "팝업·페스티벌",
+   "useCase": "패션 트렁크 쇼 · 순회 팝업",
+   "kb": 639,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "event-pop-sample-room",
+   "file": "event-pop-sample-room.jpg",
+   "name": "샘플룸 오픈",
+   "category": "팝업·페스티벌",
+   "useCase": "샘플 행사 · 재고 정리 오픈 하우스",
+   "kb": 504,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "event-day-examticket",
+   "file": "event-day-examticket.jpg",
+   "name": "수험표 이벤트",
+   "category": "데이·기념일",
+   "useCase": "수능 끝 수험생 대상 이벤트",
+   "kb": 218,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "event-day-graduation",
+   "file": "event-day-graduation.jpg",
+   "name": "졸업 축하",
+   "category": "데이·기념일",
+   "useCase": "졸업 시즌 축하 이벤트·선물 기획",
+   "kb": 286,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "event-class-personal-color",
+   "file": "event-class-personal-color.jpg",
+   "name": "퍼스널컬러 진단",
+   "category": "클래스·체험",
+   "useCase": "퍼스널컬러 진단 · 컬러 컨설팅 행사",
+   "kb": 309,
+   "w": 1400,
+   "h": 1875
+  },
+  {
+   "id": "event-class-makeup-oneday",
+   "file": "event-class-makeup-oneday.jpg",
+   "name": "메이크업 원데이 클래스",
+   "category": "클래스·체험",
+   "useCase": "메이크업 클래스 · 원데이 레슨",
+   "kb": 304,
+   "w": 1400,
+   "h": 1875
+  }
+ ]
+}

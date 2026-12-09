@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>한줄로 2027 탁상 달력 2쪽 시안</title>
+<style>
+/* 2쪽(표지 뒷면) 시안 · 버리는 프로토타입(2026-12-02) · index.html 과 같은 문법(프리텐다드만 · 흰 바탕 + 검정 + 주황 하나)
+   쪽 크기 = 올프린트 작업 파일 그대로 253×180mm · 위 구멍 자리(위끝에서 6.7 ~ 10.3mm) = 비움 · 미리 보기에만 구멍 네모를 겹쳐 그린다
+   세 안의 차이 = 배치와 말 거는 방식만(선언 · 목차 · 장면) */
+@font-face { font-family: 'PretendardV'; src: url('img/PretendardVariable.woff2') format('woff2'); font-weight: 100 900; }
+:root { --ink: #111111; --ac: #FF5A1F; --g1: #F4F4F5; --g2: #E4E4E7; --g5: #71717A; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'PretendardV', sans-serif; -webkit-font-smoothing: antialiased; color: var(--ink); letter-spacing: -0.025em; word-break: keep-all; background: var(--g1); }
+.top { max-width: 1840px; margin: 0 auto; padding: 48px 40px 8px; display: flex; align-items: baseline; gap: 20px; }
+.top h1 { font-size: 28px; font-weight: 800; }
+.top p { font-size: 16px; font-weight: 500; color: #52525B; }
+.grid { max-width: 1840px; margin: 0 auto; padding: 24px 40px 80px; display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 48px 40px; }
+figure { display: flex; flex-direction: column; gap: 12px; }
+figcaption { font-size: 15px; font-weight: 600; color: #52525B; }
+
+.page { position: relative; container-type: inline-size; aspect-ratio: 253 / 180; background: #FFFFFF; box-shadow: 0 1px 2px rgba(17,17,17,0.06), 0 18px 40px rgba(17,17,17,0.08); overflow: hidden; }
+/* 1cqw = 2.53mm · 위 9cqw(22.8mm) = 구멍 자리 아래부터 */
+.in { width: 100%; height: 100%; display: grid; grid-template-rows: auto 1fr auto; padding: 9cqw 5.2cqw 3.8cqw; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; }
+.logo { height: 2.1cqw; display: block; }
+.foot { display: flex; justify-content: space-between; align-items: flex-end; }
+.note { font-size: 1.05cqw; font-weight: 500; color: var(--g5); }
+.go { display: flex; align-items: center; gap: 1.2cqw; }
+.go b { font-size: 1.6cqw; font-weight: 700; }
+.go img { width: 4.6cqw; height: 4.6cqw; display: block; }
+.ac { color: var(--ac); }
+
+/* 구멍 자리(올프린트 파일의 회색 네모 28개 · 위치 = 그 파일 좌표 그대로) · 미리 보기 전용 */
+.holes { position: absolute; left: 4.023cqw; top: 2.64cqw; display: flex; gap: 1.706cqw; pointer-events: none; }
+.holes i { width: 1.639cqw; height: 1.441cqw; border: 0.12cqw solid #B3B3B3; display: block; }
+.export .holes { display: none; }
+
+/* 1안 선언 */
+.a .mid { display: flex; flex-direction: column; justify-content: center; gap: 3cqw; }
+.a h2 { font-size: 7.4cqw; font-weight: 800; line-height: 1.16; letter-spacing: -0.045em; }
+.a p { font-size: 2.6cqw; font-weight: 600; color: var(--g5); }
+
+/* 2안 목차 */
+.b h2 { font-size: 4.4cqw; font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
+.b .sub { margin-top: 1.5cqw; font-size: 2.1cqw; font-weight: 500; color: var(--g5); }
+.b ol { list-style: none; align-self: center; display: grid; grid-template-columns: 1fr 1fr; column-gap: 5cqw; }
+.b li { display: grid; grid-template-columns: 4.6cqw 1fr; align-items: baseline; padding: 1.25cqw 0; border-top: 1px solid var(--g2); }
+.b li:nth-last-child(-n+2) { border-bottom: 1px solid var(--g2); }
+.b li span { font-size: 2.2cqw; font-weight: 800; color: var(--ac); letter-spacing: -0.03em; }
+.b li b { font-size: 2.1cqw; font-weight: 700; }
+.b li i { font-style: normal; display: block; margin-top: 0.35cqw; font-size: 1.45cqw; font-weight: 500; color: var(--g5); }
+
+/* 3안 장면 */
+.c .in { grid-template-rows: auto 1fr auto; }
+/* 장면 그림 왼쪽 여백(3배 60px = 1cqw)만큼 당겨 목록 글자 왼끝을 제목 왼끝에 맞춘다 */
+.c .shot { min-height: 0; display: flex; align-items: center; justify-content: flex-start; margin-left: -1cqw; }
+.c .shot img { display: block; width: 82cqw; height: auto; }
+.c h2 { font-size: 3.6cqw; font-weight: 800; line-height: 1.25; letter-spacing: -0.04em; }
+.c .note { display: block; margin-top: 1.2cqw; }
+
+/* 인쇄 = 253×180mm 쪽 · 구멍 네모 · 안 이름 없음 · 한 안만 = ?only=a|b|c (tools/pdf.js) */
+@page { size: 253mm 180mm; margin: 0; }
+@media print {
+  body { background: #FFFFFF; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .top, figcaption, .holes { display: none; }
+  .grid { display: block; max-width: none; margin: 0; padding: 0; }
+  figure { display: block; break-after: page; }
+  figure:last-child { break-after: auto; }
+  .page { width: 253mm; height: 180mm; aspect-ratio: auto; box-shadow: none; }
+}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>2쪽 시안 세 가지</h1>
+  <p>253×180mm(올프린트 작업 파일 크기), 위 회색 네모 = 구멍 자리 미리 보기</p>
+</div>
+<main class="grid" id="grid"></main>
+<script>
+const q = new URLSearchParams(location.search);
+if (q.has('export')) document.body.classList.add('export');
+const holes = '<div class="holes">' + '<i></i>'.repeat(28) + '</div>';
+const logo = '<img class="logo" src="img/logo.png" alt="한줄로">';
+const go = '<div class="go"><b>hanjul.ai</b><img src="img/qr.svg" alt="hanjul.ai QR"></div>';
+// 목차 = index.html MONTHS 와 같은 글(README 쪽 표)
+const MONTHS = [
+  ['여정 자동화', '가입부터 재구매까지 순서대로'],
+  ['만들기', '재료만 넣으면 완성본'],
+  ['이미지 스튜디오', '문구만 쓰면 포스터'],
+  ['모바일 DM', '문자 링크로 여는 모바일 페이지'],
+  ['마케팅 플래너', '행사만 담으면 완성본까지'],
+  ['성과리포트', '지난 30일 성과와 다음 캠페인'],
+  ['자동 마케팅', '한 번 승인하면 7일 자동'],
+  ['인앱메시지', '정한 순간에 팝업, 배너'],
+  ['AI 한줄로', '한 줄로 적으면 빠진 것만 묻고 문안을 만들어 드려요'],
+  ['자사몰 연동', '주문, 회원, 행동이 자동으로'],
+  ['이메일 마케팅', '보내고, 누가 열었는지까지'],
+  ['AI 메모리', 'AI가 배운 우리 회사, 직접 고치기'],
+];
+// 두 줄 목록이 왼쪽 1 ~ 6월, 오른쪽 7 ~ 12월로 읽히게 순서를 엇갈려 놓는다
+const order = [0, 6, 1, 7, 2, 8, 3, 9, 4, 10, 5, 11];
+const fig = (cap, cls, html) => q.has('only') && q.get('only') !== cls ? '' : `<figure><div class="page ${cls}">${holes}<div class="in">${html}</div></div><figcaption>${cap}</figcaption></figure>`;
+let h = '';
+// 1안 · 문구 = 홍보 영상 4판 끝 장면 그대로
+h += fig('1안 · 선언', 'a', `
+  <div class="head"><span></span>${logo}</div>
+  <div class="mid"><h2>마케팅,<br>이제 <span class="ac">한 줄</span>이면 됩니다</h2><p>반복은 한줄로가, 판단은 담당자가.</p></div>
+  <div class="foot"><span></span>${go}</div>`);
+// 2안 · 목차
+h += fig('2안 · 열두 달 목차', 'b', `
+  <div class="head"><div><h2>열두 달, 열두 가지</h2><div class="sub">달마다 뒷면에 한줄로 기능을 하나씩 담았습니다</div></div>${logo}</div>
+  <ol>${order.map((i) => `<li><span>${String(i + 1).padStart(2, '0')}</span><div><b>${MONTHS[i][0]}</b><i>${MONTHS[i][1]}</i></div></li>`).join('')}</ol>
+  <div class="foot"><span></span>${go}</div>`);
+// 3안 · 장면 = 홍보 영상 4판 첫 장면(8.0초) · 문구 = 영상 다음 장면 그대로
+h += fig('3안 · 장면', 'c', `
+  <div class="head"><span></span>${logo}</div>
+  <div class="shot"><img src="img/p2-todo.jpg" alt=""></div>
+  <div class="foot"><div><h2>그래서 만들었습니다.<br>한 줄이면 되는 마케팅을.</h2><span class="note">화면은 예시이며, 회사와 고객은 가상입니다</span></div>${go}</div>`);
+document.getElementById('grid').innerHTML = h;
+</script>
+</body>
+</html>

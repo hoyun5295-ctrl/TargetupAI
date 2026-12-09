@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>한줄로 2027 탁상 달력 뒷면 시안</title>
+<style>
+/* 시안 · 버리는 프로토타입(2026-12-01) · 그림 = 홍보 영상 4판 장면(같은 디자인 문법) · 프리텐다드만 · 흰 바탕 + 검정 + 주황 하나
+   쪽 크기 = 250×180mm(1201 Harold 확정 · 올프린트) · 모든 치수 = 쪽 너비 기준 cqw · 인쇄 PDF = tools/pdf.js(글자 아웃라인) */
+@font-face { font-family: 'PretendardV'; src: url('img/PretendardVariable.woff2') format('woff2'); font-weight: 100 900; }
+:root { --ink: #111111; --ac: #FF5A1F; --g1: #F4F4F5; --g2: #E4E4E7; --g4: #A1A1AA; --g5: #71717A; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'PretendardV', sans-serif; -webkit-font-smoothing: antialiased; color: var(--ink); letter-spacing: -0.025em; word-break: keep-all; background: var(--g1); }
+.top { max-width: 1840px; margin: 0 auto; padding: 48px 40px 8px; display: flex; align-items: baseline; gap: 20px; }
+.top h1 { font-size: 28px; font-weight: 800; }
+.top p { font-size: 16px; font-weight: 500; color: #52525B; }
+.grid { max-width: 1840px; margin: 0 auto; padding: 24px 40px 80px; display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 48px 40px; }
+figure { display: flex; flex-direction: column; gap: 12px; }
+figcaption { font-size: 15px; font-weight: 600; color: #52525B; }
+
+/* 한 쪽 */
+.page { container-type: inline-size; aspect-ratio: 250 / 180;background: #FFFFFF; box-shadow: 0 1px 2px rgba(17,17,17,0.06), 0 18px 40px rgba(17,17,17,0.08); overflow: hidden; }
+.in { width: 100%; height: 100%; display: grid; grid-template-rows: auto 1fr auto; padding: 4.4cqw 4.8cqw 3.4cqw; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; }
+.t { display: flex; align-items: baseline; gap: 1.6cqw; }
+.no { font-size: 9.2cqw; font-weight: 800; color: var(--ac); line-height: 0.82; letter-spacing: -0.04em; }
+.name { font-size: 4.4cqw; font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
+.tag { margin-top: 1.5cqw; font-size: 2.1cqw; font-weight: 500; color: var(--g5); }
+.logo { height: 2.1cqw; display: block; margin-top: 0.6cqw; }
+.shot { min-height: 0; display: flex; align-items: center; justify-content: center; margin: 1.4cqw 0 0.6cqw; }
+.shot { overflow: hidden; }
+/* 장면 = 내용 크기로 자른 그림 · 쪽 안에서 최대한 크게 · 단 영상 1배의 1.1배까지(장면 제목이 쪽 기능 이름보다 커지지 않게) */
+.shot img { display: block; width: auto; height: auto; max-height: 100%; max-width: min(100%, calc(var(--w) * 1.1cqw / 18)); }
+.foot { display: flex; justify-content: space-between; align-items: flex-end; }
+.note { font-size: 1.05cqw; font-weight: 500; color: var(--g5); }
+.go { display: flex; align-items: center; gap: 1.2cqw; }
+.go b { font-size: 1.6cqw; font-weight: 700; }
+.go img { width: 4.6cqw; height: 4.6cqw; display: block; }
+
+/* 표지 */
+.cover .in { grid-template-rows: 1fr auto; padding: 4.8cqw; }
+.cover .mid { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3cqw; }
+.cover .mid img { height: 7.4cqw; }
+.cover .yr { font-size: 3cqw; font-weight: 800; color: var(--ac); letter-spacing: 0.02em; }
+.cover .line { font-size: 2.3cqw; font-weight: 600; color: var(--g5); }
+
+/* 뒷표지 */
+.back .in { grid-template-rows: auto 1fr auto; }
+.back h2 { font-size: 4.4cqw; font-weight: 800; letter-spacing: -0.04em; line-height: 1.15; }
+.back ol { list-style: none; align-self: center; margin-top: 1cqw; }
+.back li { display: grid; grid-template-columns: 6cqw 1fr; align-items: baseline; padding: 1.9cqw 0; border-top: 1px solid var(--g2); }
+.back li:last-child { border-bottom: 1px solid var(--g2); }
+.back li span { font-size: 2.4cqw; font-weight: 800; color: var(--ac); }
+.back li b { font-size: 2.5cqw; font-weight: 700; }
+.back li i { font-style: normal; display: block; margin-top: 0.5cqw; font-size: 1.8cqw; font-weight: 500; color: var(--g5); }
+.back .go img { width: 7cqw; height: 7cqw; }
+.back .go b { font-size: 2cqw; }
+
+/* 인쇄(PDF) = 쪽 하나가 종이 한 장 · 250×180mm · 글자는 tools/pdf.js 가 아웃라인으로 바꾼다 */
+@page { size: 250mm 180mm; margin: 0; }
+@media print {
+  body { background: #FFFFFF; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .top, figcaption { display: none; }
+  .grid { display: block; max-width: none; margin: 0; padding: 0; }
+  figure { display: block; break-after: page; }
+  figure:last-child { break-after: auto; }
+  .page { width: 250mm; height: 180mm; aspect-ratio: auto; box-shadow: none; }
+}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>한줄로 2027 탁상 달력, 뒷면 시안</h1>
+  <p>250×180mm, 올프린트 엠보싱</p>
+</div>
+<main class="grid" id="grid"></main>
+<script>
+const MONTHS = [
+  ['여정 자동화', '가입부터 재구매까지 순서대로'],
+  ['만들기', '재료만 넣으면 완성본'],
+  ['이미지 스튜디오', '문구만 쓰면 포스터'],
+  ['모바일 DM', '문자 링크로 여는 모바일 페이지'],
+  ['마케팅 플래너', '행사만 담으면 완성본까지'],
+  ['성과리포트', '지난 30일 성과와 다음 캠페인'],
+  ['자동 마케팅', '한 번 승인하면 7일 자동'],
+  ['인앱메시지', '정한 순간에 팝업, 배너'],
+  ['AI 한줄로', '한 줄로 적으면 빠진 것만 묻고 문안을 만들어 드려요'],
+  ['자사몰 연동', '주문, 회원, 행동이 자동으로'],
+  ['이메일 마케팅', '보내고, 누가 열었는지까지'],
+  ['AI 메모리', 'AI가 배운 우리 회사, 직접 고치기'],
+];
+// 장면 그림의 영상 1배 기준 너비(px) · 자를 때 잰 값
+const SHOT_W = [1560, 1209, 1420, 1779, 1830, 1779, 1640, 1800, 1560, 1740, 1800, 1778];
+const GUARDS = [
+  ['보내기 전 스팸 검사', '통신사 3곳 도착을 먼저 확인'],
+  ['승인 전에는 아무것도 안 나감', '승인한 그대로만 나갑니다'],
+  ['광고 규정 자동', '(광고) 표기, 수신거부, 야간 발송 금지'],
+  ['대상 없는 날은 쉼', '보낼 고객이 없으면 크레딧도 쓰지 않음'],
+];
+const go = '<div class="go"><b>hanjul.ai</b><img src="img/qr.svg" alt="hanjul.ai QR"></div>';
+const fig = (cap, cls, html) => `<figure><div class="page ${cls}"><div class="in">${html}</div></div><figcaption>${cap}</figcaption></figure>`;
+let h = fig('표지', 'cover', `<div class="mid"><img src="img/logo.png" alt="한줄로"><div class="yr">2027</div><div class="line">열두 달, 한 줄로 하는 마케팅</div></div><div class="foot"><span></span>${go}</div>`);
+MONTHS.forEach(([name, tag], i) => {
+  const n = String(i + 1).padStart(2, '0');
+  h += fig(`${i + 1}월 뒷면`, '', `
+    <div class="head"><div><div class="t"><span class="no">${n}</span><span class="name">${name}</span></div><div class="tag">${tag}</div></div><img class="logo" src="img/logo.png" alt="한줄로"></div>
+    <div class="shot"><img src="img/m${n}.jpg" alt="" style="--w:${SHOT_W[i]}"></div>
+    <div class="foot"><span class="note">화면은 예시이며, 회사와 고객은 가상입니다</span>${go}</div>`);
+});
+h += fig('뒷표지', 'back', `
+  <div class="head"><h2>보내기 전에,<br>한줄로가 지키는 것</h2><img class="logo" src="img/logo.png" alt="한줄로"></div>
+  <ol>${GUARDS.map(([t, l], i) => `<li><span>0${i + 1}</span><div><b>${t}</b><i>${l}</i></div></li>`).join('')}</ol>
+  <div class="foot"><span class="note">hanjul.ai 에서 시작하세요</span>${go}</div>`);
+document.getElementById('grid').innerHTML = h;
+</script>
+</body>
+</html>

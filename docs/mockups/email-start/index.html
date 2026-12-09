@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>이메일 마케팅 · 첫 화면 목업 v1</title>
+<style>
+@font-face{font-family:"Pretendard";font-weight:400;src:url(src/pretendard-400.woff2)format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:500;src:url(src/pretendard-500.woff2)format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:600;src:url(src/pretendard-600.woff2)format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:700;src:url(src/pretendard-700.woff2)format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:800;src:url(src/pretendard-800.woff2)format("woff2")}
+:root{
+  --ink:#0f172a;--ink2:#334155;--mute:#64748b;--faint:#94a3b8;--line:#e2e8f0;--line2:#cbd5e1;--wash:#f1f5f9;--wash2:#f8fafc;
+  /* 메뉴 색 = 허브 카드 원장(이메일 = blue → cyan) · zone-color.ts 그대로 */
+  --acc:#2563eb;--accInk:#1d4ed8;--accWash:#eff6ff;--accLine:#bfdbfe;
+  --ok:#059669;--bad:#e11d48;
+  --ease:cubic-bezier(.22,.8,.24,1);
+  --shadow:0 1px 2px rgba(15,23,42,.06),0 12px 32px -16px rgba(15,23,42,.25);
+  --shadowUp:0 2px 4px rgba(15,23,42,.06),0 22px 44px -18px rgba(15,23,42,.34);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--wash);color:var(--ink);font-family:Pretendard,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,select{font:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 24px}
+.keep{word-break:keep-all}
+
+/* ── 머리 띠(지금 화면 그대로 · zoneBand('email')) ── */
+.band{background:radial-gradient(620px 220px at 6% 0%,rgba(59,130,246,.34),transparent 70%),radial-gradient(520px 200px at 92% 0%,rgba(6,182,212,.18),transparent 70%),#0f172a;color:#fff;padding-bottom:84px}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding-top:20px;padding-bottom:16px}
+.head-l{display:flex;align-items:center;gap:12px;min-width:0}
+.back{width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.7)}
+.back:hover{background:rgba(255,255,255,.1);color:#fff}
+.tile{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#60a5fa,#06b6d4);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(0,0,0,.2)}
+.head h1{font-size:19px;font-weight:600;letter-spacing:-.02em}
+.head p{font-size:13px;color:#94a3b8;margin-top:2px}
+.kpi{margin-left:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1)}
+.kpi>div{padding:8px 16px;min-width:128px}
+.kpi>div+div{border-left:1px solid rgba(255,255,255,.1)}
+.kpi small{display:block;font-size:12px;color:#94a3b8;white-space:nowrap}
+.kpi b{display:block;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.25}
+
+/* ── 명령 카드(지금 화면 그대로) ── */
+.cmd{margin-top:-68px;background:#fff;border-radius:18px;box-shadow:var(--shadow);border:1px solid var(--line);padding:14px;display:flex;gap:10px;align-items:center}
+.cmd .in{flex:1;min-width:0;height:48px;border-radius:12px;background:var(--wash2);border:1px solid var(--line);display:flex;align-items:center;padding:0 14px;color:var(--mute);font-size:14.5px;gap:10px;overflow:hidden;white-space:nowrap}
+.btn{height:40px;padding:0 16px;border-radius:12px;font-size:13.5px;font-weight:700;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+.btn-ghost{border:1px solid var(--line);background:#fff;color:var(--ink2)}
+.btn-ghost:hover{border-color:var(--line2);background:var(--wash2)}
+.btn-ink{background:var(--ink);color:#fff}
+.btn-ink:hover{background:#1e293b}
+.adck{cursor:pointer;user-select:none}
+.adck input{accent-color:#f59e0b}
+.more{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.more span{font-size:12.5px;color:var(--mute);margin-right:4px}
+.more button{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:12.5px;font-weight:600;color:var(--ink2);display:inline-flex;align-items:center;gap:6px}
+.more button:hover{background:var(--wash2);border-color:var(--line2)}
+.more em{font-style:normal;font-size:11px;font-weight:700;color:var(--mute)}
+
+/* ── ★ 입구 둘(템플릿으로 시작 · 만든 이메일) ── */
+.hub{display:grid;gap:14px;margin:22px 0 40px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.big{position:relative;display:flex;flex-direction:column;text-align:left;min-height:424px;border-radius:22px;border:1px solid var(--line);background:#fff;box-shadow:var(--shadow);overflow:hidden;transition:transform .25s var(--ease),box-shadow .25s,border-color .25s;outline:none}
+.big:hover,.big:focus-visible{transform:translateY(-3px);box-shadow:var(--shadowUp);border-color:var(--line2)}
+.big:focus-visible{box-shadow:0 0 0 3px rgba(37,99,235,.35),var(--shadowUp)}
+.stage{position:relative;flex:1;overflow:hidden}
+.cap{display:flex;align-items:flex-end;gap:12px;padding:18px 20px 20px;border-top:1px solid #f1f5f9;background:#fff;position:relative;z-index:2}
+.cap h3{font-size:19px;font-weight:700;letter-spacing:-.02em}
+.cap p{font-size:13px;color:var(--mute);margin-top:4px;line-height:1.45}
+.go{margin-left:auto;width:40px;height:40px;border-radius:999px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--ink2);transition:background .2s,color .2s,border-color .2s,transform .2s var(--ease)}
+.big:hover .go{background:var(--ink);border-color:var(--ink);color:#fff;transform:translateX(2px)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.chip.dark{background:rgba(15,23,42,.86);color:#fff}
+.chip.light{background:#fff;color:var(--ink2);border:1px solid var(--line)}
+.chip.acc{background:var(--accWash);color:var(--accInk);border:1px solid var(--accLine)}
+
+/* 메일 창(부채 · 미리보기 공통) = 보낸 사람 · 제목 머리 + 실제 메일 판 */
+.mh2{display:flex;align-items:center;gap:8px;padding:9px 10px;border-bottom:1px solid #eef2f7;background:#fff;flex-shrink:0}
+.av{width:24px;height:24px;border-radius:999px;background:var(--ink);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.mh2 .w{min-width:0;flex:1}
+.mh2 b{display:block;font-size:11.5px;font-weight:700;line-height:1.2}
+.mh2 .w span{display:block;font-size:10.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+
+/* ① 템플릿 무대 = 메일 창 부채(실제 메일 판 · 앞 창은 천천히 내려 읽음) */
+.tpl .stage{background:radial-gradient(460px 220px at 50% 108%,rgba(37,99,235,.13),transparent 70%),linear-gradient(180deg,#f5f9ff,#fff)}
+.fan{position:absolute;left:50%;top:54px;width:0;height:0;perspective:1000px}
+.mw{position:absolute;left:-104px;top:0;width:208px;height:268px;border-radius:14px;background:#fff;border:1px solid rgba(15,23,42,.08);box-shadow:0 20px 40px -16px rgba(15,23,42,.42);overflow:hidden;display:flex;flex-direction:column;transition:transform .95s var(--ease),opacity .95s var(--ease),filter .95s;will-change:transform}
+.mw .scr{position:relative;flex:1;overflow:hidden;background:#eef1f6}
+.mw .mov{position:absolute;left:0;top:0;width:624px;transform-origin:0 0}
+.mw iframe,.mvf{display:block;width:624px;border:0;pointer-events:none}
+.mw.p0{transform:translate3d(0,0,0) rotate(0);z-index:3;opacity:1}
+.mw.p1{transform:translate3d(150px,16px,-60px) rotate(7deg) scale(.88);z-index:2;opacity:.95;filter:saturate(.85)}
+.mw.pm1{transform:translate3d(-150px,16px,-60px) rotate(-7deg) scale(.88);z-index:2;opacity:.95;filter:saturate(.85)}
+.mw.p2{transform:translate3d(240px,36px,-120px) rotate(13deg) scale(.78);z-index:1;opacity:0}
+.mw.pm2{transform:translate3d(-240px,36px,-120px) rotate(-13deg) scale(.78);z-index:1;opacity:0}
+.mw.p0 .mov{animation:read 7.5s var(--ease) .9s both}
+@keyframes read{0%{transform:translateY(0) scale(var(--k))}55%,100%{transform:translateY(var(--d,0px)) scale(var(--k))}}
+.tpl .lbl{position:absolute;left:18px;top:16px;display:flex;gap:6px;z-index:4}
+.tpl .nm{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:4}
+.swap{display:inline-block;animation:swapIn .5s var(--ease)}
+@keyframes swapIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* ② 만든 이메일 무대 = 받은편지함 줄이 위에서 하나씩 들어옴 */
+.mine .stage{background:linear-gradient(180deg,#f8fafc,#fff)}
+.mine .cnt{position:absolute;left:18px;top:16px;display:flex;gap:6px;z-index:4;flex-wrap:wrap}
+.box{position:absolute;left:18px;right:18px;top:60px;bottom:14px;border-radius:16px;background:#fff;border:1px solid var(--line);box-shadow:0 14px 30px -22px rgba(15,23,42,.45);overflow:hidden}
+.boxh{height:36px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid #f1f5f9;font-size:11.5px;font-weight:700;color:var(--mute)}
+.boxh i{width:6px;height:6px;border-radius:99px;background:var(--acc)}
+.rows{position:relative;height:224px;overflow:hidden}
+.rw{position:absolute;left:0;right:0;top:0;height:56px;display:flex;align-items:center;gap:11px;padding:0 14px;border-bottom:1px solid #f1f5f9;transition:transform .7s var(--ease),opacity .55s,background-color 1.6s}
+.rw.new{background-color:var(--accWash)}
+.rw .th{width:42px;height:42px;border-radius:10px;background:#eef2f7 center/cover no-repeat;flex-shrink:0;border:1px solid rgba(15,23,42,.06)}
+.rw .tx{flex:1;min-width:0}
+.rw .l1{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mute)}
+.rw .l1 b{color:var(--ink);font-weight:700}
+.rw .l1 time{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rw .l2{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.stt{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;white-space:nowrap;flex-shrink:0}
+.stt.sent{background:#ecfdf5;color:#047857}
+.stt.scheduled{background:var(--accWash);color:var(--accInk)}
+.stt.draft{background:var(--wash);color:var(--ink2)}
+.stt.failed{background:#fff1f2;color:#be123c}
+
+/* 만든 이메일 빈 상태 */
+.emp{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:16px;padding-top:30px}
+.mine.none .emp{display:flex}
+.mine.none .box{display:none}
+.env{position:relative;width:168px;height:112px;border-radius:16px;border:2px dashed #cbd5e1;background:rgba(255,255,255,.75);display:flex;align-items:center;justify-content:center;animation:floaty 4.2s ease-in-out infinite;z-index:2}
+.env::before{content:"";position:absolute;left:14px;right:14px;top:12px;height:40px;border-left:2px dashed #dbe3ee;border-bottom:2px dashed #dbe3ee;transform:skewY(0);border-right:2px dashed #dbe3ee;border-radius:0 0 60% 60%/0 0 100% 100%;opacity:.8}
+.plus{width:46px;height:46px;border-radius:999px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;position:relative}
+.plus::after{content:"";position:absolute;inset:-6px;border-radius:999px;border:2px solid var(--acc);opacity:0;animation:ring 2.4s var(--ease) infinite}
+.ghost{position:absolute;top:calc(50% - 56px + 15px);width:150px;height:98px;border-radius:14px;background:linear-gradient(160deg,var(--accWash),#fff);border:1px solid var(--accLine);opacity:0}
+.mine.none .ghost.g1{animation:ghostL 4.8s var(--ease) infinite}
+.mine.none .ghost.g2{animation:ghostR 4.8s var(--ease) 2.4s infinite}
+.etx{text-align:center;z-index:2}
+.etx b{display:block;font-size:14px;font-weight:700}
+.etx span{display:block;font-size:12.5px;color:var(--mute);margin-top:3px}
+@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes ring{0%{opacity:.7;transform:scale(.85)}70%,100%{opacity:0;transform:scale(1.35)}}
+@keyframes ghostL{0%{opacity:0;transform:translateX(-50px) rotate(-6deg)}30%{opacity:.9;transform:translateX(-112px) rotate(-6deg)}70%{opacity:.9;transform:translateX(-112px) rotate(-6deg)}100%{opacity:0;transform:translateX(-150px) rotate(-10deg)}}
+@keyframes ghostR{0%{opacity:0;transform:translateX(50px) rotate(6deg)}30%{opacity:.9;transform:translateX(112px) rotate(6deg)}70%{opacity:.9;transform:translateX(112px) rotate(6deg)}100%{opacity:0;transform:translateX(150px) rotate(10deg)}}
+
+/* ── 창(공통) ── */
+.ov{position:fixed;inset:0;z-index:50;background:rgba(15,23,42,.55);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;opacity:0;pointer-events:none;transition:opacity .25s}
+.ov.open{opacity:1;pointer-events:auto}
+.md{width:min(1180px,100%);height:min(860px,calc(100vh - 32px));background:#fff;border-radius:22px;box-shadow:0 40px 80px -30px rgba(15,23,42,.6);display:flex;flex-direction:column;overflow:hidden;transform:translateY(10px) scale(.985);transition:transform .35s var(--ease)}
+.ov.open .md{transform:none}
+.mh{display:flex;align-items:flex-start;gap:14px;padding:22px 24px 16px;border-bottom:1px solid #f1f5f9}
+.mh h2{font-size:21px;font-weight:700;letter-spacing:-.02em}
+.mh p{font-size:13px;color:var(--mute);margin-top:4px}
+.x{margin-left:auto;width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--mute);flex-shrink:0}
+.x:hover{background:var(--wash);color:var(--ink)}
+.tb{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 24px;border-bottom:1px solid #f1f5f9}
+.seg{display:inline-flex;height:40px;padding:3px;border-radius:12px;background:var(--wash);gap:2px}
+.seg button{height:34px;padding:0 14px;border-radius:9px;font-size:13px;font-weight:600;color:var(--mute);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:background .15s,color .15s,box-shadow .15s}
+.seg button:hover{color:var(--ink)}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.seg button em{font-style:normal;font-size:11.5px;font-weight:700;color:var(--mute);font-variant-numeric:tabular-nums}
+.seg button.on em{color:var(--acc)}
+.sel{height:40px;border-radius:12px;border:1px solid var(--line);background:#fff;padding:0 34px 0 12px;font-size:13px;font-weight:600;color:var(--ink2);appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%2364748b' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+.srch{height:40px;border-radius:12px;border:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--faint);min-width:200px}
+.srch input{border:0;outline:0;flex:1;min-width:0;font-size:13px;color:var(--ink)}
+.tb .r{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+
+/* 템플릿 창 = 왼쪽 시안 칸 · 오른쪽 메일 창 미리보기 */
+.tbody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 400px}
+.tgrid{overflow:auto;padding:20px 24px 28px;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;align-content:start}
+.tc{text-align:left;border-radius:16px;border:1px solid var(--line);background:#fff;overflow:hidden;transition:border-color .2s,box-shadow .2s,transform .2s var(--ease);opacity:0;animation:rise .5s var(--ease) forwards}
+.tc:hover{transform:translateY(-2px);box-shadow:0 14px 28px -18px rgba(15,23,42,.4)}
+.tc.on{border-color:var(--acc);box-shadow:0 0 0 3px rgba(37,99,235,.18)}
+.tc .fr{position:relative;width:100%;aspect-ratio:1/1.18;overflow:hidden;background:#eef1f6}
+.tc .fr .mv{position:absolute;left:0;top:0;width:624px;transform-origin:0 0;transition:transform 2.6s ease-in-out}
+.tc:hover .fr .mv{transform:translateY(var(--d,0px)) scale(var(--k)) !important}
+.tc .fr::after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,#fff)}
+.tc .in{padding:8px 12px 12px}
+.tc .t1{display:flex;align-items:center;gap:6px}
+.tc b{font-size:13.5px;font-weight:700}
+.tc .br{font-size:11px;font-weight:700;color:var(--mute);margin-left:auto;white-space:nowrap}
+.tc .sm{font-size:12px;color:var(--mute);margin-top:2px;min-height:32px}
+.tc .cr{display:flex;justify-content:flex-end;margin-top:6px;font-size:11.5px;font-weight:700;color:var(--accInk);font-variant-numeric:tabular-nums}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.pv{border-left:1px solid #f1f5f9;background:linear-gradient(180deg,#f5f9ff,#fff 40%);display:flex;flex-direction:column;align-items:center;padding:20px 20px 18px;min-height:0}
+.bigm{width:360px;flex:1;min-height:0;max-height:580px;border-radius:18px;background:#fff;border:1px solid var(--line);box-shadow:0 26px 50px -24px rgba(15,23,42,.5);display:flex;flex-direction:column;overflow:hidden}
+.bigm .mh2{padding:12px 14px}
+.bigm .mh2 b{font-size:12.5px}.bigm .mh2 .w span{font-size:11.5px}
+.bigm .av{width:30px;height:30px;font-size:12.5px}
+.bigm .subj{padding:10px 14px 11px;font-size:14px;font-weight:700;border-bottom:1px solid #eef2f7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bigm .scr{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;background:#eef1f6;scrollbar-width:thin}
+.bigm .bx{position:relative;width:358px}
+.bigm .bx .mv{position:absolute;left:0;top:0;width:624px;transform-origin:0 0}
+.pv .meta{width:360px;margin-top:14px;display:flex;align-items:center;gap:10px}
+.pv .meta b{font-size:15px;white-space:nowrap}
+.pv .meta span{font-size:12.5px;color:var(--mute);min-width:0}
+.pv .cta{width:360px;margin-top:12px;height:46px;border-radius:14px;justify-content:center;font-size:14.5px}
+.pv .hint{font-size:11.5px;color:var(--mute);margin-top:8px;text-align:center}
+.note{grid-column:1/-1;border:1px dashed var(--line2);border-radius:16px;padding:44px 20px;text-align:center;color:var(--mute);font-size:13.5px;line-height:1.6}
+
+/* 만든 이메일 창 = 다섯 장씩 넘김 */
+.dbody{flex:1;min-height:0;display:flex;flex-direction:column;padding:22px 24px 18px}
+.pagewin{position:relative;flex:1;min-height:0}
+.pg5{position:absolute;inset:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;align-content:start;transition:transform .45s var(--ease),opacity .35s}
+.pg5.out-l{transform:translateX(-36px);opacity:0}
+.pg5.out-r{transform:translateX(36px);opacity:0}
+.dc{display:flex;flex-direction:column;border-radius:18px;border:1px solid var(--line);background:#fff;overflow:hidden;transition:transform .2s var(--ease),box-shadow .2s}
+.dc:hover{transform:translateY(-3px);box-shadow:0 18px 34px -20px rgba(15,23,42,.45)}
+.dc .cv{position:relative;aspect-ratio:4/3;background:#eef2f7 center/cover no-repeat}
+.dc .cv.blank{background:linear-gradient(160deg,var(--accWash),#fff)}
+.dc .cv.blank .ln{position:absolute;left:16px;right:16px;height:9px;border-radius:5px;background:rgba(29,78,216,.12)}
+.dc .bdg{position:absolute;left:10px;top:10px}
+.dc .del{position:absolute;right:8px;top:8px;width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center;color:var(--mute);opacity:0;transition:opacity .15s}
+.dc:hover .del{opacity:1}
+.dc .del:hover{color:var(--bad)}
+.dc .bd{padding:11px 12px 12px;display:flex;flex-direction:column;flex:1}
+.dc .fm{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mute)}
+.dc .fm .av{width:18px;height:18px;font-size:9.5px}
+.dc .ti{font-size:14px;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:38px;margin-top:6px}
+.dc .me{font-size:12px;color:var(--mute);margin-top:4px}
+.dc .me.bad{color:#be123c}
+.dc .ac{margin-top:auto;padding-top:10px;display:flex;align-items:center;gap:6px}
+.dc .ac .btn{height:34px;padding:0 12px;font-size:12.5px;border-radius:10px;flex:1;justify-content:center}
+.dc .vw{font-size:12px;font-weight:700;color:var(--ink2);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.pager{display:flex;align-items:center;justify-content:center;gap:6px;padding-top:16px}
+.pager button{min-width:38px;height:38px;border-radius:11px;font-size:13.5px;font-weight:700;color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;transition:background .15s,color .15s}
+.pager button:hover:not(:disabled){background:var(--wash)}
+.pager button.on,.pager button.on:hover{background:var(--ink);color:#fff}
+.pager button:disabled{opacity:.3;cursor:default}
+.pager .rg{font-size:12.5px;color:var(--mute);margin-left:10px;font-variant-numeric:tabular-nums}
+.foot-note{font-size:11px;color:var(--mute);margin-top:8px;text-align:center}
+.empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13.5px}
+
+.mock{position:fixed;right:14px;bottom:14px;z-index:60;height:34px;padding:0 4px 0 12px;border-radius:999px;background:var(--ink);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;gap:8px;box-shadow:0 8px 20px -8px rgba(15,23,42,.5)}
+.mock i{width:7px;height:7px;border-radius:99px;background:var(--acc)}
+body:has(.ov.open) .mock{display:none}
+.vsw{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;gap:2px}
+.vsw button{height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700;color:rgba(255,255,255,.75)}
+.vsw button.on{background:#fff;color:var(--ink)}
+
+/* ── 폭 ── */
+@media (max-width:1100px){
+  .tbody{grid-template-columns:minmax(0,1fr) 340px}
+  .bigm,.pv .meta,.pv .cta{width:300px}
+  .bigm .bx{width:298px}
+  .pg5{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .pagewin{overflow:auto}
+  .pg5{position:relative;inset:auto}
+}
+@media (max-width:1023px){
+  .kpi{margin-left:0;width:100%}
+}
+@media (max-width:760px){
+  .wrap{padding:0 16px}
+  .hub{grid-template-columns:1fr}
+  .tbody{grid-template-columns:1fr}
+  .pv{display:none}
+  .pg5{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:639px){
+  .kpi{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi>div{min-width:0}
+  .kpi>div:nth-child(3){border-left:0}
+  .kpi>div:nth-child(n+3){border-top:1px solid rgba(255,255,255,.1)}
+  .cmd{flex-wrap:wrap}
+  .cmd .in{flex-basis:100%}
+  .cmd .btn{flex:1;justify-content:center}
+  .big{min-height:424px}
+  .mw{left:-92px;width:184px;height:244px}
+  .mw.p1{transform:translate3d(118px,16px,-60px) rotate(7deg) scale(.86)}
+  .mw.pm1{transform:translate3d(-118px,16px,-60px) rotate(-7deg) scale(.86)}
+  .box{left:12px;right:12px}
+  .mh{padding:18px 16px 12px}
+  .tb{padding:12px 16px}
+  .tgrid{padding:16px;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .tc .br{display:none}
+  .dbody{padding:16px}
+  .srch{min-width:0;flex:1}
+  .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .seg::-webkit-scrollbar{display:none}
+  .tb .r{margin-left:0;width:100%}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+</style>
+</head>
+<body>
+
+<div class="band">
+  <div class="wrap head">
+    <div class="head-l">
+      <button class="back" aria-label="이전 화면으로"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
+      <span class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span>
+      <div><h1>이메일 마케팅</h1><p>이메일 발송 + 열람·클릭 확인</p></div>
+    </div>
+    <div class="kpi">
+      <div><small>보낸 메일</small><b id="kSent">5</b></div>
+      <div><small>평균 오픈율</small><b id="kOpen">41.3%</b></div>
+      <div><small>클릭률</small><b id="kClick">6.4%</b></div>
+      <div><small>반송률</small><b id="kBounce">1.2%</b></div>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <div class="cmd">
+    <div class="in"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" style="flex-shrink:0"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></svg>한 줄로 말해 주세요 · 예) VIP 고객에게 가을 신상 사전 공개 초대 메일</div>
+    <label class="btn btn-ghost adck"><input type="checkbox">광고성</label>
+    <button class="btn btn-ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>사진 속 글 읽기</button>
+    <button class="btn btn-ink">이메일 만들기</button>
+  </div>
+
+  <div class="more"><span>그 밖에</span>
+    <button><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>블록으로 직접</button>
+    <button>기본 골격에서 <em>크레딧 0</em></button>
+    <button>저장 소재에서</button>
+  </div>
+
+  <!-- ★ 입구 둘 -->
+  <section class="hub" aria-label="이메일 입구">
+    <button class="big tpl" id="openTpl" aria-haspopup="dialog">
+      <div class="stage">
+        <div class="lbl"><span class="chip dark">템플릿</span><span class="chip light" id="tplTab">신제품 소개</span></div>
+        <div class="fan" id="fan"></div>
+        <div class="nm"><span class="chip acc" id="tplName"></span></div>
+      </div>
+      <div class="cap">
+        <div><h3>템플릿으로 시작</h3><p class="keep">고르고 사진 · 내용 몇 가지만 넣으면 메일이 완성돼요</p></div>
+        <span class="go"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </div>
+    </button>
+
+    <button class="big mine" id="openMine" aria-haspopup="dialog">
+      <div class="stage">
+        <div class="cnt" id="mineCnt"></div>
+        <div class="box" aria-hidden="true">
+          <div class="boxh"><i></i>최근 만든 순</div>
+          <div class="rows" id="rows"></div>
+        </div>
+        <div class="emp" aria-hidden="true">
+          <div class="ghost g1"></div><div class="ghost g2"></div>
+          <div class="env"><span class="plus"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"/><path d="M5 12h14"/></svg></span></div>
+          <div class="etx"><b>아직 만든 이메일이 없어요</b><span>첫 이메일은 템플릿으로 시작해 보세요</span></div>
+        </div>
+      </div>
+      <div class="cap">
+        <div><h3>만든 이메일</h3><p class="keep" id="mineDesc"></p></div>
+        <span class="go"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </div>
+    </button>
+  </section>
+</main>
+
+<!-- 템플릿 창 -->
+<div class="ov" id="ovTpl" role="dialog" aria-modal="true" aria-labelledby="tplH">
+  <div class="md">
+    <div class="mh">
+      <div><h2 id="tplH">템플릿으로 시작</h2><p class="keep">고르고 사진 · 내용 몇 가지만 넣으면 메일이 완성돼요 · 누르면 오른쪽에 받은 메일처럼 보여요</p></div>
+      <button class="x" data-close aria-label="닫기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="tb">
+      <div class="seg" id="tplSeg">
+        <button data-t="A" class="on">신제품 소개</button><button data-t="B">상품 모음</button><button data-t="C">이벤트 알림</button>
+      </div>
+      <div class="r">
+        <select class="sel" id="selInd" aria-label="업종"><option value="">모든 업종</option><option value="food">요식업</option><option value="beauty">뷰티</option><option value="fashion">의류</option></select>
+        <select class="sel" aria-label="연령"><option>모든 연령</option><option>20대</option><option>30 ~ 40대</option><option>50대 이상</option></select>
+      </div>
+    </div>
+    <div class="tbody">
+      <div class="tgrid" id="tgrid"></div>
+      <aside class="pv" id="pv">
+        <div class="bigm">
+          <div class="mh2"><span class="av" id="pvAv">오</span><div class="w"><b id="pvFrom">오후담</b><span>받는 사람 · 고객님</span></div></div>
+          <div class="subj" id="pvSubj"></div>
+          <div class="scr" id="pvScr"><div class="bx" id="pvBox"><div class="mv" id="pvMv"></div></div></div>
+        </div>
+        <div class="meta"><b id="pvName"></b><span class="keep" id="pvSum"></span></div>
+        <button class="btn btn-ink cta">이 템플릿으로 만들기 · <span>3크레딧</span></button>
+        <div class="hint keep">예시 브랜드예요 · 만들 때 우리 회사 사진과 글로 바뀌어요</div>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<!-- 만든 이메일 창 -->
+<div class="ov" id="ovMine" role="dialog" aria-modal="true" aria-labelledby="mineH">
+  <div class="md">
+    <div class="mh">
+      <div><h2 id="mineH">만든 이메일</h2><p class="keep">다섯 장씩 넘겨 봐요 · 초안은 이어서 만들기, 보낸 메일은 누르면 결과</p></div>
+      <button class="x" data-close aria-label="닫기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="tb">
+      <div class="seg" id="mineSeg"></div>
+      <div class="r">
+        <label class="srch"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="q" placeholder="이름 · 제목 찾기"></label>
+        <select class="sel" id="sort" aria-label="정렬"><option value="recent">최근 순</option><option value="open">오픈율 높은 순</option><option value="title">이름 순</option></select>
+      </div>
+    </div>
+    <div class="dbody">
+      <div class="pagewin" id="pw"></div>
+      <div class="pager" id="pager"></div>
+      <div class="foot-note">오픈율 = 보낸 수 중 연 수</div>
+    </div>
+  </div>
+</div>
+
+<div class="mock" title="템플릿 = 서버가 그린 메일 판 실물에 예시 브랜드 글 · 사진(이미지 스튜디오 실물) · 만든 이메일 목록 = 예시(오후담)"><i></i>목업 · 이메일<span class="vsw" id="vsw"><button data-v="me" class="on">쓰던 계정</button><button data-v="new">새 사용자</button></span></div>
+
+<script>
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// 메일 판 = 서버 templatePreviewHtml(tpl, 'base', 'email') 그대로 · 빈칸만 예시 브랜드(오후담 · 결온 · 소요웨어 · 가상) 글 + 사진으로 채움
+const TPLS = [
+  { f: 'src/e-food-signature.html', tab: 'A', ind: 'food', name: '시그니처 메뉴', sum: '첫 화면 포스터로 대표 메뉴', b: '오후담', subj: '메이플 크림 라떼, 12.31까지 20%' },
+  { f: 'src/e-beauty-texture.html', tab: 'A', ind: 'beauty', name: '질감 컷', sum: '제형을 크게 보여 주는 상세', b: '결온', subj: '결온 앰버 세럼이 나왔어요' },
+  { f: 'src/e-fashion-look.html', tab: 'A', ind: 'fashion', name: '룩 첫 화면', sum: '사진 바탕 첫 화면 + 특징마다 디테일 컷', b: '소요웨어', subj: '첫 추위엔 울 니트' },
+  { f: 'src/e-event.html', tab: 'C', name: '이벤트 알림', sum: '발행한 이벤트 DM 을 놀이 그림 · 기간 · [지금 참여하기]로 알려요', b: '오후담', subj: '룰렛 돌리고 따뜻한 한 잔 받아 가세요' },
+  { f: 'src/e-food-visit.html', tab: 'A', ind: 'food', name: '매장 방문', sum: '매장 정보로 방문을 부름', b: '오후담', subj: '오후담 2호점이 문을 열어요' },
+  { f: 'src/e-beauty-steps.html', tab: 'A', ind: 'beauty', name: '사용 순서', sum: '1 · 2 · 3 단계로 쓰는 법', b: '결온', subj: '앰버 세럼 바르는 법' },
+  { f: 'src/e-fashion-pair.html', tab: 'A', ind: 'fashion', name: '같이 입기', sum: '함께 입는 상품 둘을 같이', b: '소요웨어', subj: '니트에 머플러 하나' },
+];
+const TAB = { A: '신제품 소개', B: '상품 모음', C: '이벤트 알림' };
+const CR = 3; // 메일 판 = 글 만들기 크레딧만(templateQuoteOf · email 은 포스터 0)
+// 만든 이메일 = 예시(한 회사 · 오후담) · 최근 순 = 이 순서
+const EMS = [
+  { t: '메이플 크림 라떼 출시', s: '[오후담] 메이플 크림 라떼가 나왔어요', st: 'sent', m: '12월 5일 · 1,240명', o: 41.2, d: '12.5', img: 'src/ex-ohudam.jpg' },
+  { t: '겨울 신메뉴 룰렛 이벤트', s: '[오후담] 룰렛 돌리고 한 잔 받아 가세요', st: 'scheduled', m: '12월 10일 오전 9:00 예약', d: '12.10', img: 'src/event-wheel.png' },
+  { t: '생일 달 음료 쿠폰', s: '생일 축하해요, 음료 한 잔 드려요', st: 'draft', m: '12월 6일 만듦', d: '12.6', img: 'src/o2.jpg' },
+  { t: '연말 케이크 예약 안내', s: '[오후담] 연말 케이크 예약 받아요', st: 'draft', m: '12월 6일 만듦 · 완성', d: '12.6', img: 'src/o3.jpg' },
+  { t: '2호점 오픈 첫 주 반값', s: '[오후담] 2호점이 문을 열어요', st: 'sent', m: '12월 2일 · 1,236명', o: 52.1, d: '12.2', img: 'src/o1.jpg' },
+  { t: '12월 원두 구독 안내', s: '12월 원두가 준비됐어요', st: 'failed', m: '보내지 못했어요 · 다시 보내기', d: '11.30', img: 'src/o3.jpg' },
+  { t: '가을 시즌 메뉴 마지막 주', s: '[오후담] 가을 메뉴는 이번 주까지예요', st: 'sent', m: '11월 24일 · 1,198명', o: 36.8, d: '11.24', img: 'src/o1.jpg' },
+  { t: '연말 감사 응모 이벤트', s: '[오후담] 연말 감사 응모 이벤트', st: 'scheduled', m: '12월 20일 오전 10:00 예약', d: '12.20', img: 'src/ex-ohudam-poster.jpg' },
+  { t: '단골 고객 감사 쿠폰', s: '늘 와 주셔서 고마워요', st: 'sent', m: '11월 18일 · 412명', o: 47.5, d: '11.18', img: 'src/ex-ohudam.jpg' },
+  { t: '새해 첫 주 휴무 안내', s: '새해 첫 주는 쉬어 가요', st: 'draft', m: '12월 4일 만듦', d: '12.4' },
+  { t: '텀블러 지참 할인', s: '텀블러 가져오면 500원 할인', st: 'sent', m: '11월 10일 · 1,180명', o: 28.9, d: '11.10', img: 'src/o3.jpg' },
+  { t: '겨울 디저트 3종', s: '[오후담] 겨울 디저트 세 가지', st: 'draft', m: '12월 3일 만듦', d: '12.3', img: 'src/o2.jpg' },
+].map((e, i) => ({ ...e, u: i }));
+const STL = { sent: '보냄', scheduled: '예약', draft: '초안', failed: '보내지 못함' };
+const $ = (s) => document.querySelector(s);
+const el = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstElementChild; };
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const stTxt = (e) => (e.st === 'sent' ? `보냄 · 오픈 ${e.o}%` : STL[e.st]);
+
+/* 메일 판 높이 = 불러온 뒤 실측(같은 출처) · 실측 전엔 1600 */
+const H = {};
+function mountMail(mv, f, onH) {
+  const fr = el(`<iframe class="mvf" src="${f}" style="height:${H[f] || 1600}px" tabindex="-1" aria-hidden="true"></iframe>`);
+  fr.addEventListener('load', () => {
+    // body 높이 = 글 높이(documentElement 는 창 높이 아래로 안 내려감)
+    try { H[f] = Math.ceil(fr.contentDocument.body.scrollHeight); fr.style.height = `${H[f]}px`; } catch (_) { /* 파일로 열면 못 잼 · 1600 그대로 */ }
+    onH && onH(H[f] || 1600);
+  });
+  mv.innerHTML = ''; mv.appendChild(fr);
+}
+
+/* ① 템플릿 부채(메일 창) */
+const fan = $('#fan');
+const wins = TPLS.map((t) => {
+  const w = el(`<div class="mw"><div class="mh2"><span class="av">${esc(t.b[0])}</span><div class="w"><b>${esc(t.b)}</b><span>${esc(t.subj)}</span></div></div><div class="scr"><div class="mov"></div></div></div>`);
+  fan.appendChild(w);
+  const mov = w.querySelector('.mov'), scr = w.querySelector('.scr');
+  const fit = (h) => { const k = scr.clientWidth / 624; mov.style.setProperty('--k', k); mov.style.transform = `scale(${k})`; mov.style.setProperty('--d', `${-Math.max(0, h * k - scr.clientHeight)}px`); };
+  mountMail(mov, t.f, fit);
+  w._fit = () => fit(H[t.f] || 1600);
+  return w;
+});
+let fi = 0;
+function placeFan() {
+  const n = wins.length;
+  wins.forEach((w, i) => {
+    const r = ((i - fi) % n + n) % n;
+    w.className = 'mw ' + (r === 0 ? 'p0' : r === 1 ? 'p1' : r === n - 1 ? 'pm1' : r === 2 ? 'p2' : 'pm2');
+  });
+  const t = TPLS[fi];
+  $('#tplName').innerHTML = `<span class="swap">${esc(t.name)} · ${CR}크레딧</span>`;
+  $('#tplTab').textContent = TAB[t.tab];
+}
+placeFan();
+addEventListener('resize', () => wins.forEach((w) => w._fit()));
+if (!RM) setInterval(() => { fi = (fi + 1) % wins.length; placeFan(); }, 3800);
+
+/* ② 만든 이메일 받은편지함(맨 위에 하나씩 들어오고 맨 아래는 빠짐) */
+const rowsEl = $('#rows'), RH = 56, SHOW = 4;
+const rowHtml = (e) => `<div class="rw"><span class="th" style="${e.img ? `background-image:url(${e.img})` : ''}"></span><div class="tx"><div class="l1"><b>오후담</b><time>${e.d}</time></div><div class="l2">${esc(e.s)}</div></div><span class="stt ${e.st}">${esc(stTxt(e))}</span></div>`;
+let live = [], ri = 0;
+function rowsPlace() { live.forEach((r, i) => { r.style.transform = `translateY(${i * RH}px)`; r.style.opacity = i < SHOW ? 1 : 0; }); }
+function rowsReset() {
+  rowsEl.innerHTML = ''; live = []; ri = SHOW;
+  EMS.slice(0, SHOW).forEach((e) => { const r = el(rowHtml(e)); rowsEl.appendChild(r); live.push(r); });
+  rowsPlace();
+}
+function rowsTick() {
+  // 목록을 거꾸로 돌며 하나씩 다시 들여옴(움직임만 · 순서 의미 없음)
+  const e = EMS[ri % EMS.length]; ri++;
+  const r = el(rowHtml(e)); r.style.transform = `translateY(${-RH}px)`; r.style.opacity = 0; r.classList.add('new');
+  rowsEl.prepend(r); live.unshift(r);
+  void r.offsetWidth; rowsPlace();
+  setTimeout(() => r.classList.remove('new'), 1400);
+  const out = live.pop(); setTimeout(() => out.remove(), 700);
+}
+rowsReset();
+if (!RM) setInterval(() => { if (!isNew) rowsTick(); }, 2600);
+
+/* 창 열고 닫기 */
+let lastFocus = null;
+function openOv(id) { lastFocus = document.activeElement; const o = $(id); o.classList.add('open'); setTimeout(() => o.querySelector('.x').focus(), 60); document.body.style.overflow = 'hidden'; }
+function closeOv(o) { o.classList.remove('open'); document.body.style.overflow = ''; lastFocus && lastFocus.focus(); }
+document.querySelectorAll('.ov').forEach((o) => {
+  o.addEventListener('click', (e) => { if (e.target === o || e.target.closest('[data-close]')) closeOv(o); });
+});
+addEventListener('keydown', (e) => {
+  const o = document.querySelector('.ov.open');
+  if (!o) return;
+  if (e.key === 'Escape') closeOv(o);
+  if (o.id === 'ovMine' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && document.activeElement.tagName !== 'INPUT') go(page + (e.key === 'ArrowRight' ? 1 : -1));
+});
+
+/* 템플릿 창 */
+let tab = 'A', pick = 0;
+const inTab = () => TPLS.map((t, i) => ({ t, i })).filter(({ t }) => t.tab === tab && (tab !== 'A' || !$('#selInd').value || t.ind === $('#selInd').value));
+function tplGrid() {
+  const g = $('#tgrid');
+  $('#selInd').style.display = tab === 'A' ? '' : 'none';
+  if (tab === 'B') {
+    g.innerHTML = '<div class="note keep"><b style="color:#0f172a">상품 모음</b> 시안은 실제 화면에서 서버가 그린 그대로 이 자리에 떠요.<br>목업에는 신제품 소개 · 이벤트 알림만 예시 브랜드로 채워 넣었어요.</div>';
+    $('#pv').style.visibility = 'hidden';
+    return;
+  }
+  $('#pv').style.visibility = '';
+  const list = inTab();
+  if (!list.some((x) => x.i === pick)) pick = list[0] ? list[0].i : pick;
+  g.innerHTML = '';
+  list.forEach(({ t, i }, n) => {
+    const c = el(`<button class="tc ${i === pick ? 'on' : ''}" style="animation-delay:${n * 60}ms"><div class="fr"><div class="mv" style="transition:none"></div></div><div class="in"><div class="t1"><b>${esc(t.name)}</b><span class="br">${esc(t.b)} 예시</span></div><div class="sm keep">${esc(t.sum)}</div><div class="cr">${CR}크레딧</div></div></button>`);
+    c.addEventListener('click', () => { pick = i; g.querySelectorAll('.tc').forEach((x) => x.classList.toggle('on', x === c)); showPv(); });
+    g.appendChild(c);
+    const fr = c.querySelector('.fr'), mv = c.querySelector('.mv');
+    const fit = (h) => { const k = fr.clientWidth / 624; mv.style.setProperty('--k', k); mv.style.transform = `scale(${k})`; mv.style.setProperty('--d', `${-Math.max(0, h * k - fr.clientHeight)}px`); };
+    fit(H[t.f] || 1600); // 첫 배율 = 전환 없이 바로(전환은 다음 그림부터 · 올려 두면 내려 읽기용)
+    requestAnimationFrame(() => { mv.style.transition = ''; mountMail(mv, t.f, fit); });
+  });
+}
+function showPv() {
+  const t = TPLS[pick], box = $('#pvBox'), mv = $('#pvMv');
+  $('#pvAv').textContent = t.b[0]; $('#pvFrom').textContent = t.b; $('#pvSubj').textContent = t.subj;
+  $('#pvName').textContent = t.name; $('#pvSum').textContent = t.sum;
+  const fit = (h) => { const k = box.clientWidth / 624; mv.style.transform = `scale(${k})`; box.style.height = `${h * k}px`; };
+  mountMail(mv, t.f, fit);
+  fit(H[t.f] || 1600);
+  $('#pvScr').scrollTop = 0;
+}
+$('#tplSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  tab = b.dataset.t;
+  $('#tplSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  tplGrid(); if (tab !== 'B') showPv();
+});
+$('#selInd').addEventListener('change', () => { tplGrid(); showPv(); });
+$('#openTpl').addEventListener('click', () => {
+  pick = fi; tab = TPLS[fi].tab; $('#selInd').value = '';
+  $('#tplSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.t === tab));
+  openOv('#ovTpl'); tplGrid(); setTimeout(showPv, 30);
+});
+
+/* 만든 이메일 창(다섯 장씩) */
+const PER = 5;
+let filt = 'all', page = 0;
+const FILTERS = [['all', '전체'], ['draft', '초안'], ['scheduled', '예약'], ['sent', '보냄'], ['failed', '보내지 못함']];
+function rows() {
+  const q = $('#q').value.trim().toLowerCase(), s = $('#sort').value;
+  let r = EMS.filter((e) => (filt === 'all' || e.st === filt) && (!q || `${e.t} ${e.s}`.toLowerCase().includes(q)));
+  if (s === 'open') r = r.slice().sort((a, b) => (b.o ?? -1) - (a.o ?? -1) || a.u - b.u);
+  if (s === 'title') r = r.slice().sort((a, b) => a.t.localeCompare(b.t, 'ko'));
+  return r;
+}
+function seg() {
+  const cnt = { all: EMS.length }; EMS.forEach((e) => { cnt[e.st] = (cnt[e.st] || 0) + 1; });
+  $('#mineSeg').innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" class="${k === filt ? 'on' : ''}">${l}<em>${cnt[k] || 0}</em></button>`).join('');
+}
+const ACT = {
+  draft: () => '<button class="btn btn-ghost">이어서 만들기</button>',
+  scheduled: () => '<button class="btn btn-ghost">예약 보기</button>',
+  failed: () => '<button class="btn btn-ink">다시 보내기</button>',
+  sent: (e) => `<span class="vw"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0l8 6Z"/><path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10"/></svg>오픈 ${e.o}%</span><button class="btn btn-ink">결과 보기</button>`,
+};
+function dcard(e) {
+  const blank = !e.img;
+  return `<div class="dc">
+    <div class="cv ${blank ? 'blank' : ''}" style="${blank ? '' : `background-image:url(${e.img})`}">
+      ${blank ? '<span class="ln" style="top:28%;width:60%"></span><span class="ln" style="top:42%"></span><span class="ln" style="top:56%;width:72%"></span>' : ''}
+      <div class="bdg"><span class="stt ${e.st}">${STL[e.st]}</span></div>
+      ${e.st === 'draft' ? '<button class="del" aria-label="초안 지우기"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>' : ''}
+    </div>
+    <div class="bd"><div class="fm"><span class="av">오</span>오후담 · ${esc(e.t)}</div><div class="ti">${esc(e.s)}</div><div class="me ${e.st === 'failed' ? 'bad' : ''}">${esc(e.m)}</div>
+      <div class="ac">${ACT[e.st](e)}</div>
+    </div></div>`;
+}
+function render(dir) {
+  const r = rows(), pages = Math.max(1, Math.ceil(r.length / PER));
+  page = Math.min(Math.max(0, page), pages - 1);
+  const pw = $('#pw'), old = pw.querySelector('.pg5');
+  const nw = el(`<div class="pg5 ${dir ? (dir > 0 ? 'out-r' : 'out-l') : ''}">${r.slice(page * PER, page * PER + PER).map(dcard).join('')}</div>`);
+  if (!r.length) { pw.innerHTML = '<div class="empty">조건에 맞는 이메일이 없어요.</div>'; }
+  else {
+    if (old && dir) { old.classList.add(dir > 0 ? 'out-l' : 'out-r'); setTimeout(() => old.remove(), 380); } else pw.innerHTML = '';
+    pw.querySelector('.empty')?.remove();
+    pw.appendChild(nw);
+    requestAnimationFrame(() => requestAnimationFrame(() => nw.classList.remove('out-l', 'out-r')));
+  }
+  const from = r.length ? page * PER + 1 : 0, to = Math.min(r.length, page * PER + PER);
+  $('#pager').innerHTML = `<button aria-label="앞 쪽" ${page === 0 ? 'disabled' : ''} data-p="${page - 1}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg></button>`
+    + Array.from({ length: pages }, (_, i) => `<button class="${i === page ? 'on' : ''}" data-p="${i}">${i + 1}</button>`).join('')
+    + `<button aria-label="다음 쪽" ${page >= pages - 1 ? 'disabled' : ''} data-p="${page + 1}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg></button><span class="rg">${from}–${to} / ${r.length}개</span>`;
+}
+function go(p) { const pages = Math.max(1, Math.ceil(rows().length / PER)); if (p < 0 || p >= pages || p === page) return; const dir = p > page ? 1 : -1; page = p; render(dir); }
+$('#pager').addEventListener('click', (e) => { const b = e.target.closest('button[data-p]'); if (b && !b.disabled) go(+b.dataset.p); });
+$('#mineSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; page = 0; seg(); render(0); });
+$('#q').addEventListener('input', () => { page = 0; render(0); });
+$('#sort').addEventListener('change', () => { page = 0; render(0); });
+$('#openMine').addEventListener('click', () => {
+  if (isNew) { $('#openTpl').click(); return; } // 만든 이메일이 없으면 = 템플릿 창으로
+  filt = 'all'; page = 0; seg(); render(0); openOv('#ovMine');
+});
+
+/* 목업 보기 전환 · 쓰던 계정(예시 12통) ↔ 새 사용자(0통) */
+let isNew = false;
+function applyView(n) {
+  isNew = n;
+  $('#openMine').classList.toggle('none', n);
+  const c = (s) => EMS.filter((e) => e.st === s).length;
+  $('#mineCnt').innerHTML = n ? '<span class="chip dark">만든 이메일 0</span>' : `<span class="chip dark">만든 이메일 ${EMS.length}</span><span class="chip light">초안 ${c('draft')}</span><span class="chip light">예약 ${c('scheduled')}</span><span class="chip light">보냄 ${c('sent')}</span>`;
+  $('#mineDesc').textContent = n ? '첫 이메일을 만들면 여기에 모여요' : '초안 이어서 만들기 · 보낸 메일 오픈율 보기';
+  const sent = EMS.filter((e) => e.st === 'sent');
+  $('#kSent').textContent = n ? '0' : String(sent.length);
+  $('#kOpen').textContent = n ? '—' : `${(sent.reduce((a, e) => a + e.o, 0) / sent.length).toFixed(1)}%`;
+  $('#kClick').textContent = n ? '—' : '6.4%';
+  $('#kBounce').textContent = n ? '—' : '1.2%';
+  if (!n) rowsReset();
+  document.querySelectorAll('#vsw button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'new') === n));
+}
+$('#vsw').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) applyView(b.dataset.v === 'new'); });
+applyView(new URLSearchParams(location.search).get('view') === 'new');
+</script>
+</body>
+</html>

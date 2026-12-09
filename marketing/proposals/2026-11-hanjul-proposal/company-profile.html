@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INVITO 회사 소개서</title>
+<!--
+  인비토 회사 소개서(2026-11-30 · 16:9 · 1280×720 · 13쪽) · 화면에서 열면 쪽마다 움직임이 돈다 · PDF = 같은 파일 인쇄(움직임 끝 장면)
+  뽑기 = node tools/print_pdf.js company-profile.html "C:/Users/ceo/Downloads/인비토_회사소개서_2026.pdf"
+  문구 출처(지어낸 사실 0) = 회사 기본 정보(사업자등록증 · 벤처기업확인서 · 연구개발전담부서 인정서 · 중소기업확인서 · 특허 3 · 출원 3 = 1129 실측 서류)
+     + 운영 홈페이지 invitocorp.com 공개 글(대표 인사말 · 고객사 224곳 · 고객사 로고 · 따로 하던 여섯 가지 · 한 줄로 정해지는 여섯 가지 · 마케팅 사건 12 · 자사몰 6 · 통신 3사 · 비즈메시징 소개)
+     + 한줄로 정식 오픈 2026-05-05(CLAUDE.md)
+     + ★1130 Harold = 메인비즈 · 중기업 · 데이터사업자 · 벤처기업 보유 · AI 소프트웨어 인증 = 12-01 실사(받으면 12쪽 「심사 진행 중」을 바꾼다)
+  포스터 = 이미지 스튜디오로 만든 가상 브랜드 예시(홈페이지 public/home 과 같은 파일) · 고객 수 1,240명 = 홈페이지 시연 예시
+  ⛔ 보이는 글자에 가운뎃점 · 줄표 · 가격 · 크레딧 · 모델명 금지 · 색 = 흰 바탕 + 검정 + 주황 하나(#FF5A1F) · 글꼴 = 프리텐다드만 · 보라 · 유리 · 점 격자 · 기운 포스터 금지
+-->
+<style>
+  @font-face { font-family: 'Pretendard'; font-weight: 100 900; font-display: block;
+    src: url('../../../packages/frontend/public/diagnosis-examples/assets/fonts/PretendardVariable.woff2') format('woff2'); }
+  :root { --ink:#111111; --ink2:#44403C; --ink3:#6B6560; --line:#E7E4E0; --soft:#F6F5F3; --ac:#FF5A1F; --act:#C8410C; --ac2:#FFF3EC; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  @page { size: 1280px 720px; margin: 0; }
+  html { background: #E7E5E4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: 'Pretendard', sans-serif; color: var(--ink); letter-spacing: -0.025em; -webkit-font-smoothing: antialiased; word-break: keep-all; }
+  .deck { display: flex; flex-direction: column; align-items: center; gap: 28px; padding: 28px 0; }
+  .slide { position: relative; width: 1280px; height: 720px; overflow: hidden; background: #fff; }
+  .a { position: absolute; }
+
+  /* 머리 · 아래 띠 */
+  .head { position: absolute; left: 80px; top: 64px; }
+  .eb { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: var(--act); letter-spacing: 0; }
+  .eb::before { content: ''; width: 22px; height: 3px; border-radius: 2px; background: var(--ac); }
+  .ttl { margin-top: 16px; font-size: 42px; font-weight: 800; line-height: 1.28; letter-spacing: -0.045em; }
+  .sub { margin-top: 16px; font-size: 18px; line-height: 1.65; color: var(--ink2); font-weight: 500; }
+  .foot { position: absolute; left: 80px; right: 80px; bottom: 30px; display: flex; align-items: center; font-size: 13.5px; color: var(--ink3); font-weight: 600; }
+  .foot svg { height: 15px; width: 48px; margin-right: 12px; color: var(--ink); }
+  .foot .pg { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .note { font-size: 13.5px; color: var(--ink3); font-weight: 500; line-height: 1.55; }
+  .lb { font-size: 14.5px; font-weight: 700; color: var(--ink3); letter-spacing: -0.01em; }
+  .or { color: var(--ac); }
+  .rule { height: 1px; background: var(--line); transform-origin: left center; }
+  .post { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 16px; box-shadow: 0 24px 48px rgba(17,17,17,.14); }
+
+  /* 글자가 한 자씩(화면) · 커서 */
+  .ty .c.cur { position: relative; }
+  .ty .c.cur::after { content: ''; position: absolute; right: -0.14em; top: 0.12em; bottom: 0.06em; width: 0.08em; min-width: 3px; background: var(--ac); animation: blink 1s steps(1) infinite; }
+
+  /* 숫자가 올라감(화면) · 끝 값(.cf)이 자리를 잡고 세는 값(.ca)이 그 위에 · 인쇄 = 끝 값 */
+  .cu { position: relative; display: inline-block; }
+  .cu .ca { position: absolute; left: 0; top: 0; white-space: nowrap; visibility: hidden; }
+  .cu.run .cf { visibility: hidden; }
+  .cu.run .ca { visibility: visible; }
+
+  /* 입력 줄(한줄로) */
+  .ask { display: flex; align-items: center; gap: 14px; height: 68px; padding: 0 12px 0 24px; border: 2px solid var(--ink); border-radius: 18px; background: #fff; box-shadow: 0 18px 40px rgba(17,17,17,.10); font-size: 18px; font-weight: 600; }
+  .ask .tx { flex: 1; min-width: 0; white-space: nowrap; }
+  .go { flex: none; height: 44px; padding: 0 20px; border-radius: 12px; display: flex; align-items: center; font-size: 15.5px; font-weight: 800; background: var(--ac); color: #111; }
+
+  /* 움직임(화면에서만) */
+  @keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+  @keyframes pop { 0% { opacity: 0; transform: scale(.55); } 70% { opacity: 1; transform: scale(1.08); } 100% { opacity: 1; transform: none; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes growx { from { transform: scaleX(0); } to { transform: none; } }
+  @keyframes growy { from { transform: scaleY(0); } to { transform: none; } }
+  @keyframes draw { from { stroke-dashoffset: var(--len, 600); } to { stroke-dashoffset: 0; } }
+  @keyframes reveal { from { clip-path: inset(100% 0 0 0 round 16px); } to { clip-path: inset(0 0 0 0 round 16px); } }
+  @keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  @keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+  @keyframes blink { 50% { opacity: 0; } }
+  @keyframes travel { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+  @keyframes goon { from { background: var(--ink); color: #fff; } to { background: var(--ac); color: #111; } }
+  @keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(255,90,31,.45); } 100% { box-shadow: 0 0 0 16px rgba(255,90,31,0); } }
+  @keyframes pan { from { background-position: 0 0, 190px 0, 380px 0, 570px 0, 760px 0; } to { background-position: -190px 0, 0 0, 190px 0, 380px 0, 570px 0; } }
+  @media screen {
+    .slide:not(.play) .m { opacity: 0; }
+    .ty.arm .c { visibility: hidden; }
+    .ty.arm .c.on { visibility: visible; }
+    .slide.play .rise { animation: rise .8s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, 0s); }
+    .slide.play .pop { animation: pop .65s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, 0s); }
+    .slide.play .fade { animation: fade .9s ease both; animation-delay: var(--d, 0s); }
+    .slide.play .growx { transform-origin: left center; animation: growx 1.1s cubic-bezier(.65,0,.35,1) both; animation-delay: var(--d, 0s); }
+    .slide.play .growy { transform-origin: center top; animation: growy 1.1s cubic-bezier(.65,0,.35,1) both; animation-delay: var(--d, 0s); }
+    .slide:not(.play) .draw { stroke-dasharray: var(--len, 600); stroke-dashoffset: var(--len, 600); }
+    .slide.play .draw { stroke-dasharray: var(--len, 600); animation: draw var(--t, 1.4s) cubic-bezier(.45,0,.2,1) both; animation-delay: var(--d, 0s); }
+    .slide.play .reveal { animation: reveal 1s cubic-bezier(.7,0,.2,1) both; animation-delay: var(--d, 0s); }
+    .slide.play .wipe { animation: wipe 1s cubic-bezier(.7,0,.2,1) both; animation-delay: var(--d, 0s); }
+    .slide.play .floaty { animation: floaty 5s ease-in-out infinite; animation-delay: var(--fd, 1.6s); }
+    .slide.play .goon { animation: goon .35s ease both; animation-delay: var(--d, 0s); }
+    .slide.play .ring { animation: ring 1.8s ease-out infinite; animation-delay: var(--d, 1s); }
+    .slide.play .tdot { animation: travel var(--t, 6s) linear infinite; animation-delay: var(--d, 0s); }
+    .slide.play .pan { animation: pan 14s linear infinite alternate; }
+    .slide:not(.play) .tdot { opacity: 0; }
+    .ivdot { transform-box: fill-box; transform-origin: center; }
+  }
+  @media print {
+    html { background: none; }
+    .deck { padding: 0; gap: 0; display: block; }
+    .slide { break-after: page; }
+    .slide:last-child { break-after: auto; }
+    .m, .floaty, .goon, .ring, .pan, .ivdot { animation: none !important; opacity: 1 !important; }
+    .ty .c { visibility: visible !important; }
+    .ty .c.cur::after, .tdot, .cu .ca { display: none !important; }
+    .cu .cf { visibility: visible !important; }
+  }
+
+  /* 01 표지 */
+  #p1 .logo { left: 80px; top: 62px; height: 36px; width: 114px; color: var(--ink); }
+  #p1 .meta { right: 80px; top: 60px; text-align: right; font-size: 14px; font-weight: 600; color: var(--ink3); line-height: 1.5; }
+  #p1 .meta b { display: block; font-size: 22px; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; }
+  #p1 h1 { left: 80px; top: 236px; font-size: 76px; font-weight: 800; line-height: 1.18; letter-spacing: -0.05em; }
+  #p1 .lede { left: 80px; top: 470px; width: 540px; font-size: 18px; line-height: 1.75; color: var(--ink2); font-weight: 500; }
+  #p1 .url { left: 80px; bottom: 52px; font-size: 14.5px; font-weight: 700; color: var(--ink); display: flex; gap: 28px; }
+  #p1 .url span { color: var(--ink3); font-weight: 600; }
+
+  /* 02 인사말 */
+  #p2 .qm { left: 74px; top: 118px; font-size: 128px; font-weight: 900; line-height: 1; color: var(--ac); }
+  #p2 .quote { left: 80px; top: 212px; width: 520px; font-size: 38px; font-weight: 800; line-height: 1.42; letter-spacing: -0.045em; }
+  #p2 .quote span { display: block; }
+  #p2 .qcap { left: 80px; top: 470px; font-size: 14.5px; font-weight: 700; color: var(--ink3); letter-spacing: 0.02em; }
+  #p2 .vr { left: 640px; top: 120px; width: 1px; height: 500px; background: var(--line); }
+  #p2 .letter { left: 704px; top: 124px; width: 496px; font-size: 16.5px; line-height: 1.85; color: var(--ink2); font-weight: 500; }
+  #p2 .letter p + p { margin-top: 18px; }
+  #p2 .sign { left: 704px; top: 478px; display: flex; align-items: baseline; gap: 16px; }
+  #p2 .sign span { font-size: 15px; font-weight: 600; color: var(--ink3); }
+  #p2 .sign b { font-size: 28px; font-weight: 800; letter-spacing: 0.18em; }
+
+  /* 03 개요 */
+  #p3 .big { left: 80px; top: 100px; font-size: 46px; font-weight: 800; line-height: 1.28; letter-spacing: -0.045em; }
+  #p3 .lede { left: 80px; top: 250px; width: 440px; font-size: 17px; line-height: 1.75; color: var(--ink2); font-weight: 500; }
+  #p3 .logo { left: 80px; top: 520px; height: 62px; width: 197px; color: var(--ink); }
+  #p3 .facts { left: 620px; top: 84px; width: 580px; }
+  #p3 .fr { position: relative; display: flex; align-items: center; height: 68px; }
+  #p3 .fr .rule { position: absolute; left: 0; right: 0; top: 0; }
+  #p3 .fr:last-child::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--line); }
+  #p3 .fr .lb { width: 132px; flex: none; }
+  #p3 .fr b { font-size: 18px; font-weight: 700; line-height: 1.45; }
+  #p3 .fr b em { font-style: normal; color: var(--ink3); font-weight: 600; font-size: 15.5px; margin-left: 6px; }
+
+  /* 04 연혁 */
+  #p4 .base { left: 80px; top: 390px; width: 1120px; height: 2px; background: var(--line); }
+  #p4 .prog { left: 80px; top: 390px; width: 1120px; height: 2px; background: var(--ink); transform-origin: left center; }
+  #p4 .gap { left: 430px; top: 390px; width: 230px; height: 2px; background: repeating-linear-gradient(90deg, #fff 0 6px, transparent 6px 12px); }
+  #p4 .nd { position: absolute; top: 0; width: 170px; }
+  #p4 .nd .yr { position: absolute; left: 0; top: 314px; font-size: 32px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  #p4 .nd .pt { position: absolute; left: -1px; top: 383px; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 3px solid var(--ink); }
+  #p4 .nd.new .yr { color: var(--ac); }
+  #p4 .nd.new .pt { border-color: var(--ac); background: var(--ac); }
+  #p4 .nd .ds { position: absolute; left: 0; top: 422px; width: 170px; font-size: 17px; font-weight: 800; line-height: 1.4; }
+  #p4 .nd .ds em { display: block; margin-top: 6px; font-style: normal; font-size: 14.5px; font-weight: 600; color: var(--ink3); line-height: 1.45; }
+  #p4 .mid { left: 430px; top: 336px; width: 230px; text-align: center; font-size: 14.5px; font-weight: 700; color: var(--ink3); line-height: 1.5; }
+  #p4 .mid b { display: block; font-size: 17px; color: var(--ink); font-weight: 800; }
+  #p4 .claim { left: 80px; top: 560px; font-size: 22px; font-weight: 800; letter-spacing: -0.035em; }
+
+  /* 05 고객사 */
+  #p5 .num { left: 74px; top: 300px; font-size: 168px; font-weight: 900; line-height: 1; letter-spacing: -0.055em; font-variant-numeric: tabular-nums; }
+  #p5 .num i { font-style: normal; color: var(--ac); }
+  #p5 .numl { left: 80px; top: 486px; font-size: 19px; font-weight: 800; }
+  #p5 .numl em { display: block; margin-top: 8px; font-style: normal; font-size: 15.5px; color: var(--ink3); font-weight: 600; }
+  #p5 .grid { left: 560px; top: 272px; width: 640px; display: grid; grid-template-columns: repeat(4, 1fr); }
+  #p5 .cell { position: relative; height: 104px; display: flex; align-items: center; justify-content: center; }
+  #p5 .cell .rule { position: absolute; left: 0; right: 0; top: 0; }
+  #p5 .cell img { display: block; }
+  #p5 .cell.more { font-size: 14.5px; font-weight: 700; color: var(--ink3); }
+  #p5 .gridend { left: 560px; top: 584px; width: 640px; height: 1px; background: var(--line); }
+
+  /* 06 여섯 가지 → 한 줄 */
+  #p6 .jobs { left: 80px; top: 296px; width: 300px; }
+  #p6 .job { height: 56px; display: flex; align-items: center; gap: 14px; font-size: 20px; font-weight: 700; color: var(--ink2); }
+  #p6 .job i { font-style: normal; font-size: 14px; font-weight: 700; color: var(--ink3); font-variant-numeric: tabular-nums; width: 22px; }
+  #p6 svg.wires { left: 0; top: 0; width: 1280px; height: 720px; }
+  #p6 .brand { left: 720px; top: 360px; height: 30px; }
+  #p6 .ask { left: 720px; top: 418px; width: 480px; position: absolute; }
+  #p6 .after { left: 720px; top: 512px; width: 480px; font-size: 16px; line-height: 1.7; color: var(--ink2); font-weight: 500; }
+  #p6 .after b { color: var(--ink); font-weight: 800; }
+
+  /* 07 한줄로 화면 */
+  #p7 .askc { left: 80px; top: 262px; width: 600px; height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 18px; border-radius: 14px; background: var(--soft); font-size: 16px; font-weight: 600; }
+  #p7 .askc img { height: 20px; }
+  #p7 .rows { left: 80px; top: 344px; width: 600px; }
+  #p7 .row { position: relative; height: 92px; display: flex; align-items: center; }
+  #p7 .row .rule { position: absolute; left: 0; right: 0; top: 0; }
+  #p7 .row .lb { width: 110px; flex: none; }
+  #p7 .row b { width: 200px; flex: none; font-size: 38px; font-weight: 900; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+  #p7 .row span.d { font-size: 15.5px; color: var(--ink2); font-weight: 600; }
+  #p7 .pwrap { left: 800px; top: 64px; width: 400px; height: 533px; }
+  #p7 .ptag { left: 18px; bottom: 18px; padding: 7px 14px; border-radius: 999px; background: #fff; font-size: 14px; font-weight: 800; box-shadow: 0 6px 18px rgba(17,17,17,.12); }
+  #p7 .note { left: 80px; bottom: 60px; width: 640px; }
+
+  /* 08 여섯 가지 결정 */
+  #p8 .grid { left: 80px; top: 292px; width: 1120px; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 48px; row-gap: 36px; }
+  #p8 .cell { position: relative; padding-top: 22px; height: 132px; }
+  #p8 .cell .rule { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--ink); }
+  #p8 .cell i { font-style: normal; font-size: 15px; font-weight: 800; color: var(--act); font-variant-numeric: tabular-nums; }
+  #p8 .cell b { display: block; margin-top: 10px; font-size: 25px; font-weight: 800; letter-spacing: -0.035em; }
+  #p8 .cell span { display: block; margin-top: 8px; font-size: 16px; color: var(--ink2); font-weight: 500; line-height: 1.55; }
+  #p8 .last { left: 80px; top: 610px; display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 800; }
+  #p8 .last::before { content: ''; width: 10px; height: 10px; border-radius: 2px; background: var(--ac); }
+
+  /* 09 자동 마케팅 여정 */
+  #p9 svg.path { left: 0; top: 0; width: 1280px; height: 720px; }
+  #p9 .ev { position: absolute; width: 160px; margin-left: -80px; text-align: center; font-size: 17px; font-weight: 800; }
+  #p9 .ev em { display: block; font-style: normal; font-size: 13.5px; font-weight: 700; color: var(--ink3); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+
+  /* 10 숫자 */
+  #p10 .huge { left: 66px; top: 188px; font-size: 250px; font-weight: 900; line-height: 1.02; letter-spacing: -0.06em; color: transparent;
+    background-image: url('assets/company/posters/poster-soyo.webp'), url('assets/company/posters/poster-kyeolon.webp'), url('assets/company/posters/poster-winter.webp'), url('assets/company/posters/poster-popup.webp'), url('assets/company/posters/poster-open.webp');
+    background-size: 190px 253px; background-repeat: no-repeat; background-position: 0 0, 190px 0, 380px 0, 570px 0, 760px 0;
+    -webkit-background-clip: text; background-clip: text; }
+  #p10 .hugel { left: 80px; top: 470px; width: 520px; }
+  #p10 .hugel b { display: block; font-size: 26px; font-weight: 800; letter-spacing: -0.035em; }
+  #p10 .hugel span { display: block; margin-top: 8px; font-size: 16px; color: var(--ink2); font-weight: 500; line-height: 1.6; }
+  #p10 .stats { left: 700px; top: 150px; width: 500px; }
+  #p10 .st { position: relative; height: 158px; display: flex; flex-direction: column; justify-content: center; }
+  #p10 .st .rule { position: absolute; left: 0; right: 0; top: 0; }
+  #p10 .st .n { font-size: 72px; font-weight: 900; line-height: 1; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+  #p10 .st .n i { font-style: normal; color: var(--ac); font-size: 44px; margin-left: 4px; letter-spacing: -0.02em; }
+  #p10 .st b { margin-top: 12px; font-size: 19px; font-weight: 800; }
+  #p10 .st > span { margin-top: 5px; font-size: 14.5px; color: var(--ink3); font-weight: 600; }
+  #p10 .huge .plus { color: var(--ac); -webkit-text-fill-color: var(--ac); }
+
+  /* 11 메시징 인프라 */
+  #p11 svg.flow { left: 0; top: 0; width: 1280px; height: 720px; }
+  #p11 .src { position: absolute; left: 640px; width: 170px; height: 64px; border: 1.5px solid var(--ink); border-radius: 14px; background: #fff; display: flex; flex-direction: column; justify-content: center; padding: 0 16px; }
+  #p11 .src b { font-size: 16px; font-weight: 800; }
+  #p11 .src span { font-size: 13.5px; color: var(--ink3); font-weight: 600; margin-top: 2px; }
+  #p11 .gw { left: 868px; top: 238px; width: 150px; height: 108px; border-radius: 18px; background: var(--ink); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+  #p11 .gw svg { height: 24px; width: 76px; color: #fff; }
+  #p11 .gw span { font-size: 14px; font-weight: 700; color: #D6D3D0; }
+  #p11 .ch { position: absolute; left: 1078px; height: 40px; display: flex; align-items: center; font-size: 17px; font-weight: 800; }
+  #p11 .feats { left: 80px; top: 500px; width: 1120px; display: grid; grid-template-columns: repeat(4, 1fr); column-gap: 40px; }
+  #p11 .ft { position: relative; padding-top: 20px; }
+  #p11 .ft .rule { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--ink); }
+  #p11 .ft b { display: block; font-size: 19px; font-weight: 800; }
+  #p11 .ft span { display: block; margin-top: 8px; font-size: 15px; color: var(--ink2); font-weight: 500; line-height: 1.6; }
+
+  /* 12 기술과 인증 */
+  #p12 .col { top: 288px; }
+  #p12 .ct { font-size: 14.5px; font-weight: 800; color: var(--act); letter-spacing: 0; }
+  #p12 .pr { position: relative; display: flex; align-items: center; gap: 18px; height: 74px; }
+  #p12 .pr .rule { position: absolute; left: 0; right: 0; top: 0; }
+  #p12 .pr i { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--ac2); color: var(--act); font-style: normal; font-size: 14.5px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+  #p12 .pr b { font-size: 19px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.4; }
+  #p12 .pr b em { display: block; font-style: normal; font-size: 14px; font-weight: 600; color: var(--ink3); margin-top: 2px; letter-spacing: -0.01em; }
+  #p12 .reg { margin-top: 16px; font-size: 15px; font-weight: 600; color: var(--ink2); line-height: 1.6; }
+  #p12 .reg b { color: var(--ink); font-weight: 800; }
+  #p12 .cert { position: relative; height: 56px; display: flex; align-items: center; }
+  #p12 .cert .rule { position: absolute; left: 0; right: 0; top: 0; }
+  #p12 .cert b { font-size: 20px; font-weight: 800; letter-spacing: -0.035em; }
+  #p12 .cert span { margin-left: auto; font-size: 14.5px; color: var(--ink3); font-weight: 600; }
+  #p12 .cert span.ing { color: var(--act); font-weight: 800; }
+
+  /* 13 맺음 */
+  #p13 .logo { left: 80px; top: 72px; height: 40px; width: 127px; color: var(--ink); }
+  #p13 h2 { left: 80px; top: 196px; font-size: 52px; font-weight: 800; line-height: 1.3; letter-spacing: -0.05em; }
+  #p13 .ct { left: 80px; top: 470px; width: 1120px; display: grid; grid-template-columns: 1.15fr 1fr 1fr; column-gap: 40px; }
+  #p13 .ci { position: relative; padding-top: 20px; }
+  #p13 .ci .rule { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--ink); }
+  #p13 .ci .lb { display: block; }
+  #p13 .ci b { display: block; margin-top: 10px; font-size: 18px; font-weight: 800; line-height: 1.5; }
+  #p13 .ci .v { display: block; font-size: 15.5px; color: var(--ink2); font-weight: 600; line-height: 1.6; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="iv" viewBox="0 0 165 52">
+    <path fill="currentColor" d="M24.8 19V34.9c0 .88.13 1.67.94 2l1.32.5c.69.21.99.46.99 1.04v.96c0 .5-.38.92-1.07.92H17.38c-.6 0-.98-.42-.98-.92v-.96c0-.58.3-.83.9-1.04l1.32-.5c.9-.33 1.02-1.13 1.02-2V17.06c0-.88-.13-1.67-1.02-2l-1.11-.46c-.6-.21-.9-.46-.9-1.04v-.96c0-.5.39-.96.98-.96h8.71c1.79.17 2.35.75 3.24 2.3 2.690 4.54 7.77 11.92 10.8 16.55V17.06c0-.88-.13-1.670-1.02-2l-1.07-.46c-.64-.21-.94-.46-.94-1.04v-.96c0-.5.38-.96 1.02-.96h9.14c.68 0 1.07.46 1.07.96v.96c0 .58-.3.83-.98 1.04l-.96.46c-.85.33-.98 1.13-.98 2v21.18c0 1.42-.64 2.13-2.31 2.13h-1.92c-1.79 0-2.78-.71-3.63-2.25-3.89-5.38-9.48-13.97-12.85-19.1Z"/>
+    <path fill="currentColor" d="M63.1 38.4c-2.99-6.5-6.66-15.76-9.39-22.02-.51-1.08-1.15-1.33-2.48-1.79-.6-.21-.9-.46-.9-1.04v-.96c0-.5.39-.96.98-.96h11.95c.6 0 .98.46.98.96v.96c0 .54-.38.83-.85 1l-1.110.33c-.64.21-.9.63-.6 1.58 1.11 3.71 4.01 10.76 5.81 14.38.26.63.6.63.9 0 1.83-3.63 4.35-10.47 5.63-14.18.3-.96.09-1.21-.64-1.54-.38-.21-.6-.33-1.11-.54-.56-.25-.85-.46-.85-1.04v-.96c0-.5.34-.96.98-.96h9.52c.64 0 1.02.46 1.02.96v.96c0 .58-.3.83-.94 1.04-1.28.46-2.01.71-2.43 1.79-2.52 6.21-6.53 15.97-9.56 21.97-1.92 3.34-5.08 3.71-6.92.04Z"/>
+    <path fill="currentColor" d="M120.06 15.51V34.95c0 .87.13 1.62.98 1.96l1.54.54c.64.21.94.46.94 1.04v.96c0 .5-.38.92-1.02.92H110.54c-.68 0-1.07-.42-1.07-.92v-.96c0-.58.3-.83.98-1.04l1.5-.54c.85-.33.98-1.09.98-1.96V15.51h-4.23c-1.96 0-2.43.83-3.03 1.67l-1.07 1.54c-.43.59-.77.75-1.28.67-.3 0-.81-.13-1.07-.21-.51-.17-.98-.54-.81-1.46.3-1.83.47-2.34.94-3.96.34-1.46 1.28-2.13 3.42-2.13h21.39c2.13 0 3.03.67 3.46 2.13.47 1.62.6 2.13.9 3.96.17.92-.3 1.29-.77 1.46-.26.08-.86.21-1.11.21-.51.08-.9-.08-1.28-.67l-1.07-1.54c-.56-.83-1.07-1.67-3.03-1.67h-4.23Z"/>
+    <path fill="currentColor" d="M148.84 11.09c8.07 0 15.41 5.09 15.41 14.89s-7.34 14.84-15.41 14.84-15.5-5.09-15.5-14.84 7.43-14.89 15.5-14.89Zm0 4.13c-4.83 0-8.16 4.34-8.16 10.76-.04 6.38 3.29 10.72 8.12 10.72 4.78 0 8.110-4.34 8.16-10.72 0-6.42-3.33-10.76-8.12-10.76Z"/>
+    <path fill="currentColor" d="M10.55 34.95c0 .87.13 1.62 1.02 1.96l1.54.54c.6.21.9.46.9 1.04v.96c0 .5-.38.92-.98.92H.98C.38 40.370 0 39.95 0 39.45v-.96c0-.58.3-.83.9-1.04l1.54-.54c.9-.33 1.02-1.090 1.02-1.96V17.1c0-.88-.13-1.67-1.02-2L.9 14.64c-.6-.21-.9-.46-.9-1.04v-.96c0-.5.38-.96.98-.96h11.81c.64 0 .98.46.98.96v.96c0 .58-.26.83-.9 1.04l-1.32.46c-.9.33-1.02 1.13-1.02 2v17.84Z"/>
+    <path fill="currentColor" d="M95.77 34.9c0 .88.13 1.67 1.02 2l1.32.5c.64.21.94.46.94 1.04v.96c0 .5-.34.92-.98.92H86.42c-.6 0-.98-.42-.98-.92v-.96c0-.58.3-.83.9-1.04l1.32-.5c.9-.33 1.02-1.13 1.02-2V17.06c0-.88-.13-1.67-1.02-2l-1.54-.46c-.6-.21-.9-.46-.9-1.04v-.96c0-.5.39-.96.98-.96h12.04c.6 0 .98.46.98.96v.96c0 .58-.3.83-.9 1.04l-1.54.46c-.9.33-1.02 1.13-1.02 2V34.9Z"/>
+    <circle cx="7" cy="5.13" r="5.13" style="fill: var(--dot, #FF5A1F)"/>
+    <circle cx="92.22" cy="46.87" r="5.13" style="fill: var(--dot, #FF5A1F)"/>
+  </symbol>
+</svg>
+
+<div class="deck">
+
+<!-- 01 표지 -->
+<section class="slide" id="p1">
+  <svg class="a logo m fade" style="--d:.05s" viewBox="0 0 165 52" aria-label="INVITO"><use href="#iv"/></svg>
+  <div class="a meta m fade" style="--d:.1s">회사 소개서<b>2026</b></div>
+  <div class="a m rise" style="--d:.15s; left:80px; top:196px"><div class="eb">AI 마케팅 솔루션 한줄로를 만드는 회사</div></div>
+  <h1 class="a"><span class="ty" data-d=".45" data-caret>고객에게 건네는<br>한 줄을 만듭니다</span></h1>
+  <p class="a lede m rise" style="--d:1.35s">주식회사 인비토는 2017년부터 기업이 고객에게 보내는<br>메시지를 만들고 전해 왔습니다. 이제 하고 싶은 캠페인을<br>한 줄로 적으면, 보낼 고객과 문안과 포스터가 함께 준비됩니다.</p>
+  <div class="a url m fade" style="--d:1.6s">invitocorp.com<span>hanjul.ai</span></div>
+  <div class="a floaty" style="left:800px; top:92px; width:330px; height:440px; --fd:1.8s"><img class="post m reveal" style="--d:.55s" src="assets/company/posters/poster-kyeolon.webp" alt="이미지 스튜디오로 만든 포스터 예시"></div>
+  <div class="a ask m rise" style="--d:1.0s; left:690px; top:478px; width:500px"><span class="tx"><span class="ty" data-d="1.35">최근 30일 미구매 VIP에게 재구매 쿠폰 보내줘</span></span><span class="go goon" style="--d:3.0s">만들기</span></div>
+  <div class="a note m fade" style="--d:1.8s; right:80px; bottom:52px">포스터는 이미지 스튜디오로 만든 가상 브랜드 예시입니다</div>
+</section>
+
+<!-- 02 인사말 -->
+<section class="slide" id="p2">
+  <div class="head"><div class="eb m rise">인사말</div></div>
+  <div class="a qm m pop" style="--d:.15s">&ldquo;</div>
+  <div class="a quote">
+    <span class="m rise" style="--d:.3s">기술은 빠르게 변합니다.</span>
+    <span class="m rise" style="--d:.5s">그러나 기업과 고객이</span>
+    <span class="m rise" style="--d:.7s">소통하고자 하는 본질은</span>
+    <span class="m rise" style="--d:.9s">변하지 않습니다.</span>
+  </div>
+  <div class="a qcap m fade" style="--d:1.2s">INVITO 대표이사 메시지</div>
+  <div class="a vr m growy" style="--d:.2s"></div>
+  <div class="a letter">
+    <p class="m rise" style="--d:.6s">인비토는 2017년 설립 이래 기업 메시징의 최전선에서 고객사와<br>함께 성장해 왔습니다. 단 한 건의 메시지에도 최적의 비용과<br>최고의 도달률을 보장하는 것, 그것이 저희의 출발점이었습니다.</p>
+    <p class="m rise" style="--d:.8s">이제 인비토는 AI 시대에 맞는 새로운 장을 열고 있습니다.<br>자연어 한 줄로 타겟을 추출하고, 메시지를 만들고, 알맞은 채널로<br>발송하는, 누구나 쉽게 쓰는 AI 마케팅 솔루션을 만들고 있습니다.</p>
+    <p class="m rise" style="--d:1.0s">고객 행동 데이터를 모아 분석하고, AI가 판단을 돕고,<br>검증된 메시징 인프라가 실행하는 곳. 데이터와 기술,<br>그리고 사람이 연결되는 플랫폼이 인비토가 그리는 미래입니다.</p>
+  </div>
+  <div class="a sign m rise" style="--d:1.3s"><span>주식회사 인비토 대표이사</span><b>유호윤</b></div>
+  <div class="foot"><svg viewBox="0 0 165 52"><use href="#iv"/></svg>회사 소개서<span class="pg">02</span></div>
+</section>
+
+<!-- 03 회사 개요 -->
+<section class="slide" id="p3">
+  <div class="head"><div class="eb m rise">회사 개요</div></div>
+  <div class="a big m rise" style="--d:.1s">메시지로<br>기업과 고객을 잇습니다</div>
+  <p class="a lede m rise" style="--d:.3s">인비토는 기업 메시징 인프라와 AI 마케팅 솔루션 한줄로를<br>함께 만드는 회사입니다. 메시지를 보내는 길과<br>마케팅을 만드는 도구를 한 회사가 함께 운영합니다.</p>
+  <svg class="a logo m fade" style="--d:.5s" viewBox="0 0 165 52" aria-label="INVITO"><use href="#iv"/></svg>
+  <div class="a facts">
+    <div class="fr"><div class="rule m growx" style="--d:.2s"></div><span class="lb m fade" style="--d:.35s">회사명</span><b class="m rise" style="--d:.35s">주식회사 인비토<em>INVITO</em></b></div>
+    <div class="fr"><div class="rule m growx" style="--d:.28s"></div><span class="lb m fade" style="--d:.43s">설립</span><b class="m rise" style="--d:.43s">2017년 1월 3일</b></div>
+    <div class="fr"><div class="rule m growx" style="--d:.36s"></div><span class="lb m fade" style="--d:.51s">대표이사</span><b class="m rise" style="--d:.51s">유호윤</b></div>
+    <div class="fr"><div class="rule m growx" style="--d:.44s"></div><span class="lb m fade" style="--d:.59s">본사</span><b class="m rise" style="--d:.59s">서울특별시 송파구 오금로36길 46, 4층</b></div>
+    <div class="fr"><div class="rule m growx" style="--d:.52s"></div><span class="lb m fade" style="--d:.67s">사업</span><b class="m rise" style="--d:.67s">AI 마케팅 솔루션 한줄로, 기업 메시징</b></div>
+    <div class="fr"><div class="rule m growx" style="--d:.60s"></div><span class="lb m fade" style="--d:.75s">연구개발</span><b class="m rise" style="--d:.75s">연구개발전담부서<em>2017년 인정</em></b></div>
+    <div class="fr"><div class="rule m growx" style="--d:.68s"></div><span class="lb m fade" style="--d:.83s">기업 인증</span><b class="m rise" style="--d:.83s">벤처기업, 메인비즈, 중기업, 데이터사업자</b></div>
+    <div class="fr"><div class="rule m growx" style="--d:.76s"></div><span class="lb m fade" style="--d:.91s">지식재산</span><b class="m rise" style="--d:.91s">등록 특허 3건, AI 특허 출원 3건</b></div>
+  </div>
+  <div class="foot"><svg viewBox="0 0 165 52"><use href="#iv"/></svg>회사 소개서<span class="pg">03</span></div>
+</section>
+
+<!-- 04 걸어온 길 -->
+<section class="slide" id="p4">
+  <div class="head">
+    <div class="eb m rise">걸어온 길</div>
+    <div class="ttl m rise" style="--d:.1s">2017년부터, 한 길을 걸어왔습니다</div>
+    <div class="sub m rise" style="--d:.2s">기업 메시지를 보내는 일에서 시작해, 이제 AI로 마케팅 전체를 한 줄에 담습니다.</div>
+  </div>
+  <div class="a base"></div>
+  <div class="a prog m growx" style="--d:.3s; animation-duration:2.2s"></div>
+  <div class="a gap"></div>
+  <div class="nd" style="left:80px"><div class="yr m rise" style="--d:.35s">2017.01</div><div class="pt m pop" style="--d:.35s"></div><div class="ds m rise" style="--d:.45s">주식회사 인비토 설립<em>서울 송파</em></div></div>
+  <div class="nd" style="left:260px"><div class="yr m rise" style="--d:.55s">2017.02</div><div class="pt m pop" style="--d:.55s"></div><div class="ds m rise" style="--d:.65s">연구개발전담부서 인정<em>기술 연구 조직 운영</em></div></div>
+  <div class="a mid m fade" style="--d:.95s"><b>기업 메시징</b>고객사와 함께 쌓아 온 시간</div>
+  <div class="nd new" style="left:700px"><div class="yr m rise" style="--d:1.35s">2026.01</div><div class="pt m pop" style="--d:1.35s"></div><div class="ds m rise" style="--d:1.45s">AI 특허 3건 출원<em>자연어 캠페인 자동화 외 2건</em></div></div>
+  <div class="nd new" style="left:890px"><div class="yr m rise" style="--d:1.65s">2026.05</div><div class="pt m pop" style="--d:1.65s"></div><div class="ds m rise" style="--d:1.75s">한줄로 정식 오픈<em>올인원 AI CRM 솔루션</em></div></div>
+  <div class="nd new" style="left:1060px"><div class="yr m rise" style="--d:1.95s">2026.10</div><div class="pt m pop ring" style="--d:1.95s"></div><div class="ds m rise" style="--d:2.05s; width:140px">벤처기업 확인<em>혁신성장유형</em></div></div>
+  <div class="a claim m rise" style="--d:2.4s">9년의 기업 메시징 위에, <span class="or">AI</span>를 더했습니다.</div>
+  <div class="foot"><svg viewBox="0 0 165 52"><use href="#iv"/></svg>회사 소개서<span class="pg">04</span></div>
+</section>
+
+<!-- 05 고객사 -->
+<section class="slide" id="p5">
+  <div class="head">
+    <div class="eb m rise">함께한 고객사</div>
+    <div class="ttl m rise" style="--d:.1s">명품 브랜드부터 대학과 공공기관까지,<br>인비토로 고객에게 말을 겁니다</div>
+  </div>
+  <div class="a num m rise" style="--d:.3s"><span class="cu" data-d=".4">224</span><i>+</i></div>
+  <div class="a numl m rise" style="--d:.5s">2017년부터 함께한 고객사<em>기업, 대학, 공공기관, 프랜차이즈</em></div>
+  <div class="a grid">
+    <div class="cell"><div class="rule m growx" style="--d:.30s"></div><img class="m fade" style="--d:.50s; width:61px; height:40px" src="assets/company/logos/gucci.png" alt="구찌"></div>
+    <div class="cell"><div class="rule m growx" style="--d:.34s"></div><img class="m fade" style="--d:.56s; width:134px; height:20px" src="assets/company/logos/bobbi-brown.png" alt="바비브라운"></div>
+    <div class="cell"><div class="rule m growx" style="--d:.38s"></div><img class="m fade" style="--d:.62s; width:135px; height:23px" src="assets/company/logos/shiseido.png" alt="시세이도"></div>
+    <div class="cell"><div class="rule m growx" style="--d:.42s"></div><img class="m fade" style="--d:.68s; width:111px; height:24px" src="assets/company/logos/berluti.png" alt="벨루티"></div>
+    <div class="cell"><div class="rule m growx" style="--d:.46s"></div><img class="m fade" style="--d:.74s; width:92px; height:35px" src="assets/company/logos/kyochon.png" alt="교촌치킨"></div>
+    <div class="cell"><div class="rule m growx" style="--d:.50s"></div><img class="m fade" style="--d:.80s; width:126px; height:23px" src="assets/company/logos/mario-outlet.png" alt="마리오아울렛"></div>
+    <div class="cell"><div class="rule m growx" style="--d:.54s"></div><img class="m fade" style="--d:.86s; width:123px; height:23px" src="assets/company/logos/knou.png" alt="한국방송통신대학교"></div>
+    <div class="cell"><div class="rule m growx" style="--d:.58s"></div><img class="m fade" style="--d:.92s; width:114px; height:25px" src="assets/company/logos/kmou.png" alt="한국해양대학교"></div>
+    <div class="cell"><div class="rule m growx" style="--d:.62s"></div><img class="m fade" style="--d:.98s; width:122px; height:26px" src="assets/company/logos/koreatech.png" alt="한국기술교육대학교"></div>
+    <div class="cell"><div class="rule m growx" style="--d:.66s"></div><img class="m fade" style="--d:1.04s; width:138px; height:21px" src="assets/company/logos/cberi.png" alt="충북교육연구정보원"></div>
+    <div class="cell"><div class="rule m growx" style="--d:.70s"></div><img class="m fade" style="--d:1.10s; width:97px; height:35px" src="assets/company/logos/dyb.png" alt="최선어학원"></div>
+    <div class="cell more"><div class="rule m growx" style="--d:.74s"></div><span class="m fade" style="--d:1.16s">외 여러 고객사</span></div>
+  </div>
+  <div class="a gridend m growx" style="--d:.78s"></div>
+  <div class="foot"><svg viewBox="0 0 165 52"><use href="#iv"/></svg>회사 소개서<span class="pg">05</span></div>
+</section>
+
+<!-- 06 여섯 가지가 한 줄로 -->
+<section class="slide" id="p6">
+  <div class="head">
+    <div class="eb m rise">달라지는 일</div>
+    <div class="ttl m rise" style="--d:.1s">따로 하던 여섯 가지 일이,<br>한 줄이 됩니다</div>
+    <div class="sub m rise" style="--d:.2s">고객 데이터 추출부터 메일 발송까지, 도구를 옮겨 다니던 일이 한줄로 안에서 이어집니다.</div>
+  </div>
+  <svg class="a wires" viewBox="0 0 1280 720" aria-hidden="true">
+    <g fill="none" stroke="#D9D5D1" stroke-width="1.6">
+      <path class="m draw" style="--len:420; --d:.9s"  d="M392 324 C 560 324, 560 452, 708 452"/>
+      <path class="m draw" style="--len:400; --d:.98s" d="M392 380 C 560 380, 560 452, 708 452"/>
+      <path class="m draw" style="--len:380; --d:1.06s" d="M392 436 C 560 436, 560 452, 708 452"/>
+      <path class="m draw" style="--len:380; --d:1.14s" d="M392 492 C 560 492, 560 452, 708 452"/>
+      <path class="m draw" style="--len:400; --d:1.22s" d="M392 548 C 560 548, 560 452, 708 452"/>
+      <path class="m draw" style="--len:420; --d:1.30s" d="M392 604 C 560 604, 560 452, 708 452"/>
+    </g>
+    <circle r="5" fill="#FF5A1F" class="tdot" style="--t:2.6s; --d:2.2s; offset-path: path('M392 324 C 560 324, 560 452, 708 452')"/>
+    <circle r="5" fill="#FF5A1F" class="tdot" style="--t:2.6s; --d:2.6s; offset-path: path('M392 492 C 560 492, 560 452, 708 452')"/>
+    <circle r="5" fill="#FF5A1F" class="tdot" style="--t:2.6s; --d:3.0s; offset-path: path('M392 604 C 560 604, 560 452, 708 452')"/>
+  </svg>
+  <div class="a jobs">
+    <div class="job m rise" style="--d:.35s"><i>01</i>고객 데이터 추출</div>
+    <div class="job m rise" style="--d:.43s"><i>02</i>타겟 설정</div>
+    <div class="job m rise" style="--d:.51s"><i>03</i>이미지 제작</div>
+    <div class="job m rise" style="--d:.59s"><i>04</i>모바일 DM 제작</div>
+    <div class="job m rise" style="--d:.67s"><i>05</i>단축 URL</div>
+    <div class="job m rise" style="--d:.75s"><i>06</i>메일 발송</div>
+  </div>
+  <img class="a brand m fade" style="--d:1.4s" src="../../../packages/frontend/public/logo.png" alt="한줄로">
+  <div class="ask m pop" style="--d:1.5s; position:absolute; left:720px; top:418px; width:480px"><span class="tx"><span class="ty" data-d="1.9">최근 30일 미구매 VIP에게 재구매 쿠폰 보내줘</span></span><span class="go goon" style="--d:3.9s">만들기</span></div>
+  <div class="a after m rise" style="--d:4.1s">보낼 고객, 문안, 포스터, 발송 시간이 함께 준비됩니다.<br><b>보낼지는 담당자가 정합니다.</b></div>
+  <div class="foot"><svg viewBox="0 0 165 52"><use href="#iv"/></svg>회사 소개서<span class="pg">06</span></div>
+</section>
+
+<!-- 07 한줄로 화면 -->
+<section class="slide" id="p7">
+  <div class="head">
+    <div class="eb m rise">한줄로</div>
+    <div class="ttl m rise" style="--d:.1s">한 줄을 적으면,<br>캠페인 한 벌이 준비됩니다</div>
+  </div>
+  <div class="a askc m rise" style="--d:.3s"><img src="../../../packages/frontend/public/logo.png" alt="한줄로"><span class="ty" data-d=".55">최근 30일 미구매 VIP에게 재구매 쿠폰 보내줘</span></div>
+  <div class="a rows">
+    <div class="row"><div class="rule m growx" style="--d:1.5s"></div><span class="lb m fade" style="--d:1.6s">대상 고객</span><b class="m rise" style="--d:1.6s"><span class="cu" data-d="1.6">1,240</span>명</b><span class="d m fade" style="--d:1.8s">최근 30일 미구매 VIP</span></div>
+    <div class="row"><div class="rule m growx" style="--d:1.7s"></div><span class="lb m fade" style="--d:1.9s">문안</span><b class="m rise" style="--d:1.9s">3안</b><span class="d m fade" style="--d:2.1s">감성형, 혜택형, 안내형</span></div>
+    <div class="row"><div class="rule m growx" style="--d:1.9s"></div><span class="lb m fade" style="--d:2.2s">발송</span><b class="m rise" style="--d:2.2s">오늘 19:00</b><span class="d m fade" style="--d:2.4s">고객이 반응하던 시간대</span></div>
+  </div>
+  <div class="a pwrap floaty" style="--fd:3.2s"><img class="post m reveal" style="--d:2.0s" src="assets/company/posters/poster-kyeolon.webp" alt="이미지 스튜디오로 만든 포스터 예시"><span class="a ptag m pop" style="--d:2.8s">포스터</span></div>
+  <div class="a note m fade" style="--d:2.6s">실제 한줄로 화면을 간추린 예시입니다.<br>고객 수는 시연 계정의 예시이고, 포스터는 이미지 스튜디오로 만든 가상 브랜드 예시입니다.</div>
+  <div class="foot"><svg viewBox="0 0 165 52"><use href="#iv"/></svg>회사 소개서<span class="pg">07</span></div>
+</section>
+
+<!-- 08 한 줄로 정해지는 여섯 가지 -->
+<section class="slide" id="p8">
+  <div class="head">
+    <div class="eb m rise">한 줄을 적으면</div>
+    <div class="ttl m rise" style="--d:.1s">대상부터 성과까지,<br>여섯 가지가 함께 정해집니다</div>
+  </div>
+  <div class="a grid">
+    <div class="cell"><div class="rule m growx" style="--d:.25s"></div><i class="m fade" style="--d:.4s">01</i><b class="m rise" style="--d:.4s">대상 고객 추출</b><span class="m rise" style="--d:.5s">실제 고객 원장에서 조건으로 조회합니다</span></div>
+    <div class="cell"><div class="rule m growx" style="--d:.35s"></div><i class="m fade" style="--d:.5s">02</i><b class="m rise" style="--d:.5s">문안과 스팸 검수</b><span class="m rise" style="--d:.6s">막힐 문안은 보내기 전에 미리 압니다</span></div>
+    <div class="cell"><div class="rule m growx" style="--d:.45s"></div><i class="m fade" style="--d:.6s">03</i><b class="m rise" style="--d:.6s">채널</b><span class="m rise" style="--d:.7s">문자, 알림톡, 이메일, 모바일 DM</span></div>
+    <div class="cell"><div class="rule m growx" style="--d:.55s"></div><i class="m fade" style="--d:.7s">04</i><b class="m rise" style="--d:.7s">발송 시점</b><span class="m rise" style="--d:.8s">고객이 반응하던 시간대에 맞춥니다</span></div>
+    <div class="cell"><div class="rule m growx" style="--d:.65s"></div><i class="m fade" style="--d:.8s">05</i><b class="m rise" style="--d:.8s">비용</b><span class="m rise" style="--d:.9s">보내기 전에 계산해 보여 줍니다</span></div>
+    <div class="cell"><div class="rule m growx" style="--d:.75s"></div><i class="m fade" style="--d:.9s">06</i><b class="m rise" style="--d:.9s">성과 추정</b><span class="m rise" style="--d:1.0s">예상치는 미리, 결과는 리포트로 확인합니다</span></div>
+  </div>
+  <div class="a last m rise" style="--d:1.3s">보낼지는 담당자가 정합니다.</div>
+  <div class="foot"><svg viewBox="0 0 165 52"><use href="#iv"/></svg>회사 소개서<span class="pg">08</span></div>
+</section>
+
+<!-- 09 자동 마케팅 여정 -->
+<section class="slide" id="p9">
+  <div class="head">
+    <div class="eb m rise">자동 마케팅</div>
+    <div class="ttl m rise" style="--d:.1s">가입부터 휴면 복귀까지,<br>고객의 순간에 맞춰 이어집니다</div>
+    <div class="sub m rise" style="--d:.2s">담당자가 한 번 정해 두면, 고객이 그 순간에 들어설 때마다 정해 둔 메시지가 나갑니다.</div>
+  </div>
+  <svg class="a path" viewBox="0 0 1280 720" aria-hidden="true">
+    <path d="M80 360 H1105 A90 90 0 0 1 1105 540 H80" fill="none" stroke="#ECEAE7" stroke-width="2"/>
+    <path class="m draw" style="--len:2340; --t:3s; --d:.4s" d="M80 360 H1105 A90 90 0 0 1 1105 540 H80" fill="none" stroke="#111" stroke-width="2"/>
+    <g fill="#fff" stroke="#111" stroke-width="3">
+      <circle class="m pop" style="--d:.55s" cx="150" cy="360" r="9"/><circle class="m pop" style="--d:.75s" cx="330" cy="360" r="9"/><circle class="m pop" style="--d:.95s" cx="510" cy="360" r="9"/>
+      <circle class="m pop" style="--d:1.15s" cx="690" cy="360" r="9"/><circle class="m pop" style="--d:1.35s" cx="870" cy="360" r="9"/><circle class="m pop" style="--d:1.55s" cx="1050" cy="360" r="9"/>
+      <circle class="m pop" style="--d:2.05s" cx="1050" cy="540" r="9"/><circle class="m pop" style="--d:2.25s" cx="870" cy="540" r="9"/><circle class="m pop" style="--d:2.45s" cx="690" cy="540" r="9"/>
+      <circle class="m pop" style="--d:2.65s" cx="510" cy="540" r="9"/><circle class="m pop" style="--d:2.85s" cx="330" cy="540" r="9"/>
+    </g>
+    <circle class="m pop" style="--d:3.05s" cx="150" cy="540" r="9" fill="#FF5A1F" stroke="#FF5A1F" stroke-width="3"/>
+    <circle r="6" fill="#FF5A1F" class="tdot" style="--t:9s; --d:3.4s; offset-path: path('M80 360 H1105 A90 90 0 0 1 1105 540 H80')"/>
+    <circle r="6" fill="#FF5A1F" class="tdot" style="--t:9s; --d:7.9s; offset-path: path('M80 360 H1105 A90 90 0 0 1 1105 540 H80')"/>
+  </svg>
+  <div class="ev m rise" style="--d:.6s; left:150px; top:384px"><em>01</em>신규 가입</div>
+  <div class="ev m rise" style="--d:.8s; left:330px; top:384px"><em>02</em>첫 구매</div>
+  <div class="ev m rise" style="--d:1.0s; left:510px; top:384px"><em>03</em>배송</div>
+  <div class="ev m rise" style="--d:1.2s; left:690px; top:384px"><em>04</em>재구매</div>
+  <div class="ev m rise" style="--d:1.4s; left:870px; top:384px"><em>05</em>등급 상승</div>
+  <div class="ev m rise" style="--d:1.6s; left:1050px; top:384px"><em>06</em>생일</div>
+  <div class="ev m rise" style="--d:2.1s; left:1050px; top:564px"><em>07</em>포인트 소멸</div>
+  <div class="ev m rise" style="--d:2.3s; left:870px; top:564px"><em>08</em>장바구니 이탈</div>
+  <div class="ev m rise" style="--d:2.5s; left:690px; top:564px"><em>09</em>조회 후 미구매</div>
+  <div class="ev m rise" style="--d:2.7s; left:510px; top:564px"><em>10</em>구매 주기 이탈</div>
+  <div class="ev m rise" style="--d:2.9s; left:330px; top:564px"><em>11</em>휴면</div>
+  <div class="ev m rise" style="--d:3.1s; left:150px; top:564px"><em>12</em>휴면 복귀</div>
+  <div class="foot"><svg viewBox="0 0 165 52"><use href="#iv"/></svg>회사 소개서<span class="pg">09</span></div>
+</section>
+
+<!-- 10 숫자 -->
+<section class="slide" id="p10">
+  <div class="head">
+    <div class="eb m rise">숫자로 보는 한줄로</div>
+    <div class="ttl m rise" style="--d:.1s">한줄로를 이루는 숫자</div>
+  </div>
+  <div class="a huge pan m wipe" style="--d:.3s" aria-label="800+">800<span class="plus">+</span></div>
+  <div class="a hugel m rise" style="--d:.8s"><b>포스터 템플릿</b><span>문안과 함께 포스터를 만드는 이미지 스튜디오 템플릿입니다.<br>업종과 시즌에 맞춰 계속 늘어납니다.</span></div>
+  <div class="a stats">
+    <div class="st"><div class="rule m growx" style="--d:.4s"></div><div class="n m rise" style="--d:.55s"><span class="cu" data-d=".55">12</span><i>종</i></div><b class="m rise" style="--d:.65s">자동으로 도는 마케팅 사건</b><span class="m fade" style="--d:.75s">가입, 구매, 생일, 휴면처럼 고객의 순간마다</span></div>
+    <div class="st"><div class="rule m growx" style="--d:.6s"></div><div class="n m rise" style="--d:.75s"><span class="cu" data-d=".75">6</span><i>종</i></div><b class="m rise" style="--d:.85s">자사몰 연동</b><span class="m fade" style="--d:.95s">카페24, 네이버 스마트스토어, 고도몰, 아임웹, 메이크샵, 우커머스</span></div>
+    <div class="st"><div class="rule m growx" style="--d:.8s"></div><div class="n m rise" style="--d:.95s"><span class="cu" data-d=".95">3</span><i>사</i></div><b class="m rise" style="--d:1.05s">통신사 스팸 사전 확인</b><span class="m fade" style="--d:1.15s">SKT, KT, LG U+</span></div>
+  </div>
+  <div class="foot"><svg viewBox="0 0 165 52"><use href="#iv"/></svg>회사 소개서<span class="pg">10</span></div>
+</section>
+
+<!-- 11 기업 메시징 인프라 -->
+<section class="slide" id="p11">
+  <div class="head" style="width:500px">
+    <div class="eb m rise">기업 메시징</div>
+    <div class="ttl m rise" style="--d:.1s">한줄로를 받치는<br>검증된 메시징 인프라</div>
+    <div class="sub m rise" style="--d:.2s">기업 내부 시스템과 이동통신사, 카카오망을 잇는 메시징 플랫폼입니다.<br>다섯 가지 채널을 하나의 게이트웨이에서 함께 관리합니다.</div>
+  </div>
+  <svg class="a flow" viewBox="0 0 1280 720" aria-hidden="true">
+    <g fill="none" stroke="#111" stroke-width="1.8">
+      <path class="m draw" style="--len:140; --d:.6s" d="M810 230 C 840 230, 840 292, 868 292"/>
+      <path class="m draw" style="--len:140; --d:.7s" d="M810 354 C 840 354, 840 292, 868 292"/>
+    </g>
+    <g fill="none" stroke="#111" stroke-width="1.8">
+      <path class="m draw" style="--len:200; --d:1.0s" d="M1018 292 C 1046 292, 1046 172, 1072 172"/>
+      <path class="m draw" style="--len:160; --d:1.08s" d="M1018 292 C 1046 292, 1046 232, 1072 232"/>
+      <path class="m draw" style="--len:120; --d:1.16s" d="M1018 292 C 1046 292, 1046 292, 1072 292"/>
+      <path class="m draw" style="--len:160; --d:1.24s" d="M1018 292 C 1046 292, 1046 352, 1072 352"/>
+      <path class="m draw" style="--len:200; --d:1.32s" d="M1018 292 C 1046 292, 1046 412, 1072 412"/>
+    </g>
+    <circle r="5" fill="#FF5A1F" class="tdot" style="--t:1.6s; --d:1.8s; offset-path: path('M810 230 C 840 230, 840 292, 868 292')"/>
+    <circle r="5" fill="#FF5A1F" class="tdot" style="--t:1.6s; --d:2.4s; offset-path: path('M810 354 C 840 354, 840 292, 868 292')"/>
+    <circle r="5" fill="#FF5A1F" class="tdot" style="--t:1.4s; --d:2.0s; offset-path: path('M1018 292 C 1046 292, 1046 172, 1072 172')"/>
+    <circle r="5" fill="#FF5A1F" class="tdot" style="--t:1.4s; --d:2.5s; offset-path: path('M1018 292 C 1046 292, 1046 352, 1072 352')"/>
+    <circle r="5" fill="#FF5A1F" class="tdot" style="--t:1.4s; --d:3.0s; offset-path: path('M1018 292 C 1046 292, 1046 412, 1072 412')"/>
+  </svg>
+  <div class="src m rise" style="--d:.35s; top:198px"><b>고객사 시스템</b><span>DB 연동 Agent</span></div>
+  <div class="src m rise" style="--d:.45s; top:322px"><b>웹 화면</b><span>별도 개발 없이</span></div>
+  <div class="a gw m pop" style="--d:.8s"><svg viewBox="0 0 165 52"><use href="#iv"/></svg><span>게이트웨이</span></div>
+  <div class="ch m rise" style="--d:1.25s; top:152px">SMS</div>
+  <div class="ch m rise" style="--d:1.33s; top:212px">LMS</div>
+  <div class="ch m rise" style="--d:1.41s; top:272px">MMS</div>
+  <div class="ch m rise" style="--d:1.49s; top:332px">카카오 알림톡</div>
+  <div class="ch m rise" style="--d:1.57s; top:392px">브랜드 메시지</div>
+  <div class="a feats">
+    <div class="ft"><div class="rule m growx" style="--d:1.4s"></div><b class="m rise" style="--d:1.55s">DB 연동 자동 발송</b><span class="m rise" style="--d:1.65s">고객사 서버에 Agent를 설치해<br>내부 시스템에서 바로 보냅니다.</span></div>
+    <div class="ft"><div class="rule m growx" style="--d:1.5s"></div><b class="m rise" style="--d:1.65s">웹에서 바로</b><span class="m rise" style="--d:1.75s">별도 개발 없이 웹 브라우저에서 바로 씁니다.</span></div>
+    <div class="ft"><div class="rule m growx" style="--d:1.6s"></div><b class="m rise" style="--d:1.75s">대량 처리</b><span class="m rise" style="--d:1.85s">초당 수천 건, 큰 캠페인도<br>안정적으로 처리합니다.</span></div>
+    <div class="ft"><div class="rule m growx" style="--d:1.7s"></div><b class="m rise" style="--d:1.85s">실시간 리포팅</b><span class="m rise" style="--d:1.95s">성공과 실패, 비용을 바로 확인합니다.</span></div>
+  </div>
+  <div class="foot"><svg viewBox="0 0 165 52"><use href="#iv"/></svg>회사 소개서<span class="pg">11</span></div>
+</section>
+
+<!-- 12 기술과 인증 -->
+<section class="slide" id="p12">
+  <div class="head">
+    <div class="eb m rise">기술과 인증</div>
+    <div class="ttl m rise" style="--d:.1s">기술로 만들고,<br>인증으로 확인받았습니다</div>
+  </div>
+  <div class="a col" style="left:80px; width:640px">
+    <div class="ct m fade" style="--d:.25s">AI 특허 출원 3건</div>
+    <div style="margin-top:12px">
+      <div class="pr"><div class="rule m growx" style="--d:.3s"></div><i class="m pop" style="--d:.45s">01</i><b class="m rise" style="--d:.45s">규제 준수형 타겟 메시징 자동화 및 감사증빙 생성<em>2026년 1월 출원</em></b></div>
+      <div class="pr"><div class="rule m growx" style="--d:.4s"></div><i class="m pop" style="--d:.6s">02</i><b class="m rise" style="--d:.6s">자연어 프롬프트 기반 마케팅 캠페인 자동화<em>2026년 1월 출원</em></b></div>
+      <div class="pr"><div class="rule m growx" style="--d:.5s"></div><i class="m pop" style="--d:.75s">03</i><b class="m rise" style="--d:.75s">멀티캐리어 스팸필터 사전검증 자동화<em>2026년 2월 출원</em></b></div>
+    </div>
+    <div class="reg m rise" style="--d:1.0s"><b>등록 특허 3건</b>&nbsp;&nbsp;제10-1821985호, 제10-1990872호, 제10-2325851호</div>
+  </div>
+  <div class="a col" style="left:800px; width:400px">
+    <div class="ct m fade" style="--d:.35s">기업 인증</div>
+    <div style="margin-top:12px">
+      <div class="cert"><div class="rule m growx" style="--d:.45s"></div><b class="m rise" style="--d:.6s">벤처기업</b><span class="m fade" style="--d:.7s">혁신성장유형, 2026년 10월 확인</span></div>
+      <div class="cert"><div class="rule m growx" style="--d:.52s"></div><b class="m rise" style="--d:.7s">메인비즈</b><span class="m fade" style="--d:.8s">경영혁신형 중소기업</span></div>
+      <div class="cert"><div class="rule m growx" style="--d:.59s"></div><b class="m rise" style="--d:.8s">중기업</b><span class="m fade" style="--d:.9s">중소기업 확인</span></div>
+      <div class="cert"><div class="rule m growx" style="--d:.66s"></div><b class="m rise" style="--d:.9s">데이터사업자</b></div>
+      <div class="cert"><div class="rule m growx" style="--d:.73s"></div><b class="m rise" style="--d:1.0s">연구개발전담부서</b><span class="m fade" style="--d:1.1s">2017년 인정</span></div>
+      <div class="cert"><div class="rule m growx" style="--d:.80s"></div><b class="m rise" style="--d:1.1s">AI 소프트웨어 인증</b><span class="ing m fade" style="--d:1.2s">심사 진행 중</span></div>
+    </div>
+  </div>
+  <div class="foot"><svg viewBox="0 0 165 52"><use href="#iv"/></svg>회사 소개서<span class="pg">12</span></div>
+</section>
+
+<!-- 13 맺음 -->
+<section class="slide" id="p13">
+  <svg class="a logo" viewBox="0 0 165 52" aria-label="INVITO">
+    <use href="#iv" class="m fade" style="--d:.05s"/>
+  </svg>
+  <h2 class="a"><span class="ty" data-d=".35" data-caret>가장 쉽고, 가장 정확하며,<br>가장 효율적인 마케팅 파트너가<br>되겠습니다</span></h2>
+  <div class="a ct">
+    <div class="ci"><div class="rule m growx" style="--d:2.0s"></div><span class="lb m fade" style="--d:2.15s">회사</span><b class="m rise" style="--d:2.15s">주식회사 인비토</b><span class="v m rise" style="--d:2.25s">대표이사 유호윤<br>서울특별시 송파구 오금로36길 46, 4층<br>(가락동, 신승빌딩)</span></div>
+    <div class="ci"><div class="rule m growx" style="--d:2.1s"></div><span class="lb m fade" style="--d:2.25s">문의</span><b class="m rise" style="--d:2.25s">070-5143-6860</b><span class="v m rise" style="--d:2.35s">ceo@invitocorp.com</span></div>
+    <div class="ci"><div class="rule m growx" style="--d:2.2s"></div><span class="lb m fade" style="--d:2.35s">홈페이지</span><b class="m rise" style="--d:2.35s">invitocorp.com</b><span class="v m rise" style="--d:2.45s">한줄로 hanjul.ai</span></div>
+  </div>
+</section>
+
+</div>
+<script>
+  // 쪽이 화면에 들어오면 움직임을 한 번 돌린다(인쇄 = 끝 장면 · 글자 · 숫자도 인쇄 때는 끝 값)
+  const SPEED = 48;
+  const typed = [...document.querySelectorAll('.ty')];
+  typed.forEach((el) => {
+    const walk = (node) => [...node.childNodes].forEach((n) => {
+      if (n.nodeType === 3) {
+        const f = document.createDocumentFragment();
+        [...n.textContent].forEach((ch) => { const s = document.createElement('span'); s.className = 'c'; s.textContent = ch; f.appendChild(s); });
+        n.replaceWith(f);
+      } else if (n.nodeType === 1 && n.tagName !== 'BR') walk(n);
+    });
+    walk(el);
+    el.classList.add('arm');
+  });
+  document.querySelectorAll('.cu').forEach((el) => {
+    const fin = el.textContent;
+    el.dataset.fin = fin;
+    el.innerHTML = '<span class="cf"></span><span class="ca" aria-hidden="true"></span>';
+    el.firstChild.textContent = fin;
+  });
+
+  function play(sl) {
+    if (sl.dataset.played) return;
+    sl.dataset.played = '1';
+    sl.classList.add('play');
+    sl.querySelectorAll('.ty').forEach((el) => {
+      const cs = [...el.querySelectorAll('.c')];
+      const d0 = parseFloat(el.dataset.d || 0) * 1000;
+      cs.forEach((c, i) => setTimeout(() => {
+        if (i) cs[i - 1].classList.remove('cur');
+        c.classList.add('on', 'cur');
+        if (i === cs.length - 1 && !el.hasAttribute('data-caret')) setTimeout(() => c.classList.remove('cur'), 700);
+      }, d0 + i * SPEED));
+    });
+    sl.querySelectorAll('.cu').forEach((el) => {
+      const n = parseInt(el.dataset.fin.replace(/\D/g, ''), 10), d0 = parseFloat(el.dataset.d || 0) * 1000, dur = 1300, ca = el.lastChild;
+      ca.textContent = '0';
+      el.classList.add('run');
+      setTimeout(() => {
+        const t0 = performance.now();
+        const step = (t) => {
+          const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+          ca.textContent = Math.round(n * e).toLocaleString('ko-KR');
+          if (p < 1) requestAnimationFrame(step); else el.classList.remove('run');
+        };
+        requestAnimationFrame(step);
+      }, d0);
+    });
+  }
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) play(e.target); }), { threshold: 0.4 });
+  document.querySelectorAll('.slide').forEach((s) => io.observe(s));
+</script>
+</body>
+</html>

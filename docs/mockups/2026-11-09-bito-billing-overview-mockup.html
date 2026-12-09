@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>과금 요약 목업</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+<style>
+  /* 비토 콘솔 토큰(web/dashboard/src/tokens.css) 그대로 */
+  :root {
+    --gw-ground: #F5F7FA; --gw-surface: #FFFFFF; --gw-raised: #F1F4F8;
+    --gw-line: #E3E8EF; --gw-line-soft: #EDF1F5;
+    --gw-text: #101828; --gw-text-dim: #475467; --gw-text-faint: #667085;
+    --gw-accent: #2563EB; --gw-accent-dim: #BFDBFE; --gw-accent-wash: rgba(37, 99, 235, 0.08);
+    --gw-ok: #15803D; --gw-ok-wash: rgba(22, 163, 74, 0.10); --gw-ok-line: rgba(22, 163, 74, 0.30);
+    --gw-warn: #B45309; --gw-warn-wash: rgba(217, 119, 6, 0.10); --gw-warn-line: rgba(217, 119, 6, 0.30);
+    --gw-fail: #B42318; --gw-fail-wash: rgba(217, 45, 32, 0.09); --gw-fail-line: rgba(217, 45, 32, 0.28);
+    --gw-on-accent: #FFFFFF;
+    /* 4 단위 간격 */
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px;
+    --row: 40px;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--gw-ground); color: var(--gw-text);
+    font-family: 'Pretendard Variable', Pretendard, -apple-system, 'Segoe UI', sans-serif;
+    font-size: 13px; line-height: 1.45; letter-spacing: -0.005em;
+  }
+  ::selection { background: var(--gw-accent-dim); color: var(--gw-text); }
+  :focus-visible { outline: 2px solid var(--gw-accent); outline-offset: 2px; border-radius: 4px; }
+  button { font: inherit; color: inherit; }
+  .num { font-variant-numeric: tabular-nums; }
+  .mono { font-family: 'SF Mono', 'Cascadia Code', Consolas, monospace; font-size: 12px; letter-spacing: 0; }
+  svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+  .mock-note { background: #101828; color: #F5F7FA; font-size: 12px; padding: 6px var(--s5); }
+
+  /* ── 셸(현재 콘솔 모양 그대로 · 이번 목업 대상 아님) ── */
+  .shell { display: grid; grid-template-columns: 216px 1fr; min-height: calc(100vh - 29px); }
+  .side { background: var(--gw-surface); border-right: 1px solid var(--gw-line); padding: var(--s4) var(--s3); }
+  .brand { font-weight: 800; color: var(--gw-accent); font-size: 15px; padding: 0 var(--s2) var(--s4); }
+  .brand small { color: var(--gw-text-faint); font-weight: 700; font-size: 10px; margin-left: 4px; }
+  .nav-group { font-size: 11px; color: var(--gw-text-faint); font-weight: 700; padding: var(--s3) var(--s2) var(--s1); }
+  .nav a { display: block; padding: 7px var(--s2); border-radius: 6px; color: var(--gw-text-dim); text-decoration: none; font-size: 13px; }
+  .nav a.on { background: var(--gw-accent-wash); color: var(--gw-accent); font-weight: 700; }
+
+  /* ── 본문 ── */
+  .main { min-width: 0; padding: var(--s5) var(--s6) var(--s6); }
+  .head { display: flex; align-items: center; gap: var(--s4); margin-bottom: var(--s3); }
+  .head h1 { font-size: 20px; line-height: 1.2; margin: 0; letter-spacing: -0.02em; }
+  .tabs { display: flex; gap: 2px; padding: 3px; background: var(--gw-raised); border-radius: var(--radius); }
+  .tabs button { border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; color: var(--gw-text-dim); font-weight: 600; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--gw-surface); color: var(--gw-text); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08); }
+  .tabs button:hover:not([aria-selected="true"]) { color: var(--gw-text); }
+  .head .spacer { flex: 1; }
+  .asof { color: var(--gw-text-faint); font-size: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--gw-line); background: var(--gw-surface); color: var(--gw-text-dim); font-weight: 600; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: #CBD3DE; color: var(--gw-text); }
+  .btn.primary { background: var(--gw-accent); border-color: var(--gw-accent); color: var(--gw-on-accent); }
+  .btn.primary:hover { background: #1D4ED8; border-color: #1D4ED8; }
+  .btn.ghost { border-color: transparent; background: transparent; }
+  .btn.ghost:hover { background: var(--gw-raised); }
+  .btn.sm { height: 26px; padding: 0 8px; }
+
+  /* 상태 띠: 카드 넷 대신 한 줄 */
+  .strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--gw-surface); border: 1px solid var(--gw-line); border-radius: var(--radius); }
+  .stat { padding: var(--s3) var(--s4); display: grid; gap: 2px; min-width: 0; }
+  .stat + .stat { border-left: 1px solid var(--gw-line-soft); }
+  .stat .k { color: var(--gw-text-faint); font-size: 12px; font-weight: 600; }
+  .stat .v { font-size: 18px; font-weight: 750; letter-spacing: -0.02em; }
+  .stat .d { color: var(--gw-text-faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat.alert .v { color: var(--gw-fail); }
+  .stat button.v { all: unset; font-size: 18px; font-weight: 750; letter-spacing: -0.02em; color: var(--gw-fail); cursor: pointer; text-decoration: underline; text-decoration-color: var(--gw-fail-line); text-underline-offset: 4px; }
+  .stat .ok { color: var(--gw-ok); }
+
+  /* 충전 필요: 큰 노란 패널 대신 표 위 한 줄씩 */
+  .attn { margin-top: var(--s3); background: var(--gw-surface); border: 1px solid var(--gw-warn-line); border-radius: var(--radius); overflow: hidden; }
+  .attn-h { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s4); background: var(--gw-warn-wash); color: var(--gw-warn); font-weight: 700; font-size: 12px; }
+  .attn-row { display: grid; grid-template-columns: minmax(240px, max-content) 150px minmax(0, 1fr) auto; align-items: center; gap: var(--s6); padding: 10px var(--s4); }
+  .attn-row .bal { text-align: left; }
+  .attn-row + .attn-row { border-top: 1px solid var(--gw-line-soft); }
+  .who b { font-weight: 700; }
+  .who .sub { color: var(--gw-text-faint); font-size: 12px; }
+  .bal { text-align: right; }
+  .bal b { color: var(--gw-fail); font-weight: 750; font-size: 14px; }
+  .bal .sub { color: var(--gw-text-faint); font-size: 12px; }
+  .when { color: var(--gw-text-dim); font-size: 12px; }
+
+  /* 사업자 표 */
+  .panel { margin-top: var(--s4); background: var(--gw-surface); border: 1px solid var(--gw-line); border-radius: var(--radius); }
+  .panel-h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--gw-line); }
+  .panel-h h2 { font-size: 14px; margin: 0; letter-spacing: -0.01em; }
+  .chips { display: flex; gap: 4px; }
+  .chip { height: 26px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--gw-line); background: var(--gw-surface); color: var(--gw-text-dim); font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+  .chip .n { color: var(--gw-text-faint); font-weight: 600; }
+  .chip[aria-pressed="true"] { background: var(--gw-text); border-color: var(--gw-text); color: #fff; }
+  .chip[aria-pressed="true"] .n { color: #C7CDD8; }
+  .chip.danger .n { color: var(--gw-fail); }
+  .chip.danger[aria-pressed="true"] { background: var(--gw-fail); border-color: var(--gw-fail); }
+  .chip.danger[aria-pressed="true"] .n { color: #FDE2E0; }
+  .search { margin-left: auto; position: relative; }
+  .search input { height: 30px; width: 220px; padding: 0 10px 0 30px; border: 1px solid var(--gw-line); border-radius: 6px; font: inherit; font-size: 12px; color: var(--gw-text); background: var(--gw-surface); }
+  .search input::placeholder { color: var(--gw-text-faint); }
+  .search svg { position: absolute; left: 9px; top: 7px; color: var(--gw-text-faint); }
+
+  table { width: 100%; border-collapse: collapse; }
+  thead th { text-align: left; font-size: 12px; font-weight: 600; color: var(--gw-text-faint); padding: 8px var(--s3); border-bottom: 1px solid var(--gw-line); white-space: nowrap; background: var(--gw-surface); }
+  th.r, td.r { text-align: right; }
+  tbody td { padding: 0 var(--s3); height: var(--row); border-bottom: 1px solid var(--gw-line-soft); vertical-align: middle; white-space: nowrap; }
+  tbody tr.co:hover td { background: #FAFBFC; }
+  .co-name { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+  .tog { width: 22px; height: 22px; border-radius: 5px; border: 0; background: transparent; color: var(--gw-text-faint); display: inline-grid; place-items: center; cursor: pointer; padding: 0; flex: none; }
+  .tog:hover { background: var(--gw-raised); color: var(--gw-text); }
+  .tog svg { transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .tog[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .tog-gap { width: 22px; flex: none; }
+  .code { color: var(--gw-text-faint); width: 72px; flex: none; }
+  .name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; }
+  .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .tag.pre { background: var(--gw-accent-wash); color: var(--gw-accent); }
+  .tag.post { background: var(--gw-raised); color: var(--gw-text-dim); }
+  .tag.warn { background: var(--gw-warn-wash); color: var(--gw-warn); }
+  .tag.off { background: var(--gw-raised); color: var(--gw-text-faint); }
+  .tag.ok { background: var(--gw-ok-wash); color: var(--gw-ok); }
+  .meta { color: var(--gw-text-dim); }
+  .meta .low { color: var(--gw-fail); font-weight: 600; }
+  .amt { font-weight: 700; }
+  .amt.zero { color: var(--gw-text-faint); font-weight: 500; }
+  .amt.low { color: var(--gw-fail); }
+  .faint { color: var(--gw-text-faint); }
+  .acts { display: inline-flex; gap: 4px; justify-content: flex-end; }
+
+  /* 펼친 발송계정 줄 */
+  tr.wallet td { background: #FAFBFC; height: 48px; }
+  tr.wallet td:first-child { position: relative; }
+  .tree { display: flex; align-items: center; gap: var(--s2); padding-left: 30px; position: relative; }
+  .tree::before { content: ''; position: absolute; left: 10px; top: -24px; height: 36px; width: 12px; border-left: 1px solid var(--gw-line); border-bottom: 1px solid var(--gw-line); border-bottom-left-radius: 6px; }
+  .w-code { font-weight: 650; }
+  .w-sub { color: var(--gw-text-faint); font-size: 12px; }
+  .stack { display: grid; gap: 1px; line-height: 1.3; }
+
+  .foot { display: flex; align-items: center; justify-content: space-between; padding: 8px var(--s4); color: var(--gw-text-faint); font-size: 12px; }
+  .pager { display: flex; align-items: center; gap: 6px; }
+
+  /* 좁은 화면: 표 → 줄 묶음 */
+  @media (max-width: 860px) {
+    .shell { grid-template-columns: 1fr; }
+    .side { display: none; }
+    .main { padding: var(--s4); }
+    .head { flex-wrap: wrap; }
+    .head .spacer { display: none; }
+    .tabs { order: 3; width: 100%; }
+    .tabs button { flex: 1; }
+    .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat .d { white-space: normal; }
+    table { table-layout: auto; }
+    colgroup { display: none; }
+    .stat:nth-child(3) { border-left: 0; }
+    .stat:nth-child(n+3) { border-top: 1px solid var(--gw-line-soft); }
+    .attn-row { grid-template-columns: 1fr auto; row-gap: 4px; }
+    .attn-row .bal { text-align: right; }
+    .attn-row .when { grid-column: 1; }
+    .attn-row .act { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+    .search { margin-left: 0; width: 100%; order: 3; }
+    .search input { width: 100%; }
+    thead { display: none; }
+    table, tbody, tr, td { display: block; width: 100%; }
+    tbody tr.co { display: grid; grid-template-columns: 1fr auto; padding: 10px var(--s4); border-bottom: 1px solid var(--gw-line-soft); gap: 2px var(--s3); }
+    tbody tr.co td { height: auto; padding: 0; border: 0; white-space: normal; }
+    tbody tr.co td.c-name { grid-column: 1; }
+    tbody tr.co td.c-bal { grid-column: 2; grid-row: 1; text-align: right; }
+    tbody tr.co td.c-type { display: none; }
+    tbody tr.co td.c-meta { grid-column: 1; font-size: 12px; padding-left: 30px; }
+    tbody tr.co td.c-last { display: none; }
+    tbody tr.co td.c-act { grid-column: 2; grid-row: 2; text-align: right; }
+    tbody tr.wallet { display: grid; grid-template-columns: 1fr auto; gap: 4px var(--s3); padding: 10px var(--s4) 12px; background: #FAFBFC; border-bottom: 1px solid var(--gw-line-soft); }
+    tbody tr.wallet td { height: auto; padding: 0; border: 0; background: transparent; white-space: normal; }
+    tbody tr.wallet td.w-bal { grid-column: 2; grid-row: 1; text-align: right; }
+    tbody tr.wallet td.w-pay, tbody tr.wallet td.w-last { grid-column: 1 / -1; padding-left: 30px; }
+    tbody tr.wallet td.w-act { grid-column: 1 / -1; padding-left: 30px; }
+    tbody tr.wallet td.w-act .acts { justify-content: flex-start; }
+    tbody tr.wallet td.w-gap { display: none; }
+    .tree::before { display: none; }
+    .tree { padding-left: 30px; }
+  }
+</style>
+</head>
+<body>
+<div class="mock-note">목업 · 과금 요약 탭 다시 짜기 · 사업자 행은 운영 화면(11-09) 그대로, 상단 숫자(오늘 과금 등)는 예시 값</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+</svg>
+
+<div class="shell">
+  <aside class="side" aria-label="메뉴">
+    <div class="brand">BITO ENGINE<small>ADMIN</small></div>
+    <nav class="nav">
+      <div class="nav-group">운영</div>
+      <a href="#">관제</a><a href="#">전송 파이프라인</a><a href="#">통계</a><a href="#">발송 이력</a><a href="#">회선 모니터</a><a href="#">감사 로그</a>
+      <div class="nav-group">상용 관리</div>
+      <a href="#">고객사</a><a href="#">규격연동 계정</a><a href="#" class="on" aria-current="page">과금</a><a href="#">정산 리포트</a><a href="#">무손실 증명서</a>
+      <div class="nav-group">발송 설정</div>
+      <a href="#">라우팅·바인드</a><a href="#">허용 발신번호</a><a href="#">결과코드 매핑</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <div class="head">
+      <h1>과금</h1>
+      <div class="tabs" role="tablist" aria-label="과금 보기">
+        <button role="tab" aria-selected="true">요약</button>
+        <button role="tab" aria-selected="false">원장</button>
+        <button role="tab" aria-selected="false">대조</button>
+        <button role="tab" aria-selected="false">월청구</button>
+      </div>
+      <div class="spacer"></div>
+      <span class="asof">15:20 기준</span>
+      <button class="btn" type="button"><svg class="i"><use href="#i-refresh"/></svg>새로고침</button>
+    </div>
+
+    <section class="strip" aria-label="오늘 상태">
+      <div class="stat">
+        <span class="k">오늘 과금(확정)</span>
+        <span class="v num">41,520원</span>
+        <span class="d num">5,190건</span>
+      </div>
+      <div class="stat">
+        <span class="k">선불 잔액 합계</span>
+        <span class="v num">992원</span>
+        <span class="d">선불 사업자 1곳 · 발송계정 1개</span>
+      </div>
+      <div class="stat">
+        <span class="k">잔액 부족 발송계정</span>
+        <button class="v num" type="button" data-jump="low">1</button>
+        <span class="d">경고 기준 이하 1 · 잔액 0원 0</span>
+      </div>
+      <div class="stat">
+        <span class="k">활성 알림</span>
+        <span class="v num ok">0</span>
+        <span class="d">지금 켜진 운영 알림 없음</span>
+      </div>
+    </section>
+
+    <section class="attn" aria-label="충전이 필요한 발송계정">
+      <div class="attn-h"><svg class="i"><use href="#i-alert"/></svg>충전이 필요한 발송계정 1</div>
+      <div class="attn-row">
+        <div class="who"><b>콜비서</b> <span class="mono faint">R9010</span><div class="sub">발송계정 CALLBISEO-MAIN · Agent 3개</div></div>
+        <div class="bal"><b class="num">992.3원</b><div class="sub num">기준 100,000원의 1%</div></div>
+        <div class="when num">최근 충전 11.06 16:13 · +1,000원 · admin</div>
+        <div class="act"><button class="btn primary sm" type="button"><svg class="i"><use href="#i-plus"/></svg>충전</button></div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="사업자별 잔액">
+      <div class="panel-h">
+        <h2>사업자별 잔액</h2>
+        <div class="chips" role="group" aria-label="걸러 보기">
+          <button class="chip" type="button" data-f="all" aria-pressed="true">전체 <span class="n num">11</span></button>
+          <button class="chip" type="button" data-f="pre" aria-pressed="false">선불 <span class="n num">1</span></button>
+          <button class="chip" type="button" data-f="post" aria-pressed="false">후불 <span class="n num">10</span></button>
+          <button class="chip danger" type="button" data-f="low" aria-pressed="false">잔액 부족 <span class="n num">1</span></button>
+        </div>
+        <label class="search"><svg class="i"><use href="#i-search"/></svg><input type="search" placeholder="코드·이름으로 찾기" aria-label="사업자 찾기" /></label>
+      </div>
+      <table>
+        <colgroup>
+          <col style="width: 300px" /><col style="width: 76px" /><col style="width: 250px" /><col style="width: 150px" /><col /><col style="width: 230px" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>사업자</th>
+            <th>과금</th>
+            <th>발송계정</th>
+            <th class="r">잔액</th>
+            <th>최근 충전</th>
+            <th class="r"><span class="faint">관리</span></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="foot"><span class="num" id="count">11곳</span><div class="pager"><button class="btn ghost sm" type="button" disabled>이전</button><span class="num">1 / 1</span><button class="btn ghost sm" type="button" disabled>다음</button></div></div>
+    </section>
+  </main>
+</div>
+
+<script>
+  // 운영 화면(11-09 스크린샷) 값 그대로. 정렬 = 잔액 부족 → 선불 → 후불(코드순).
+  const resellers = [
+    { code: 'R9010', name: '콜비서', type: 'pre', bal: 992.3, wallets: 1, low: 1, last: '11.06 16:13 · +1,000원',
+      walletRows: [{ code: 'CALLBISEO-MAIN', name: '콜비서', agents: 'Agent callbiseo-1 · 2 · 3', pay: null, bal: 992.3, alert: 100000, last: '11.06 16:13 · +1,000원 · admin' }] },
+    { code: 'HANJULLO', name: '한줄로AI', type: 'post', bal: 0, sub: 6 },
+    { code: 'R0001', name: '자체관리', type: 'post', bal: 0, sub: 0 },
+    { code: 'R0003', name: '톤28', type: 'post', bal: 0, sub: 0 },
+    { code: 'R0004', name: '테스트', type: 'post', bal: 991.2, sub: 3 },
+    { code: 'R9001', name: '랩디', type: 'post', bal: 0, sub: 1 },
+    { code: 'R9002', name: '더화이트', type: 'post', bal: 0, sub: 1 },
+    { code: 'R9005', name: '아이티앤_신규', type: 'post', bal: 0, sub: 1 },
+    { code: 'R9007', name: '이터널그룹', type: 'post', bal: 0, sub: 2 },
+    { code: 'R9008', name: '휴머스온', type: 'post', bal: 0, sub: 1 },
+    { code: 'R9009', name: '금강제화', type: 'post', bal: 0, sub: 1 },
+  ]
+  const won = n => `${Number(n).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}원`
+  const open = new Set(['R9010'])
+  let filter = 'all'
+  let query = ''
+  const rowsEl = document.getElementById('rows')
+
+  function render() {
+    const q = query.trim().toLowerCase()
+    const list = resellers.filter(r =>
+      (filter === 'all' || (filter === 'pre' && r.type === 'pre') || (filter === 'post' && r.type === 'post') || (filter === 'low' && r.low > 0)) &&
+      (!q || `${r.code} ${r.name}`.toLowerCase().includes(q)))
+    document.getElementById('count').textContent = `${list.length}곳`
+    rowsEl.innerHTML = list.map(r => {
+      const pre = r.type === 'pre'
+      const isOpen = pre && open.has(r.code)
+      const meta = pre
+        ? `발송계정 ${r.wallets}${r.low ? ` · <span class="low">잔액 부족 ${r.low}</span>` : ''}`
+        : `하위계정 ${r.sub}`
+      const amtCls = r.low ? 'low' : r.bal === 0 ? 'zero' : ''
+      const co = `<tr class="co">
+        <td class="c-name"><div class="co-name">${pre
+          ? `<button class="tog" type="button" aria-expanded="${isOpen}" aria-label="${r.name} 발송계정 ${isOpen ? '접기' : '펼치기'}" data-tog="${r.code}"><svg class="i"><use href="#i-chev"/></svg></button>`
+          : '<span class="tog-gap"></span>'}<span class="mono code">${r.code}</span><span class="name">${r.name}</span></div></td>
+        <td class="c-type"><span class="tag ${pre ? 'pre' : 'post'}">${pre ? '선불' : '후불'}</span></td>
+        <td class="c-meta meta">${meta}</td>
+        <td class="c-bal r"><span class="amt num ${amtCls}">${won(r.bal)}</span></td>
+        <td class="c-last ${r.last ? 'meta num' : 'faint'}">${r.last || '—'}</td>
+        <td class="c-act r">${pre ? '' : '<button class="btn ghost sm" type="button">조정</button>'}</td>
+      </tr>`
+      if (!isOpen) return co
+      return co + r.walletRows.map(w => {
+        const low = w.bal <= w.alert
+        return `<tr class="wallet">
+          <td class="w-name"><div class="tree"><div class="stack"><span><span class="w-code mono">${w.code}</span> <span class="w-sub">${w.name}</span></span><span class="w-sub">${w.agents}</span></div></div></td>
+          <td class="w-gap"></td>
+          <td class="w-pay">${w.pay ? `<span class="tag ok">한줄로 ${w.pay}</span>` : '<span class="tag off">한줄로 미발급</span>'}</td>
+          <td class="w-bal r"><div class="stack"><span class="amt num ${low ? 'low' : ''}">${won(w.bal)}</span><span class="w-sub num">기준 ${won(w.alert)}</span></div></td>
+          <td class="w-last meta num">${low ? '<span class="tag warn">기준 이하</span> ' : ''}${w.last}</td>
+          <td class="w-act r"><div class="acts"><button class="btn primary sm" type="button"><svg class="i"><use href="#i-plus"/></svg>충전</button><button class="btn sm" type="button">조정</button><button class="btn ghost sm" type="button">원장</button></div></td>
+        </tr>`
+      }).join('')
+    }).join('') || `<tr><td colspan="6" class="faint" style="height:64px;text-align:center">조건에 맞는 사업자가 없습니다</td></tr>`
+  }
+
+  rowsEl.addEventListener('click', e => {
+    const t = e.target.closest('[data-tog]')
+    if (!t) return
+    const code = t.dataset.tog
+    open.has(code) ? open.delete(code) : open.add(code)
+    render()
+  })
+  document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+    filter = c.dataset.f
+    document.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x === c)))
+    render()
+  }))
+  document.querySelector('[data-jump="low"]').addEventListener('click', () => {
+    document.querySelector('.chip[data-f="low"]').click()
+    document.querySelector('.panel').scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+  document.querySelector('.search input').addEventListener('input', e => { query = e.target.value; render() })
+  render()
+</script>
+</body>
+</html>
