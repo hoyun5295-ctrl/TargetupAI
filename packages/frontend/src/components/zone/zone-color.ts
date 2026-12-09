@@ -22,6 +22,7 @@ const RGB: Record<string, string> = {
   fuchsia: '217,70,239', indigo: '99,102,241', violet: '139,92,246', purple: '168,85,247', amber: '245,158,11',
   yellow: '234,179,8', blue: '59,130,246', cyan: '6,182,212', rose: '244,63,94', pink: '236,72,153',
   orange: '249,115,22', sky: '14,165,233', emerald: '16,185,129', teal: '20,184,166',
+  red: '239,68,68',   // ★ C182 영상 스튜디오 카드 to-red-500
 };
 
 function hues(id: ZoneModuleRef): [string, string] {

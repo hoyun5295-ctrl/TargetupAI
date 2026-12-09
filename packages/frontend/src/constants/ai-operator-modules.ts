@@ -12,6 +12,7 @@ import {
   Brain,
   BrainCircuit,
   CalendarDays,
+  Clapperboard,
   ImagePlus,
   LineChart,
   Mail,
@@ -50,7 +51,7 @@ export interface SubModuleCard {
 
 export type ZoneModuleId =
   | 'journeys' | 'auto-marketing' | 'planner' | 'dm' | 'email' | 'inapp'
-  | 'make' | 'image-studio' | 'sns' | 'cdp' | 'performance' | 'ai-memory';
+  | 'make' | 'image-studio' | 'sns' | 'video-studio' | 'cdp' | 'performance' | 'ai-memory';
 
 /**
  * 이 카드가 이 회사에 **열려 있는가**(= 누르면 화면으로 들어가는가).
@@ -100,6 +101,8 @@ export const SUB_MODULE_CARDS: SubModuleCard[] = [
   //   `flag: 'sns'` = 서버가 준 개방 플래그로 거르는 축. 화면은 ENV 를 다시 계산하지 않는다(§2-16).
   { icon: Share2,       gradient: 'from-sky-400 to-violet-500',     label: 'SNS 채널',       description: '계정 연결 → 게시·예약',          path: '/sns', flag: 'sns', id: 'sns',
     oneLine: { placeholder: '예: 가을 신상 입고 소식, 사진 보고 채널별로 글 써줘', verb: '글 만들기' } },
+  // ★ 2026-12-08 C182 영상 스튜디오(설계서 docs/2026-12-08-c182-video-studio-design.md §4-1 · Harold 1208 제작 도구 줄 순서)
+  { icon: Clapperboard, gradient: 'from-orange-400 to-red-500',     label: '영상 스튜디오',  description: '예시 고르고 빈칸만 → 15초 CF',   path: '/video-studio', id: 'video-studio' },
   // 4행 — 고객 이해·분석
   // ★ 2026-09-30 타일 유일화(D9): 여정과 같던 Workflow 아이콘을 PlugZap 으로
   { icon: PlugZap,      gradient: 'from-emerald-400 to-teal-500',   label: '자사몰 연동',    description: '카페24·네이버 자동 연동',        path: '/cdp-settings', id: 'cdp' },
@@ -110,12 +113,13 @@ export const SUB_MODULE_CARDS: SubModuleCard[] = [
 ];
 /**
  * ★ 2026-09-30 AI 존 대개편(허브 목업 1안): 허브 기능 카드의 행 이름표. 행 구성은 위 배열의 행 주석(0718·0812·0920 확정)을 그대로 이름 붙인 것이다.
- * 카드 순서·개수는 SUB_MODULE_CARDS 가 소유하고, 이 표는 "어느 행에 이름표를 붙이는가"만 가진다(카드는 여기서 빠지지 않는다 — 테스트가 12장 전부 한 행에 속하는지 본다).
+ * 카드 순서·개수는 SUB_MODULE_CARDS 가 소유하고, 이 표는 "어느 행에 어느 카드를 그리는가"를 가진다.
+ * ★ 2026-12-08 C182 = 만들기(make) 카드는 판에서만 빠진다(Harold 1208 · 주소 /quick-campaign · 화면 · 머리 타일 그대로) · 시험이 「make 빼고 전부 한 행」을 본다.
  */
 export const HUB_CARD_ROWS: { label: string; ids: ZoneModuleId[] }[] = [
   { label: '자동화', ids: ['journeys', 'auto-marketing', 'planner'] },
   { label: '발송 채널', ids: ['dm', 'email', 'inapp'] },
-  { label: '제작 도구', ids: ['make', 'image-studio', 'sns'] },
+  { label: '제작 도구', ids: ['image-studio', 'sns', 'video-studio'] },
   { label: '고객 이해 · 분석', ids: ['cdp', 'performance', 'ai-memory'] },
 ];
 
@@ -132,6 +136,7 @@ const ZONE_CHILD_PATHS: Array<[RegExp, ZoneModuleId]> = [
   [/^\/marketing-(planner|calendar)(\/|$)/, 'planner'],
   [/^\/quick-campaign(\/|$)/, 'make'],
   [/^\/(predictive|segments|ai-usage|ai-batches|ai-explain)(\/|$)/, 'ai-memory'],
+  [/^\/image-studio\/shorts-cf(\/|$)/, 'video-studio'],   // ★ C182 §4-5 숏츠 CF 직접 쓰기 = 영상 스튜디오 소속(카드 접두어 /image-studio 보다 먼저)
 ];
 
 export function zoneModule(id: ZoneModuleId): SubModuleCard {
@@ -140,9 +145,10 @@ export function zoneModule(id: ZoneModuleId): SubModuleCard {
   return m;
 }
 
+/** 구체 경로 표 먼저 → 카드 경로 접두어(★ C182 §4-5 · 표의 다른 줄은 같은 id 의 카드 경로 하위라 순서와 무관하게 같은 답) */
 export function zoneModuleIdForPath(pathname: string): ZoneModuleId | null {
-  const exact = SUB_MODULE_CARDS.find((c) => pathname === c.path || pathname.startsWith(`${c.path}/`));
-  if (exact) return exact.id;
   const child = ZONE_CHILD_PATHS.find(([re]) => re.test(pathname));
-  return child ? child[1] : null;
+  if (child) return child[1];
+  const exact = SUB_MODULE_CARDS.find((c) => pathname === c.path || pathname.startsWith(`${c.path}/`));
+  return exact ? exact.id : null;
 }

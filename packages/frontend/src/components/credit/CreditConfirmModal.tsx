@@ -5,10 +5,14 @@
  * "[기능] 사용으로 NNN 크레딧 차감 · 현재 → 사용 후"를 보여주고 진행/취소를 받는다.
  * 잔액은 GET /api/companies/my-credit로 자체 조회(부모 무관). 비용·라벨은 constants/credit.ts 단일 출처.
  * 작은 차감(생성·문안·다듬기)은 이 모달을 쓰지 않고 차감 후 토스트로만 알린다.
+ * ★ 1209 겹친 창 = 몸 끝에 그린다(createPortal) + role="dialog" + 키 처리 CT(useDialogKeys) — 어느 창 위에서 열려도 맨 위 창으로 잡혀
+ *   ESC · Tab · 초점은 이 창만 받는다(아래 창의 Tab 가두기가 이 창 단추로 못 가게 막던 결함 · C182 Codex 코드 1R #5).
  */
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, useEffect, useId, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Sparkles, X, AlertTriangle } from 'lucide-react';
 import { useBodyFlag } from '../../lib/surface-flags';
+import { useDialogKeys } from '../../lib/dialog-keys';
 import { CONFIRM_CREDIT_COSTS, CREDIT_SOURCE_LABELS } from '../../constants/credit';
 
 interface Props {
@@ -66,21 +70,19 @@ export default function CreditConfirmModal({ open, source, quantity, costOverrid
     return () => { alive = false; };
   }, [open, source]);
 
-  // ESC 닫기
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onCancel]);
+  // ESC(맨 위일 때) · Tab 창 안 순환 · 열 때 초점 · 닫을 때 연 자리로 초점 = 키 처리 CT 한 곳
+  const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  useDialogKeys(box, open, onCancel);
 
   if (!open) return null;
   const insufficient = enabled && balance != null && balance < cost;
   const after = balance != null ? balance - cost : null;
 
-  return (
+  return createPortal(
     // ★ 2026-06-25: 확인/차단 모달 통일 티어 z-[2000] — DM ModalBase(1000) 위, 시스템 모달(9997+) 아래.
     <div
+      ref={box} role="dialog" aria-modal="true" aria-labelledby={`${id}-h`}
       className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4"
     >
       <div
@@ -92,7 +94,7 @@ export default function CreditConfirmModal({ open, source, quantity, costOverrid
             <Sparkles className="w-5 h-5 text-white" />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-slate-900">{title || '크레딧 차감 확인'}</div>
+            <div id={`${id}-h`} className="text-sm font-semibold text-slate-900">{title || '크레딧 차감 확인'}</div>
             <div className="text-[11px] text-slate-400 truncate">{label}</div>
           </div>
           <button
@@ -167,6 +169,7 @@ export default function CreditConfirmModal({ open, source, quantity, costOverrid
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

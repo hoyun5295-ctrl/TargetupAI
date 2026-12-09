@@ -16,6 +16,7 @@ import DmTemplateGallery from '../components/dm/template/DmTemplateGallery';   /
 import { useTplGallery } from '../components/dm/tpl-api';
 import { HubTemplateCard, HubCatalogCard, HubShortUrlCard, HubMineDmCard } from '../components/make/hub/HubCards';   // ★ 1208 C180 첫 화면 입구 카드 넷
 import axios from 'axios';
+import { watchProxyRefusals } from '../utils/team-proxy-mode';
 import { attachCreditInterceptor } from '../lib/credit-interceptor';
 import { useDmBuilderStore, getEditSession, selectAllSectionsFlat } from '../stores/dmBuilderStore';
 import { createSection, PARTICIPATION_TYPES } from '../utils/dm-section-defaults';
@@ -82,6 +83,7 @@ const LINE_BENEFIT_SUGGEST = '혜택을 적어 주시면 첫 줄이 혜택으로
 
 const api = axios.create({ baseURL: '/api' });
 attachCreditInterceptor(api);
+watchProxyRefusals(api);   // ★ 2026-12-03 Team 대신 작업 막힘 안내(띠 아래 한 줄 · 답은 그대로)
 api.interceptors.request.use((cfg) => {
   const t = localStorage.getItem('token');
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
@@ -266,8 +268,9 @@ export default function DmBuilderPage() {
   const DM_PAGE_SIZE = 10;
   const [currentPage, setCurrentPage] = useState(1);
 
-  // ★ D216+ 키보드 단축키 활성 (편집 모드 한정)
-  useDmKeyboardShortcuts({ enabled: mode === 'edit' });
+  // ★ D216+ 키보드 단축키 활성 (편집 모드 한정) · ★ 1209 블록 지우기 = 편집 화면(editRoot)이 맨 위 층일 때만
+  const editRoot = useRef<HTMLDivElement>(null);
+  useDmKeyboardShortcuts({ enabled: mode === 'edit', root: editRoot });
 
   const refreshList = useCallback(async () => {
     setListLoading(true);
@@ -874,7 +877,7 @@ export default function DmBuilderPage() {
     // ★ 2026-09-30 AI 존 대개편: 수정 화면에서 여는 공용 창(발행·확인)도 밝은 짝 — 문맥을 바깥에서 내린다
     return (
       <SurfaceToneProvider tone="light">
-      <div className="dm-builder" style={{ minHeight: '100vh' }}>
+      <div ref={editRoot} className="dm-builder" style={{ minHeight: '100vh' }}>
         <DmEditScreen
           onBack={handleBackRequest}
           onSend={() => {

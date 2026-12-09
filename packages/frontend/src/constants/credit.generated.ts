@@ -63,8 +63,8 @@ export const CREDIT_COSTS: Readonly<Record<string, number>> = {
   'recommend-target': 5,
   'refine-direct': 1,
   'variant-generator': 5,
-  'video-cf-draft': 0,
-  'video-cf-final': 0,
+  'video-cf-draft': 50,
+  'video-cf-final': 150,
 };
 
 export const CREDIT_UNIT_PRICE = 500;

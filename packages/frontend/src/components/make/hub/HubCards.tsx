@@ -4,7 +4,7 @@
  * 타이머는 줄임 움직임 설정이면 시작하지 않는다(CSS 움직임은 make-hub.css 가 끔).
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, Link2, Lock, Plus, RefreshCw } from 'lucide-react';
+import { ArrowRight, Check, Clapperboard, Link2, Lock, Plus, RefreshCw, Volume2 } from 'lucide-react';
 import TemplateFrame from '../../dm/template/TemplateFrame';
 import type { TplCard, TplChannel, TplGallery } from '../../dm/tpl-api';
 import { CHIP_STATUS_LABEL, type ChipStatus } from '../../../utils/make-flow';
@@ -422,6 +422,110 @@ export function HubInAppTemplateCard({ types, total, shot, onOpen }: {
       </div>
       <Cap title="템플릿으로 시작" desc="유형을 고르면 몇 가지만 묻고 우리 회사 인앱으로 채워 드려요" />
     </button>
+  );
+}
+
+// ══ ★ 1208 C182 영상 스튜디오 입구 카드(설계서 docs/2026-12-08-c182-video-studio-design.md §4-2 · 목업 video-studio-start) ══
+
+/** 소리 끈 반복 재생(React 의 muted 는 속성으로만 들어가 자동 재생이 막히는 브라우저가 있어 ref 로 켠다) · still = 멈춘 첫 그림 · fadeOut = 사라지는 움직임이 끝나면 멈춤 */
+export function MutedLoop({ src, still, className, fadeOut }: { src: string; still?: boolean; className?: string; fadeOut?: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    v.muted = true;
+    if (still) v.pause();
+    else void v.play().catch(() => undefined);
+  }, [src, still]);
+  return (
+    <video ref={ref} src={still ? `${src}#t=1.5` : src} muted loop playsInline preload={still ? 'metadata' : 'auto'} className={className}
+      onAnimationEnd={fadeOut ? (e) => e.currentTarget.pause() : undefined} />
+  );
+}
+
+/** 예시 카드 = 세로 화면 셋 · 소리 끔 · 5초마다 한 칸씩 다음 예시(줄임 움직임 = 멈춘 첫 그림 · 바꾸지 않음) */
+export type HubVideoSample = { id: string; ind: string; brand: string; url: string };
+type VCol = { cur: number; prev: number | null; turn: number };
+export function HubVideoExampleCard({ samples, industries, onOpen }: { samples: HubVideoSample[]; industries: number; onOpen: () => void }) {
+  const n = samples.length;
+  const k = Math.min(3, n);
+  const still = reducedMotion();
+  const tick = useTick(5000, n > 3);
+  const [cols, setCols] = useState<VCol[]>([]);
+  useEffect(() => { setCols((n >= 3 ? [0, n - 1, 2] : Array.from({ length: n }, (_, i) => i)).map((cur) => ({ cur, prev: null, turn: 0 }))); }, [n]);
+  useEffect(() => {
+    if (tick === 0 || n <= 3) return;
+    setCols((cs) => {
+      const c = (tick - 1) % 3;
+      if (!cs[c]) return cs;
+      const shown = cs.map((x) => x.cur);
+      let next = cs[c].cur;
+      do { next = (next + 1) % n; } while (shown.includes(next));
+      return cs.map((x, i) => (i === c ? { cur: next, prev: x.cur, turn: x.turn + 1 } : x));
+    });
+  }, [tick, n]);
+  const hot = tick > 0 ? (tick - 1) % 3 : 1;
+  return (
+    <button type="button" className="mh-big mh-tpl" aria-haspopup="dialog" onClick={onOpen} disabled={n === 0}>
+      <div className="mh-stage">
+        {n === 0 ? <Skel /> : (
+          <>
+            <div className="mh-lbl"><span className="mh-chip dark">업종 예시</span><span className="mh-chip light">{industries}개 업종 · {n}편</span></div>
+            <span className="mh-snd" aria-hidden="true"><Volume2 className="w-3.5 h-3.5" />누르면 소리와 함께</span>
+            <div className="mh-trio" aria-hidden="true">
+              {cols.slice(0, k).map((c, j) => {
+                const s = samples[c.cur];
+                if (!s) return null;
+                return (
+                  <div key={j} className={`mh-col${hot === j ? ' hot' : ''}`}>
+                    <div className="mh-vph">
+                      {c.prev !== null && samples[c.prev] && <MutedLoop key={`p${c.turn}`} src={samples[c.prev].url} className="mh-vout" still={still} fadeOut />}
+                      <MutedLoop key={`c${c.turn}`} src={s.url} className={c.turn ? 'mh-vin' : ''} still={still} />
+                      <span className="mh-ind">{s.ind}</span>
+                    </div>
+                    <div className="mh-cn"><i />{s.brand}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+      <Cap title="예시 보고 CF 만들기" desc="업종 예시를 소리와 함께 보고 고르면, 빈칸만 채워 15초 CF가 나와요" />
+    </button>
+  );
+}
+
+/** 내 영상 카드 = 최근 다섯 칸 + 새 CF 칸(고정 · 움직임 0 · 1208 C181 「라이브러리 고정」) */
+export type HubVideoTile = { id: string; title: string; stage: 'draft' | 'final'; state: string; date: string };
+const VIDEO_TILE_STATE = (t: HubVideoTile) => (t.state === 'saved' ? (t.stage === 'final' ? '완성' : '초안') : t.state === 'failed' ? '못 만듦' : '만드는 중');
+export function HubMineVideoCard({ phase, hasData, total, capped, finals, drafts, items, onOpen, onEmpty, onReload }: {
+  phase: MinePhase; hasData: boolean; total: number; capped: boolean; finals: number; drafts: number; items: HubVideoTile[];
+  onOpen: () => void; onEmpty: () => void; onReload: () => void;
+}) {
+  return (
+    <MineCard phase={phase} hasData={hasData} total={total} title="내 영상" desc="만든 초안 · 완성 CF가 모여요 · 내려받기 · SNS 게시" emptyDesc="첫 CF를 만들면 여기에 모여요"
+      chips={(
+        <>
+          <span className="mh-chip dark">{capped ? `최근 ${total}편` : `만든 영상 ${total.toLocaleString()}`}</span>
+          {finals > 0 && <span className="mh-chip light">완성 {finals.toLocaleString()}</span>}
+          {drafts > 0 && <span className="mh-chip light">초안 {drafts.toLocaleString()}</span>}
+        </>
+      )}
+      onOpen={onOpen} onEmpty={onEmpty} onReload={onReload}
+      empty={<MineEmpty shape="phone" title="아직 만든 영상이 없어요" sub="첫 CF를 만들면 여기에 모여요" />}>
+      <div className="mh-vgrid" aria-hidden="true">
+        {items.slice(0, 5).map((t) => (
+          <div key={t.id} className={`mh-vt ${t.state === 'saved' ? t.stage : t.state === 'failed' ? 'failed' : 'live'}`}>
+            <Clapperboard className="mh-vic w-5 h-5" />
+            <b>{VIDEO_TILE_STATE(t)}</b>
+            <span className="mh-vtt">{t.title}</span>
+            <time>{t.date}</time>
+          </div>
+        ))}
+        <div className="mh-vt add"><span className="mh-plus"><Plus className="w-[18px] h-[18px]" strokeWidth={2.4} /></span>새 CF</div>
+      </div>
+    </MineCard>
   );
 }
 

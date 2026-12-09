@@ -5,6 +5,7 @@
 import type { ChangeEvent, ReactNode } from 'react';
 import { createContext, useContext, useRef, useState } from 'react';
 import axios from 'axios';
+import { watchProxyRefusals } from '../../../utils/team-proxy-mode';
 import { dmImageUrl } from '../../../utils/dm-image-url';
 import { linkReason } from '../../../utils/link-check';
 import { DateTimeField } from '../../DateTimeField';
@@ -12,6 +13,7 @@ import { DateTimeField } from '../../DateTimeField';
 import AssetLibraryPickerModal from '../../assets/AssetLibraryPickerModal';
 
 const api = axios.create({ baseURL: '/api' });
+watchProxyRefusals(api);   // ★ 2026-12-03 Team 대신 작업 막힘 안내(띠 아래 한 줄 · 답은 그대로)
 api.interceptors.request.use((cfg) => {
   const t = localStorage.getItem('token');
   if (t) cfg.headers.Authorization = `Bearer ${t}`;

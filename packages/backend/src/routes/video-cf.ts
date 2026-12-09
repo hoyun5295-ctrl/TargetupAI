@@ -1,8 +1,8 @@
 /**
  * ★ 2026-12-07 숏츠 CF 화면 라우트(설계서 = team-hanjullo docs/design.md §26-8 A · B-1 · D-1 · F) · /api/video-cf
  *   판정 · 접수 · 일 = CT utils/video-cf.ts · utils/video-cf-jobs.ts(Team 다리가 같은 함수) · 라우트 = 꼴 받기 + 답만.
- *   GET  /quote          → { ready, prices: { draft, final }, form: { industries, briefLimits, planLimits } }
- *   POST /plan           { brief, hasProduct }                         → { plan, flags, syllables }(글 AI 한 번 · 0크레딧 · 문 = AI 존 + 엔진 준비)
+ *   GET  /quote          → { ready, prices: { draft, final }, brand, form: { industries, briefLimits, planLimits }, recipes }(C182 예시 · 브랜드 미리 채움)
+ *   POST /plan           { brief(recipeId?), hasProduct }              → { plan, flags, syllables }(글 AI 한 번 · 0크레딧 · 문 = AI 존 + 엔진 준비 · recipeId = 레시피 입력 계약)
  *   POST /check          { brief, plan, hasProduct }                   → { flags, syllables }(고친 칸 다시 판정 · AI 0)
  *   POST /draft          { brief, plan, productTempId?, attemptKey }   → 202 { jobId }(제품 사진 = /api/image-studio/upload-product 의 tempId)
  *   POST /final          { draftJobId, heard, attemptKey }             → 202 { jobId }
@@ -16,6 +16,8 @@ import { resolveOwnerScope, canAccessOwnedRow } from '../utils/owner-scope';
 import { InsufficientCreditError } from '../utils/ai-credit';
 import { getCreditCost } from '../utils/ai-credit-calc';
 import { readCfBrief, readCfPlan, planCf, cfFlagsOf, cfLineSyllables, judgeCfDraft, cfFormOf } from '../utils/video-cf';
+import { CF_RECIPES, recipeOf } from '../utils/video-cf-recipes';
+import { getBrandBasicInfo } from '../utils/brand-basic-info';
 import {
   admitVideoJob, isVideoCfReady, videoCfGate, readVideoJob, listVideoJobs, videoJobFile, videoJobView, CF_PRICE_KEY, VIDEO_MSG,
 } from '../utils/video-cf-jobs';
@@ -42,11 +44,20 @@ videoCfRouter.use((req: any, res: Response, next) => {
   next();
 });
 
-videoCfRouter.get('/quote', async (_req: any, res: Response) => {
+videoCfRouter.get('/quote', async (req: any, res: Response) => {
   try {
+    // C182 브랜드 칸 미리 채움 = 회사 칸 그대로(brand_name → company_name · 못 읽으면 빈 칸 · 화면이 사람에게 묻는다)
+    const basic = await getBrandBasicInfo(req.user.companyId).catch(() => ({} as Record<string, string | null>));
     res.json({
       success: true, ready: await isVideoCfReady(), prices: { draft: getCreditCost(CF_PRICE_KEY.draft), final: getCreditCost(CF_PRICE_KEY.final) },
+      brand: String(basic.brand_name || basic.company_name || '').trim(),
       form: cfFormOf(),   // 칸 꼴 = 서버 표 하나
+      // C182 예시 = 레시피 CT 그대로(카드 글 · 영상 주소 · 칸 · 사진 필수) · pins 는 서버에만
+      recipes: CF_RECIPES.map((r) => ({
+        id: r.id, industry: r.industry, labels: r.labels, needsPhoto: r.needsPhoto,
+        sample: { url: `/hub/video/${r.sample.file}`, lines: r.sample.lines },
+        cuts: r.frame.cuts.map(({ t0, t1, shot, speaks }) => ({ t0, t1, shot, speaks })),
+      })),
     });
   } catch (err) {
     sendError(res, err);
@@ -59,7 +70,7 @@ videoCfRouter.post('/plan', videoCfHandlers.plan = async (req: any, res: Respons
     if (await videoCfGate(companyId, req.user, res)) return;
     const b = readCfBrief(req.body?.brief);
     if (!b.ok) return bad(res, 'CF_BRIEF_INVALID', `${b.field} · ${b.message}`);
-    const out = await planCf(b.value, { hasProduct: req.body?.hasProduct === true, companyId, userId });
+    const out = await planCf(b.value, { hasProduct: req.body?.hasProduct === true, companyId, userId, recipe: recipeOf(b.value.recipeId) ?? undefined });
     if (!out.ok) return bad(res, out.code, out.message);
     res.json({ success: true, plan: out.plan, flags: out.flags, syllables: cfLineSyllables(out.plan) });
   } catch (err) {

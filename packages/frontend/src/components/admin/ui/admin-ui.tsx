@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { elementOnTop, isTopDialog } from '../../../lib/dialog-keys';
 
 /** 내용 카드 */
 export function AdminPanel({ title, description, actions, children }: {
@@ -156,8 +157,12 @@ export function AdminLongText({ text, max = 240, label, rowOpens, className = ''
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 const focusablesIn = (root: Element) => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.hasAttribute('disabled'));
-/** 지금 화면 맨 위 창 = 화면 한가운데를 실제로 덮은 고정 층(이 규칙 밖의 창 · 본체 알림 · 확인 창까지 같은 잣대 · Codex T2) */
-const topOverlayAtCenter = () => document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2)?.closest('.fixed') ?? null;
+/**
+ * 지금 화면 맨 위 층 = 화면 한가운데를 실제로 덮은 고정 층(이 규칙 밖의 창 · 본체 알림 · 확인 창까지 같은 잣대 · Codex T2).
+ * 판정 = lib/dialog-keys 한 곳(1209). 이 창이 아니고 고정 클래스 층도 아니면 null = 그 층이 자기 키를 가진다(세션 만료 경고 등) → 양보.
+ */
+const topLayerOver = (layer: HTMLElement): HTMLElement | null =>
+  isTopDialog(layer) ? layer : (elementOnTop()?.closest<HTMLElement>('.fixed') ?? null);
 
 /**
  * 창 껍데기 — 몸통에 포털로 띄운다(표 · 다른 창의 overflow 에 안 잘린다) · 창 안 클릭은 바깥 행 클릭으로 번지지 않는다 · 배경 클릭으로 닫지 않는다 · Esc = 닫기.
@@ -184,13 +189,14 @@ function AdminModalShell({ z, width, title, onClose, children, footer }: {
     (focusablesIn(box)[0] ?? box).focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' && e.key !== 'Tab') return;
-      const top = topOverlayAtCenter() ?? layer;
+      const top = topLayerOver(layer);
       if (e.key === 'Escape') {
         // 부모 창(정산표 등)도 Esc 로 닫히므로 — 창(window) 잡기 단계에서 먼저 받아 이 창만 닫는다 · 위에 다른 층이면 그 층 몫
         if (top === layer) { e.preventDefault(); e.stopPropagation(); closeRef.current(); }
         return;
       }
-      const scope: HTMLElement = top === layer ? box : (top as HTMLElement);
+      if (!top) return;
+      const scope: HTMLElement = top === layer ? box : top;
       const f = focusablesIn(scope);
       const active = document.activeElement;
       if (!f.length) { e.preventDefault(); if (scope === box) box.focus(); return; }

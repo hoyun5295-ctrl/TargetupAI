@@ -197,9 +197,9 @@ describe('남은 옛 문구', () => {
  *   영상은 예시라 오른쪽 설명이 기능을 제대로 말해야 한다(「원하는 시간 · 예산 등 자유롭게 설정」) → 설정 · 안전장치 칸이 함께 있어야 한다.
  */
 describe('예시 영상 + 상세 설명', () => {
-  // ★ 2026-10-06 허브 카드 12개 전부(Harold 10-06 영상 12편 완성 · 끝 장면 잘라 720p 무음)
+  // ★ 2026-10-06 허브 카드 전부(Harold 10-06 영상 12편 완성 · 끝 장면 잘라 720p 무음) · ★ 1208 C182 영상 스튜디오 = 13번째(업종 예시 CF 잘라 무음)
   const HUB_VIDEO_IDS = ['auto-marketing', 'journeys', 'marketing-planner', 'image-studio',
-    'mobile-dm', 'email-campaign', 'inapp-message', 'quick-campaign', 'sns', 'connect-shop', 'performance', 'ai-memory'];
+    'mobile-dm', 'email-campaign', 'inapp-message', 'quick-campaign', 'sns', 'connect-shop', 'performance', 'ai-memory', 'video-studio'];
   // ★ 2026-10-21 허브 카드 밖 영상 = AI 한줄로 소개 창(대시보드 「AI 한줄로」 미가입 클릭 · 릴스 14)
   const VIDEO_IDS = [...HUB_VIDEO_IDS, 'ai-line'];
   // 항목 = 「\n  {\n」으로 시작하는 덩어리 하나(id 앞에 주석 줄이 있어도 같은 덩어리 · 주석은 빈 줄로 지워져 있다)
@@ -219,10 +219,10 @@ describe('예시 영상 + 상세 설명', () => {
     }
   });
 
-  it('원장에서 영상을 가진 기능은 정확히 허브 카드 12개 + AI 한줄로다(파일 없는 영상 주소 0)', () => {
+  it('원장에서 영상을 가진 기능은 정확히 허브 카드 전부 + AI 한줄로다(파일 없는 영상 주소 0)', () => {
     const withVideo = ENTRIES.filter((e) => e.id && e.chunk.includes('video: {')).map((e) => e.id as string);
     expect(withVideo.sort()).toEqual([...VIDEO_IDS].sort());
-    // 허브 카드 12개와 같은 집합이다
+    // 허브 카드와 같은 집합이다
     expect([...HUB_VIDEO_IDS].sort()).toEqual(cardPaths.map((p) => introByPath.get(p)).sort());
   });
 

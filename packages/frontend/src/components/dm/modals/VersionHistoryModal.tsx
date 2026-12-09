@@ -14,6 +14,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import { watchProxyRefusals } from '../../../utils/team-proxy-mode';
 import { useDmBuilderStore, selectAllSectionsFlat } from '../../../stores/dmBuilderStore';
 import { diffByLine, type DiffChunk } from '../../../utils/dm-text-diff';
 import { PageErrorBoundary } from '../../../lib/lazy-page';
@@ -22,6 +23,7 @@ import ModalBase, { ModalButton } from './ModalBase';
 import ConfirmModal, { type ConfirmState } from '../../ConfirmModal';
 
 const api = axios.create({ baseURL: '/api' });
+watchProxyRefusals(api);   // ★ 2026-12-03 Team 대신 작업 막힘 안내(띠 아래 한 줄 · 답은 그대로)
 api.interceptors.request.use((cfg) => {
   const t = localStorage.getItem('token');
   if (t) cfg.headers.Authorization = `Bearer ${t}`;

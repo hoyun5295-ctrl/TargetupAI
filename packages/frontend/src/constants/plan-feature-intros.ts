@@ -8,7 +8,7 @@
  */
 import { useEffect, useState } from 'react';
 import {
-  BarChart3, Brain, CalendarDays, Eye, FileSpreadsheet, Filter, ImagePlus, LineChart, ListChecks, Mail,
+  BarChart3, Brain, CalendarDays, Clapperboard, Eye, FileSpreadsheet, Filter, ImagePlus, LineChart, ListChecks, Mail,
   MessageSquare, PenLine, Plug, Search, Send, Share2, ShieldCheck, Smartphone, Sparkles, Target, Upload, Users, Wand2, Workflow,
   type LucideIcon,
 } from 'lucide-react';
@@ -17,7 +17,7 @@ import {
 export const PLAN_FEATURE_MIN_PLAN = '스타터';
 
 const ICONS: Record<string, LucideIcon> = {
-  BarChart3, Brain, CalendarDays, Eye, FileSpreadsheet, Filter, ImagePlus, LineChart, ListChecks, Mail,
+  BarChart3, Brain, CalendarDays, Clapperboard, Eye, FileSpreadsheet, Filter, ImagePlus, LineChart, ListChecks, Mail,
   MessageSquare, PenLine, Plug, Search, Send, Share2, ShieldCheck, Smartphone, Sparkles, Target, Upload, Users, Wand2, Workflow,
 };
 const iconOf = (name: unknown): LucideIcon => ICONS[String(name)] || Sparkles;

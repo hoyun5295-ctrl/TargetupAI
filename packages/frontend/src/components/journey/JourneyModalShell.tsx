@@ -15,10 +15,12 @@
  * ★ 2026-10-20 여정 V.3(Codex 적대 B 2R) — **화면 맨 위 창만 키를 받는다.** 껍데기마다 문서 잡기 단계에서 Esc · Tab 을 받아
  *   창이 겹치면(여정 작업 화면 위 다시 켜기 · 미리 보기 · 켜기 확인 창) 아래 창이 먼저 받아 함께 닫히거나 초점을 끌어갔다.
  *   맨 위 판정 = 화면 한가운데 점을 덮은 요소가 이 창 안인가(등록 순서 · 초점 위치와 무관 · 껍데기가 아닌 덮개 창도 가린다).
+ *   ★ 1209 그 판정 = lib/dialog-keys 의 isTopDialog 한 곳(허브 창 · 공용 확인 창 · 관리자 창과 같은 판정).
  */
 import { useLightSurface } from '../zone/surface-tone';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { isTopDialog } from '../../lib/dialog-keys';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -85,13 +87,8 @@ export default function JourneyModalShell({
     };
     const raf = requestAnimationFrame(focusFirst);
 
-    // 화면 맨 위 창인가 — 한가운데 점을 덮은 요소가 이 창(배경 포함) 안이면 맨 위다. 판정할 수 없으면(측정 불가) 맨 위로 본다.
-    const isTop = () => {
-      const root = rootRef.current;
-      if (!root) return false;
-      const el = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2) : null;
-      return !el || root.contains(el);
-    };
+    // 화면 맨 위 창인가 — 한가운데 점을 덮은 요소가 이 창(배경 포함) 안이면 맨 위다(판정 = lib/dialog-keys 한 곳).
+    const isTop = () => isTopDialog(rootRef.current);
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.key === 'Escape' || e.key === 'Tab') && !isTop()) return;
       if (e.key === 'Escape') {

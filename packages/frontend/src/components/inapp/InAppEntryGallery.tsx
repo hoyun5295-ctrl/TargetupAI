@@ -5,7 +5,8 @@
  * 고르면 그 상태로 편집기가 열린다(초안 = 멈춤 · 발행 전까지 과금 없음).
  * 썸네일 표본 사진은 화면 안 그림(SVG)이다 — 저장되지 않는다.
  */
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useDialogKeys } from '../../lib/dialog-keys';
 import { ArrowLeft, Globe, Smartphone, Sparkles, Layers } from 'lucide-react';
 import { LAYOUT_INFO, layoutsFor, appCapsNoteForKey, type LayoutKey } from './inappSlides';
 import { LayoutThumb } from './LayoutThumb';   // ★ C118 B4 예시 그림 한 곳
@@ -25,11 +26,9 @@ export default function InAppEntryGallery({ channel, onChannel, onPick, onClose,
   /** 정예 템플릿(서버 컴파일 · 웹 블록 전용) — 기본 알림의 문구 스타일로 보인다 */
   goldens: Array<GoldenInAppTemplate & { difference?: string }>;
 }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  // ★ 1209 키 = lib/dialog-keys 한 곳(맨 위일 때만 ESC 닫기 · 예시 미리보기 창이 위면 그 창만 닫힘 · Tab 은 이 화면 안 · 닫으면 연 자리로)
+  const root = useRef<HTMLDivElement>(null);
+  useDialogKeys(root, true, onClose);
   const keys = layoutsFor(channel);
   const starters = INAPP_STARTERS.filter((s) => channel === 'web' || !s.webOnly);
   const [hover, setHover] = useState<string | null>(null);
@@ -59,7 +58,7 @@ export default function InAppEntryGallery({ channel, onChannel, onPick, onClose,
   const small = keys.filter((k) => LAYOUT_INFO[k].kind === 'small');
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-100 text-slate-900 overflow-y-auto">
+    <div ref={root} className="fixed inset-0 z-50 bg-slate-100 text-slate-900 overflow-y-auto">
       <header className={MK_HEADER}>
         <div className="h-[64px] md:h-[68px] flex items-center gap-3 px-3 md:px-6 max-w-6xl mx-auto">
           <button type="button" onClick={onClose} className={MK_BACK} aria-label="뒤로"><ArrowLeft className="w-5 h-5" /></button>

@@ -7,10 +7,11 @@
  *   추가 입력을 요구하지 않고, 원하는 사람만 채운다. 단가는 원장(CONFIRM_CREDIT_COSTS)에서 읽는다.
  * 다크 모달 + createPortal + 모바일 반응형 + Source caption. native dialog 0.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link2, X, Loader2, Copy, Power, MousePointerClick, AlertTriangle } from 'lucide-react';
 import CreditConfirmModal from '../credit/CreditConfirmModal';
+import { useDialogKeys } from '../../lib/dialog-keys';
 import { CONFIRM_CREDIT_COSTS } from '../../constants/credit';
 import { useToast } from '../ToastProvider';
 
@@ -50,16 +51,17 @@ export default function DmShortLinkModal({ open, onClose }: Props) {
   const [dailyLimit, setDailyLimit] = useState<number | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
+  // ★ 1209 키 = 키 처리 CT(맨 위일 때만 ESC) — 발급 확인 창이 위에 떠 있으면 ESC 는 확인 창만 닫는다(전에는 이 창도 함께 닫힘)
+  const box = useRef<HTMLDivElement>(null);
+  useDialogKeys(box, open, onClose);
   useEffect(() => {
     if (!open) return;
     setInputError(null);
     setSlug('');
     void loadLinks();
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+    return () => { document.body.style.overflow = prev; };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadLinks = async () => {
@@ -145,7 +147,7 @@ export default function DmShortLinkModal({ open, onClose }: Props) {
 
   return createPortal(
     <>
-      <div className="fixed inset-0 z-[1200] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      <div ref={box} role="dialog" aria-modal="true" aria-labelledby="dm-short-link-title" className="fixed inset-0 z-[1200] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
         <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-2xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
           {/* 헤더 */}
           <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-slate-50 via-violet-50 to-slate-50 shrink-0">
@@ -154,7 +156,7 @@ export default function DmShortLinkModal({ open, onClose }: Props) {
                 <Link2 className="w-5 h-5 text-white" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-slate-900 font-bold text-base">단축 URL 만들기</h3>
+                <h3 id="dm-short-link-title" className="text-slate-900 font-bold text-base">단축 URL 만들기</h3>
                 <p className="text-xs text-slate-500 mt-0.5">내가 만든 페이지 주소를 hlj.kr 짧은 주소로, 클릭 수까지 집계</p>
               </div>
             </div>

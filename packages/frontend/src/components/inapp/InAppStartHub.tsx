@@ -3,7 +3,7 @@
  * 카드 둘(템플릿으로 시작 · 만든 인앱 · 만든 인앱은 고정) · 유형 창 · 마법사(빈칸만 묻기 · 개수 펼침) · 만든 인앱 창(다섯 장씩).
  * 마법사 = 저장 · 과금 0 · 끝 = onStart(띄울 곳, seedOf(…)) → 페이지가 지금 편집기로 넘긴다(저장 · 게시 · 과금 = 지금 흐름 그대로).
  * 웹 표시가 막힌 회사가 웹 유형으로 만들기 = 유형 창을 닫고 onWebBlocked(페이지의 지금 안내 창 · 두 창 겹침 0).
- * 창 층 = 유형 창 → 마법사(유형 창 after) → 고르기 창(마법사 after · 문서 순서가 뒤 = isTopDialog 맨 위) · 만든 인앱 창 위 미리보기 = 페이지가 뒤에 그림.
+ * 창 층 = 유형 창 → 마법사(유형 창 after) → 고르기 창(마법사 after · 화면 위에 그려짐 = isTopDialog 맨 위) · 만든 인앱 창 위 미리보기 = 페이지가 뒤에 그림.
  */
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Link2, ShoppingBag } from 'lucide-react';

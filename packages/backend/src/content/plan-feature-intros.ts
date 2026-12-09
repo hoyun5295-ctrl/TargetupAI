@@ -387,6 +387,35 @@ export const PLAN_FEATURE_INTROS: PlanFeatureIntro[] = [
     ],
     costNote: '배경 지우기·채널 크기 변환은 크레딧이 들지 않습니다',
   },
+  // ★ 2026-12-08 C182 영상 스튜디오(설계서 docs/2026-12-08-c182-video-studio-design.md · 허브 카드 /video-studio) · 영상 = 업종 예시 다섯 편 앞 3초씩 무음
+  {
+    id: 'video-studio', path: '/video-studio', title: '영상 스튜디오', icon: 'Clapperboard', gradient: 'from-orange-400 to-red-500',
+    summary: '업종 예시 CF를 소리와 함께 보고 고르면, 상품 이름과 할 말만 채워 말하는 모델이 소개하는 15초 세로 CF를 만듭니다.',
+    video: { src: '/videos/plan-feature/video-studio.mp4', poster: '/videos/plan-feature/video-studio.jpg' },
+    steps: [
+      { icon: 'Eye', title: '예시 고르기', text: '뷰티, 피부과, 의류, 요식업, 커머스 예시를 소리와 함께 보고 마음에 드는 것을 고릅니다.' },
+      { icon: 'PenLine', title: '빈칸 채우기', text: '상품 사진, 상품 이름, 꼭 할 말 한 줄을 적습니다. 대본 세 줄과 컷은 예시를 따라 AI가 씁니다.' },
+      { icon: 'ListChecks', title: '대본 보고 초안 듣기', text: '쓴 대본을 먼저 보여 드리고, 초안을 만들어 소리로 들어 봅니다.' },
+      { icon: 'Share2', title: '완성하고 쓰기', text: '마음에 들면 1080p로 완성해 내려받거나 SNS 게시로 이어 갑니다.' },
+    ],
+    options: [
+      { title: '예시 업종', text: '뷰티, 피부과, 의류, 요식업, 커머스' },
+      { title: '상품 사진', text: '연동 몰 상품을 고르거나 직접 올립니다. 입는 상품(의류 예시)은 사진이 꼭 필요합니다.' },
+      { title: '혜택과 기간', text: '있을 때만 적습니다. 적은 그대로만 말합니다.' },
+      { title: '대본 고치기', text: '초안을 만들기 전에 대본 세 줄을 직접 고칠 수 있습니다.' },
+      { title: '직접 쓰기', text: '대본과 컷을 처음부터 직접 쓰는 화면도 함께 있습니다.', wide: true },
+    ],
+    safeguards: [
+      { title: '없는 혜택 0', text: '적지 않은 혜택, 숫자, 효능 표현이 대본에 있으면 초안을 만들지 않습니다.' },
+      { title: '귀로 확인', text: '브랜드 이름까지 또렷하게 들렸다고 확인해야 완성할 수 있습니다.' },
+      { title: '성공해야 차감', text: '검사를 통과해 저장된 초안과 완성본에만 크레딧이 나갑니다.' },
+    ],
+    costs: [
+      { label: '초안 만들기(15초 · 480p)', source: 'video-cf-draft' },
+      { label: '완성하기(1080p)', source: 'video-cf-final' },
+    ],
+    costNote: '대본 쓰기와 다시 쓰기는 크레딧이 들지 않습니다',
+  },
   {
     id: 'ai-memory', path: '/ai-memory', title: 'AI 메모리', icon: 'Brain', gradient: 'from-emerald-400 to-teal-500',
     summary: 'AI가 우리 회사에 대해 배운 것을 보고, 꼭 알아야 할 사실을 직접 더하거나 낡은 것을 지웁니다.',

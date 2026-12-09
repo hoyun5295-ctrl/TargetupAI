@@ -12,15 +12,19 @@
  * 호출 영역: DmBuilderPage (편집 모드 진입 시 활성)
  */
 
-import { useEffect } from 'react';
+import { useEffect, type RefObject } from 'react';
 import { useDmBuilderStore } from '../stores/dmBuilderStore';
+import { isTopDialog } from '../lib/dialog-keys';
 
 export interface DmKeyboardOptions {
   enabled?: boolean;
+  /** 편집 화면 겉 틀 — 블록 지우기는 이 화면이 맨 위 층일 때만(창 · 덮개가 덮으면 무동작) */
+  root: RefObject<HTMLElement | null>;
 }
 
-export function useDmKeyboardShortcuts(options: DmKeyboardOptions = {}) {
+export function useDmKeyboardShortcuts(options: DmKeyboardOptions) {
   const enabled = options.enabled ?? true;
+  const root = options.root;
 
   const undo = useDmBuilderStore((s) => s.undo);
   const redo = useDmBuilderStore((s) => s.redo);
@@ -78,8 +82,8 @@ export function useDmKeyboardShortcuts(options: DmKeyboardOptions = {}) {
         return;
       }
 
-      // Delete / Backspace (선택 섹션 삭제)
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedSectionId) {
+      // Delete / Backspace (선택 섹션 삭제) · ★ 1209 편집 화면이 맨 위 층일 때만(검수 창 · 상세 발송 창 등 위에서 누른 키가 뒤 블록을 지우지 않게 · lib/dialog-keys 판정)
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedSectionId && isTopDialog(root.current)) {
         e.preventDefault();
         removeSection(selectedSectionId);
         return;
@@ -88,5 +92,5 @@ export function useDmKeyboardShortcuts(options: DmKeyboardOptions = {}) {
 
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [enabled, undo, redo, canUndo, canRedo, save, selectedSectionId, removeSection, setOpenModal]);
+  }, [enabled, root, undo, redo, canUndo, canRedo, save, selectedSectionId, removeSection, setOpenModal]);
 }

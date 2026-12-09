@@ -11,7 +11,7 @@ import { ArrowRight, BarChart3, Edit2, LayoutGrid, MessageSquareText, Play, Spar
 // ★ D210+ (Harold 명시 2026-05-23): STEP 6 메뉴 매트릭스 = AiOperatorPage와 단일 source 공통 사용.
 // ★ 2026-09-20: 여기는 "이런 메뉴가 있습니다" 안내라 **개방 플래그로 거르지 않는다.**
 //   순차 개방 중인 기능도 보여주고, 실제 진입 가부는 허브 카드 클릭이 판정한다(같은 안내 창으로 떨어진다).
-import { SUB_MODULE_CARDS } from '../constants/ai-operator-modules';
+import { HUB_CARD_ROWS, zoneModule } from '../constants/ai-operator-modules';
 import { PLAN_FEATURE_MIN_PLAN } from '../constants/plan-feature-intros';
 
 interface WalkthroughStep {
@@ -155,7 +155,8 @@ export default function AiOperatorWalkthroughModal({ forceShow, onClose }: AiOpe
                 <p className="text-sm text-slate-500 leading-relaxed mb-3 whitespace-pre-line">{step.description}</p>
                 {/* ★ 2026-07-18 P1 — 3열 고정(lg 4열 폐기): 카드 순서가 행 정체성(자동화/채널/제작/분석) 기준이라 4열이면 행이 섞인다 */}
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-3 text-left">
-                  {SUB_MODULE_CARDS.map((card) => {
+                  {/* ★ 2026-12-08 C182 = 허브 판과 같은 카드 · 같은 순서(HUB_CARD_ROWS · 판에서 빠진 만들기 카드는 안내에도 없음) */}
+                  {HUB_CARD_ROWS.flatMap((row) => row.ids).map((id) => zoneModule(id)).map((card) => {
                     const CardIcon = card.icon;
                     return (
                       <div

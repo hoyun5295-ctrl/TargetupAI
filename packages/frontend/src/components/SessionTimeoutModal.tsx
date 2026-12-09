@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Clock, LogOut, RefreshCw } from 'lucide-react';
+import { useDialogKeys } from '../lib/dialog-keys';
 
 interface SessionTimeoutModalProps {
   isOpen: boolean;
@@ -16,6 +17,11 @@ const SessionTimeoutModal: React.FC<SessionTimeoutModalProps> = ({
 }) => {
   const [visible, setVisible] = useState(false);
   const [animateIn, setAnimateIn] = useState(false);
+  // ★ 1209 키 = 키 처리 CT — 어느 창 위에 떠도 맨 위 창(화면 가운데 판정) · 열면 [세션 연장]에 초점 · Tab 은 이 창 안 · 닫으면 연 자리로.
+  //   ESC 는 지금처럼 이 창을 닫지 않는다(연장 · 로그아웃 둘 중 하나로만 닫힘) · 뒤에 가린 창도 받지 않는다.
+  const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  useDialogKeys(box, isOpen, () => {});
 
   useEffect(() => {
     if (isOpen) {
@@ -30,7 +36,8 @@ const SessionTimeoutModal: React.FC<SessionTimeoutModalProps> = ({
     }
   }, [isOpen]);
 
-  if (!visible) return null;
+  // ★ 1209 isOpen 이 켜진 그 커밋에 겉 틀을 그린다(초점을 그 자리에서 바로 옮기게 · 첫 모습은 지금과 같은 투명 시작)
+  if (!visible && !isOpen) return null;
 
   const minutes = Math.floor(remainingSeconds / 60);
   const seconds = remainingSeconds % 60;
@@ -44,6 +51,10 @@ const SessionTimeoutModal: React.FC<SessionTimeoutModalProps> = ({
 
   return (
     <div
+      ref={box}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={`${id}-h`}
       style={{
         position: 'fixed',
         inset: 0,
@@ -54,6 +65,8 @@ const SessionTimeoutModal: React.FC<SessionTimeoutModalProps> = ({
         backgroundColor: animateIn ? 'rgba(0,0,0,0.5)' : 'rgba(0,0,0,0)',
         backdropFilter: animateIn ? 'blur(4px)' : 'none',
         transition: 'background-color 0.2s ease, backdrop-filter 0.2s ease',
+        // ★ 1209 닫히며 흐려지는 동안 = 누름 · 맨 위 판정에서 빠진다(초점을 돌려준 뒤 창이 바로 키를 받게)
+        pointerEvents: isOpen ? undefined : 'none',
       }}
     >
       <div
@@ -130,7 +143,7 @@ const SessionTimeoutModal: React.FC<SessionTimeoutModalProps> = ({
           }}
         >
           <Clock size={20} color={isUrgent ? '#ef4444' : '#f59e0b'} />
-          <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#1a1a1a' }}>
+          <h3 id={`${id}-h`} style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#1a1a1a' }}>
             세션 만료 예정
           </h3>
         </div>
@@ -174,6 +187,7 @@ const SessionTimeoutModal: React.FC<SessionTimeoutModalProps> = ({
           </button>
           <button
             onClick={onExtend}
+            data-autofocus
             style={{
               flex: 1.5,
               padding: '10px 16px',

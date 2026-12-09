@@ -221,7 +221,9 @@ describe('3-2 · 창 층 · 키 처리 · 라이브러리 지우기 순서', () 
     }
     const hub = front('components/make/hub/HubModal.tsx');
     expect(hub).toContain('useDialogKeys(ov, open, onClose, onKey);');
-    expect(hub.split("addEventListener('keydown'").length - 1).toBe(1);
+    // 키 처리 CT = lib/dialog-keys 한 곳(1209 옮김 · HubModal 은 가져다 씀)
+    expect(hub).not.toContain("addEventListener('keydown'");
+    expect(front('lib/dialog-keys.ts').split("addEventListener('keydown'").length - 1).toBe(1);
     const page = front('pages/InAppMessagesPage.tsx');
     expect(page).toContain('<div role="dialog" aria-modal="true" aria-label="인앱 메시지를 표시할 곳이 없습니다"');
     expect(page).toContain('<div ref={previewRef} role="dialog" aria-modal="true" aria-label="인앱 미리보기"');

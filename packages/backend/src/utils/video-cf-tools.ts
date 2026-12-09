@@ -19,7 +19,7 @@ import fsp from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import { callAIWithFallback } from '../services/ai';
-import { CF_FRAME_SYSTEM, parseSceneTimes, parseSilences, type CfProbe, type CfWord } from './video-cf';
+import { CF_FRAME_SYSTEM, CF_FRAME_WORN_LINE, parseSceneTimes, parseSilences, type CfProbe, type CfWord } from './video-cf';
 
 export const CF_ASSET_DIR = path.join(__dirname, '../../assets/video-cf');
 /** 진행자 기준 시트 v1(④ · 얼굴 · 머리만 따른다) */
@@ -165,11 +165,13 @@ const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
  * 정규화 인자(순수 · 시험 대상) — H.264 yuv420p · 영상 12Mbps 상한 · AAC 128k · faststart · 엔진 fps 그대로 ·
  * 마무리 = 1080×1920(화면비 1% 안만 · 밖은 던짐) · 시안 = 엔진 크기 그대로(짝수) · 표시 = 마지막 컷 시작부터 오른쪽 아래 + 파일 메타.
  */
-export function cfNormalizeArgs(input: { inAbs: string; outAbs: string; markAbs: string; stage: 'draft' | 'final'; width: number; height: number; markFrom: number | null }): string[] {
+export function cfNormalizeArgs(input: { inAbs: string; outAbs: string; markAbs: string; stage: 'draft' | 'final'; width: number; height: number; markFrom: number | null; once?: boolean }): string[] {
   const ratio = input.width && input.height ? (input.width / input.height) / (9 / 16) : 0;
-  if (input.stage === 'final' && !(Math.abs(ratio - 1) <= 0.01)) throw new CfToolError('CF_ASPECT', `${input.width}x${input.height}`);
-  const outW = input.stage === 'final' ? 1080 : even(input.width);
-  const outH = input.stage === 'final' ? 1920 : even(input.height);
+  // 고정 크기 = 마무리 1080×1920 · once 시안 480×854(C182 §2-4 · 같은 1080p 원본을 줄인 들어보기용)
+  const fixed: [number, number] | null = input.stage === 'final' ? [1080, 1920] : input.once ? [480, 854] : null;
+  if (fixed && !(Math.abs(ratio - 1) <= 0.01)) throw new CfToolError('CF_ASPECT', `${input.width}x${input.height}`);
+  const outW = fixed ? fixed[0] : even(input.width);
+  const outH = fixed ? fixed[1] : even(input.height);
   const markW = even((CF_MARK.width * outW) / 1080);
   const pad = Math.max(4, Math.round((36 * outW) / 1080));
   const from = Math.max(0, Number(input.markFrom ?? 0)).toFixed(2);
@@ -182,7 +184,7 @@ export function cfNormalizeArgs(input: { inAbs: string; outAbs: string; markAbs:
 }
 
 /** 정규화 실행 — 40MB 넘으면 지우고 던짐(CF_FILE_TOO_LARGE · 0크레딧) */
-export async function normalizeCfMp4(input: { inAbs: string; outAbs: string; stage: 'draft' | 'final'; width: number; height: number; markFrom: number | null }): Promise<{ bytes: number }> {
+export async function normalizeCfMp4(input: { inAbs: string; outAbs: string; stage: 'draft' | 'final'; width: number; height: number; markFrom: number | null; once?: boolean }): Promise<{ bytes: number }> {
   const args = cfNormalizeArgs({ ...input, markAbs: path.join(CF_ASSET_DIR, CF_MARK.file) });
   const r = await runTool(ffmpegBin(), args, 300_000);
   if (r.code !== 0) throw new CfToolError('CF_NORMALIZE_FAILED', r.stderr.slice(-300));
@@ -235,10 +237,11 @@ export async function transcribeCf(wavAbs: string, models: [string, string]): Pr
 
 // ── 화면 판정 그림 AI(C-5) ────────────────────────────────────────────────
 
-export async function judgeFramesAI(frames: Buffer[], companyId: string): Promise<string> {
+export async function judgeFramesAI(frames: Buffer[], companyId: string, opts: { worn?: boolean } = {}): Promise<string> {
   const sheet = await fsp.readFile(path.join(CF_ASSET_DIR, CF_SHEET.file));
   return callAIWithFallback({
-    system: CF_FRAME_SYSTEM,
+    // 입은 상품 일(C182 §3-4 · cfProductMode = worn) = 한 줄을 늘 붙임 · 다른 일 = 지금 글 그대로
+    system: opts.worn ? `${CF_FRAME_SYSTEM}\n${CF_FRAME_WORN_LINE}` : CF_FRAME_SYSTEM,
     userMessage: `기준 시트 1장 + 장 ${frames.length}장(0.5초 간격). 걸린 장만 JSON 으로.`,
     maxTokens: 1500, temperature: 0, companyId, source: 'video-cf-frames', noCache: true,
     images: [{ media_type: CF_SHEET.mime, data: sheet.toString('base64') }, ...frames.map((f) => ({ media_type: 'image/jpeg', data: f.toString('base64') }))],
@@ -270,7 +273,21 @@ export function cfDraftBody(prompt: string, imageUrls: string[]): Record<string,
 export function cfFinalBody(draftRequestId: string): Record<string, unknown> {
   return { request_id: draftRequestId };
 }
-export const cfSubmitPath = (c: CfEngineConfig, stage: 'draft' | 'final') => (stage === 'draft' ? `/${c.model}` : `/${c.model}/finalize-draft`);
+/** 제출 경로 = 그 일의 모델(submit_check.engine.model · C182 §2-4 · ENV 를 그 사이에 바꿔도 같은 모델) */
+export const cfSubmitPath = (model: string, stage: 'draft' | 'final') => (stage === 'draft' ? `/${model}` : `/${model}/finalize-draft`);
+
+/**
+ * 엔진 꼴(C182 §2-4) — finalize = 시안 draft:true → /finalize-draft 로 같은 영상 마무리(지금) ·
+ * once = 1080p 로 한 번 만들고 시안 = 같은 원본을 480×854 로 줄임 · 완성 = 엔진 호출 0.
+ */
+export type CfEngineMode = 'finalize' | 'once';
+export interface CfEngineProfile { mode: CfEngineMode; draftBody: (prompt: string, imageUrls: string[]) => Record<string, unknown> }
+/**
+ * 꼴 표(모델 경로 → 꼴 · 시안 본문) · 표에 없는 모델 = finalize + cfDraftBody = 지금 동작 그대로.
+ * ponytail: 해피완 줄은 U-1(공식 API 경로 · 본문 칸 이름) 확인 뒤 한 줄로 넣는다 · 지어낸 칸 이름으로 제출 0.
+ */
+export const CF_ENGINE_PROFILES: Record<string, CfEngineProfile> = {};
+export const cfEngineProfile = (model: string): CfEngineProfile => CF_ENGINE_PROFILES[model] ?? { mode: 'finalize', draftBody: cfDraftBody };
 
 export type EngineSubmitOut =
   | { kind: 'accepted'; requestId: string }
@@ -278,9 +295,9 @@ export type EngineSubmitOut =
   | { kind: 'unknown'; detail: string };                       // 시간 넘김 · 연결 끊김 · 5xx = 같은 키로 다시 보낸다(문서 = 원래 request_id · 새 생성 0)
 
 /** 제출(같은 Idempotency-Key + 같은 본문 = 몇 번을 보내도 생성 하나 · 공식 문서 idempotency) */
-export async function engineSubmit(c: CfEngineConfig, stage: 'draft' | 'final', body: Record<string, unknown>, idempotencyKey: string): Promise<EngineSubmitOut> {
+export async function engineSubmit(c: CfEngineConfig, model: string, stage: 'draft' | 'final', body: Record<string, unknown>, idempotencyKey: string): Promise<EngineSubmitOut> {
   try {
-    const r = await fetch(`${ENGINE_BASE}${cfSubmitPath(c, stage)}`, {
+    const r = await fetch(`${ENGINE_BASE}${cfSubmitPath(model, stage)}`, {
       method: 'POST', headers: engineHeaders(c, { 'Idempotency-Key': idempotencyKey }), body: JSON.stringify(body), signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS),
     });
     if (r.status >= 500 || r.status === 429) return { kind: 'unknown', detail: `${r.status}` };

@@ -187,9 +187,10 @@ describe('5. 채널 · 겹친 창 · 업종 응답', () => {
     expect(body.indexOf('if (!asset) return;')).toBeGreaterThan(-1);
     expect(body.indexOf('if (!asset) return;')).toBeLessThan(body.indexOf('launch('));
   });
-  it('위에 뜬 스튜디오 창의 Esc 가 부모 창까지 닫지 않는다', () => {
-    expect(front('components/dm/build/CatalogPageModal.tsx')).toContain('closeOnEsc={studioAt === null');
-    expect(front('components/dm/build/BlockEditModal.tsx')).toContain('closeOnEsc={!studioOpen');
+  it('위에 뜬 스튜디오 창의 Esc 가 부모 창까지 닫지 않는다(★ 1209 공용 창 틀 = 맨 위 판정 CT · 창마다 덧댄 막기 없음)', () => {
+    expect(front('components/dm/modals/ModalBase.tsx')).toContain('useDialogKeys(box, open, () => { if (closeOnEsc) onClose(); });');
+    expect(front('components/dm/build/CatalogPageModal.tsx')).not.toContain('closeOnEsc=');
+    expect(front('components/dm/build/BlockEditModal.tsx')).not.toContain('closeOnEsc=');
   });
   it('/templates 는 회사 업종 카테고리를 기존 조회 함수로 싣고 공용 캐시를 붙이지 않는다', () => {
     const r = back('routes/image-studio.ts');

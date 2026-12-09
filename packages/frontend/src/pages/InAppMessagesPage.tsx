@@ -4935,7 +4935,7 @@ function BlockEditor({ block, onChange, uploadImage, cardStyle }: { block: any; 
 
 function InAppDisplayBlockModal({ reason, onGoSettings, onClose }: { reason: string | null; onGoSettings: () => void; onClose: () => void }) {
   return (
-    // ★ 1208 C181 role = 맨 위 판정(isTopDialog)에 잡히게(설계서 docs/2026-12-08-c181-inapp-studio-first-screen-design.md §2-9)
+    // ★ 1208 C181 role = 대화창 표시(설계서 docs/2026-12-08-c181-inapp-studio-first-screen-design.md §2-9) · 맨 위 판정은 화면 가운데 점(lib/dialog-keys · 1209)
     <div role="dialog" aria-modal="true" aria-label="인앱 메시지를 표시할 곳이 없습니다" className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4">
       <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-3 mb-3">

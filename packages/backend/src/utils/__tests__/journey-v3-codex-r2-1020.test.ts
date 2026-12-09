@@ -109,7 +109,9 @@ describe('화면 B 2R', () => {
   it('공용 창 껍데기 = 화면 맨 위 창만 Esc · Tab · 켜기 확인 창도 그 껍데기(자체 키 처리 · 포털 없음)', () => {
     const shell = FE('components/journey/JourneyModalShell.tsx');
     expect(shell).toContain("if ((e.key === 'Escape' || e.key === 'Tab') && !isTop()) return;");
-    expect(shell).toContain('document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2)');
+    // 화면 가운데 점 판정 = lib/dialog-keys 한 곳으로 옮김(1209 · 판정 하나로 합침)
+    expect(shell).toContain('const isTop = () => isTopDialog(rootRef.current);');
+    expect(FE('lib/dialog-keys.ts')).toContain('document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2)');
     expect(shell).toContain('ref={rootRef}');
     const act = FE('components/journey/JourneyActivationConfirmModal.tsx');
     expect(act).toContain('<JourneyModalShell open onClose={onClose} labelledBy="jact-title"');

@@ -6,8 +6,10 @@
  *     문진 중 X = 확인 인터럽트(즉시 전소 금지 — 드래프트가 있어 닫아도 이어할 수 있다).
  * 제출 = POST /api/marketing-diagnosis/submit 한 번(§4-1이 저장+지급을 한 트랜잭션으로 소유).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Gift, Loader2, X } from 'lucide-react';
+import { useDialogKeys } from '../../lib/dialog-keys';
 import JourneyModalShell from '../journey/JourneyModalShell';
 import DiagnosisWizard from './DiagnosisWizard';
 import DiagnosisReportView from './DiagnosisReportView';
@@ -50,6 +52,9 @@ export default function DiagnosisModal({
   const [trialExpiresAt, setTrialExpiresAt] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmClose, setConfirmClose] = useState(false);
+  // ★ 1209 닫기 확인 = 몸 끝 dialog + 키 처리 CT(맨 위 = 화면 가운데 판정 · 진단 창은 양보) · ESC = 계속할게요 · Tab 은 확인 창 안 · 닫으면 연 자리로
+  const confirmRef = useRef<HTMLDivElement>(null);
+  useDialogKeys(confirmRef, confirmClose, () => setConfirmClose(false));
 
   useEffect(() => {
     if (!open) return;
@@ -223,10 +228,10 @@ export default function DiagnosisModal({
       </div>
 
       {/* 문진 중 닫기 확인 — 즉시 전소 금지(드래프트가 있어 닫아도 이어할 수 있다) */}
-      {confirmClose && (
-        <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      {confirmClose && createPortal(
+        <div ref={confirmRef} role="dialog" aria-modal="true" aria-labelledby="dx-confirm-close-title" className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-slate-900 p-5 shadow-2xl break-keep">
-            <p className="text-base font-bold text-white">진단을 잠깐 멈출까요?</p>
+            <p id="dx-confirm-close-title" className="text-base font-bold text-white">진단을 잠깐 멈출까요?</p>
             <p className="mt-1.5 text-sm text-white/60">지금까지의 답변은 저장돼 있어요. 다음에 이어서 할 수 있어요.</p>
             <div className="mt-4 flex gap-2">
               <button
@@ -245,7 +250,8 @@ export default function DiagnosisModal({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </JourneyModalShell>
   );

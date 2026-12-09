@@ -3,13 +3,14 @@
  *
  * 특징:
  *  - fixed overlay + center align
- *  - ESC 키로 닫기
+ *  - 키 = lib/dialog-keys 한 곳(★ 1209 · 열면 창 안 첫 칸에 초점 · 맨 위 창일 때만 ESC 닫기 · Tab 창 안 · 닫으면 연 자리로)
  *  - 백드롭 클릭으로 닫기 (옵션)
  *  - 접근성: role=dialog, aria-modal
  *  - 크기 variants: sm/md/lg/xl
  */
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { useDialogKeys } from '../../../lib/dialog-keys';
 
 export type ModalBaseProps = {
   open: boolean;
@@ -44,14 +45,8 @@ export default function ModalBase({
   closeOnEsc = true,
   badge,
 }: ModalBaseProps) {
-  useEffect(() => {
-    if (!open || !closeOnEsc) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [open, closeOnEsc, onClose]);
+  const box = useRef<HTMLDivElement>(null);
+  useDialogKeys(box, open, () => { if (closeOnEsc) onClose(); });
 
   // body scroll lock
   useEffect(() => {
@@ -69,6 +64,7 @@ export default function ModalBase({
 
   return (
     <div
+      ref={box}
       role="dialog"
       aria-modal="true"
       aria-label={title}

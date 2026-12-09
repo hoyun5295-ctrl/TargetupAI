@@ -12,6 +12,7 @@ import { IMAGE_STUDIO_TABS } from '../components/zone/zone-tabs';
 import { useToast } from '../components/ToastProvider';
 import { useAuthStore } from '../stores/authStore';
 import { studioFetch, studioPost, studioPostBlob } from '../lib/studio-api';
+import { useDialogKeys } from '../lib/dialog-keys';
 
 type WorkType = { label: string; disclosure: string; spot: string };
 type Form = {
@@ -143,6 +144,9 @@ export default function ViralOrderPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const skipCheck = useRef(false);
   const checkSeq = useRef(0);
+  // ★ 1209 처리 중 덮개 = 키 주인(초점 = 덮개 · Tab 은 덮개 안 · ESC 무동작 · 끝나면 연 자리로 · lib/dialog-keys)
+  const busyRef = useRef<HTMLDivElement>(null);
+  useDialogKeys(busyRef, planning || making, () => {});
 
   const loadForm = useCallback(async () => {
     setFormErr('');
@@ -425,7 +429,7 @@ export default function ViralOrderPage() {
       </div>
 
       {(planning || making) && (
-        <div className="fixed inset-0 z-[2500] flex items-center justify-center bg-slate-900/60 px-4" role="status" aria-live="polite">
+        <div ref={busyRef} tabIndex={-1} className="fixed inset-0 z-[2500] flex items-center justify-center bg-slate-900/60 px-4 outline-none" role="status" aria-live="polite">
           <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl px-6 py-6 text-center">
             <Loader2 className="w-9 h-9 animate-spin text-indigo-600 mx-auto mb-3" />
             <p className="text-[15px] font-bold text-slate-900 break-keep">{planning ? '작업지시서를 짜고 있어요' : 'PDF 를 만들고 있어요'}</p>

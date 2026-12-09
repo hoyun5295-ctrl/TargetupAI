@@ -12,10 +12,11 @@
  * ⚠ 색: 두 형태 모두 **흰 표면(#fff)**이다. 다크 전제 색(text-white/·bg-white/[…]·slate-950)을 쓰면 글씨가 묻힌다.
  *    이 규약은 `dm-build-light-surface.test.ts` 가 기계로 지킨다.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ModalBase, { ModalButton } from '../modals/ModalBase';
 import SectionPropsEditor from '../panels/SectionPropsEditor';
 import StudioInsertModal from './StudioInsertModal';
+import { isTopDialog } from '../../../lib/dialog-keys';
 import type { Section } from '../../../utils/dm-section-defaults';
 import { blockOfSection } from '../../../utils/dm-blocks';
 
@@ -31,13 +32,14 @@ export default function BlockEditModal({
 }) {
   const [studioOpen, setStudioOpen] = useState(false);
 
-  // 붙은 창도 모달처럼 Esc 로 닫는다(스튜디오 창이 떠 있으면 그 창이 먼저 닫힌다)
+  // 붙은 창도 모달처럼 Esc 로 닫는다 · ★ 1209 이 창(페이지 층)이 맨 위 층일 때만 = 창(이 창의 스튜디오 · 카탈로그 스튜디오 등)이 덮었으면 그 창이 먼저(lib/dialog-keys 판정)
+  const aside = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!docked || !open || studioOpen) return;
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    if (!docked || !open) return;
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape' && isTopDialog(aside.current)) onClose(); };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [docked, open, studioOpen, onClose]);
+  }, [docked, open, onClose]);
 
   if (!section) return null;
   const def = blockOfSection(section);
@@ -71,6 +73,7 @@ export default function BlockEditModal({
       {docked ? (
         open && (
           <aside
+            ref={aside}
             aria-label={`${def?.label || '블록'} 편집`}
             // 글자색은 지정하지 않는다 — 본문(SectionPropsEditor)이 모달 형태와 똑같이 그려지게(같은 상속)
             className="lg:sticky lg:top-[72px] flex flex-col max-h-[calc(100vh-88px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
@@ -104,7 +107,6 @@ export default function BlockEditModal({
           subtitle={def?.desc}
           size="md"
           badge={badge}
-          closeOnEsc={!studioOpen /* ★ 2026-10-16 위에 뜬 스튜디오 창의 Esc 가 이 창까지 닫지 않게(붙은 창은 위 효과가 같은 규칙) */}
           footer={footer}
         >
           {body}

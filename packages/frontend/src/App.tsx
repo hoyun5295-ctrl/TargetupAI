@@ -93,6 +93,7 @@ const TeamProxyPage = lazyPage(() => import('./pages/TeamProxyPage'));
 const TeamProxyDonePage = lazyPage(() => import('./pages/TeamProxyPage').then((m) => ({ default: m.TeamProxyDonePage })));
 const ImageStudioPage = lazyPage(() => import('./pages/ImageStudioPage')); // ★ 2026-07-19 P4 AI 이미지 스튜디오
 const ShortsCfPage = lazyPage(() => import('./pages/ShortsCfPage')); // ★ 2026-12-07 §26-8 이미지 스튜디오 옆 숏츠 CF
+const VideoStudioPage = lazyPage(() => import('./pages/VideoStudioPage')); // ★ 2026-12-08 C182 영상 스튜디오
 const ViralOrderPage = lazyPage(() => import('./pages/ViralOrderPage')); // ★ 2026-12-07 §26-9 이미지 스튜디오 옆 바이럴 작업지시서
 // ★ D180 (2026-05-19): Email 채널 (SendGrid)
 const EmailCampaignsPage = lazyPage(() => import('./pages/EmailCampaignsPage'));
@@ -659,11 +660,20 @@ function App() {
             </PrivateRoute>
           }
         />
+        {/* ★ 2026-12-08 C182 영상 스튜디오(예시로 만들기 · 엔진 · 차감 = 숏츠 CF 와 같은 길) · 입구 id = 안내 원장 video-studio(숏츠 CF 직접 쓰기도 영상 스튜디오 소속) */}
+        <Route
+          path="/video-studio"
+          element={
+            <PrivateRoute allowedTypes={['company_admin', 'company_user']}>
+              <PlanGate featureId="video-studio"><VideoStudioPage /></PlanGate>
+            </PrivateRoute>
+          }
+        />
         <Route
           path="/image-studio/shorts-cf"
           element={
             <PrivateRoute allowedTypes={['company_admin', 'company_user']}>
-              <PlanGate featureId="image-studio"><ShortsCfPage /></PlanGate>
+              <PlanGate featureId="video-studio"><ShortsCfPage /></PlanGate>
             </PrivateRoute>
           }
         />

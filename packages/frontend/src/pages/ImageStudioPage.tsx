@@ -474,6 +474,9 @@ export default function ImageStudioPage() {
 
   const busy = !!busyMsg || !!make.busyMsg;
   const overlayMsg = busyMsg || make.busyMsg;
+  // ★ 1209 처리 중 덮개 = 키 주인(맨 위 판정 = 화면 가운데 · 덮개가 위면 발사대 · 페이지 단추가 키를 못 받음) · 초점 = 덮개 · Tab 은 덮개 안 · ESC 무동작(창을 닫지 마세요) · 끝나면 연 자리로
+  const busyRef = useRef<HTMLDivElement>(null);
+  useDialogKeys(busyRef, busy, () => {});
   const overlayLines = (() => {
     const ls = String(overlayMsg || '').split('\n');
     if (ls.length === 1) return { step: '', title: ls[0], notes: [] as string[] };
@@ -813,7 +816,7 @@ export default function ImageStudioPage() {
 
       {/* 처리 오버레이 */}
       {busy && (
-        <div className="fixed inset-0 z-[2500] flex items-center justify-center bg-slate-900/60 px-4" role="status" aria-live="polite">
+        <div ref={busyRef} tabIndex={-1} className="fixed inset-0 z-[2500] flex items-center justify-center bg-slate-900/60 px-4 outline-none" role="status" aria-live="polite">
           {/* ★ C118 A5 = 흰 카드 위 진한 글씨(옛 = 어두운 흐림 위 회색 글씨 · 안 보였다) */}
           <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl px-6 py-6 text-center">
             <Loader2 className="w-9 h-9 animate-spin text-violet-700 mx-auto mb-3" />

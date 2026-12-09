@@ -9,31 +9,18 @@ import { useNavigate } from 'react-router-dom';
 import { Check, ChevronRight, Clapperboard, Download, Ear, Film, ImagePlus, Loader2, RotateCcw, Send, Sparkles, Wand2, X } from 'lucide-react';
 import ZoneFrame from '../components/zone/ZoneFrame';
 import ZoneSegmented from '../components/zone/ZoneSegmented';
-import { IMAGE_STUDIO_TABS } from '../components/zone/zone-tabs';
 import CreditConfirmModal from '../components/credit/CreditConfirmModal';
 import { useToast } from '../components/ToastProvider';
 import { useAuthStore } from '../stores/authStore';
-import { studioFetch, studioPost, studioBlob, newStudioAttempt } from '../lib/studio-api';
-import { attachToSnsDraft, snsDraftKey } from '../utils/sns-draft';
+import { studioFetch, studioPost, newStudioAttempt } from '../lib/studio-api';
+import { useDialogKeys } from '../lib/dialog-keys';
+// ★ C182 꼴 · 재생 파일 · 내려받기 · SNS 옮기기 = 영상 스튜디오와 같은 한 곳
+import { CF_GATE_LABEL as GATE_LABEL, CF_LIVE as LIVE, cfToSnsDraft, downloadCf, useCfJobVideo, type CfBrief as Brief, type CfCut as Cut, type CfFlag as Flag, type CfJob as Job, type CfPlan as Plan, type CfQuote as Quote } from '../lib/video-cf';
 
-type Brief = { brand: string; industry: string; product: { name: string; use: string }; event: { what: string; benefit: string; period: string }; message: string; tone: string; place: string };
-type Cut = { t0: number; t1: number; shot: string; pov: string; action: string; left: string; right: string; product: string; speaks: number | null };
-type Plan = { concept: string; script: Array<{ line: string; cut: number }>; cuts: Cut[]; outfit: string; place: string; notNumbers: Array<{ line: number; word: string }> };
-type Flag = { field: string; code: string; message: string; lock: boolean; notNumber?: { line: number; word: string } };
-type Gate = { gate: string; ok: boolean; notes: string[]; at: number[] };
-type Job = {
-  id: string; stage: 'draft' | 'final'; state: string; step: string; brief: Brief | null; plan: Plan | null;
-  checks: { gates: Gate[]; lastCutSec: number | null; ear: string[] } | null; credits: number; sha256: string | null;
-  hasFile: boolean; rejectedFile: boolean; error: { code: string | null; message: string | null } | null; createdAt: string; draftExpiresAt: string | null;
-};
-type Quote = { ready: boolean; prices: { draft: number; final: number }; form: { industries: Record<string, string>; briefLimits: Record<string, number>; planLimits: Record<string, number> } };
-
-const LIVE = ['queued', 'submitting', 'submitted', 'checking', 'finishing'];
 const EMPTY_BRIEF: Brief = { brand: '', industry: '', product: { name: '', use: '' }, event: { what: '', benefit: '', period: '' }, message: '', tone: '', place: '' };
-const GATE_LABEL: Record<string, string> = { 'C-1': '대본', 'C-2': '파일 꼴', 'C-3': '대사 소리', 'C-4': '컷 길이', 'C-5': '화면' };
-const SHOT_LABEL: Record<string, string> = { close: '가까이', chest: '가슴 위', waist: '허리 위' };
+const SHOT_LABEL: Record<string, string> = { close: '가까이', chest: '가슴 위', waist: '허리 위', full: '전신' };   // ★ C182 full
 const POV_LABEL: Record<string, string> = { selfie: '셀카', static: '고정' };
-const SPOTS: Array<[string, string]> = [['left', '왼손'], ['right', '오른손'], ['counter', '선반 위'], ['none', '없음']];
+const SPOTS: Array<[string, string]> = [['left', '왼손'], ['right', '오른손'], ['counter', '선반 위'], ['worn', '입음'], ['none', '없음']];   // ★ C182 worn
 const STEPS = ['의뢰', '대본 · 컷', '시안', '마무리'];
 const INPUT = 'w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-[13.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400';
 
@@ -81,7 +68,6 @@ export default function ShortsCfPage() {
   const [heard, setHeard] = useState(false);
   const [confirm, setConfirm] = useState<'draft' | 'final' | null>(null);
   const [sending, setSending] = useState(false);
-  const [video, setVideo] = useState<{ jobId: string; url: string } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -90,6 +76,9 @@ export default function ShortsCfPage() {
   const finalKeys = useRef<Record<string, string>>({});
   const skipCheck = useRef(false);
   const checkSeq = useRef(0);
+  // ★ 1209 처리 중 덮개 = 키 주인(초점 = 덮개 · Tab 은 덮개 안 · ESC 무동작 · 끝나면 연 자리로 · lib/dialog-keys)
+  const busyRef = useRef<HTMLDivElement>(null);
+  useDialogKeys(busyRef, planning, () => {});
 
   const loadQuote = useCallback(async () => {
     setQuoteErr('');
@@ -139,20 +128,8 @@ export default function ShortsCfPage() {
     return () => clearTimeout(t);
   }, [job, loadJobs]);
 
-  // 재생 파일 = 인증 붙여 받아 화면 안 주소로
-  const fileReady = !!job && (job.hasFile || job.rejectedFile);
-  useEffect(() => {
-    if (!job || !fileReady) return;
-    const id = job.id;
-    let alive = true;
-    let url = '';
-    void studioBlob(`/api/video-cf/jobs/${id}/file`).then((b) => {
-      if (!b || !alive) return;
-      url = URL.createObjectURL(b);
-      setVideo({ jobId: id, url });
-    });
-    return () => { alive = false; if (url) URL.revokeObjectURL(url); setVideo(null); };
-  }, [job?.id, fileReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 재생 파일 = 인증 붙여 받아 화면 안 주소로(lib/video-cf 한 곳)
+  const shown = useCfJobVideo(job);
 
   const setB = (patch: Partial<Brief>) => setBrief((b) => ({ ...b, ...patch }));
   const setCut = (i: number, patch: Partial<Cut>) => setPlan((p) => (p ? { ...p, cuts: p.cuts.map((c, k) => (k === i ? { ...c, ...patch } : c)) } : p));
@@ -216,24 +193,14 @@ export default function ShortsCfPage() {
     editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const download = () => {
-    if (!video || !job) return;
-    const a = document.createElement('a');
-    a.href = video.url;
-    a.download = `shorts-cf-${job.id.slice(0, 8)}.mp4`;
-    a.click();
-  };
+  const download = () => { if (shown && job) downloadCf(shown, job.id); };
 
   const postSns = async () => {
     if (!job?.sha256) return;
     setSending(true);
-    const r = await studioPost('/api/sns/media/from-cf', { videoJobId: job.id, sha256: job.sha256 });
+    const r = await cfToSnsDraft(job, user?.company?.id, user?.id);
     setSending(false);
-    if (!r.ok) { toast.error(r.data?.error || 'SNS 로 옮기지 못했어요.'); return; }
-    if (!attachToSnsDraft(snsDraftKey(user?.company?.id, user?.id), String(r.data.mediaId))) {
-      toast.error('SNS 초안에 붙인 미디어가 가득 찼어요. SNS 화면에서 하나를 뺀 뒤 다시 눌러 주세요.');
-      return;
-    }
+    if (!r.ok) { toast.error(r.message); return; }
     navigate('/sns');
   };
 
@@ -252,13 +219,12 @@ export default function ShortsCfPage() {
   const liveJob = (job && LIVE.includes(job.state)) || jobs.some((j) => LIVE.includes(j.state));
   const stepAt = job ? (job.stage === 'final' ? 3 : 2) : plan ? 1 : 0;
   const totalSyl = syllables.reduce((n, s) => n + s, 0);
-  const shown = video && job && video.jobId === job.id ? video.url : null;
 
   return (
     <ZoneFrame
-      moduleId="image-studio"
-      tabs={IMAGE_STUDIO_TABS}
-      activeTab="shorts-cf"
+      moduleId="video-studio"
+      backTo="/video-studio"
+      backLabel="영상 스튜디오로"
       command={{
         lead: (
           <span className="inline-flex flex-wrap items-center gap-1.5 text-[12.5px]">
@@ -523,14 +489,14 @@ export default function ShortsCfPage() {
         source={confirm === 'final' ? 'video-cf-final' : 'video-cf-draft'}
         costOverride={confirm === 'final' ? quote?.prices.final : quote?.prices.draft}
         description={confirm === 'final'
-          ? '시안과 같은 대본 · 컷으로 1080p 영상을 만들어요. 몇 분 걸리고, 저장된 영상에만 차감돼요.'
-          : '15초 세로 영상 시안(480p)을 만들어요. 몇 분 걸리고, 검사를 통과해 저장된 시안에만 차감돼요.'}
+          ? (job?.finalNote ?? '시안과 같은 대본 · 컷으로 1080p 영상을 만들어요. 몇 분 걸리고, 저장된 영상에만 차감돼요.')
+          :'15초 세로 영상 시안(480p)을 만들어요. 몇 분 걸리고, 검사를 통과해 저장된 시안에만 차감돼요.'}
         onConfirm={() => void (confirm === 'final' ? submitFinal() : submitDraft())}
         onCancel={() => setConfirm(null)}
       />
 
       {planning && (
-        <div className="fixed inset-0 z-[2500] flex items-center justify-center bg-slate-900/60 px-4" role="status" aria-live="polite">
+        <div ref={busyRef} tabIndex={-1} className="fixed inset-0 z-[2500] flex items-center justify-center bg-slate-900/60 px-4 outline-none" role="status" aria-live="polite">
           <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl px-6 py-6 text-center">
             <Loader2 className="w-9 h-9 animate-spin text-indigo-600 mx-auto mb-3" />
             <p className="text-[15px] font-bold text-slate-900 break-keep">대본과 컷을 짜고 있어요</p>
