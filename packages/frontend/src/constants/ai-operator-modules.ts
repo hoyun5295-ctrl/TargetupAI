@@ -96,13 +96,13 @@ export const SUB_MODULE_CARDS: SubModuleCard[] = [
   // ★ 2026-07-19 P4: 3행 중앙 슬롯 = 마케팅 캘린더 → 이미지 스튜디오 교체 (라우트 /marketing-calendar는 유지, 카드 진입만 제거 — 비파괴).
   // ★ 2026-09-30 타일 유일화(AI 존 대개편 D9): 플래너와 같던 violet→fuchsia 를 orange→pink 로
   { icon: ImagePlus,    gradient: 'from-orange-400 to-pink-500',    label: '이미지 스튜디오', description: '상품→AI 배경 소재 완성',         path: '/image-studio', id: 'image-studio' },
+  // ★ 2026-12-08 C182 영상 스튜디오(설계서 docs/2026-12-08-c182-video-studio-design.md §4-1) · ★1209 Harold = 만드는 도구 둘(이미지 → 영상) 다음에 내보내는 SNS
+  { icon: Clapperboard, gradient: 'from-orange-400 to-red-500',     label: '영상 스튜디오',  description: '예시 고르고 빈칸만 → 15초 CF',   path: '/video-studio', id: 'video-studio' },
   // ★ 2026-09-20 SNS 채널 신설(설계서 docs/2026-09-17-sns-publish-design.md §3-11 · Harold 확정).
   //   3행에 두는 이유 = 만들고(AI 자동제작) 다듬어서(이미지 스튜디오) 내보내는(SNS) 동선이 한 줄로 이어진다.
   //   `flag: 'sns'` = 서버가 준 개방 플래그로 거르는 축. 화면은 ENV 를 다시 계산하지 않는다(§2-16).
   { icon: Share2,       gradient: 'from-sky-400 to-violet-500',     label: 'SNS 채널',       description: '계정 연결 → 게시·예약',          path: '/sns', flag: 'sns', id: 'sns',
     oneLine: { placeholder: '예: 가을 신상 입고 소식, 사진 보고 채널별로 글 써줘', verb: '글 만들기' } },
-  // ★ 2026-12-08 C182 영상 스튜디오(설계서 docs/2026-12-08-c182-video-studio-design.md §4-1 · Harold 1208 제작 도구 줄 순서)
-  { icon: Clapperboard, gradient: 'from-orange-400 to-red-500',     label: '영상 스튜디오',  description: '예시 고르고 빈칸만 → 15초 CF',   path: '/video-studio', id: 'video-studio' },
   // 4행 — 고객 이해·분석
   // ★ 2026-09-30 타일 유일화(D9): 여정과 같던 Workflow 아이콘을 PlugZap 으로
   { icon: PlugZap,      gradient: 'from-emerald-400 to-teal-500',   label: '자사몰 연동',    description: '카페24·네이버 자동 연동',        path: '/cdp-settings', id: 'cdp' },
@@ -119,7 +119,7 @@ export const SUB_MODULE_CARDS: SubModuleCard[] = [
 export const HUB_CARD_ROWS: { label: string; ids: ZoneModuleId[] }[] = [
   { label: '자동화', ids: ['journeys', 'auto-marketing', 'planner'] },
   { label: '발송 채널', ids: ['dm', 'email', 'inapp'] },
-  { label: '제작 도구', ids: ['image-studio', 'sns', 'video-studio'] },
+  { label: '제작 도구', ids: ['image-studio', 'video-studio', 'sns'] },
   { label: '고객 이해 · 분석', ids: ['cdp', 'performance', 'ai-memory'] },
 ];
 

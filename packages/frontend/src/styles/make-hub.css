@@ -627,6 +627,8 @@
 .mh-snd{position:absolute;right:18px;top:20px;z-index:5;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--mh-mute);white-space:nowrap}
 .mh-video .mh-trio{top:58px}
 .mh-video .mh-col{width:33%;margin:0 -2%}
+/* ★1209 예시 이름 = 무슨 CF(글이 길다) · 좁은 폭에서 옆 칸과 겹치지 않게 칸 안에서 두 줄(고르게) · 옆 칸은 ±6도 돌아 아래쪽이 가운데로 오므로 겹친 여백보다 넉넉히 안쪽으로 */
+.mh-video .mh-cn{white-space:normal;word-break:keep-all;text-wrap:balance;text-align:center;line-height:1.3;padding:0 16%}
 .mh-vph{position:relative;aspect-ratio:9/16;border-radius:18px;background:#0f172a;border:3px solid #fff;box-shadow:0 22px 40px -18px rgba(15,23,42,.65);overflow:hidden}
 .mh-vph video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .mh-vph video.mh-vin{animation:mh-vIn .7s var(--mh-ease) both}
@@ -670,6 +672,8 @@
 .mh-vc .mh-in{padding:10px 12px 12px;min-width:0}
 .mh-vc .mh-in b{display:block;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mh-vc .mh-in span{display:block;font-size:11.5px;color:var(--mh-mute);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+/* ★1209 예시 카드 = 무슨 CF · 가상 브랜드 · 상품을 끝까지 읽게(좁은 폭 두 열에서 말줄임 없이 줄바꿈 · 내 영상 카드 제목은 그대로 말줄임) */
+.mh-vc.ex .mh-in b,.mh-vc.ex .mh-in span{white-space:normal;word-break:keep-all;overflow:visible}
 .mh-vview{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:28px;padding:22px 24px 24px;overflow:auto}
 .mh-vpv{position:relative;align-self:start;width:100%;max-width:400px;margin:0 auto;aspect-ratio:9/16;border-radius:22px;overflow:hidden;background:#0f172a;box-shadow:0 30px 60px -30px rgba(15,23,42,.7);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.7)}
 .mh-vpv video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}

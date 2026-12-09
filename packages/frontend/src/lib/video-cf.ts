@@ -23,7 +23,7 @@ export type CfJob = {
 /** ★ C182 업종 예시 = 레시피 CT(서버 utils/video-cf-recipes.ts) 중 화면 몫 */
 export type CfRecipe = {
   id: string; industry: string; needsPhoto: boolean;
-  labels: { brand: string; title: string; product: string; say: string; benefit: string; period: string };
+  labels: { brand: string; kind: string; item: string; product: string; say: string; benefit: string; period: string };
   sample: { url: string; lines: [string, string, string] };
   cuts: Array<{ t0: number; t1: number; shot: string; speaks: number | null }>;
 };

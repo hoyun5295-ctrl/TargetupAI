@@ -420,12 +420,34 @@ describe('⑦ 단가', () => {
 });
 
 describe('⑧ 화면', () => {
-  it('제작 도구 줄 = 이미지 스튜디오 · SNS · 영상 스튜디오 · 이미지 스튜디오 탭에 숏츠 CF 0', () => {
+  it('제작 도구 줄 = 이미지 스튜디오 · 영상 스튜디오 · SNS(★1209 · 허브는 카드 배열 순서로 그린다) · 이미지 스튜디오 탭에 숏츠 CF 0', () => {
     const mod = read(path.join(FRONT, 'constants', 'ai-operator-modules.ts'));
-    expect(mod).toContain("{ label: '제작 도구', ids: ['image-studio', 'sns', 'video-studio'] }");
+    expect(mod).toContain("{ label: '제작 도구', ids: ['image-studio', 'video-studio', 'sns'] }");
+    const at = (id: string) => mod.indexOf(`id: '${id}'`);
+    expect(at('image-studio')).toBeLessThan(at('video-studio'));
+    expect(at('video-studio')).toBeLessThan(at('sns'));
     const tabs = read(path.join(FRONT, 'components', 'zone', 'zone-tabs.ts'));
     const block = tabs.slice(tabs.indexOf('export const IMAGE_STUDIO_TABS'), tabs.indexOf('];', tabs.indexOf('export const IMAGE_STUDIO_TABS')));
     expect(block).not.toMatch(/shorts-cf|숏츠/);
+  });
+  it('예시 카드 = 무슨 CF 인가가 큰 글씨 · 브랜드는 「가상 브랜드」로 작게(★1209 실제 입점 브랜드로 보이지 않게)', () => {
+    for (const r of CF_RECIPES) {
+      expect(r.labels.kind.trim(), r.id).not.toBe('');
+      expect(r.labels.item.trim(), r.id).not.toBe('');
+      expect(r.labels.kind, r.id).not.toContain(r.labels.brand);
+    }
+    const page = read(path.join(FRONT, 'pages', 'VideoStudioPage.tsx'));
+    expect(page).toContain('<div className="mh-in"><b>{r.labels.kind}</b><span>가상 브랜드 {r.labels.brand} · {r.labels.item}</span></div>');
+    expect(page).toContain("t: '업종별 예시 CF'");
+    expect(page).toContain('가상 브랜드 {recipe.labels.brand}로 만든 예시');
+    expect(page).not.toMatch(/「\$?\{(recipe\.labels|L)\.brand\}」/);   // 브랜드를 예시 이름처럼 부르지 않는다
+    expect(read(path.join(FRONT, 'components', 'make', 'hub', 'HubCards.tsx'))).toContain('<div className="mh-cn"><i />{s.kind}</div>');
+    // 입구 카드 세 칸 = 긴 이름이 옆 칸과 겹치지 않게 칸 안 줄바꿈(1209 실브라우저 폭 320 ~ 1440 확인)
+    const css = read(path.join(FRONT, 'styles', 'make-hub.css'));
+    expect(css).toContain('.mh-video .mh-cn{white-space:normal;word-break:keep-all;text-wrap:balance;text-align:center;line-height:1.3;padding:0 16%}');
+    // 예시 목록 카드 = 가상 브랜드 · 상품이 말줄임으로 잘리지 않게 줄바꿈(1209 Codex 1R · 폭 320 두 열 실브라우저 잘림 0)
+    expect(page).toContain('className="mh-vc ex"');
+    expect(css).toContain('.mh-vc.ex .mh-in b,.mh-vc.ex .mh-in span{white-space:normal;word-break:keep-all;overflow:visible}');
   });
   it('/video-studio · /image-studio/shorts-cf = 요금제 문 video-studio(안내 원장 id)', () => {
     const app = read(path.join(FRONT, 'App.tsx'));

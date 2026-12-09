@@ -13,8 +13,8 @@ export interface CfRecipeCut { t0: number; t1: number; shot: CfShot; pov: CfPov;
 export interface CfRecipe {
   id: string;
   industry: CfIndustry;
-  /** 예시 카드 글(목업 EX) · say = 꼭 할 말 자리 글 */
-  labels: { brand: string; title: string; product: string; say: string; benefit: string; period: string };
+  /** 예시 카드 글(목업 EX) · kind = 무슨 CF 인가(카드 큰 글씨) · brand · item = 가상 브랜드 · 예시 상품(작은 글씨 · ★1209 실제 브랜드로 보이지 않게) · say = 꼭 할 말 자리 글 */
+  labels: { brand: string; kind: string; item: string; product: string; say: string; benefit: string; period: string };
   /** 예시 영상(public/hub/video) · lines = 그 영상이 말하는 세 줄(화면 표기) */
   sample: { file: string; sha256: string; lines: [string, string, string] };
   /** 입는 상품 = 사진 없이 만들 수 없음 */
@@ -29,7 +29,7 @@ const cut = (t0: number, t1: number, shot: CfShot, pov: CfPov, speaks: number | 
 export const CF_RECIPES: readonly CfRecipe[] = [
   {
     id: 'beauty-kyeolon', industry: 'beauty',
-    labels: { brand: '결온', title: '결온 세럼 · 겨울 보습', product: '결온 세럼', say: '건조한 겨울에 쓰는 보습 세럼', benefit: '', period: '' },
+    labels: { brand: '결온', kind: '신상 세럼 소개', item: '겨울 보습', product: '결온 세럼', say: '건조한 겨울에 쓰는 보습 세럼', benefit: '', period: '' },
     sample: {
       file: 'beauty-kyeolon.mp4', sha256: 'bf8e554f18b1775c2c5d903e319e7a3d6b679761417fbb3245578d1cfa7ef9f5',
       lines: ['찬 바람 부는 요즘, 결온 세럼이에요.', '금빛 뚜껑을 열어 한 방울 덜고, 볼에 톡톡 두드려 주세요.', '깊어지는 계절의 보습, 결온 세럼과 함께해요.'],
@@ -49,7 +49,7 @@ export const CF_RECIPES: readonly CfRecipe[] = [
   },
   {
     id: 'clinic-thermage', industry: 'clinic',
-    labels: { brand: '한줄피부의원', title: '써마지 FLX · 연말 얼리버드', product: '써마지 FLX', say: '피부 속 깊이 고주파를 전하는 리프팅', benefit: '20% 할인', period: '12월 예약' },
+    labels: { brand: '한줄피부의원', kind: '시술 얼리버드 예약', item: '써마지 FLX', product: '써마지 FLX', say: '피부 속 깊이 고주파를 전하는 리프팅', benefit: '20% 할인', period: '12월 예약' },
     sample: {
       file: 'clinic-thermage.mp4', sha256: 'abf01f4395b0f788814fe1be183157f217de1eb2facdecaaa404f7d120a0b3a7',
       lines: ['한줄피부의원, 써마지 FLX예요.', '피부 속 깊이 고주파를 전하는 리프팅이에요.', '12월 연말 얼리버드 예약, 20% 할인해 드려요.'],
@@ -69,7 +69,7 @@ export const CF_RECIPES: readonly CfRecipe[] = [
   },
   {
     id: 'fashion-soyo', industry: 'fashion',
-    labels: { brand: '소요웨어', title: '울 케이블 니트 · 신상 할인', product: '울 케이블 니트', say: '굵게 꼬인 짜임이라 한 벌로도 따뜻한 니트', benefit: '10% 할인', period: '이번 주까지' },
+    labels: { brand: '소요웨어', kind: '신상 니트 할인', item: '울 케이블 니트', product: '울 케이블 니트', say: '굵게 꼬인 짜임이라 한 벌로도 따뜻한 니트', benefit: '10% 할인', period: '이번 주까지' },
     sample: {
       file: 'fashion-soyo.mp4', sha256: '3ac1ad0432c6b8a76fe0f5ae3513c1821fab96bd178cfa68e52de0908e67bd74',
       lines: ['첫 추위엔 울 니트, 소요웨어 신상이에요.', '굵게 꼬인 짜임이라 한 벌로도 따뜻해요.', '이번 주까지 신상 10% 할인해요.'],
@@ -90,7 +90,7 @@ export const CF_RECIPES: readonly CfRecipe[] = [
   },
   {
     id: 'food-ohudam', industry: 'food',
-    labels: { brand: '오후담', title: '메이플 크림 · 평일 오후 할인', product: '메이플 크림', say: '우유 거품 위에 메이플 시럽을 두른 시즌 메뉴', benefit: '20% 할인', period: '이번 주 평일 오후' },
+    labels: { brand: '오후담', kind: '카페 평일 할인', item: '메이플 크림', product: '메이플 크림', say: '우유 거품 위에 메이플 시럽을 두른 시즌 메뉴', benefit: '20% 할인', period: '이번 주 평일 오후' },
     sample: {
       file: 'food-ohudam.mp4', sha256: '1197b35e1c624198aa625a8b43e51ab88330dfd497fe679c7af3a507ee5b2452',
       lines: ['오후담 시즌 메뉴, 메이플 크림이에요.', '폭신한 우유 거품 위에 메이플 시럽을 둘렀어요.', '이번 주 평일 오후, 20% 할인해 드려요.'],
@@ -110,7 +110,7 @@ export const CF_RECIPES: readonly CfRecipe[] = [
   },
   {
     id: 'commerce-haru', industry: 'commerce',
-    labels: { brand: '하루곁', title: '호텔 수건 4장 · 무료 배송', product: '호텔 수건 4장 세트', say: '보송한 하얀 수건 네 장 한 세트', benefit: '무료 배송', period: '이번 주' },
+    labels: { brand: '하루곁', kind: '생활용품 무료 배송', item: '호텔 수건 4장', product: '호텔 수건 4장 세트', say: '보송한 하얀 수건 네 장 한 세트', benefit: '무료 배송', period: '이번 주' },
     sample: {
       file: 'commerce-haru.mp4', sha256: '3ebc3f4333c6e2a94c4bf9a81d539a263fd0e5069e625afc4178c12b0d582954',
       lines: ['하루곁 호텔 수건, 오늘 도착했어요.', '보송한 하얀 수건 네 장이 한 세트예요.', '이번 주 주문하시면 무료 배송해 드려요.'],

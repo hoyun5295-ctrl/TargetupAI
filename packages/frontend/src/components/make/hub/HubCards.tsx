@@ -444,7 +444,7 @@ export function MutedLoop({ src, still, className, fadeOut }: { src: string; sti
 }
 
 /** 예시 카드 = 세로 화면 셋 · 소리 끔 · 5초마다 한 칸씩 다음 예시(줄임 움직임 = 멈춘 첫 그림 · 바꾸지 않음) */
-export type HubVideoSample = { id: string; ind: string; brand: string; url: string };
+export type HubVideoSample = { id: string; ind: string; kind: string; url: string };
 type VCol = { cur: number; prev: number | null; turn: number };
 export function HubVideoExampleCard({ samples, industries, onOpen }: { samples: HubVideoSample[]; industries: number; onOpen: () => void }) {
   const n = samples.length;
@@ -483,7 +483,7 @@ export function HubVideoExampleCard({ samples, industries, onOpen }: { samples: 
                       <MutedLoop key={`c${c.turn}`} src={s.url} className={c.turn ? 'mh-vin' : ''} still={still} />
                       <span className="mh-ind">{s.ind}</span>
                     </div>
-                    <div className="mh-cn"><i />{s.brand}</div>
+                    <div className="mh-cn"><i />{s.kind}</div>
                   </div>
                 );
               })}

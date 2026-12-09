@@ -72,13 +72,14 @@ function ExampleCard({ r, ind, i, onOpen }: { r: CfRecipe; ind: string; i: numbe
   const play = () => { const v = ref.current; if (v) { v.muted = true; void v.play().catch(() => undefined); } };
   const stop = () => ref.current?.pause();
   return (
-    <button type="button" className="mh-vc" style={{ animationDelay: `${i * 45}ms` }} onClick={onOpen} onMouseEnter={play} onMouseLeave={stop} onFocus={play} onBlur={stop}>
+    <button type="button" className="mh-vc ex" style={{ animationDelay: `${i * 45}ms` }} onClick={onOpen} onMouseEnter={play} onMouseLeave={stop} onFocus={play} onBlur={stop}>
       <div className="mh-im">
         <video ref={ref} src={`${r.sample.url}#t=1.5`} muted loop playsInline preload="metadata" />
-        <span className="mh-ind">{ind}</span>
+        <span className="mh-ind">{ind} 예시</span>
         <div className="mh-pl" aria-hidden="true"><span><Play className="w-5 h-5" fill="currentColor" /></span></div>
       </div>
-      <div className="mh-in"><b>{r.labels.brand}</b><span>{r.labels.title}</span></div>
+      {/* ★1209 큰 글씨 = 무슨 CF 인가 · 브랜드는 가상이라고 작게(실제 입점 브랜드로 보이지 않게 · Harold) */}
+      <div className="mh-in"><b>{r.labels.kind}</b><span>가상 브랜드 {r.labels.brand} · {r.labels.item}</span></div>
     </button>
   );
 }
@@ -349,15 +350,15 @@ export default function VideoStudioPage() {
 
   // ── 창 머리 ──
   const head = (() => {
-    if (step === 'view' && recipe) return { t: `${indName(recipe)} 예시 · ${recipe.labels.brand}`, d: '소리를 켜고 끝까지 들어 보세요' };
-    if (step === 'make' && recipe) return { t: `${indName(recipe)} CF 만들기`, d: `「${recipe.labels.brand}」 예시처럼 · 빈칸만 채우면 돼요` };
+    if (step === 'view' && recipe) return { t: `${indName(recipe)} 예시 CF · ${recipe.labels.kind}`, d: '소리를 켜고 끝까지 들어 보세요' };
+    if (step === 'make' && recipe) return { t: `${indName(recipe)} CF 만들기`, d: '이 예시처럼 · 빈칸만 채우면 돼요' };
     if (step === 'script') return { t: '대본 확인', d: '모델이 말할 세 줄이에요 · 여기까지는 크레딧이 들지 않아요' };
     if (step === 'job' && job) {
       if (isCfLive(job)) return job.stage === 'final' ? { t: '완성하는 중', d: '이 창을 닫아도 계속 만들어요' } : { t: '초안 만드는 중', d: '약 4분 · 다른 일을 하셔도 돼요' };
       if (job.state === 'failed') return { t: '영상을 만들지 못했어요', d: '크레딧은 빠지지 않았어요' };
       return job.stage === 'final' ? { t: '완성했어요', d: '내려받거나 SNS 에 바로 올려요' } : { t: '초안이 나왔어요', d: '소리를 켜고 들어 보세요' };
     }
-    return { t: '어떤 CF를 만들까요?', d: '예시를 누르면 소리와 함께 나와요 · 마음에 들면 그대로 만들어요' };
+    return { t: '업종별 예시 CF', d: '소리를 켜고 보세요 · 고르면 우리 브랜드 · 상품으로 바꿔 만들어요' };
   })();
   const back = (label: string, go: () => void) => <button type="button" className="mh-bk" onClick={go}><ChevronLeft className="w-4 h-4" strokeWidth={2.2} />{label}</button>;
   const toolbar = step === 'list'
@@ -388,7 +389,7 @@ export default function VideoStudioPage() {
               onTimeUpdate={(e) => { const t = e.currentTarget.currentTime; setLineOn(spans.findIndex(([a, b]) => t >= a && t < b)); }} />
           </div>
           <div className="mh-vside">
-            <div><h3>{recipe.labels.title}</h3><p className="mh-sub">말하는 모델이 세 줄로 소개해요 · 15초 · 세로</p></div>
+            <div><h3>{recipe.labels.kind}</h3><p className="mh-sub">가상 브랜드 {recipe.labels.brand}로 만든 예시 · 말하는 모델이 세 줄로 소개해요 · 15초 · 세로</p></div>
             <div className="mh-blk">
               <h4>이 예시가 말하는 세 줄</h4>
               <ul className="mh-vlines">{recipe.sample.lines.map((l, i) => <li key={i} className={lineOn === i ? 'on' : ''}><i>{clock(spans[i][0])}</i><span>{l}</span></li>)}</ul>
@@ -445,7 +446,7 @@ export default function VideoStudioPage() {
                 <Fld id="vs-ben" label="혜택" opt value={form.benefit} max={limits.benefit} placeholder={`예) ${L.benefit || '20% 할인'}`} onChange={(v) => setForm((f) => ({ ...f, benefit: v }))} />
                 <Fld id="vs-per" label="기간" opt value={form.period} max={limits.period} placeholder={`예) ${L.period || '이번 주까지'}`} onChange={(v) => setForm((f) => ({ ...f, period: v }))} />
               </div>
-              <div className="mh-aiwr"><Sparkles className="w-4 h-4" /><span>대본 세 줄 · 컷 · 장소 · 옷차림은 「{L.brand}」 예시를 따라 AI가 써요. 혜택 · 기간은 적은 그대로만 말하고, 없는 혜택은 만들지 않아요.</span></div>
+              <div className="mh-aiwr"><Sparkles className="w-4 h-4" /><span>대본 세 줄 · 컷 · 장소 · 옷차림은 이 예시를 따라 AI가 써요. 혜택 · 기간은 적은 그대로만 말하고, 없는 혜택은 만들지 않아요.</span></div>
             </div>
             <div className="mh-cta">
               <button type="button" className="mh-vbtn" disabled={!can} onClick={() => void makePlan()}>
@@ -618,7 +619,7 @@ export default function VideoStudioPage() {
     >
       <section className="mh mh-video mh-hub mh-two" aria-label="영상 스튜디오 입구">
         <HubVideoExampleCard
-          samples={recipes.map((r) => ({ id: r.id, ind: indName(r), brand: r.labels.brand, url: r.sample.url }))}
+          samples={recipes.map((r) => ({ id: r.id, ind: indName(r), kind: r.labels.kind, url: r.sample.url }))}
           industries={new Set(recipes.map((r) => r.industry)).size}
           onOpen={openEx} />
         <HubMineVideoCard phase={jobsPhase} hasData={hasJobs} total={jobs.length} capped={capped} finals={finals} drafts={drafts}
