@@ -132,13 +132,21 @@ describe('라우트 문 — 모든 주소', () => {
     expect(((await (await call('GET', '/pages', op)).json()) as any).visitsAllowed).toBe(false);
     expect(((await (await call('GET', '/pages', who.allowed)).json()) as any).visitsAllowed).toBe(true);
   });
-  it('★1203 열람 상세이력 = ceo 는 200 · 페이지 이름 pitch-앞 8자 · 쪽 수 14 · 저장 안 함 · 꼴이 다른 앞 8자 = 404', async () => {
+  it('★1203 열람 상세이력 = ceo 는 200 · 페이지 이름 pitch-앞 8자 · 쪽 수 = 발급한 판 · 저장 안 함 · 꼴이 다른 앞 8자 = 404', async () => {
     const res = await call('GET', '/pages/abcdef12/visits?days=30', who.allowed);
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
     const body: any = await res.json();
-    expect(body.slideCount).toBe(14);
+    // 곁 파일 못 찾음 = 지금 판 쪽 수(★1209 영상 쪽 15)
+    expect(body.slideCount).toBe(15);
     expect(h.calls).toContain('loadPublicVisits:pitch-abcdef12:30');
+    // ★1209 분모 = 그 주소를 발급한 판의 쪽 수 · 곁 파일에 쪽 수 없음(1209 앞 발급) = 14 · 있으면 그 값
+    const { listPitchPages } = await import('../watch-alert');
+    const entry = (slideCount?: number) => [{ token: 'abcdef12' + '0'.repeat(24), state: 'open', mtimeMs: 0, meta: { template: 'beauty', company: 'x', draftId: 'd', draftVersion: 'v', issuedBy: null, issuedAt: '', ...(slideCount ? { slideCount } : {}) } }];
+    vi.mocked(listPitchPages).mockResolvedValueOnce(entry() as any);
+    expect(((await (await call('GET', '/pages/abcdef12/visits', who.allowed)).json()) as any).slideCount).toBe(14);
+    vi.mocked(listPitchPages).mockResolvedValueOnce(entry(15) as any);
+    expect(((await (await call('GET', '/pages/abcdef12/visits', who.allowed)).json()) as any).slideCount).toBe(15);
     h.calls = [];
     for (const bad of ['ABCDEF12', 'abcdef1', 'abcdef123', 'xyzxyz12']) expect((await call('GET', `/pages/${bad}/visits`, who.allowed)).status, bad).toBe(404);
     expect(h.calls).toEqual([]);

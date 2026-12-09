@@ -12,7 +12,7 @@ import path from 'path';
 import sharp from 'sharp';
 import { UserFacingError } from './http-error';
 import { pitchDir, publishPitchPage } from './watch-alert';
-import { pitchTemplateOf, pitchCompanyText, pitchProductName, renderPitchHtml, type PitchTemplate, type PitchTemplateKey, type PitchSlot } from './pitch-template';
+import { pitchTemplateOf, pitchCompanyText, pitchProductName, renderPitchHtml, PITCH_PAGE_KINDS, type PitchTemplate, type PitchTemplateKey, type PitchSlot } from './pitch-template';
 import { extractProductShot, productShotBox } from './event-image-extract';
 import { removeBackground, composeImage, generatePoster, buildPosterPrompt, resolvePreset, allocTempPath, STUDIO_PRODUCT_MAX_BYTES } from './image-studio';
 import {
@@ -289,7 +289,8 @@ export function currentSlotFiles(d: PitchDraft): Record<string, string | null> {
 /** 판 = 틀 · 업체 이름 · 제품명 · 칸마다 고른 파일 이름(내용 해시 포함) */
 export function pitchDraftVersion(d: PitchDraft, files: Record<string, string | null>): string {
   const t = pitchTemplateOf(d.template)!;
-  return hash(JSON.stringify([d.template, d.company, d.products.map((p) => p.name), t.slots.map((s) => files[s.id] ?? null)]), 32);
+  // 판 = 입력 + 렌더 모양(쪽 종류 · 영상 레시피 · ★1209 Codex 1R · 배포 전에 본 미리보기 판은 배포 뒤 409 로 다시 보게)
+  return hash(JSON.stringify([d.template, d.company, d.products.map((p) => p.name), t.slots.map((s) => files[s.id] ?? null), PITCH_PAGE_KINDS, t.cf]), 32);
 }
 
 function assertProductsReady(d: PitchDraft, t: PitchTemplate): void {
@@ -407,6 +408,6 @@ export async function publishPitchDraft(id: unknown, version: unknown, issuedBy:
     throw new UserFacingError(409, 'PITCH_DRAFT_CHANGED', '미리보기 뒤에 바뀌었거나 다시 만들 칸이 있습니다. 미리보기를 다시 보고 주소를 만들어 주세요.');
   }
   const html = renderPitchHtml({ template: d.template, company: d.company, products: d.products.map((p) => p.name), images: imagesOf(d, files) });
-  const token = await publishPitchPage({ html, meta: { template: d.template, company: d.company, draftId: d.id, draftVersion: version, issuedBy, issuedAt: new Date().toISOString() } });
+  const token = await publishPitchPage({ html, meta: { template: d.template, company: d.company, draftId: d.id, draftVersion: version, issuedBy, issuedAt: new Date().toISOString(), slideCount: PITCH_PAGE_KINDS.length } });
   return { token, draft: d };
 }

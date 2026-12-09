@@ -12,7 +12,7 @@ import { loadPublicVisits, parseVisitDays, pitchVisitPage } from '../utils/publi
 import { handleDbMigrationError } from '../utils/db-migration-error';
 import { UserFacingError } from '../utils/http-error';
 import { StudioError, STUDIO_PRODUCT_MAX_BYTES } from '../utils/image-studio';
-import { PITCH_PAGE_KINDS, PITCH_TEMPLATE_KEYS, pitchTemplateOf } from '../utils/pitch-template';
+import { PITCH_PAGE_KINDS, PITCH_TEMPLATE_KEYS, pitchTemplateOf, pitchSlideCountOf } from '../utils/pitch-template';
 import {
   createPitchDraft, readPitchDraft, addPitchShot, recropPitchProduct, renamePitchProduct, orderPitchProducts, removePitchProduct,
   makePitchSlot, currentSlotFiles, previewPitchDraft, publishPitchDraft, pitchDraftFile, type PitchDraft,
@@ -174,8 +174,9 @@ router.get('/pages/:page/visits', async (req: Request, res: Response) => {
   try {
     res.setHeader('Cache-Control', 'private, no-store');
     const data = await loadPublicVisits(pitchVisitPage(req.params.page), parseVisitDays(req.query?.days), async () => new Map());
-    // 「본 쪽 n/14」의 분모 = 지금 판의 쪽 수(쪽 수가 바뀌는 판이 나오면 발급 기록에 쪽 수를 함께 남긴다)
-    return res.json({ success: true, ...data, slideCount: PITCH_PAGE_KINDS.length });
+    // 「본 쪽 n/쪽 수」의 분모 = 그 주소를 발급한 판의 쪽 수(★1209 곁 파일 slideCount · 옛 발급 = 14) · 곁 파일을 못 찾으면 지금 판
+    const hits = (await listPitchPages()).filter((p) => p.token.startsWith(req.params.page));
+    return res.json({ success: true, ...data, slideCount: hits.length === 1 ? pitchSlideCountOf(hits[0].meta) : PITCH_PAGE_KINDS.length });
   } catch (err: any) {
     if (handleDbMigrationError(err, res, 'public_page_visits')) return;
     console.error('[admin-pitch] 열람 상세이력 불러오기 실패:', err?.message);

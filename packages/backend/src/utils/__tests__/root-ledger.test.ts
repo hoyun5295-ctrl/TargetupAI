@@ -1633,6 +1633,7 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   "utils/pitch-template.ts|업체 이름은 1 ~ 20자 한 줄이어야 합니": "맞춤 제안 렌더 입력 방어(초안 CT utils/pitch-images.ts 가 UserFacingError 로 먼저 거른 값만 넘긴다 · 코드 잘못 방어 · 고객 응답 길 0)",
   "utils/pitch-template.ts|이 틀은 제품 …개가 필요합니다": "맞춤 제안 렌더 입력 방어(초안 CT utils/pitch-images.ts 가 UserFacingError 로 먼저 거른 값만 넘긴다 · 코드 잘못 방어 · 고객 응답 길 0)",
   "utils/pitch-template.ts|제품명은 1 ~ 80자 한 줄 · 가격 · ": "맞춤 제안 렌더 입력 방어(초안 CT utils/pitch-images.ts 가 UserFacingError 로 먼저 거른 값만 넘긴다 · 코드 잘못 방어 · 고객 응답 길 0)",
+  "utils/pitch-template.ts|업종 틀 영상 레시피가 없습니다(…)": "맞춤 제안 틀 정의 방어(틀마다 cf = 고정 레시피 id · 시험 pitch-template-1203 이 다섯 틀 모두 레시피 · 해시를 잡는다 · 고객 입력 길 0)",
   "utils/pitch-template.ts|칸 이미지가 없거나 꼴이 다릅니다(…)": "맞춤 제안 렌더 입력 방어(초안 CT utils/pitch-images.ts 가 UserFacingError 로 먼저 거른 값만 넘긴다 · 코드 잘못 방어 · 고객 응답 길 0)",
   // ★1110 적재 묶음 트랜잭션 CT — 워커 안에서만 잡히는 내부 상태 오류(고객 응답 · 라우트 길 0)
   "utils/queue-load-tx.ts|이미 끝난 적재 트랜잭션": "같은 트랜잭션 두 번 커밋 = 코드 잘못 방어 · 워커 안에서만 · 고객 응답 길 0",

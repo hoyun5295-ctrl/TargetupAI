@@ -108,6 +108,26 @@ describe('필수 네 묶음 · 쪽 틀(다섯 틀 같은 꼴)', () => {
     expect(PITCH_PAGE_KINDS).toContain('dm');
     expect(PITCH_PAGE_KINDS).toContain('email');
   });
+  it('★1209 영상 쪽 = 업종마다 그 레시피 예시 CF(data:video/mp4 · 파일 해시 그대로) · 소리 없이 시작 + 소리 단추 · 가상 브랜드 표기 · 인쇄 때 단추 숨김', async () => {
+    const { recipeOf } = await import('../video-cf-recipes');
+    const crypto = await import('crypto');
+    const want: Record<PitchTemplateKey, string> = { beauty: 'beauty-kyeolon', fashion: 'fashion-soyo', food: 'food-ohudam', commerce: 'commerce-haru', derma: 'clinic-thermage' };
+    for (const key of PITCH_TEMPLATE_KEYS) {
+      expect(PITCH_TEMPLATES[key].cf, key).toBe(want[key]);
+      const r = recipeOf(want[key])!;
+      const html = renderPitchHtml(fullInput(key, '시험 업체'));
+      const sec = html.slice(html.indexOf('data-kind="video"'), html.indexOf('data-kind="services"'));
+      const m = /<video class="cf" src="data:video\/mp4;base64,([A-Za-z0-9+/=]+)" muted loop playsinline preload="auto"><\/video>/.exec(sec);
+      expect(m, key).toBeTruthy();
+      expect(crypto.createHash('sha256').update(Buffer.from(m![1], 'base64')).digest('hex'), key).toBe(r.sample.sha256);
+      expect(sec, key).toContain('<button type="button" class="vbtn" tabindex="-1">소리 켜고 보기</button>');
+      const text = pitchVisibleText(sec);
+      expect(text, key).toContain(`가상 브랜드 ${r.labels.brand}`);
+      for (const line of r.sample.lines) expect(text, key).not.toContain(line); // 대사(혜택 숫자) 글자 0
+    }
+    const html = renderPitchHtml(fullInput('food', '시험 식당'));
+    expect(html.slice(html.indexOf('@media print'))).toMatch(/\.vbtn \{ display: none !important; \}/);
+  });
   it('특화 서비스 = 다섯 모두 Team 한줄로에서 전담마케터와 · 대행발송 = 정해진 요청서 양식 → 발송 담당 → 업체 담당자 테스트 문자 승인 뒤 발송(Harold 1203 「이 문안으로 고쳐」)', () => {
     for (const key of PITCH_TEMPLATE_KEYS) {
       const text = pitchVisibleText(renderPitchHtml(fullInput(key, '시험 업체')));

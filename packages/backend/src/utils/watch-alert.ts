@@ -419,6 +419,8 @@ export interface PitchPageMeta {
   draftVersion: string;
   issuedBy: string | null;
   issuedAt: string;
+  /** 발급한 판의 쪽 수(★1209 영상 쪽으로 14 → 15 · 열람 기록 「본 쪽 n/쪽 수」의 분모 · 옛 발급 = 없음 → pitchSlideCountOf) */
+  slideCount?: number;
 }
 export type PitchPageState = 'open' | 'expired' | 'closed' | 'missing';
 

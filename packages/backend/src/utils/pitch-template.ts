@@ -11,6 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import { escapeHtml } from './dm/dm-section-renderer';
 import { hasBenefitPattern, type PosterTexts } from './image-studio';
+import { recipeOf, type CfRecipe } from './video-cf-recipes';
 
 export type PitchTemplateKey = 'beauty' | 'fashion' | 'food' | 'commerce' | 'derma';
 export const PITCH_TEMPLATE_KEYS: readonly PitchTemplateKey[] = ['beauty', 'fashion', 'food', 'commerce', 'derma'];
@@ -44,7 +45,8 @@ export interface PitchCopy {
   rules: string[];
   weeks: Array<{ title: string; items: string[]; out: string }>;
 }
-export interface PitchTemplate { key: PitchTemplateKey; label: string; productCount: number; slots: PitchSlot[]; copy: PitchCopy }
+/** cf = 영상 스튜디오 레시피 id(utils/video-cf-recipes.ts · 그 예시 CF 를 영상 쪽에 넣는다 · ★1209) */
+export interface PitchTemplate { key: PitchTemplateKey; label: string; productCount: number; cf: string; slots: PitchSlot[]; copy: PitchCopy }
 
 const POSTER = { w: 1080, h: 1440 };
 const CARD = { dm_hero: { w: 1080, h: 810 }, dm_card: { w: 800, h: 800 }, mail_hero: { w: 1200, h: 600 }, mail_block: { w: 800, h: 800 } } as const;
@@ -70,7 +72,7 @@ const WEEK_THIRD = { title: '문안 확인과 테스트', items: ['문안과 이
 
 export const PITCH_TEMPLATES: Record<PitchTemplateKey, PitchTemplate> = {
   beauty: {
-    key: 'beauty', label: '화장품', productCount: 6,
+    key: 'beauty', label: '화장품', productCount: 6, cf: 'beauty-kyeolon',
     slots: slotsOf({
       posters: [
         [0, { label: '이번 달 추천', title: '데일리 케어', subtitle: '매일 손이 가는 그 제품' }, '재구매 안내 여정과 함께'],
@@ -121,7 +123,7 @@ export const PITCH_TEMPLATES: Record<PitchTemplateKey, PitchTemplate> = {
     },
   },
   fashion: {
-    key: 'fashion', label: '의류', productCount: 6,
+    key: 'fashion', label: '의류', productCount: 6, cf: 'fashion-soyo',
     slots: slotsOf({
       posters: [
         [0, { label: '새 시즌', title: '이번 시즌 스타일', subtitle: '먼저 만나 보세요' }, '시즌 오픈 자동 마케팅과 함께'],
@@ -172,7 +174,7 @@ export const PITCH_TEMPLATES: Record<PitchTemplateKey, PitchTemplate> = {
     },
   },
   food: {
-    key: 'food', label: '요식업', productCount: 4,
+    key: 'food', label: '요식업', productCount: 4, cf: 'food-ohudam',
     slots: slotsOf({
       posters: [
         [0, { label: '이달의 메뉴', title: '이번 달 추천 메뉴', subtitle: '매장에서 만나 보세요' }, '이달의 메뉴 자동 마케팅과 함께'],
@@ -223,7 +225,7 @@ export const PITCH_TEMPLATES: Record<PitchTemplateKey, PitchTemplate> = {
     },
   },
   commerce: {
-    key: 'commerce', label: '커머스', productCount: 6,
+    key: 'commerce', label: '커머스', productCount: 6, cf: 'commerce-haru',
     slots: slotsOf({
       posters: [
         [0, { label: '이번 주 추천', title: '고객님을 위한 추천', subtitle: '이번 주에 골랐어요' }, '이번 주 추천 자동 마케팅과 함께'],
@@ -274,7 +276,7 @@ export const PITCH_TEMPLATES: Record<PitchTemplateKey, PitchTemplate> = {
     },
   },
   derma: {
-    key: 'derma', label: '피부과', productCount: 4,
+    key: 'derma', label: '피부과', productCount: 4, cf: 'clinic-thermage',
     slots: slotsOf({
       posters: [
         [0, { label: '이달의 관리', title: '관리 시기 안내', subtitle: '편하신 시간에 예약해 보세요' }, '시술별 다음 관리 안내 여정과 함께'],
@@ -341,8 +343,15 @@ export function pitchCompanyText(raw: unknown): string | null {
 
 /** 쪽 종류 · 순서(다섯 틀 같다 · 공통 쪽을 끄는 칸 없음) */
 export const PITCH_PAGE_KINDS = [
-  'cover', 'data', 'work', 'flow', 'journeys', 'dm', 'email', 'poster', 'services', 'check', 'ways', 'team_room', 'team_roles', 'weeks',
+  'cover', 'data', 'work', 'flow', 'journeys', 'dm', 'email', 'poster', 'video', 'services', 'check', 'ways', 'team_room', 'team_roles', 'weeks',
 ] as const;
+
+/** 발급본 쪽 수 한 곳 — 곁 파일에 쪽 수가 있으면 그 값 · 없으면 1209 앞 발급(영상 쪽 없던 14쪽) */
+export const PITCH_SLIDES_BEFORE_VIDEO = 14;
+export function pitchSlideCountOf(meta: { slideCount?: unknown } | null | undefined): number {
+  const n = meta?.slideCount;
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : PITCH_SLIDES_BEFORE_VIDEO;
+}
 
 const KO_COUNT = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'];
 /** 메일함 쪽 선 아이콘(24 칸 · 선 굵기 2 · 글자 0) */
@@ -380,6 +389,20 @@ function pitchAssets(): { font: string; logo: string } {
     assetCache = { font: `data:font/woff2;base64,${font}`, logo: `data:image/png;base64,${logo}` };
   }
   return assetCache;
+}
+
+const videoCache = new Map<string, string>();
+/** ★1209 영상 쪽 = 틀의 레시피 예시 CF(frontend/public/hub/video) 를 data 주소로(공개 페이지 CSP media-src data:) · 레시피가 없으면 던진다(틀 정의 결함) */
+function pitchVideo(t: PitchTemplate): { src: string; recipe: CfRecipe } {
+  const recipe = recipeOf(t.cf);
+  if (!recipe) throw new Error(`업종 틀 영상 레시피가 없습니다(${t.cf})`);
+  let src = videoCache.get(recipe.id);
+  if (!src) {
+    const file = path.resolve(__dirname, '../../../frontend/public/hub/video', recipe.sample.file);
+    src = `data:video/mp4;base64,${fs.readFileSync(file).toString('base64')}`;
+    videoCache.set(recipe.id, src);
+  }
+  return { src, recipe };
 }
 
 export interface PitchRenderInput {
@@ -635,7 +658,31 @@ export function renderPitchHtml(input: PitchRenderInput): string {
   ${foot(`포스터는 ${name} ${n.goods} 사진으로 만든 시안입니다`)}
 </section>`);
 
-  // 09 한줄로 특화 서비스(필수 2)
+  // 09 영상 스튜디오(★1209 Harold 「각 업종별 우리 영상스튜디오 CF 예시 · 소리 나오게」) — 그 업종 예시 CF(가상 브랜드) · 소리는 단추로(브라우저가 소리 있는 자동 재생을 막는다)
+  //   예시 영상의 대사 글은 화면에 싣지 않는다(혜택 숫자가 들어 있다 · 보이는 글자 가격 꼴 0 계약) · 가상 브랜드임을 밝힌다
+  const cf = pitchVideo(t);
+  pages.push(`<section class="slide" data-kind="video">
+  ${k('영상 스튜디오')}
+  <div class="t">${n.goods} 소개도 <em>15초 세로 영상</em>으로 전합니다</div>
+  <div class="s">${t.label} 예시 CF입니다. 소리를 켜고 들어 보세요.</div>
+  <div class="body sub"><div class="cols" style="grid-template-columns: 1fr 236px; gap:56px">
+    <div class="lcol">
+      <div class="pts">
+        <div class="pt m rise" style="--d:.1s"><span class="num">1</span><div><b>예시 고르기</b><span class="d">업종별 예시 CF 가운데 하나를 고릅니다</span></div></div>
+        <div class="pt m rise" style="--d:.2s"><span class="num">2</span><div><b>빈칸만 채우기</b><span class="d">${n.company} 이름, ${n.goods}, 알리고 싶은 안내만 적습니다</span></div></div>
+        <div class="pt m rise" style="--d:.3s"><span class="num d">3</span><div><b>대본 보고 듣고 완성</b><span class="d">대사를 글로 먼저 보고, 시안을 들어 본 뒤 완성합니다</span></div></div>
+      </div>
+      ${take('한 줄 정리', `대사와 혜택은 ${name}에서 적은 그대로만 들어가고, 없는 효과나 할인은 넣지 않습니다`, 0.6)}
+    </div>
+    <div class="vcol m pop" style="--d:.2s">
+      <div class="vbox"><video class="cf" src="${cf.src}" muted loop playsinline preload="auto"></video><button type="button" class="vbtn" tabindex="-1">소리 켜고 보기</button></div>
+      <div class="note vcap">가상 브랜드 ${escapeHtml(cf.recipe.labels.brand)}, ${escapeHtml(cf.recipe.labels.kind)}</div>
+    </div>
+  </div></div>
+  ${foot(`영상은 한줄로 영상 스튜디오 예시 CF이고, 브랜드는 가상입니다. 대사와 혜택은 ${name}에서 정한 대로 바꿉니다`)}
+</section>`);
+
+  // 10 한줄로 특화 서비스(필수 2)
   const services: Array<[string, string, string[]]> = [
     // ★1203 Harold 「이 문안으로 고쳐」 = 다섯 모두 Team 한줄로 전담마케터와 · 대행발송 = 요청서 양식 → 발송 담당(내부 = 대행발송 Agent · 메일 접수) → 담당자 테스트 문자 승인
     // 테스트 문자와 승인은 따로 오는 두 문자(utils/agency-send-worker.ts runFirstTest = 견본 문자 → 승인 요청 문자의 링크)
@@ -893,6 +940,15 @@ table.map tr.on td { background: var(--ac2); }
 .msg.a { align-self: flex-start; background: var(--soft); color: var(--ink); }
 .msg.b { align-self: flex-end; background: var(--ink); color: #fff; }
 .who { font-size: 13.5px; font-weight: 700; color: var(--ink3); }
+/* ★1209 영상 쪽 — 9:16 세로 영상 · 소리는 단추로 */
+.vcol { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.vbox { position: relative; width: 236px; aspect-ratio: 9 / 16; border-radius: 22px; overflow: hidden; background: #1A1A1A; box-shadow: 0 22px 44px rgba(28,25,23,.18); }
+.vbox video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.vbtn { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border: 0; border-radius: 999px; background: var(--ac); color: #1A1A1A; font: inherit; font-size: 15px; font-weight: 800; white-space: nowrap; cursor: pointer; box-shadow: 0 8px 20px rgba(0,0,0,.25); }
+.vbtn::before { content: ''; width: 0; height: 0; border-left: 10px solid #1A1A1A; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+.vbtn.on { background: rgba(26,26,26,.72); color: #fff; }
+.vbtn.on::before { width: 10px; height: 10px; border: 0; background: #fff; border-radius: 2px; }
+.vcap { text-align: center; }
 .ph { display: flex; align-items: center; justify-content: center; background: repeating-linear-gradient(135deg, #F7F6F4 0 12px, #F1EFEC 12px 24px); color: var(--ink3); font-size: 13px; font-weight: 700; border-radius: 12px; }
 
 .cover-t { position: absolute; left: 72px; top: 140px; font-size: 46px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.3; }
@@ -1036,7 +1092,7 @@ table.map tr.on td { background: var(--ac2); }
 @media print {
   html { background: none; }
   .sec { display: contents; }
-  .hud-bar, .hud-dots, .hud-hint, .hud-mark, .seq { display: none !important; }
+  .hud-bar, .hud-dots, .hud-hint, .hud-mark, .seq, .vbtn { display: none !important; }
   .deck { padding: 0; gap: 0; display: block; }
   .slide { page-break-after: always; break-after: page; }
   .slide:last-child, .sec:last-child > .slide { page-break-after: auto; break-after: auto; }
@@ -1089,11 +1145,25 @@ const PITCH_SCRIPT = `(() => {
     if (fresh && Math.abs(e.deltaY) > 2) go(cur + (e.deltaY > 0 ? 1 : -1));
   }, { passive: false });
   [...dots.children].forEach((b, i) => b.addEventListener('click', () => go(i)));
+  // 영상 쪽(★1209 · 신사에그 제안과 같은 동작) — 보이면 소리 없이 재생 · 단추 = 처음부터 소리와 함께 / 소리 끄기
+  //   단추 위 Enter · 스페이스만 단추 몫(방향키는 쪽 넘기기) · 쪽을 떠나면 멈춤 + 무음 + 단추 초점 놓기(다른 쪽의 Enter 가 단추를 누르지 않게)
+  //   Tab 순서 = 영상 쪽이 지금 쪽일 때만(그 밖엔 tabindex -1 · 화면 밖 단추로 Tab 이 9쪽까지 건너뛰지 않게 · ★1209 Codex 1R)
+  const cf = document.querySelector('.slide[data-kind="video"] video.cf'), vbtn = document.querySelector('.slide[data-kind="video"] .vbtn');
+  const vlabel = () => { vbtn.textContent = cf.muted ? '소리 켜고 보기' : '소리 끄기'; vbtn.classList.toggle('on', !cf.muted); };
+  const vkey = (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); };
+  const vleave = () => { cf.pause(); cf.muted = true; vlabel(); if (document.activeElement === vbtn) vbtn.blur(); };
+  if (cf && vbtn) {
+    vbtn.addEventListener('click', () => { if (cf.muted) { cf.muted = false; cf.currentTime = 0; } else cf.muted = true; cf.play().catch(() => {}); vlabel(); });
+    vbtn.addEventListener('keydown', vkey);
+    vbtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  }
   const io = new IntersectionObserver((es) => es.forEach((e) => {
     const i = secs.indexOf(e.target), on = e.isIntersecting;
     slides[i].classList.toggle('play', on);
+    if (cf && slides[i].dataset.kind === 'video') { if (on) cf.play().catch(() => {}); else vleave(); }
     // 지금 쪽 · 본 쪽 = 화면의 60% 이상 보일 때만(조금 엿본 다음 쪽은 아님 · 엔진마다 다른 isIntersecting 해석에 기대지 않음)
     if (!(on && e.intersectionRatio >= 0.6)) return;
+    if (vbtn) vbtn.tabIndex = slides[i].dataset.kind === 'video' ? 0 : -1;
     cur = i; bar.style.transform = 'scaleX(' + ((i + 1) / secs.length) + ')'; hint.style.opacity = i ? 0 : 1;
     if (i > (+deck.dataset.max || 0)) deck.dataset.max = i;
     [...dots.children].forEach((b, j) => b.classList.toggle('on', j === i));
