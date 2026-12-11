@@ -29,7 +29,7 @@ import { listBillingRecipients, pickRecipients, isRecipientRejected, isSmtpNotAc
 //   그 페이지가 "확인"과 "컨펌"을 한 화면에 섞어 버튼 뜻이 흐려졌다(Harold 2026-07-28).
 //   장(billings 행)마다 PDF가 따로다 — 전체 발급은 한 장, 계정별 발급은 계정 장 각각 + 공통 장.
 import { loadBillingStatementData, renderBillingStatementPdf } from './billing-pdf';
-import { buildInvoiceLines, checkInvoiceLinesAgainstHeader } from './billing-invoice-lines';
+import { invoiceLinesOfBilling, checkInvoiceLinesAgainstHeader } from './billing-invoice-lines';
 import { INVITO_INFO } from '../config/defaults';
 
 /** 발송 총시간 상한(ms) — send-email 라우트와 동일 60초. 행 잠금·풀 커넥션 체류의 상한이다. */
@@ -392,7 +392,7 @@ export async function createAndSendConfirmations(opts: {
       const pdfData = await loadBillingStatementData(sheet.id);
       if (!pdfData) throw new Error('정산 행을 찾지 못했습니다');
       const check = checkInvoiceLinesAgainstHeader(
-        buildInvoiceLines(pdfData.items),
+        invoiceLinesOfBilling(pdfData.bil, pdfData.items),   // ★ 2026-12-11 C184 행의 절사 단위
         Number(pdfData.bil.ai_credit_supply) || 0,
         Number(pdfData.bil.subtotal) || 0,
       );

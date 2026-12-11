@@ -16,7 +16,7 @@
 
 import { shiftDayKey } from './plan-proration';
 import { BILLING_TYPES, billableQuantity, normalizeExtraQty } from './billing-types';
-import { floorWon } from './money';
+import { floorToUnit, normalizeLineFloorUnit, vatOfSupply } from './money';
 
 /** 청구서 항목 한 줄 */
 export interface InvoiceLine {
@@ -123,8 +123,9 @@ export function invoiceLineLabel(channel: string, typeKey: string, period?: { fr
 /**
  * (순수) `billing_items` 행 → 청구서 항목 줄.
  * 수량 0인 줄은 만들지 않는다 — 청구서에 0건 항목이 늘어서면 읽기 어렵다.
+ * ★ 2026-12-11 C184 `unit` = 항목줄 절사 단위(1 · 10 · 기본 1 = 지금 동작). 발행 행이 있으면 `invoiceLinesOfBilling` 으로 부른다.
  */
-export function buildInvoiceLines(items: any[]): InvoiceLine[] {
+export function buildInvoiceLines(items: any[], unit: unknown = 1): InvoiceLine[] {
   const acc = new Map<string, InvoiceLine>();
   for (const it of items || []) {
     const channel = String(it?.channel || 'web');
@@ -204,9 +205,34 @@ export function buildInvoiceLines(items: any[]): InvoiceLine[] {
     //   어긋났다. 서수란 0729 접수). 일자행(billing_items.amount)은 정확값이고, 같은 단가 그룹은
     //   Σ(일자수량×단가) = 총수량×단가라 이 절사값이 정확히 floor(수량×단가)다.
     //   요금제 줄은 구간 단위로 이미 정수라 여기 절사는 무해(멱등)하다.
+    // ★ 2026-12-11 C184 같은 자리에서 단위(10)까지 버린다 — 새 절사 지점을 만들지 않는다(설계서 §2).
     ...line,
-    amount: floorWon(line.amount),
+    amount: floorToUnit(line.amount, unit),
   }));
+}
+
+/**
+ * ★ 2026-12-11 C184 (순수) 발행 행 → 항목 줄. 행에 적힌 절사 단위(`billings.line_floor_unit`)로 줄을 다시 만든다 —
+ * PDF · 메일 · 상세 · 컨펌 메일 · 수량 조정이 이 함수만 부른다(행이 단위를 기억 · 설정을 나중에 바꿔도 낸 문서는 그대로).
+ * 칸이 없는 행(ALTER 전 · undefined) = 1.
+ */
+export function invoiceLinesOfBilling(bil: { line_floor_unit?: unknown } | null | undefined, items: any[]): InvoiceLine[] {
+  return buildInvoiceLines(items, normalizeLineFloorUnit(bil?.line_floor_unit));
+}
+
+/**
+ * ★ 2026-12-11 C184 (순수) PDF 2페이지 조정 행 금액 — 단위 10 일 때만(그 밖 = null · 조정 행 없음).
+ * 일자 행은 정확값이라 세로합과 합계(줄 합)가 줄당 10원 미만씩 벌어진다. 그 차이를 한 행으로 적어
+ * 「일자 행 + 조정 행 = 합계」 세로합을 지킨다(FEATURE-BILLING §2-2 · Codex 설계 1R #3). 소수 둘째 자리 반올림.
+ */
+export function lineFloorAdjustment(unit: unknown, totalShown: number, detailSum: number): number | null {
+  if (normalizeLineFloorUnit(unit) !== 10) return null;
+  return Math.round((Number(totalShown) - Number(detailSum)) * 100) / 100;
+}
+
+/** ★ 2026-12-11 C184 (순수) PDF 1페이지 안내 한 줄 — 단위 10 일 때만. */
+export function lineFloorNote(unit: unknown): string | null {
+  return normalizeLineFloorUnit(unit) === 10 ? '항목 금액은 10원 미만을 절사했습니다.' : null;
 }
 
 /**
@@ -262,8 +288,25 @@ export function escapeInvoiceHtml(value: any): string {
 }
 
 /** (순수) 항목 묶음의 청구 합 = 절사된 항목줄들의 정수 합. 헤더·장 공급가액이 이 값에서 파생된다. */
-export function sumFlooredInvoiceLines(items: Array<Parameters<typeof invoiceRowFromPricedItem>[0]>): number {
-  return buildInvoiceLines(items.map(invoiceRowFromPricedItem)).reduce((s, l) => s + (Number(l.amount) || 0), 0);
+export function sumFlooredInvoiceLines(items: Array<Parameters<typeof invoiceRowFromPricedItem>[0]>, unit: unknown = 1): number {
+  return buildInvoiceLines(items.map(invoiceRowFromPricedItem), unit).reduce((s, l) => s + (Number(l.amount) || 0), 0);
+}
+
+/**
+ * ★ 2026-12-11 C184 (순수) 장별 금액 — 발행 코어가 장마다 저장하는 값과 미리보기 합이 **이 한 함수**에서 나온다.
+ * 공급가 = 그 장의 절사 항목줄 합(회사 설정 단위) + 공통 장(carriesCompanyItems)이면 AI 크레딧 · 부가세 = 장마다 vatOfSupply.
+ * 장은 둘 다 `splitBillingSheets` 가 나눈다. 미리보기가 공급가 · 부가세를 따로 셈해 계정별 발행과 두 번 갈렸다
+ * (Codex 설계 1R #2 공급가 · 구현 1R #2 부가세) — 금액 계산을 여기 하나로 모은다.
+ */
+export function sheetAmountsOf(
+  sheets: Array<{ items: Array<Parameters<typeof invoiceRowFromPricedItem>[0]>; carriesCompanyItems: boolean }>,
+  unit: unknown,
+  aiCreditSupply: number,
+): Array<{ supply: number; vat: number }> {
+  return sheets.map((sh) => {
+    const supply = sumFlooredInvoiceLines(sh.items, unit) + (sh.carriesCompanyItems ? (Number(aiCreditSupply) || 0) : 0);
+    return { supply, vat: vatOfSupply(supply) };
+  });
 }
 
 export interface InvoiceLineCheck {

@@ -12,6 +12,7 @@
 
 import { UserFacingError } from './http-error';
 import pool from '../config/database';
+import { normalizeLineFloorUnit } from './money';
 
 export type BillingIssueScope = 'combined' | 'by_user';
 export type TaxbillDayPolicy = 'last_day' | 'first_day' | 'manual';
@@ -31,6 +32,11 @@ export interface CompanyBillingSettings {
    * `invoice_confirmations.taxbill_remark`가 갖는다(회사 고정값이 아니다). 경위 = FEATURE-BILLING §2-20.
    */
   requireTaxbillRemark: boolean;
+  /**
+   * ★ 2026-12-11 C184 거래내역서 항목줄 절사 단위(1 · 10). 10 = 원단위 절사(제주한라병원 — 항목마다 부가세를 계산해 대조).
+   * 발행 코어가 회사 잠금 뒤 읽어 발행 행(`billings.line_floor_unit`)에 적는다. 경위 = docs/2026-12-11-billing-line-floor-unit-design.md.
+   */
+  lineFloorUnit: 1 | 10;
 }
 
 /** 설정 행이 없으면 기본값(전체 발급 · 말일 · 자동 발급 대상 · 비고 선택) — 행 생성은 저장 시에만. */
@@ -38,16 +44,19 @@ export async function getCompanyBillingSettings(companyId: string, db: any = poo
   const r = await db.query(
     // ★ 2026-08-21 신설 컬럼은 to_jsonb로 읽는다 — ALTER 전에도 설정 조회·발행 경로가 깨지지 않는다(컬럼 없으면 NULL=false).
     `SELECT s.issue_scope, s.taxbill_day_policy, s.manual_billing,
-            (to_jsonb(s) ->> 'require_taxbill_remark')::boolean AS require_taxbill_remark
+            (to_jsonb(s) ->> 'require_taxbill_remark')::boolean AS require_taxbill_remark,
+            -- ★ 2026-12-11 C184 같은 규약 — ALTER 전에는 NULL → 1(지금 동작). to_jsonb 는 문자열 '10' 을 돌려준다(정규화가 받는다).
+            to_jsonb(s) ->> 'line_floor_unit' AS line_floor_unit
        FROM company_billing_settings s WHERE s.company_id = $1::uuid`,
     [companyId],
   );
-  if (r.rows.length === 0) return { issueScope: 'combined', taxbillDayPolicy: 'last_day', manualBilling: false, requireTaxbillRemark: false };
+  if (r.rows.length === 0) return { issueScope: 'combined', taxbillDayPolicy: 'last_day', manualBilling: false, requireTaxbillRemark: false, lineFloorUnit: 1 };
   return {
     issueScope: r.rows[0].issue_scope as BillingIssueScope,
     taxbillDayPolicy: r.rows[0].taxbill_day_policy as TaxbillDayPolicy,
     manualBilling: r.rows[0].manual_billing === true,
     requireTaxbillRemark: r.rows[0].require_taxbill_remark === true,
+    lineFloorUnit: normalizeLineFloorUnit(r.rows[0].line_floor_unit),
   };
 }
 
@@ -59,7 +68,7 @@ export async function getCompanyBillingSettings(companyId: string, db: any = poo
 export async function upsertCompanyBillingSettings(
   db: any,
   companyId: string,
-  s: { issueScope: string; taxbillDayPolicy: string; manualBilling?: boolean; requireTaxbillRemark?: boolean; updatedBy?: string | null },
+  s: { issueScope: string; taxbillDayPolicy: string; manualBilling?: boolean; requireTaxbillRemark?: boolean; lineFloorUnit?: number; updatedBy?: string | null },
 ): Promise<void> {
   if (!ISSUE_SCOPES.includes(s.issueScope as BillingIssueScope)) {
     throw new UserFacingError(400, 'BILLING_SETTING_INVALID', '발행 단위를 다시 골라 주세요.');
@@ -71,17 +80,24 @@ export async function upsertCompanyBillingSettings(
   const manualProvided = s.manualBilling !== undefined;
   // ★ 2026-08-21 `requireTaxbillRemark`도 미전송(undefined) = 기존 값 보존 — manualBilling과 같은 함정(옛 번들 저장이 설정을 푼다).
   const remarkProvided = s.requireTaxbillRemark !== undefined;
+  // ★ 2026-12-11 C184 절사 단위도 미전송 = 보존(같은 함정). 보내면 1 · 10 만 받는다.
+  const unitProvided = s.lineFloorUnit !== undefined;
+  if (unitProvided && s.lineFloorUnit !== 1 && s.lineFloorUnit !== 10) {
+    throw new UserFacingError(400, 'BILLING_SETTING_INVALID', '원단위 절사 설정을 다시 골라 주세요.');
+  }
   await db.query(
-    `INSERT INTO company_billing_settings (company_id, issue_scope, taxbill_day_policy, manual_billing, require_taxbill_remark, updated_by, updated_at)
-     VALUES ($1::uuid, $2, $3, $5::boolean, $7::boolean, $4::uuid, NOW())
+    `INSERT INTO company_billing_settings (company_id, issue_scope, taxbill_day_policy, manual_billing, require_taxbill_remark, line_floor_unit, updated_by, updated_at)
+     VALUES ($1::uuid, $2, $3, $5::boolean, $7::boolean, $9::smallint, $4::uuid, NOW())
      ON CONFLICT (company_id) DO UPDATE SET
        issue_scope            = EXCLUDED.issue_scope,
        taxbill_day_policy     = EXCLUDED.taxbill_day_policy,
        manual_billing         = CASE WHEN $6 THEN EXCLUDED.manual_billing ELSE company_billing_settings.manual_billing END,
        require_taxbill_remark = CASE WHEN $8 THEN EXCLUDED.require_taxbill_remark ELSE company_billing_settings.require_taxbill_remark END,
+       line_floor_unit        = CASE WHEN $10 THEN EXCLUDED.line_floor_unit ELSE company_billing_settings.line_floor_unit END,
        updated_by             = EXCLUDED.updated_by,
        updated_at             = NOW()`,
-    [companyId, s.issueScope, s.taxbillDayPolicy, updatedBy, s.manualBilling === true, manualProvided, s.requireTaxbillRemark === true, remarkProvided],
+    [companyId, s.issueScope, s.taxbillDayPolicy, updatedBy, s.manualBilling === true, manualProvided, s.requireTaxbillRemark === true, remarkProvided,
+      unitProvided ? s.lineFloorUnit : 1, unitProvided],
   );
 }
 

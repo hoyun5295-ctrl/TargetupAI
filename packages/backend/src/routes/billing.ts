@@ -1,4 +1,4 @@
-import { uploadErrorText } from '../utils/http-error';
+import { uploadErrorText, UserFacingError } from '../utils/http-error';
 import { Router, Request, Response } from 'express';
 import nodemailer from 'nodemailer';
 import { authenticate, requireSuperAdmin } from '../middlewares/auth';
@@ -21,6 +21,8 @@ import {
   resolveBillingUnitPricesDetailed, findUnsetPricedTypes, summarizeBlockList, findBlockingPendingRows,
   // ★ 2026-07-28 발행 전용 식별자(장 분할·항등식·계정 정리·청크)는 utils/billing-issue.ts로 이동했다.
   buildPlanBillingItems, toDayKey,
+  // ★ 2026-12-11 C184 미리보기가 발행과 같은 장 나누기를 쓴다(계정별 미리보기 = 발행 장 공급가 합).
+  splitBillingSheets,
   // ★ 2026-08-04 추가 항목(080·부가서비스)의 파생 계약 — 반영 현황 화면이 **발행과 같은 함수**로
   //   실제 청구 금액을 계산한다. 화면이 따로 더하면 그 순간 청구서와 갈라진다.
   buildExtraBillingItems, extraRowUserId, EXTRA_ITEM_SOURCE_SELECT, EXTRA_ITEM_SOURCE_JOIN,
@@ -37,7 +39,7 @@ import { retryUnsentConfirmations, resendConfirmationForSheet, ensureConfirmatio
 // ★ 2026-08-05 회사 단위 정산 잠금 CT — 발행·반영·취소·수동완료가 **같은 두 겹**을 잡아야 서로를 막는다.
 import { lockCompanyForBilling, lockCompaniesForBilling } from '../utils/billing-lock';
 import { normalizeUnitPriceBasis } from '../utils/unit-price';
-import { buildInvoiceLines, checkInvoiceLinesAgainstHeader, sumFlooredInvoiceLines, invoiceLineLabel, escapeInvoiceHtml, billingTypeLabel, billingDetailTypeLabel } from '../utils/billing-invoice-lines';
+import { invoiceLinesOfBilling, sheetAmountsOf, checkInvoiceLinesAgainstHeader, invoiceLineLabel, escapeInvoiceHtml, billingTypeLabel, billingDetailTypeLabel } from '../utils/billing-invoice-lines';
 import { resolveBillingScopeLabel } from '../utils/billing-scope-label';
 import {
   loadPlanChanges, buildPlanSegments, sumPlanSegments, evaluatePlanHistoryGate,
@@ -168,7 +170,7 @@ router.post('/generate', async (req: Request, res: Response) => {
     }
     const emsg = error?.message || '';
     if (emsg.includes('column') && emsg.includes('does not exist')) {
-      return res.status(503).json({ error: 'DB 마이그레이션 필요: billing_items.channel·store_id·plan_days·plan_month_days·item_qty·item_label, billings.scope·batch_id, ai_credit_transactions.overage_credits·billed_billing_id 컬럼 ALTER 실행 요청', code: 'DB_MIGRATION_PENDING' });
+      return res.status(503).json({ error: 'DB 마이그레이션 필요: billing_items.channel·store_id·plan_days·plan_month_days·item_qty·item_label, billings.scope·batch_id·line_floor_unit(C184-DDL-1), ai_credit_transactions.overage_credits·billed_billing_id 컬럼 ALTER 실행 요청', code: 'DB_MIGRATION_PENDING' });
     }
     console.error('정산 생성 오류:', error);
     return res.status(500).json({ error: error.message });
@@ -287,7 +289,7 @@ router.put('/company-billing-settings/:companyId', async (req: Request, res: Res
   try {
     const { companyId } = req.params;
     const adminId = (req as any).user?.userId || null;
-    const { issue_scope, taxbill_day_policy, manual_billing, require_taxbill_remark, company_contact, account_contacts } = (req.body || {}) as any;
+    const { issue_scope, taxbill_day_policy, manual_billing, require_taxbill_remark, line_floor_unit, company_contact, account_contacts } = (req.body || {}) as any;
 
     // ★ 2026-07-28 사업자등록번호는 **트랜잭션 전에 전부** 검증한다.
     //   BEGIN 안에서 던지면 한 줄 때문에 같이 입력한 다른 값까지 통째로 롤백되고,
@@ -317,6 +319,8 @@ router.put('/company-billing-settings/:companyId', async (req: Request, res: Res
       manualBilling: manual_billing === undefined ? undefined : manual_billing === true,
       // ★ 2026-08-21 계산서 비고(PO) 필수 — 같은 보존 규약.
       requireTaxbillRemark: require_taxbill_remark === undefined ? undefined : require_taxbill_remark === true,
+      // ★ 2026-12-11 C184 원단위 절사(1 · 10) — 같은 보존 규약 · 값 검증은 CT(1 · 10 외 = 400).
+      lineFloorUnit: line_floor_unit === undefined ? undefined : Number(line_floor_unit),
       updatedBy: adminId,
     });
     if (company_contact && typeof company_contact === 'object') {
@@ -372,7 +376,11 @@ router.put('/company-billing-settings/:companyId', async (req: Request, res: Res
     try { await client.query('ROLLBACK'); } catch { /* 아래 응답이 사실을 전달한다 */ }
     const emsg = error?.message || '';
     if (emsg.includes('does not exist') && (emsg.includes('relation') || emsg.includes('column'))) {
-      return res.status(503).json({ error: 'DB 마이그레이션 필요: company_billing_settings·billing_contacts 테이블 생성 요청', code: 'DB_MIGRATION_PENDING' });
+      return res.status(503).json({ error: 'DB 마이그레이션 필요: company_billing_settings·billing_contacts 테이블 생성 · company_billing_settings.line_floor_unit 칸 추가(C184-DDL-1) 요청', code: 'DB_MIGRATION_PENDING' });
+    }
+    // ★ 2026-12-11 C184 설정 CT 의 값 검증(발행 단위 · 계산서 날짜 · 원단위 절사)은 UserFacingError 다 — 400 으로 그대로 알린다.
+    if (error instanceof UserFacingError) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
     }
     // ★ 2026-07-28 입력값 검증 실패는 사람이 고칠 수 있는 문제라 400으로 그대로 알린다(500 노출 금지).
     if (emsg.includes('사업자등록번호') || emsg.includes('값이 올바르지 않습니다')) {
@@ -1986,9 +1994,11 @@ router.delete('/extra-items/:id', async (req: Request, res: Response) => {
  */
 async function loadBillingPeriod(billingId: string) {
   const r = await pool.query(
-    `SELECT company_id, user_id, to_char(billing_start, 'YYYY-MM-DD') AS billing_start,
-            to_char(billing_end, 'YYYY-MM-DD') AS billing_end, scope
-       FROM billings WHERE id = $1::uuid`,
+    `SELECT b.company_id, b.user_id, to_char(b.billing_start, 'YYYY-MM-DD') AS billing_start,
+            to_char(b.billing_end, 'YYYY-MM-DD') AS billing_end, b.scope,
+            -- ★ 2026-12-11 C184 행의 절사 단위(ALTER 전 = NULL → 1) — 항목줄을 invoiceLinesOfBilling 으로 만든다.
+            (to_jsonb(b) ->> 'line_floor_unit') AS line_floor_unit
+       FROM billings b WHERE b.id = $1::uuid`,
     [billingId],
   );
   return r.rows[0] || null;
@@ -2036,7 +2046,7 @@ router.get('/:id/qty-adjustments', async (req: Request, res: Response) => {
       deltaByKey.set(k, (deltaByKey.get(k) || 0) + d);
       appliedByKey.set(k, (appliedByKey.get(k) || 0) + (Number(a.applied_delta) || 0));
     }
-    const rawLines = buildInvoiceLines(itemRows.rows)
+    const rawLines = invoiceLinesOfBilling(bil, itemRows.rows)
       // 요금제·추가 항목은 수량 축이 없다 — 조정 대상이 아니다.
       .filter((l) => l.channel !== 'plan' && l.channel !== 'extra');
     // ★ 같은 (채널·유형)에 단가가 여러 개면 조정 키가 어느 줄을 가리키는지 정해지지 않는다
@@ -2386,7 +2396,8 @@ router.get('/:id/items', async (req: Request, res: Response) => {
 
     // ★ 2026-07-26 항목 줄을 서버가 함께 내린다. 화면이 따로 합산하면 그 값이 청구서와 갈릴 수 있고,
     //   "화면 금액 ≠ 청구서 금액"은 정산에서 가장 나쁜 부류다. PDF·이메일과 같은 함수를 쓴다.
-    const lines = buildInvoiceLines(items.rows);
+    // ★ 2026-12-11 C184 행에 적힌 절사 단위로 줄을 만든다(PDF · 메일과 같은 CT).
+    const lines = invoiceLinesOfBilling(billing.rows[0], items.rows);
     const headerCheck = checkInvoiceLinesAgainstHeader(
       lines, Number(billing.rows[0]?.ai_credit_supply) || 0, Number(billing.rows[0]?.subtotal) || 0,
     );
@@ -2800,7 +2811,7 @@ router.get('/:id/pdf', async (req: Request, res: Response) => {
     // ★ 2026-07-26 렌더 전 정합 검사. PDF는 고객에게 나가고 이메일은 회수가 안 된다.
     //   항목 줄 합 + AI 크레딧이 헤더 공급가액과 다르면 그 청구서는 세로 합이 안 맞는 문서다.
     const headerCheck = checkInvoiceLinesAgainstHeader(
-      buildInvoiceLines(items), Number(bil.ai_credit_supply) || 0, Number(bil.subtotal) || 0,
+      invoiceLinesOfBilling(bil, items), Number(bil.ai_credit_supply) || 0, Number(bil.subtotal) || 0,
     );
     if (!headerCheck.ok) {
       console.log(`[정산][PDF정합실패] billing=${req.params.id} — 항목합 ${headerCheck.linesSum} + 크레딧 ${headerCheck.aiCreditSupply} ≠ 공급가액 ${headerCheck.subtotal} (차이 ${headerCheck.diff})`);
@@ -2846,7 +2857,7 @@ router.get('/:id/pdf', async (req: Request, res: Response) => {
 //   여기서는 계산만 하고 아무것도 쓰지 않는다 — billed 플래그는 발행에서만 바뀐다.
 router.get('/preview', async (req: Request, res: Response) => {
   try {
-    const { company_id, start, end, type = 'combined', user_id } = req.query;
+    const { company_id, start, end, type = 'combined', user_id, scope } = req.query;
 
     if (!company_id || !start || !end) {
       return res.status(400).json({ error: '필수 파라미터: company_id, start, end' });
@@ -2979,10 +2990,13 @@ router.get('/preview', async (req: Request, res: Response) => {
 
     // 4) 금액 — 발행 코어와 같은 절사 경로(항목줄 1회 절사 — 0730 정정 후 일자행은 소수라
     //    raw 합산이면 미리보기에 소수가 노출되고 실발행과 갈린다. Codex 0730 지적 ② 수용).
-    //    계정별(by_account) 발행은 장별 절사라 이 합산 미리보기와 1원 수준 차이가 날 수 있다 —
-    //    장 = 독립 문서 = 절사 단위이므로 의도된 차이다(billing-issue 주석 참조).
-    const subtotal = sumFlooredInvoiceLines(previewItems as any) + aiCreditSupply;
-    const vat = vatOfSupply(subtotal);
+    // ★ 2026-12-11 C184 장별 금액 = 발행 코어와 같은 장 나누기 · 같은 CT(sheetAmountsOf) · 같은 절사 단위(회사 설정).
+    //   화면이 발행과 같은 식으로 scope 를 싣는다(없으면 combined = 장 하나 = 종전 값). 계정별 = 발행 장들의 공급가 · 부가세 합.
+    const previewScope: BillingScope = scope === 'by_user' ? 'by_user' : 'combined';
+    const lineFloorUnit = (await getCompanyBillingSettings(companyId)).lineFloorUnit;
+    const previewSheets = sheetAmountsOf(splitBillingSheets(previewItems as any, previewScope) as any, lineFloorUnit, aiCreditSupply);
+    const subtotal = previewSheets.reduce((sum, a) => sum + a.supply, 0);
+    const vat = previewSheets.reduce((sum, a) => sum + a.vat, 0);
     const totalAmount = subtotal + vat;
 
     const test = {
@@ -3142,7 +3156,7 @@ router.get('/preview', async (req: Request, res: Response) => {
         brand_nf_amount: b.brand_nf_success * prices.BRAND_NF,
       }));
 
-      return res.json({ type: 'brand', brands, test, spam, agent, plan, ai_credit, amounts, billing_guard });
+      return res.json({ type: 'brand', brands, test, spam, agent, plan, ai_credit, amounts, line_floor_unit: lineFloorUnit, billing_guard });
     }
 
     // ★ 2026-08-05 미리보기 수량·금액도 **청구 수량**(성공 − 무료 공제)이어야 한다.
@@ -3175,7 +3189,7 @@ router.get('/preview', async (req: Request, res: Response) => {
       brand_nf_amount: (baseTotals.BRAND_NF || 0) * prices.BRAND_NF,
     };
 
-    return res.json({ type: 'combined', summary, test, spam, agent, plan, ai_credit, amounts, billing_guard });
+    return res.json({ type: 'combined', summary, test, spam, agent, plan, ai_credit, amounts, line_floor_unit: lineFloorUnit, billing_guard });
   } catch (error: any) {
     const emsg = error?.message || '';
     if (emsg.includes('column') && emsg.includes('does not exist')) {
@@ -3440,7 +3454,7 @@ router.post('/:id/send-email', async (req: Request, res: Response) => {
         ORDER BY channel ASC, item_date ASC, message_type ASC, id ASC`,
       [req.params.id],
     );
-    const emailLines = buildInvoiceLines(emailItems.rows);
+    const emailLines = invoiceLinesOfBilling(pdfData.bil, emailItems.rows);
     const emailCheck = checkInvoiceLinesAgainstHeader(emailLines, n(bil.ai_credit_supply), n(bil.subtotal));
     if (!emailCheck.ok) {
       console.log(`[정산][메일정합실패] billing=${req.params.id} — 항목합 ${emailCheck.linesSum} + 크레딧 ${emailCheck.aiCreditSupply} ≠ 공급가액 ${emailCheck.subtotal}`);

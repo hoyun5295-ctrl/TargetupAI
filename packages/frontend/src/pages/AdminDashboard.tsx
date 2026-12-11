@@ -1833,6 +1833,8 @@ const openBillingGenerateConfirm = async () => {
       company_id: billingCompanyId,
       start: billingStart,
       end: billingEnd,
+      // ★ 2026-12-11 C184 발행 호출과 같은 식 — 계정별 발행은 장마다 절사하므로 미리보기도 같은 장으로 센다.
+      scope: billingScope === 'user' ? 'by_user' : 'combined',
     });
     setBillingPreview(res.data);
   } catch (e: any) {
@@ -2651,7 +2653,7 @@ const loadStatsDetail = async (date: string, companyId: string, companyName: str
   //   SoT = docs/2026-07-28-bulk-invoice-confirm-taxbill-design.md §2. 백엔드 = /api/admin/billing/company-billing-settings.
   const [btLoading, setBtLoading] = useState(false);
   const [btSaving, setBtSaving] = useState(false);
-  const [btSettings, setBtSettings] = useState({ issue_scope: 'combined', taxbill_day_policy: 'last_day', manual_billing: false, require_taxbill_remark: false }); // ★ 2026-08-21 계산서 비고(PO) 필수 플래그
+  const [btSettings, setBtSettings] = useState({ issue_scope: 'combined', taxbill_day_policy: 'last_day', manual_billing: false, require_taxbill_remark: false, line_floor_unit: 1 }); // ★ 2026-08-21 계산서 비고(PO) 필수 플래그
   // 회사 레벨 = billing_contacts(user_id NULL) 한 행 — 정산 담당자 + 계산서 사업자를 함께 갖는다.
   //   any로 두면 6개 키 이름 오타를 tsc가 못 잡는다(load·save·모달 3곳에 같은 키를 적는다).
   type BillingBizFields = {
@@ -4445,6 +4447,10 @@ const loadStatsDetail = async (date: string, companyId: string, companyName: str
                           <span className="font-semibold text-gray-700">합계</span>
                           <span className="tabular-nums font-bold text-indigo-700">{billingFmtWon(Number(billingPreview.amounts?.total_amount || 0))}</span>
                         </div>
+                        {/* ★ 2026-12-11 C184 원단위 절사 회사 — 설정이 켜져 있음을 발행 전에 보여 준다 */}
+                        {Number(billingPreview.line_floor_unit) === 10 && (
+                          <p className="mt-2 text-xs text-gray-500 break-keep">원단위 절사 적용: 항목 금액마다 10원 미만을 버렸습니다.</p>
+                        )}
                       </div>
                       {billingPreview.billing_guard && billingPreview.billing_guard.billable === false && (
                         <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-left">

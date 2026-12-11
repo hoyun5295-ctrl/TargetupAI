@@ -16,7 +16,7 @@ export interface CompanyBillingTabProps {
   btLoading: boolean;
   btRecipients: BillingRecipient[];
   btSaving: boolean;
-  btSettings: { issue_scope: string; taxbill_day_policy: string; manual_billing: boolean; require_taxbill_remark: boolean; };
+  btSettings: { issue_scope: string; taxbill_day_policy: string; manual_billing: boolean; require_taxbill_remark: boolean; line_floor_unit: number; };
   editCompany: { id: string; companyName: string; contactName: string; contactEmail: string; contactPhone: string; status: string; planId: string; rejectNumber: string; businessNumber: string; ceoName: string; businessType: string; businessItem: string; industryCode: string; address: string; sendHourStart: number; sendHourEnd: number; dailyLimit: number; duplicateDays: number; costPerSms: string | number; costPerLms: string | number; costPerMms: string | number; costPerKakao: string | number; costPerBrand: string | number; costPerBrandNonfriend: string | number; costPerTestSms: string | number; costPerTestLms: string | number; unitPriceBasis: 'vat_included' | 'vat_excluded'; billingType: string; balance: number; balanceAdjustType: 'charge' | 'deduct'; balanceAdjustAmount: string; balanceAdjustReason: string; balanceAdjusting: boolean; targetStrategy: string; crossCategoryAllowed: boolean; excludedSegments: string[]; approvalRequired: boolean; allowCallbackSelfRegister: boolean; maxUsers: number; sessionTimeoutMinutes: number; storeCodeList: string[]; newStoreCode: string; newExcludedSegment: string; lineGroupId: string; kakaoEnabled: boolean; userIsolationEnabled: boolean; usageType: string; useAiOrchestrator: boolean; cdpAutoExecuteEnabled: boolean; cdpAutoExecuteMaxRecipients: number; cdpAutoExecuteMaxCostKrw: number; cdpAutoExecuteMaxRisk: string; agencySendEnabled: boolean; subscriptionStatus: string; trialExpiresAt: string | null | ''; planCode: string; aiOperatorTrialStartedAt: string | null | ''; aiOperatorTrialUntil: string | null | ''; };
   setBtAccounts: Dispatch<SetStateAction<any[]>>;
   setBtBizDraft: Dispatch<any>;
@@ -25,7 +25,7 @@ export interface CompanyBillingTabProps {
   setBtCompanyContact: Dispatch<SetStateAction<{ name: string; email: string; } & Partial<{ taxbill_biz_number: string; taxbill_company_name: string; taxbill_ceo_name: string; taxbill_address: string; taxbill_biz_type: string; taxbill_biz_item: string; }>>>;
   setBtRecipients: Dispatch<SetStateAction<BillingRecipient[]>>;
   setBtSaving: Dispatch<SetStateAction<boolean>>;
-  setBtSettings: Dispatch<SetStateAction<{ issue_scope: string; taxbill_day_policy: string; manual_billing: boolean; require_taxbill_remark: boolean; }>>;
+  setBtSettings: Dispatch<SetStateAction<{ issue_scope: string; taxbill_day_policy: string; manual_billing: boolean; require_taxbill_remark: boolean; line_floor_unit: number; }>>;
   showAlert: (title: string, message: string, variant?: 'success' | 'error' | 'warning' | 'info') => void;
 }
 
@@ -81,6 +81,7 @@ export default function CompanyBillingTab(props: CompanyBillingTabProps) {
           taxbill_day_policy: btSettings.taxbill_day_policy,
           require_taxbill_remark: btSettings.require_taxbill_remark,
           manual_billing: btSettings.manual_billing,
+          line_floor_unit: btSettings.line_floor_unit,
           // 회사 레벨은 담당자 + 계산서 사업자를 함께 보낸다. 사업자를 비워 보내면 그대로 NULL이 되고,
           // 발급 시 회사 기본정보(companies)로 내려간다 — 우선순위는 SoT §5 참조.
           // ★ 2026-07-31 `email`은 더 이상 보내지 않는다 — 수신자 원장이 `billing_recipients`로 옮겨졌고,
@@ -210,6 +211,19 @@ export default function CompanyBillingTab(props: CompanyBillingTabProps) {
                           <span>
                             <span className="text-sm font-semibold text-gray-800">계산서 비고(PO번호) 필수</span>
                             <span className="block text-xs text-gray-500 mt-0.5">작성일자를 지정할 때 비고(PO번호 등)를 반드시 입력하게 합니다. 입력한 값은 세금계산서 비고란에 그대로 인쇄됩니다.</span>
+                          </span>
+                        </label>
+                      </div>
+
+                      {/* ★ 2026-12-11 C184 원단위 절사 — 항목마다 부가세를 따로 계산해 대조하는 회사(제주한라병원). 켜면 다음 발행부터 항목줄 금액이 10원 단위로 내려간다. */}
+                      <div className="rounded-lg border border-gray-200 p-4">
+                        <label className="flex items-start gap-2 cursor-pointer">
+                          <input type="checkbox" checked={btSettings.line_floor_unit === 10}
+                            onChange={(e) => setBtSettings({ ...btSettings, line_floor_unit: e.target.checked ? 10 : 1 })}
+                            className="mt-0.5 rounded text-[13px] border-gray-300 text-emerald-600 focus:ring-emerald-500/30" />
+                          <span className="break-keep">
+                            <span className="text-sm font-semibold text-gray-800">거래내역서 원단위 절사</span>
+                            <span className="block text-xs text-gray-500 mt-0.5">항목 금액마다 10원 미만을 버립니다. 항목마다 부가세를 계산해 대조하는 고객사도 합계가 1원까지 맞습니다. 다음 발행부터 적용되고, 이미 발행한 거래내역서 금액은 바뀌지 않습니다.</span>
                           </span>
                         </label>
                       </div>

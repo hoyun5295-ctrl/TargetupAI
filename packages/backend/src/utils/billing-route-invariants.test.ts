@@ -114,7 +114,8 @@ describe('정산 라우트 계약 불변식 (2026-07-26)', () => {
     const start = billingSrc.indexOf("router.post('/:id/send-email'");
     const end = billingSrc.indexOf("router.post('/invoices/:id/send-email'", start);
     const body = billingSrc.slice(start, end === -1 ? undefined : end);
-    expect(body).toContain('buildInvoiceLines');
+    // ★ 2026-12-11 C184 행에 적힌 절사 단위로 줄을 만든다 — 발행 행 → 줄 CT(invoiceLinesOfBilling)가 buildInvoiceLines 를 부른다.
+    expect(body).toContain('invoiceLinesOfBilling(pdfData.bil');
     expect(body).toContain('checkInvoiceLinesAgainstHeader');
     expect(body, '요청 본문(body_html)을 메일 본문으로 쓰면 정합 검사가 무력해진다').not.toContain('body_html');
   });
@@ -129,21 +130,25 @@ describe('정산 라우트 계약 불변식 (2026-07-26)', () => {
   it('★공급가액은 장별 "절사된 항목줄 합"에서 파생된다 — 절사는 최종 금액에서 1회 (2026-07-30 Harold 정정)', () => {
     // 0726 "행 단위 절사"는 과대 해석이었다(서수란 0729 접수 — 항목표가 수량×단가와 수십 원 어긋남).
     // 새 계약: 일자행 정확값 → buildInvoiceLines 항목줄 절사 1회 → 헤더 = 장별 절사 합의 정수 덧셈.
-    expect(issueSrc, '헤더는 장별 절사 합(sumFlooredInvoiceLines)에서 파생돼야 한다').toContain('sumFlooredInvoiceLines');
-    expect(issueSrc, '장 공급가액도 같은 파생값을 쓴다(sheet.amount 직접 사용 금지 — 그건 정확값 축이다)').toContain('sheetFloored[sheetIdx]');
+    // ★ 2026-12-11 C184 장별 금액 = sheetAmountsOf(미리보기와 같은 CT · 안에서 sumFlooredInvoiceLines · 장마다 vatOfSupply).
+    expect(issueSrc, '헤더는 장별 절사 합(sheetAmountsOf)에서 파생돼야 한다').toContain('sheetAmountsOf(sheets');
+    expect(issueSrc, '장 공급가액도 같은 파생값을 쓴다(sheet.amount 직접 사용 금지 — 그건 정확값 축이다)').toContain('sheetAmounts[sheetIdx].supply');
     expect(issueSrc, '헤더 교차검증은 정확값 축(amountExact)으로 해야 탐지력이 유지된다').toContain('i.amountExact');
     expect(issueSrc, '부가세 산출은 vatOfSupply만 쓴다').toContain('vatOfSupply');
     expect(issueSrc).not.toMatch(/Math\.round\(\s*\w*[sS]ubtotal\s*\*\s*0\.1\s*\)/);
     // 항목줄 절사의 소유자는 buildInvoiceLines 하나다 — 발행 코드가 따로 절사하면 두 절사가 갈라진다.
     const linesSrc = readFileSync(resolve(__dirname, 'billing-invoice-lines.ts'), 'utf8');
-    expect(linesSrc, '항목줄 절사는 buildInvoiceLines 안에 있어야 한다').toMatch(/amount:\s*floorWon\(line\.amount\)/);
+    // ★ 2026-12-11 C184 같은 자리에서 단위(1 · 10)까지 버린다(단위 1 = floorWon 과 같은 값).
+    expect(linesSrc, '항목줄 절사는 buildInvoiceLines 안에 있어야 한다').toMatch(/amount:\s*floorToUnit\(line\.amount, unit\)/);
   });
 
   it('청구서 항목표에 페이지 넘김이 있다 — 줄이 많으면 합계·감사 인사·하단을 뚫고 인쇄된다 (2026-07-26)', () => {
     // 웹만 쓰는 회사는 11줄이라 안 터지고, 에이전트가 섞이는 순간(발송ID마다 유형별 줄) 터지는 구조였다.
     const start = pdfSrc.indexOf('const drawItemHeader = ()');
     expect(start, '항목표 헤더 함수를 찾지 못했다').toBeGreaterThan(-1);
-    const body = pdfSrc.slice(start, pdfSrc.indexOf('const invoiceLines = buildInvoiceLines', start));
+    const end = pdfSrc.indexOf('const invoiceLines = invoiceLinesOfBilling', start);
+    expect(end, '항목표 줄 만들기(행 → 줄 CT)를 찾지 못했다').toBeGreaterThan(start);
+    const body = pdfSrc.slice(start, end);
     expect(body, '행을 그리기 전에 남은 높이를 봐야 한다').toContain('ITEM_TABLE_BOTTOM');
     expect(body, '넘칠 때 새 페이지를 열고 헤더를 다시 그려야 한다').toMatch(/doc\.addPage\(\)[\s\S]*drawItemHeader\(\)/);
   });

@@ -31,7 +31,9 @@ import {
   type PricedBillingItem, type BillingScope,
 } from './send-usage-aggregation';
 // ★ 2026-07-30 절사 위치 정정 — 헤더·장 공급가액을 절사된 항목줄 합에서 파생(그룹핑·절사 단일원).
-import { sumFlooredInvoiceLines, billingTypeLabel } from './billing-invoice-lines';
+import { sheetAmountsOf, billingTypeLabel } from './billing-invoice-lines';
+// ★ 2026-12-11 C184 항목줄 절사 단위(회사 설정 · 1 · 10) — 회사 잠금 뒤 같은 트랜잭션에서 읽어 발행 행에 적는다.
+import { getCompanyBillingSettings } from './billing-settings';
 // ★ 2026-10-16 대체발송 유형(SMS_FB·LMS_FB) — 헤더 금액 항등식은 유형 표에서 · 헤더 수량은 상속원으로 접는다(B-1016-1)
 import { BILLING_TYPES, foldInheritedTotals } from './billing-types';
 // ★ 2026-08-04 수량 수정 발행 — 사람이 넣은 조정을 같은 유형·같은 단가 줄로 얹는다(서수란 0804 접수).
@@ -680,6 +682,8 @@ export async function issueBilling(input: IssueBillingInput): Promise<any> {
     // ★ 2026-07-26 잠금 축은 **회사 단위**다. ★ 2026-08-05 두 겹(advisory + 회사 행)을 CT 하나가 소유한다.
     await lockCompanyForBilling(client, company_id);
     await assertCreditMonthsClosed(client, company_id, billing_start, billing_end);
+    // ★ 2026-12-11 C184 절사 단위 = 잠금 뒤 같은 client 로 읽는다(설계서 F1). 장 공급가 · 발행 행 칸이 이 값 하나를 쓴다.
+    const lineFloorUnit = (await getCompanyBillingSettings(company_id, client)).lineFloorUnit;
 
     // 잠금을 기다리는 동안 다른 요청이 먼저 만들었을 수 있다 — 잠금 획득 후 재검사.
     // ★ 2026-07-29 수동 정산완료도 **같은 잠금 아래에서** 본다. 사람이 따로 청구한 구간을 자동 청구서가
@@ -820,9 +824,11 @@ export async function issueBilling(input: IssueBillingInput): Promise<any> {
     //   는다. **장 = 독립 문서 = 세금계산서 단위**라 각 장의 공급가는 그 장 항목표의 절사 합이어야
     //   하고(전역 절사 후 배분하면 장 문서 검산이 깨진다 — 서수란 문제의 장 단위 재발), 차이 방향은
     //   항상 고객 유리(절사 횟수↑ = 금액↓)다. 계약 테스트 = send-usage-aggregation.test.ts.
-    const sheetFloored = sheets.map((sh) => sumFlooredInvoiceLines(sh.items as any));
-    subtotal = sheetFloored.reduce((s, v) => s + v, 0) + aiCreditSupply;
-    vat = vatOfSupply(subtotal);
+    // ★ 2026-12-11 C184 장별 금액(공급가 · 부가세) = 미리보기와 같은 CT(sheetAmountsOf) · 회사 설정 단위로 버린다.
+    //   응답 요약도 저장하는 장들의 합이다(장마다 부가세를 버리므로 계정별이면 합계 한 번 계산과 다를 수 있다).
+    const sheetAmounts = sheetAmountsOf(sheets as any, lineFloorUnit, aiCreditSupply);
+    subtotal = sheetAmounts.reduce((s, a) => s + a.supply, 0);
+    vat = sheetAmounts.reduce((s, a) => s + a.vat, 0);
     totalAmount = subtotal + vat;
 
     // 장으로 쪼갠 합이 회사 합산과 같은지 — 분산 발행이 회사 총액을 다 담았는지 보는 유일한 장치다.
@@ -855,8 +861,8 @@ export async function issueBilling(input: IssueBillingInput): Promise<any> {
       if (!hasBillableContent && !(carries && (aiCreditSupply > 0 || aiCreditCount > 0))) continue;
 
       // ★ 2026-07-30 장 공급가액 = 그 장의 절사된 항목줄 합 — 문서에 인쇄되는 항목표와 정의상 일치.
-      const sheetSubtotal = sheetFloored[sheetIdx] + (carries ? aiCreditSupply : 0);
-      const sheetVat = vatOfSupply(sheetSubtotal);
+      const sheetSubtotal = sheetAmounts[sheetIdx].supply;
+      const sheetVat = sheetAmounts[sheetIdx].vat;
       // ★ 2026-10-16 헤더 sms/lms_success 는 상속원 수량(대체분 포함 · 종전 값 유지 · B-1016-1). 대체 줄은 billing_items 가 따로 싣는다.
       const t = foldInheritedTotals(sheet.totals);
 
@@ -867,8 +873,8 @@ export async function issueBilling(input: IssueBillingInput): Promise<any> {
           sms_unit_price, lms_unit_price, mms_unit_price, kakao_unit_price,
           test_sms_count, test_lms_count, test_sms_unit_price, test_lms_unit_price,
           spam_filter_sms_count, spam_filter_lms_count, spam_filter_sms_unit_price, spam_filter_lms_unit_price,
-          subtotal, vat, total_amount, ai_credit_count, ai_credit_supply, created_by, scope, batch_id
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30)
+          subtotal, vat, total_amount, ai_credit_count, ai_credit_supply, created_by, scope, batch_id, line_floor_unit
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
         RETURNING *`,
         [
           company_id, sheet.userId, billing_year, billing_month, billing_start, billing_end,
@@ -878,7 +884,7 @@ export async function issueBilling(input: IssueBillingInput): Promise<any> {
           t.SPAM_SMS || 0, t.SPAM_LMS || 0, spamSmsCost, spamLmsCost,
           sheetSubtotal, sheetVat, sheetSubtotal + sheetVat,
           carries ? aiCreditCount : 0, carries ? aiCreditSupply : 0,
-          adminId, sheet.sheetScope, batchId,
+          adminId, sheet.sheetScope, batchId, lineFloorUnit,
         ]
       );
       const sheetBilling = billingResult.rows[0];

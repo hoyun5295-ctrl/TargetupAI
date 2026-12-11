@@ -43,7 +43,7 @@ export interface CompanyDetailModalProps {
   btLoading: boolean;
   btRecipients: BillingRecipient[];
   btSaving: boolean;
-  btSettings: { issue_scope: string; taxbill_day_policy: string; manual_billing: boolean; require_taxbill_remark: boolean; };
+  btSettings: { issue_scope: string; taxbill_day_policy: string; manual_billing: boolean; require_taxbill_remark: boolean; line_floor_unit: number; };
   companyCredit: any;
   creditAdj: { type: string; amount: string; reason: string; busy: boolean; };
   dashboardCardIds: string[];
@@ -83,7 +83,7 @@ export interface CompanyDetailModalProps {
   setBtLoading: Dispatch<SetStateAction<boolean>>;
   setBtRecipients: Dispatch<SetStateAction<BillingRecipient[]>>;
   setBtSaving: Dispatch<SetStateAction<boolean>>;
-  setBtSettings: Dispatch<SetStateAction<{ issue_scope: string; taxbill_day_policy: string; manual_billing: boolean; require_taxbill_remark: boolean; }>>;
+  setBtSettings: Dispatch<SetStateAction<{ issue_scope: string; taxbill_day_policy: string; manual_billing: boolean; require_taxbill_remark: boolean; line_floor_unit: number; }>>;
   setCompanyCredit: Dispatch<any>;
   setCreditAdj: Dispatch<SetStateAction<{ type: string; amount: string; reason: string; busy: boolean; }>>;
   setCustomerDeleteConfirmName: Dispatch<SetStateAction<string>>;
@@ -171,6 +171,8 @@ const loadSyncKeys = async (companyId: string) => {
         taxbill_day_policy: sData?.settings?.taxbillDayPolicy || 'last_day',
         require_taxbill_remark: sData?.settings?.requireTaxbillRemark === true,
         manual_billing: sData?.settings?.manualBilling === true,
+        // ★ 2026-12-11 C184 원단위 절사(1 · 10)
+        line_floor_unit: sData?.settings?.lineFloorUnit === 10 ? 10 : 1,
       });
       setBtCompanyContact({
         name: companyC?.contact_name || '', email: companyC?.contact_email || '',

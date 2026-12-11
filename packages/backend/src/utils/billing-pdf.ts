@@ -18,7 +18,7 @@
 import { INVITO_INFO } from '../config/defaults';
 import { drawPartyBlock, drawThanksNote, THANKS_NOTE_HEIGHT } from './pdf-party-block';
 import { toDayKey } from './send-usage-aggregation';
-import { buildInvoiceLines, billingDetailTypeLabel } from './billing-invoice-lines';
+import { invoiceLinesOfBilling, lineFloorNote, lineFloorAdjustment, billingDetailTypeLabel } from './billing-invoice-lines';
 import { resolveBillingScopeLabel } from './billing-scope-label';
 import { getAgentCustNameMap } from './pay-stats';
 import { floorWon } from './money';
@@ -366,7 +366,8 @@ export async function renderBillingStatementPdf(bil: any, items: any[]): Promise
     // ★ 2026-07-26 항목표를 헤더 컬럼이 아니라 `billing_items`에서 만든다.
     //   헤더에는 에이전트 칸이 없는데 공급가액에는 에이전트 금액이 더해져,
     //   **고객이 항목을 세로로 더하면 공급가액과 안 맞는** 상태였다(1페이지↔2페이지 합계도 갈렸다).
-    const invoiceLines = buildInvoiceLines(items);
+    // ★ 2026-12-11 C184 행에 적힌 절사 단위(1 · 10)로 줄을 만든다 — 다운로드 · 메일 정합 검사와 같은 CT.
+    const invoiceLines = invoiceLinesOfBilling(bil, items);
     const CHANNEL_BG: Record<string, string> = { web: 'white', agent: '#eff6ff', test: '#fefce8', spam: '#fef3c7' };
     invoiceLines.forEach((line) => {
       drawRow(line.label, line.count, line.unitPrice, line.amount, CHANNEL_BG[line.channel] || 'white', line.quantityText);
@@ -376,6 +377,12 @@ export async function renderBillingStatementPdf(bil: any, items: any[]): Promise
     // 합계
     y += 15;
     const summaryX = 340;
+    // ★ 2026-12-11 C184 원단위 절사 회사 = 합계 표 왼쪽 빈자리에 안내 한 줄(단위 1 = 아무것도 그리지 않음 · 배치 그대로).
+    const floorNote = lineFloorNote(bil.line_floor_unit);
+    if (floorNote) {
+      setFont(false);
+      doc.fontSize(8).fillColor(gray).text(floorNote, 50, y + 2, { width: 270 });
+    }
     setFont(false);
     doc.fontSize(9).fillColor(gray);
     doc.text('공급가액:', summaryX, y, { width: 80, align: 'right' });
@@ -569,6 +576,24 @@ export async function renderBillingStatementPdf(bil: any, items: any[]): Promise
       const detailTotalShown = floorWon(n(bil.subtotal) - n(bil.ai_credit_supply));
       const totalText = `₩${detailTotalShown.toLocaleString()}`;
       const totalOpts = { width: cols[8].w - 8, align: 'right' as const };
+      // ★ 2026-12-11 C184 원단위 절사(단위 10) 행은 일자 행(정확값) 세로합과 합계가 줄당 10원 미만씩 벌어진다 —
+      //   합계 바로 위에 그 차이를 조정 행 하나로 적어 「일자 행 + 조정 행 = 합계」 세로합을 지킨다(§2-2 · Codex 설계 1R #3).
+      //   단위 1 은 조정 행 없음 · 머리 「합계 (원 미만 절사)」 그대로.
+      const adjust = lineFloorAdjustment(bil.line_floor_unit, detailTotalShown, detailSubtotal);
+      const unit10 = adjust !== null;
+      if (adjust !== null) {
+        const adjustH = DETAIL_ROW_MIN_H + 4;
+        if (iy + adjustH > pageBottom) {
+          doc.addPage();
+          iy = 50;
+        }
+        setFont(false);
+        doc.fontSize(8).fillColor(dark);
+        doc.text('10원 미만 절사', cols[0].x + 4, iy + 6);
+        doc.text(`${adjust < 0 ? '-' : ''}₩${Math.abs(adjust).toLocaleString()}`, cols[8].x + 4, iy + 6, totalOpts);
+        iy += adjustH;
+        doc.moveTo(50, iy).lineTo(545, iy).strokeColor('#eeeeee').stroke();
+      }
       iy += 4;
       setFont(true);
       doc.fontSize(9);
@@ -580,7 +605,7 @@ export async function renderBillingStatementPdf(bil: any, items: any[]): Promise
       doc.rect(50, iy, 495, totalH).fill('#eef2ff');
       setFont(true);
       doc.fontSize(9).fillColor(primary);
-      doc.text('합계 (원 미만 절사)', cols[0].x + 4, iy + 6);
+      doc.text(unit10 ? '합계' : '합계 (원 미만 절사)', cols[0].x + 4, iy + 6);
       doc.text(totalText, cols[8].x + 4, iy + 6, totalOpts);
     }
 

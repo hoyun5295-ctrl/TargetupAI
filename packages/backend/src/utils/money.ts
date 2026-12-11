@@ -41,3 +41,22 @@ export function floorWon(value: number | string | null | undefined): number {
 export function vatOfSupply(subtotal: number | string | null | undefined): number {
   return floorWon(Number(subtotal || 0) * VAT_RATE);
 }
+
+/**
+ * ★ 2026-12-11 C184 (순수) 항목줄 절사 단위 — 1 또는 10. 그 밖(NULL · 이상값) = 1(지금 동작).
+ * `to_jsonb(...)->>` 로 읽으면 문자열 '10' 이 오므로 숫자로 바꿔 본다(Codex 설계 1R #1).
+ * 경위 = docs/2026-12-11-billing-line-floor-unit-design.md(한라병원 줄마다 부가세 1원 차이).
+ */
+export function normalizeLineFloorUnit(value: unknown): 1 | 10 {
+  return Number(value) === 10 ? 10 : 1;
+}
+
+/**
+ * ★ 2026-12-11 C184 (순수) 원 미만을 버린 뒤 단위(1 · 10) 미만을 버린다. 단위 1 = `floorWon` 과 같은 값.
+ * 단위 10 이면 줄마다 부가세(원 미만 버림)를 더한 값과 공급가액의 부가세가 같아진다(설계서 §2).
+ */
+export function floorToUnit(value: number | string | null | undefined, unit: unknown): number {
+  const won = floorWon(value);
+  const u = normalizeLineFloorUnit(unit);
+  return won - (won % u);
+}
