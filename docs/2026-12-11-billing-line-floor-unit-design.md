@@ -124,6 +124,8 @@ ALTER TABLE billings ADD COLUMN IF NOT EXISTS line_floor_unit smallint NOT NULL 
 
 11월 `e1660da3` 는 `confirmed`. 다시 발행할지는 세금계산서 상태로 정한다(§2-8): `ready` 미만이면 화면에서 삭제 → 재발행(§2-15) · 이상이면 수정세금계산서. 판정 명령은 배포 뒤 따로 드린다.
 
+**판정(1211 22시 Harold 서버 출력)** = `e1660da3` status confirmed · 공급 657,171 · 부가세 65,717 · 합계 722,888 · line_floor_unit 1 · 컨펌 행 taxbill_status **issued**(12-03 14:11 · 무효 표시 없음) → 세금계산서가 이미 발급돼 재발행 금지(§2-8). 11월분은 발급된 722,888 그대로가 정본 · 원단위 절사는 다음 발행(12월분)부터.
+
 ## §10 Codex 리뷰 이력
 
 | 라운드 | 지적 | 판정 · 처리 |

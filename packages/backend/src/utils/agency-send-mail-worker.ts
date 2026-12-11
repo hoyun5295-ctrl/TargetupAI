@@ -866,7 +866,7 @@ export async function processMessage(ctx: TickCtx, seq: number, uidl: string): P
     if (holdHistory) {
       const closed = await closeHold(claimed.id, {
         intake: { reason: o.reasonCode, from: 'claimed' },
-        notice: { kind: 'rejected', text: `[고객사가 받았을 안내]\n제목: ${o.subject}\n\n${o.text}` },
+        notice: { kind: 'rejected', text: `[고객사에 보내지 않은 안내 원문]\n제목: ${o.subject}\n\n${o.text}` },
       });
       if (!closed) throw new Error('보류 이력 반려를 닫지 못했습니다(원장이 선점 상태가 아님)');
       return;

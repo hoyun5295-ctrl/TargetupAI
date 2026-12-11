@@ -253,7 +253,7 @@ describe('대행 메일 잠긴 첨부(실 PG · processMessage 그대로)', () =
     expect([mem[1].is_rule, mem[1].source, openSecret(mem[1].secret)]).toEqual([false, 'body', pw]);
   }, 120_000);
 
-  it('⑦ 보류를 거친 메일이 반려되면 = 고객 회신 0 · 회사 칸 비움 · 직원 알림 rejected(고객사가 받았을 안내) · 기억 0', async () => {
+  it('⑦ 보류를 거친 메일이 반려되면 = 고객 회신 0 · 회사 칸 비움 · 직원 알림 rejected(고객사에 보내지 않은 안내 원문) · 기억 0', async () => {
     const pw = `Zz-${randomBytes(3).toString('hex')}`;
     const raw = rawMail(encryptAgile(notAForm(), pw));
     await deliver('u4', raw);
@@ -270,7 +270,7 @@ describe('대행 메일 잠긴 첨부(실 PG · processMessage 그대로)', () =
     const ns = await noticesOf(ir.id);
     const rej = ns.find((n: any) => n.kind === 'rejected');
     expect(rej?.status).toBe('pending');
-    expect(String(rej?.body)).toContain('[고객사가 받았을 안내]');
+    expect(String(rej?.body)).toContain('[고객사에 보내지 않은 안내 원문]');
     expect(String(rej?.body)).not.toContain(pw);
     expect((await holdRow(ir.id)).state).toBe('closed');
     expect(await memoryRows()).toHaveLength(2);
