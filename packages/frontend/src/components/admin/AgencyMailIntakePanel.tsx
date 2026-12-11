@@ -19,6 +19,10 @@ interface RejectedRow {
   /** ★ 2026-11-13 C130 — 업체가 받은(또는 받을 뻔한) 반려 안내 메일 그대로(칸 = C130-DDL-1 · 그 전에 처리된 건 = null) */
   reply_subject?: string | null;
   reply_text?: string | null;
+  /** ★ 2026-12-10 C183 — 잠긴 첨부 보류 표가 준비된 서버만 보낸다(없으면 표시 안 함) · locked = 잠긴 첨부를 거친 메일 · notice_lost = 직원 알림 못 감 */
+  status?: string;
+  locked?: boolean;
+  notice_lost?: boolean;
 }
 interface MailIntake {
   state: MailState[];
@@ -66,10 +70,16 @@ const REASON_LABEL: Record<string, string> = {
   multi_form_with_image: '요청서 여러 개 + 이미지 첨부',
   multi_company_not_allowed: '한 메일에 서로 다른 회사',
   claim_exhausted: '처리 중 반복 중단(종결)',
+  // ★ 2026-12-10 C183 잠긴(암호) 첨부
+  locked_attachment: '암호 대기',
+  unlock_released: '암호 받아 이어감',
+  manual_handled: '직원 직접 처리',
+  unlock_expired: '암호 기한 지남',
+  unlock_lost: '암호 뒤 처리 못함',
 };
 
 const STATUS_KO: Record<string, string> = {
-  claimed: '처리 중', accepted: '접수됨', rejected: '반려', failed: '오류(재시도)',
+  claimed: '처리 중', accepted: '접수됨', rejected: '반려', failed: '오류(재시도)', held: '암호 대기',
 };
 
 const fmt = (v: string | null) => (v ? new Date(v).toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '기록 없음');
@@ -204,6 +214,9 @@ export default function AgencyMailIntakePanel() {
               <div className="mt-1 text-[15px] font-bold tabular-nums text-gray-900">
                 {countOf('accepted').toLocaleString()} / {countOf('rejected').toLocaleString()}
               </div>
+              {countOf('held') > 0 && (
+                <div className="mt-1 text-[11.5px] font-semibold text-amber-600">암호 대기 {countOf('held').toLocaleString()}</div>
+              )}
             </div>
             <div className="rounded-xl border border-gray-200 p-3.5">
               <div className="text-[11.5px] font-medium text-gray-500">회신 실패·미확정</div>
@@ -260,7 +273,13 @@ export default function AgencyMailIntakePanel() {
                         <td className="py-2 pr-4 tabular-nums text-gray-600 whitespace-nowrap">{fmt(r.claimed_at)}</td>
                         <td className="py-2 pr-4 text-gray-800"><AdminLongText text={r.from_email || '(주소 없음)'} max={220} rowOpens /></td>
                         <td className="py-2 pr-4 text-gray-600"><AdminLongText text={r.company_name} max={160} rowOpens /></td>
-                        <td className="py-2 pr-4 text-gray-800"><AdminLongText text={REASON_LABEL[r.reason || ''] || r.reason || STATUS_KO.rejected} max={240} rowOpens /></td>
+                        <td className="py-2 pr-4 text-gray-800">
+                          <span className="inline-flex items-center gap-1.5 max-w-full">
+                            <AdminLongText text={REASON_LABEL[r.reason || ''] || r.reason || STATUS_KO.rejected} max={240} rowOpens />
+                            {r.locked && <span className="shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-600">잠긴 첨부</span>}
+                            {r.notice_lost && <span className="shrink-0 rounded-md bg-orange-100 px-1.5 py-0.5 text-[11px] font-semibold text-orange-700">직원 알림 못 감</span>}
+                          </span>
+                        </td>
                         <td className="py-2 text-gray-600">{r.reply_status ? (REPLY_SHORT[r.reply_status] || r.reply_status) : ''}</td>
                       </tr>
                     ))}
@@ -289,10 +308,15 @@ export default function AgencyMailIntakePanel() {
             <AdminDetailItem label="회사">{openRow.company_name || '-'}</AdminDetailItem>
             <AdminDetailItem label="사유">{REASON_LABEL[openRow.reason || ''] || openRow.reason || STATUS_KO.rejected}</AdminDetailItem>
             <AdminDetailItem label="안내 메일">
-              {openRow.reply_status ? (REPLY_LONG[openRow.reply_status] || openRow.reply_status) : '이 사유는 안내 메일을 보내지 않습니다(자동 발신 메일 · 미등록 발신 · 같은 메일 재수신 등).'}
+              {openRow.locked
+                ? '고객사에는 보내지 않았습니다. 잠긴 첨부를 거친 메일이라 결과는 직원 메일로 갑니다. 원본은 대행 접수 메일함에 그대로 있습니다.'
+                : openRow.reply_status ? (REPLY_LONG[openRow.reply_status] || openRow.reply_status) : '이 사유는 안내 메일을 보내지 않습니다(자동 발신 메일 · 미등록 발신 · 같은 메일 재수신 등).'}
             </AdminDetailItem>
+            {openRow.notice_lost && (
+              <AdminDetailItem label="직원 알림">직원 메일을 여섯 번 보내지 못해 운영 경보로 넘겼습니다. 원본으로 직접 처리해 주세요.</AdminDetailItem>
+            )}
           </dl>
-          {openRow.reply_status && (
+          {openRow.reply_status && !openRow.locked && (
             <div className="mt-4">
               <h4 className="text-[12.5px] font-semibold text-gray-500 mb-1.5">업체가 받은 안내 메일</h4>
               {(filtering ? found?.replyBodyReady === false : data?.replyBodyReady === false) ? (

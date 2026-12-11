@@ -129,6 +129,7 @@ export const PROXY_RULES: Readonly<Record<string, { label: string; rules: readon
   '/api/woocommerce/webhook': { label: '연동 입구', rules: [] },
   '/api/alimtalk/webhook': { label: '연동 입구', rules: [] },
   '/api/agency-approve': { label: '승인 링크', rules: [] },
+  '/api/agency-unlock': { label: '승인 링크', rules: [] }, // ★1210 C183 직원 메일 속 암호 넣기 링크(대리 길 금지)
   '/api/charge-approve': { label: '승인 링크', rules: [] },
   '/api/journey-pause': { label: '승인 링크', rules: [] },
   '/api/manager-board': { label: '승인 링크', rules: [] },

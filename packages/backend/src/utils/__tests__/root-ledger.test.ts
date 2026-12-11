@@ -1445,7 +1445,7 @@ const OUT_OF_AXIS_ROUTERS: Record<string, string> = {
   ...OUT_OF_AXIS('슈퍼관리자 · 직원 도구', ['admin.ts', 'admin-ops-records.ts', 'admin-sync.ts', 'admin/login-blocks.ts', 'billing.ts', 'gateway-templates.ts', 'pay-mappings.ts', 'marketing-diagnosis-admin.ts', 'sales-outreach.ts', 'team-bridge.ts', 'admin-pitch.ts']),
   ...OUT_OF_AXIS('결제 · 정산 · 요금제', ['payments.ts', 'balance.ts', 'charge-approve.ts', 'agent-charge-orders.ts', 'plans.ts', 'plan-term.ts', 'invoice-public.ts', 'popbill-webhook.ts']),
   ...OUT_OF_AXIS('문자 · 알림톡 직접 발송 축', ['campaigns.ts', 'results.ts', 'alimtalk.ts', 'sms-templates.ts', 'spam-filter.ts', 'send-checks.ts', 'mms-images.ts', 'unsubscribes.ts', 'test-contacts.ts', 'manage-scheduled.ts', 'auto-campaigns.ts', 'sender-registration.ts', 'manage-callbacks.ts', 'short-url.ts']),
-  ...OUT_OF_AXIS('대행(계약 기능)', ['agency-send.ts', 'agency-approve.ts', 'campaign-agency.ts']),
+  ...OUT_OF_AXIS('대행(계약 기능)', ['agency-send.ts', 'agency-approve.ts', 'campaign-agency.ts', 'agency-unlock.ts']),   // ★1210 C183 agency-unlock.ts = 직원 메일 속 암호 넣기 링크(토큰 · 요금제 아님)
   ...OUT_OF_AXIS('고객 DB · 쇼핑몰 연동', ['customers.ts', 'upload.ts', 'address-books.ts', 'sync.ts', 'sync-consent.ts', 'cafe24.ts', 'imweb.ts', 'woocommerce.ts', 'naver-commerce.ts', 'makeshop.ts', 'godo.ts', 'analysis.ts', 'insight.ts']),
   ...OUT_OF_AXIS('계정 · 회사 · 관리 · 도움말', ['auth.ts', 'companies.ts', 'manage-users.ts', 'manage-stats.ts', 'identity-return.ts', 'onboarding.ts', 'help.ts', 'internal-alert.ts', 'design-templates.ts', 'ai-memory.ts', 'ai-usage.ts']),
   ...OUT_OF_AXIS('비토 서버 전용 입구(전용 토큰 + 출발지 IP · 사용자 화면 0)', ['bito-sync.ts']),   // ★ 2026-11-24 C161 B-1124-3 비토 허용번호 거울 = 비토가 V 회사 등록 번호를 읽고 결과를 적는다 · 발송 0
@@ -1643,6 +1643,10 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   "utils/secret-box-reseal.ts|CDP_SECRET_BOX_KEY 가 없거나": "운영 스크립트 전제(키 없음 = 서버 설정 · 화면 경로 없음)",
   "utils/agency-send-intake.ts|수신자 적재 불일치: 기대 … 실제 …": "내부 처리 실패(로그 · 경보 · 고객에게는 라우트 안내 문장)",
   "utils/agency-send-link.ts|JWT_SECRET 미설정: 승인 토큰을 서": "서버 설정 누락(운영 설정 · 고객에게는 라우트 안내 문장)",
+  // ★1210 C183 대행 메일 잠긴 첨부 — 부르는 쪽 = 메일 워커 · 직원 링크 라우트(고객 응답 길 0)
+  "utils/agency-send-link.ts|JWT_SECRET 미설정: 암호 넣기 토큰": "서버 설정 누락(운영 설정 · 직원 링크 라우트 = 500 · 고객 응답 길 0)",
+  "utils/agency-send-mail-worker.ts|보류 이력 반려를 닫지 못했습니다(원장이 선": "내부 처리 실패(메일 워커 일반 catch = markProcessFailure 재시도 · 고객 회신 0 · 로그만)",
+  "utils/secret-box.ts|[secret-box] 봉인 열쇠 없음(CD": "서버 설정 누락(부르는 쪽이 secretBoxReady 로 먼저 막는다 · 라우트 503 SECRET_BOX_MISSING · 고객 응답 길 0)",
   "utils/agent-charge-core.ts|주문 원복 불일치: …/…": "내부 처리 실패(로그 · 경보 · 고객에게는 라우트 안내 문장)",
   "utils/ai-json.ts|extractJsonFromAiText: 빈": "AI 응답 해석 실패(다시 시도 · 고객에게는 라우트 안내 문장)",
   "utils/alimtalk-api.ts|[IMC] 환경변수가 설정되지 않았습니다: ": "서버 설정 누락(운영 설정 · 고객에게는 라우트 안내 문장)",

@@ -42,9 +42,15 @@ import {
 import { planAgencyWorkbook, matchAgencyUnitImages, agencyUnitLabel, type AgencyWorkbookPlan } from './agency-send-workbook';
 import { findAgencyBlanks } from './agency-send-blanks';
 // ★ 2026-09-26 한줄로 V2 S1-H03 — 엑셀 파싱은 별도 프로세스(CT)
-import { parseAgencyFilesIsolated, planAgencyWorkbookIsolated, type IsolatedWorkbookPlan } from './agency-send-parse-isolated';
+import { parseAgencyFilesIsolated, planAgencyWorkbookIsolated, unlockAgencyWorkbookIsolated, type IsolatedWorkbookPlan } from './agency-send-parse-isolated';
+// ★ 2026-12-10 C183 잠긴(암호) 첨부 — 잠김 판정(본 프로세스 목차) · 보류 · 직원 알림 · 기억(설계서 docs/2026-12-10-agency-mail-locked-excel-design.md)
+import { officeEncryptionInfo } from './office-decrypt';
+import {
+  unlockFeatureReady, holdTablesReady, readHoldHistory, buildPasswordCandidates, holdLockedMail, lockedFileLabel, closeHold, closeFinishedHolds, sendHoldNotices,
+  rememberForMail, mailBaseAt, type PasswordCandidate, type LockedFile,
+} from './agency-send-unlock';
 import { extractAgencyVars, toStoredVars } from './agency-send-vars';
-import { EMAIL_MIN_LEAD_MINUTES, EMAIL_DUP_BLOCKING_SQL, emailDupTimeSql } from './agency-send-state';
+import { EMAIL_MIN_LEAD_MINUTES, EMAIL_DUP_BLOCKING_SQL, emailDupTimeSql, EMAIL_INTAKE_FAIL_MAX, EMAIL_INTAKE_CLAIM_STALE_MS } from './agency-send-state';
 import { agencyMailUser, isAgencyMailerReady, sendAgencyReplyMail } from './agency-mailer';
 import { loadMailState, saveMailStateOk, recordLoginFail, pauseMailbox } from './mailbox-state';
 import { buildSpamResultMail } from './agency-spam-diag';   // ★ 2026-11-24 검사 결과 회신 메일 본문(M3)
@@ -96,8 +102,8 @@ const REPLY_MAX_ATTEMPTS = 3;
  *   위 일일 상한과 같은 규율이다 — 판정 코드는 남기고 폭주가 오면 ENV로 다시 조인다(배포 없이).
  */
 const REPLY_RATE_PER_HOUR = Number(process.env.AGENCY_MAIL_REPLY_RATE_PER_HOUR || 0);
-const CLAIM_STALE_MS = 10 * 60 * 1000;
-const FAIL_MAX_ATTEMPTS = 4;
+const CLAIM_STALE_MS = EMAIL_INTAKE_CLAIM_STALE_MS;
+const FAIL_MAX_ATTEMPTS = EMAIL_INTAKE_FAIL_MAX;
 /** 백오프 계단(분) — 네트워크·DB 일시 장애만 탄다. 파싱·신원 반려는 0회 즉시 확정 */
 const RETRY_STEPS_MIN = [1, 5, 30, 120];
 const POLL_STALL_ALERT_MS = 30 * 60 * 1000;
@@ -305,7 +311,12 @@ export async function claimIntake(mailbox: string, uidl: string, messageId: stri
 async function finalizeIntake(id: string, status: 'rejected' | 'failed' | 'accepted', fields: {
   reason?: string; companyId?: string | null; userId?: string | null; requestIds?: string[];
   replyStatus?: string | null; nextAttemptMin?: number | null;
+  /** ★ 2026-12-10 C183 — 통 단위 실패 기록 전용(markProcessFailure): held 와 보류 이력 있는 원장의 끝난 결과를 덮지 않는다(설계서 §5) */
+  guardHoldHistory?: boolean;
 }): Promise<void> {
+  const guard = fields.guardHoldHistory
+    ? ` AND status <> 'held' AND (status IN ('claimed', 'failed') OR NOT EXISTS (SELECT 1 FROM agency_send_mail_holds h WHERE h.intake_id = agency_send_email_intake.id))`
+    : '';
   await query(
     `UPDATE agency_send_email_intake
         SET status = $2,
@@ -316,7 +327,7 @@ async function finalizeIntake(id: string, status: 'rejected' | 'failed' | 'accep
             reply_status = COALESCE($7, reply_status),
             next_attempt_at = CASE WHEN $8::int IS NULL THEN next_attempt_at ELSE NOW() + ($8::int * interval '1 minute') END,
             decided_at = NOW(), updated_at = NOW()
-      WHERE id = $1`,
+      WHERE id = $1${guard}`,
     [id, status, fields.reason?.slice(0, 200) ?? null, fields.companyId ?? null, fields.userId ?? null,
       fields.requestIds ?? null, fields.replyStatus ?? null, fields.nextAttemptMin ?? null],
   );
@@ -420,7 +431,9 @@ export async function markProcessFailure(mailbox: string, uidl: string, err: any
     } else if (row) {
       const attempts = Number(row.attempt_count) || 0;
       const stepMin = RETRY_STEPS_MIN[Math.min(attempts, RETRY_STEPS_MIN.length - 1)];
-      await finalizeIntake(row.id, 'failed', { reason: String(err?.message || 'error').slice(0, 180), nextAttemptMin: stepMin });
+      // ★ 2026-12-10 C183 — 보류 표가 있으면 보류(held) · 보류 이력 있는 원장의 끝난 결과는 덮지 않는다(커밋 응답 유실 뒤에도 그 결과 유지 · 설계서 §5)
+      const guardHoldHistory = await holdTablesReady();
+      await finalizeIntake(row.id, 'failed', { reason: String(err?.message || 'error').slice(0, 180), nextAttemptMin: stepMin, guardHoldHistory });
     } else {
       // ★적대 검토: 선점(TOP·신원) **전**에 죽는 독약 메일은 행이 없어 매 틱 무백오프 재시도로
       //   처리 슬롯을 영구 점유한다 — 실패 행을 만들어 같은 백오프 계단에 태운다(4회 뒤 failed 종결).
@@ -842,6 +855,26 @@ export async function processMessage(ctx: TickCtx, seq: number, uidl: string): P
   const claimed = await claimIntake(ctx.mailbox, uidl, messageId, messageHash, fromAddr || null, !isAuto && sender.outcome === 'unregistered' ? 'unregistered' : null);
   if (!claimed) return;
 
+  // ★ 2026-12-10 C183 잠긴 첨부 — 켜짐 판정 · 보류 이력(재선점일 때만 조회 · 새 메일 = 조회 0 · 설계서 §3-8 · D11)
+  const unlockOn = await unlockFeatureReady();
+  const holdHistory = unlockOn && Number(claimed.attempt_count) > 0 ? await readHoldHistory(claimed.id) : null;
+  /**
+   * 반려 한 함수(D12) — 반려 자리 전부가 부른다. 보류 이력 없음 = 오늘 그대로(원장 반려 + 고객 회신) ·
+   *   보류 이력 있음 = closeHold 한 트랜잭션(원장 반려 · 회사 NULL · 회신 skipped · 직원 알림 rejected) · 고객 회신 0.
+   */
+  const rejectMail = async (o: { reasonCode: string; companyId: string | null; userId: string | null; subject: string; text: string; onceADayReason?: string }): Promise<void> => {
+    if (holdHistory) {
+      const closed = await closeHold(claimed.id, {
+        intake: { reason: o.reasonCode, from: 'claimed' },
+        notice: { kind: 'rejected', text: `[고객사가 받았을 안내]\n제목: ${o.subject}\n\n${o.text}` },
+      });
+      if (!closed) throw new Error('보류 이력 반려를 닫지 못했습니다(원장이 선점 상태가 아님)');
+      return;
+    }
+    await finalizeIntake(claimed.id, 'rejected', { reason: o.reasonCode, companyId: o.companyId, userId: o.userId, replyStatus: 'pending' });
+    await sendRejectReply(claimed.id, ctx.mailbox, fromAddr, o.subject, o.text, messageId, o.onceADayReason);
+  };
+
   if (isAuto) {
     await finalizeIntake(claimed.id, 'rejected', { reason: 'auto_submitted', replyStatus: 'skipped' });
     return;
@@ -855,9 +888,8 @@ export async function processMessage(ctx: TickCtx, seq: number, uidl: string): P
     return;
   }
   if (sender.outcome === 'owner_inactive') {
-    await finalizeIntake(claimed.id, 'rejected', { reason: 'owner_inactive', companyId: sender.companyId, replyStatus: 'pending' });
-    await sendRejectReply(claimed.id, ctx.mailbox, fromAddr, '[한줄로] 대행발송 접수 불가',
-      buildRejectedReply(['접수 설정에 문제가 있어 접수되지 않았습니다. 한줄로 담당자에게 문의해 주세요.']), messageId, 'owner_inactive');
+    await rejectMail({ reasonCode: 'owner_inactive', companyId: sender.companyId ?? null, userId: null, subject: '[한줄로] 대행발송 접수 불가',
+      text: buildRejectedReply(['접수 설정에 문제가 있어 접수되지 않았습니다. 한줄로 담당자에게 문의해 주세요.']), onceADayReason: 'owner_inactive' });
     await sendSystemAlert({
       companyId: sender.companyId ?? null,
       // ★0827 회사 미확정(여러 회사에 걸린 주소)이면 주소로 dedup — null 키 하나로 전 주소가 접히면 안 된다
@@ -883,9 +915,8 @@ export async function processMessage(ctx: TickCtx, seq: number, uidl: string): P
       [ctx.mailbox, fromAddr, midnight, claimed.id],
     );
     if ((senderCount.rows[0]?.c || 0) >= DAILY_SENDER_LIMIT) {
-      await finalizeIntake(claimed.id, 'rejected', { reason: 'daily_sender_limit', companyId: auth?.companyId ?? null, userId: auth?.userId ?? null, replyStatus: 'pending' });
-      await sendRejectReply(claimed.id, ctx.mailbox, fromAddr, '[한줄로] 대행발송 접수 불가',
-        buildRejectedReply([`이 주소로는 하루 ${DAILY_SENDER_LIMIT}통까지 접수할 수 있습니다. 내일 다시 보내시거나 화면에서 접수해 주세요.`]), messageId, 'daily_sender_limit');
+      await rejectMail({ reasonCode: 'daily_sender_limit', companyId: auth?.companyId ?? null, userId: auth?.userId ?? null, subject: '[한줄로] 대행발송 접수 불가',
+        text: buildRejectedReply([`이 주소로는 하루 ${DAILY_SENDER_LIMIT}통까지 접수할 수 있습니다. 내일 다시 보내시거나 화면에서 접수해 주세요.`]), onceADayReason: 'daily_sender_limit' });
       return;
     }
   }
@@ -923,9 +954,8 @@ export async function processMessage(ctx: TickCtx, seq: number, uidl: string): P
   if (auth) {
     const g = await checkCompanyGates(auth);
     if (!g.ok) {
-      await finalizeIntake(claimed.id, 'rejected', { reason: g.code, companyId: auth.companyId, userId: auth.userId, replyStatus: 'pending' });
-      await sendRejectReply(claimed.id, ctx.mailbox, fromAddr, '[한줄로] 대행발송 접수 불가',
-        buildRejectedReply([g.reason]), messageId, g.code);
+      await rejectMail({ reasonCode: g.code, companyId: auth.companyId, userId: auth.userId, subject: '[한줄로] 대행발송 접수 불가',
+        text: buildRejectedReply([g.reason]), onceADayReason: g.code });
       return;
     }
   }
@@ -933,9 +963,8 @@ export async function processMessage(ctx: TickCtx, seq: number, uidl: string): P
   // 6) 크기 게이트(RETR 전 · 첨부 폭탄 방어)
   const octets = ctx.octets.get(seq) || 0;
   if (octets > MAX_MESSAGE_OCTETS) {
-    await finalizeIntake(claimed.id, 'rejected', { reason: 'too_large', companyId: auth?.companyId ?? null, userId: auth?.userId ?? null, replyStatus: 'pending' });
-    await sendRejectReply(claimed.id, ctx.mailbox, fromAddr, '[한줄로] 대행발송 접수 불가',
-      buildRejectedReply([`메일이 너무 큽니다. 요청서 양식 파일 하나만 첨부해 다시 보내주세요(${ATTACH_LIMIT_LABEL} 이내).`]), messageId);
+    await rejectMail({ reasonCode: 'too_large', companyId: auth?.companyId ?? null, userId: auth?.userId ?? null, subject: '[한줄로] 대행발송 접수 불가',
+      text: buildRejectedReply([`메일이 너무 큽니다. 요청서 양식 파일 하나만 첨부해 다시 보내주세요(${ATTACH_LIMIT_LABEL} 이내).`]) });
     return;
   }
 
@@ -966,8 +995,7 @@ export async function processMessage(ctx: TickCtx, seq: number, uidl: string): P
   };
   const reject = async (reasons: string[], reasonCode: string, headers?: string[]) => {
     dropSavedImages();
-    await finalizeIntake(claimed.id, 'rejected', { reason: reasonCode, companyId: mailCompanyId, userId: lastAcct?.userId ?? null, replyStatus: 'pending' });
-    await sendRejectReply(claimed.id, ctx.mailbox, fromAddr, '[한줄로] 대행발송 접수 불가', buildRejectedReply(reasons, headers), messageId);
+    await rejectMail({ reasonCode, companyId: mailCompanyId, userId: lastAcct?.userId ?? null, subject: '[한줄로] 대행발송 접수 불가', text: buildRejectedReply(reasons, headers) });
   };
 
   // ★ 2026-11-25 값싼 판정(압축 · 첨부 개수 · 용량)을 이미지 맞춤(변환) **앞**에 둔다 — 장수 상한을 첨부 상한으로 올렸으므로
@@ -1003,7 +1031,38 @@ export async function processMessage(ctx: TickCtx, seq: number, uidl: string): P
   const sheets = atts.filter((a) => /\.(xlsx|xls|csv)$/i.test(String(a.filename || '')));
   // ★ 2026-11-25 파일마다 짝 판정 + 이름표를 자식 프로세스에서(큰 파일을 워커 프로세스에서 읽지 않는다 · Codex 설계 6R)
   const sheetPlans: IsolatedWorkbookPlan[] = [];
-  for (const a of sheets) sheetPlans.push(await planAgencyWorkbookIsolated(a.content as Buffer));
+  // ★ 2026-12-10 C183 잠긴 첨부(켜짐일 때만 · 설계서 §3-3) — 잠김 판정 = 본 프로세스 목차 읽기(CFB 서명일 때만) · 풀기 = 자식(대체 실행 없음) ·
+  //   풀린 바이트로 오늘 판정 · 못 연 파일이 하나라도 있으면 보류(고객 회신 0 · 알림은 틱 단계). 잠기지 않은 파일 = 오늘 그대로.
+  let unlockBaseAt: Date | null = null;
+  let unlockCands: PasswordCandidate[] | null = null;
+  const unlockOpened: PasswordCandidate[] = [];
+  const lockedFiles: LockedFile[] = [];
+  for (const [i, a] of sheets.entries()) {
+    const info = unlockOn ? officeEncryptionInfo(a.content as Buffer) : null;
+    if (!info) {
+      sheetPlans.push(await planAgencyWorkbookIsolated(a.content as Buffer));
+      continue;
+    }
+    unlockBaseAt ??= await mailBaseAt(claimed.id);
+    unlockCands ??= await buildPasswordCandidates({ baseAt: unlockBaseAt, companyId: auth?.companyId ?? null, bodyText: mail.text, staff: holdHistory?.staff ?? [] });
+    const opened = await unlockAgencyWorkbookIsolated(a.content as Buffer, unlockCands.map((c) => c.value));
+    if (opened.kind !== 'open') {
+      lockedFiles.push({ name: lockedFileLabel(a.filename, i + 1), info, kind: opened.kind });
+      continue;
+    }
+    const plan = await planAgencyWorkbookIsolated(opened.plain);
+    if (plan.failed) {
+      lockedFiles.push({ name: lockedFileLabel(a.filename, i + 1), info, kind: 'error' });   // 풀린 뒤 판정 자식 장애 = 직원 손 처리
+      continue;
+    }
+    a.content = opened.plain;
+    unlockOpened.push(unlockCands[opened.index]);
+    sheetPlans.push(plan);
+  }
+  if (lockedFiles.length > 0) {
+    await holdLockedMail({ intakeId: claimed.id, baseAt: unlockBaseAt ?? await mailBaseAt(claimed.id), fromEmail: fromAddr || null, files: lockedFiles });
+    return;
+  }
   const built = buildIntakeUnits(sheets.map((a) => ({ filename: a.filename, content: a.content as Buffer })), sheetPlans);
   if (!built.ok) {
     await reject(built.reasons, built.code);
@@ -1306,15 +1365,14 @@ export async function processMessage(ctx: TickCtx, seq: number, uidl: string): P
   // 전량이 이미 접수된 상태면 오늘 단일 경로와 같은 자리에서 종결한다(새 상태를 만들지 않는다)
   if (plans.length === 0) {
     dropSavedImages();
-    await finalizeIntake(claimed.id, 'rejected', { reason: 'duplicate_request', companyId: mailCompanyId, userId: lastAcct?.userId ?? null, replyStatus: 'pending' });
-    await sendRejectReply(claimed.id, ctx.mailbox, fromAddr, '[한줄로] 이미 접수된 요청서입니다',
-      buildRejectedReply([
+    await rejectMail({ reasonCode: 'duplicate_request', companyId: mailCompanyId, userId: lastAcct?.userId ?? null, subject: '[한줄로] 이미 접수된 요청서입니다',
+      text: buildRejectedReply([
         multi
           ? `보내주신 요청서 ${units.length}건이 모두 이미 접수되어 진행 중입니다. 다시 접수할 필요가 없습니다.`
           : '같은 문안과 명단, 같은 시각의 접수가 이미 진행 중입니다. 다시 접수할 필요가 없습니다.',
         '내용을 바꾸려면 화면에서 그 접수를 수정하거나 취소해 주세요.',
       ]),
-      messageId, 'duplicate_request');
+      onceADayReason: 'duplicate_request' });
     return;
   }
 
@@ -1392,6 +1450,8 @@ export async function processMessage(ctx: TickCtx, seq: number, uidl: string): P
   } finally {
     txClient.release();
   }
+  // ★ 2026-12-10 C183 — 이 메일에서 파일을 연 후보를 접수된 회사 하나에 기억(실패는 로그만 · 설계서 §3-7)
+  if (unlockOpened.length > 0 && unlockBaseAt) await rememberForMail(plans[0].acct.companyId, unlockOpened, unlockBaseAt);
 
   // 이력은 커밋 뒤(원스텝과 같은 순서). kind는 기존 'received' 하나 — 출처는 payload가 나른다
   for (let i = 0; i < requestRows.length; i++) {
@@ -1598,6 +1658,11 @@ export async function runAgencyMailTick(): Promise<void> {
 
     // ★ 2026-11-02 Codex 구현 1R · 2R — 경보만 남은 접수 닫기 = 메일함 상태 · 연결 · 빈 메일함과 무관하게 틱마다 먼저(원장 행으로 · 실패해도 이번 틱은 이어 간다)
     await closeAlertPendingForMailbox(mailbox).catch((err: any) => log(`경보만 남은 접수 닫기 실패(다음 틱 다시): ${err?.message || err}`));
+    // ★ 2026-12-10 C183 잠긴 첨부 보류 닫기 · 직원 알림(켜짐일 때 · 메일함 정지 · POP3 접속과 무관 · 각자 실패해도 이번 틱은 이어 간다)
+    //   직원 알림(SMTP)은 이 틱 밖 runHoldNoticeTick(★ Codex 코드 1R #2 · SMTP 가 느려도 메일 접수가 밀리지 않는다)
+    if (await unlockFeatureReady().catch(() => false)) {
+      await closeFinishedHolds().catch((err: any) => log(`잠긴 첨부 보류 닫기 실패(다음 틱 다시): ${err?.message || err}`));
+    }
 
     const state = await loadMailState(mailbox);
     if (state?.pausedAt) return; // 사람이 재개할 때까지 멈춘다(paused_at NULL)
@@ -1687,6 +1752,34 @@ export async function runAgencyMailTick(): Promise<void> {
   }
 }
 
+let noticeRunning = false;
+/**
+ * ★ 2026-12-10 C183(Codex 코드 1R #2) — 잠긴 첨부 직원 알림 주기 = 메일 틱과 따로(자기 잠금 · 같은 주기).
+ *   알림은 한 통에 최대 30초 · 20통까지 차례로 보낸다 — 메일 틱 잠금 안에 두면 SMTP 가 느릴 때 새 메일 접수가 그만큼 밀린다.
+ *   잠금 = 프로세스 안 겹침 가드 + advisory lock(여러 프로세스여도 한 곳만 · 시도 먼저 기록 · 경보 차례 규칙은 sendHoldNotices 그대로).
+ */
+export async function runHoldNoticeTick(): Promise<void> {
+  if (noticeRunning) return;
+  noticeRunning = true;
+  let c: import('pg').PoolClient | null = null;
+  let held = false;
+  try {
+    if (!(await unlockFeatureReady().catch(() => false))) return;
+    c = await pool.connect();
+    held = Boolean((await c.query(`SELECT pg_try_advisory_lock(hashtext('agency-hold-notice-worker')) AS ok`)).rows[0]?.ok);
+    if (!held) return;
+    await sendHoldNotices();
+  } catch (err: any) {
+    if (!isMissingRelation(err)) log(`잠긴 첨부 직원 알림 실패(다음 주기 다시): ${err?.message || err}`);
+  } finally {
+    if (c) {
+      if (held) await c.query(`SELECT pg_advisory_unlock(hashtext('agency-hold-notice-worker'))`).catch((unErr: any) => log(`알림 advisory unlock 실패(연결 반납으로 정리): ${unErr?.message}`));
+      c.release();
+    }
+    noticeRunning = false;
+  }
+}
+
 export function startAgencySendMailWorker(): void {
   if (!isEnabled()) {
     log(`이메일 접수 비활성(AGENCY_MAIL_ENABLED=${process.env.AGENCY_MAIL_ENABLED || '미설정'} · 계정 ${isAgencyMailerReady() ? '설정됨' : '미설정'}) — 폴링을 시작하지 않습니다.`);
@@ -1694,4 +1787,5 @@ export function startAgencySendMailWorker(): void {
   }
   log(`이메일 접수 워커 시작: ${agencyMailUser()} · ${TICK_MS / 1000}초 주기 · 틱당 ${MAX_PER_TICK}통`);
   setInterval(() => { void runAgencyMailTick(); }, TICK_MS);
+  setInterval(() => { void runHoldNoticeTick(); }, TICK_MS);
 }

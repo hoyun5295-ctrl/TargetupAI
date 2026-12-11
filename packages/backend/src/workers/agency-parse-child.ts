@@ -22,10 +22,29 @@ const { parseAgencyRequestForm, parseAgencyRecipientList } =
 const { computeWorkbookPlan } =
   require('../utils/agency-send-parse-isolated') as typeof import('../utils/agency-send-parse-isolated');
 
+// ★ 2026-12-10 잠긴 첨부 풀기 · 암호 확인(설계서 docs/2026-12-10-agency-mail-locked-excel-design.md §3-3 · §3-6 · DB 를 모르는 순수 CT)
+const { unlockOffice, verifyOfficePassword } =
+  require('../utils/office-decrypt') as typeof import('../utils/office-decrypt');
+
 const toBuffer = (v: any): Buffer | null =>
   v ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : null;
 
 process.once('message', (msg: any) => {
+  if (msg?.kind === 'unlock') {
+    const buf = toBuffer(msg?.buf);
+    const candidates: string[] = Array.isArray(msg?.candidates) ? msg.candidates.filter((c: unknown) => typeof c === 'string') : [];
+    let out: Record<string, unknown>;
+    try { out = buf ? { ...unlockOffice(buf, candidates) } : { kind: 'unsupported' }; } catch { out = { kind: 'error' }; }   // 던짐 = 부모가 error 로
+    process.send!({ type: 'result', ...out }, () => process.exit(0));
+    return;
+  }
+  if (msg?.kind === 'verify') {
+    const infos: Array<Buffer | null> = Array.isArray(msg?.infos) ? msg.infos.map(toBuffer) : [];
+    let results: Array<boolean | 'unsupported'> | null;
+    try { results = infos.map((info) => (info ? verifyOfficePassword(info, String(msg?.password ?? '')) : 'unsupported')); } catch { results = null; }
+    process.send!({ type: 'result', results }, () => process.exit(0));
+    return;
+  }
   if (msg?.kind === 'plan') {
     const buf = toBuffer(msg?.formBuf);
     let out: Record<string, unknown>;

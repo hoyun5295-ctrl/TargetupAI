@@ -33,7 +33,7 @@ const SHORT_URL_BASE = (process.env.SHORT_URL_BASE || 'https://app.hanjul.ai/c')
  *   옛: 이동 처리의 정규식이 승인 링크 둘(충전 · 대행)만 알아 자동마케팅 멈춤 링크는 기록됐다. 새 담당자 링크 = 이 목록에 같은 커밋으로(계약 시험이 원천에서 뽑아 대조).
  */
 // ★ 2026-11-02 엔진 재설계 E5-4 — 담당자 상황판(manager-board)도 담당자 링크(토큰이 고객 클릭 기록에 남지 않게)
-export const MANAGER_LINK_PATHS = ['charge-approve', 'agency-approve', 'autosend-stop', 'journey-pause', 'planner-confirm', 'planner-recheck', 'manager-board'] as const;
+export const MANAGER_LINK_PATHS = ['charge-approve', 'agency-approve', 'autosend-stop', 'journey-pause', 'planner-confirm', 'planner-recheck', 'manager-board', 'agency-unlock'] as const;
 const MANAGER_LINK_RE = new RegExp(`/(?:${MANAGER_LINK_PATHS.join('|')})(?:#|\\?|$)`);
 export function isManagerLinkUrl(fullUrl: string): boolean {
   return MANAGER_LINK_RE.test(String(fullUrl || ''));

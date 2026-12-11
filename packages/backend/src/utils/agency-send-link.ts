@@ -148,3 +148,38 @@ export function linkCancelTailOf(reason: unknown): string | null {
   const m = /^담당자 링크 취소\(끝자리 (\d{4})\)$/.exec(String(reason ?? ''));
   return m ? m[1] : null;
 }
+
+// ────────────── ★ 2026-12-10 C183 잠긴 첨부 암호 넣기 링크(직원 메일 · 설계서 docs/2026-12-10-agency-mail-locked-excel-design.md §3-6) ──────────────
+/**
+ * 승인 토큰과 같은 계약(용도 파생 열쇠 · HS256 고정 · exp 없으면 거절 · 운반 = 머리 · 주소는 #t= 조각)을 따르되 열쇠 · 용도가 따로다.
+ *   실은 값 = 메일 원장 id + 보류 세대(무작위 uuid) · 시각 아님. 다시 보류되면 세대가 바뀌어 옛 링크는 죽는다.
+ */
+const UNLOCK_SCOPE = 'agency_unlock';
+const UNLOCK_TTL_SECONDS = 7 * 24 * 3600;
+export const AGENCY_UNLOCK_TOKEN_HEADER = 'x-agency-unlock-token';
+function unlockKey(): string {
+  const s = process.env.JWT_SECRET;
+  if (!s) throw new Error('JWT_SECRET 미설정: 암호 넣기 토큰을 서명 · 검증할 수 없습니다.');
+  return `agency-unlock:${s}`;
+}
+
+export function signAgencyUnlockToken(intakeId: string, gen: string): string {
+  return jwt.sign({ scope: UNLOCK_SCOPE, i: String(intakeId), g: String(gen) }, unlockKey(), { algorithm: 'HS256', expiresIn: UNLOCK_TTL_SECONDS });
+}
+
+export function verifyAgencyUnlockToken(token: string): { intakeId: string; gen: string } | null {
+  if (!token) return null;
+  try {
+    const d = jwt.verify(token, unlockKey(), { algorithms: ['HS256'] }) as any;
+    if (!d || d.scope !== UNLOCK_SCOPE || !d.i || !d.g || !Number.isFinite(Number(d.exp))) return null;
+    if (!/^\d+$/.test(String(d.i))) return null;
+    return { intakeId: String(d.i), gen: String(d.g) };
+  } catch {
+    return null;
+  }
+}
+
+export function buildAgencyUnlockUrl(intakeId: string, gen: string): string {
+  const base = String(process.env.HANJUL_BASE_URL || 'https://hanjul.ai').replace(/\/+$/, '');
+  return `${base}/agency-unlock#t=${encodeURIComponent(signAgencyUnlockToken(intakeId, gen))}`;
+}

@@ -4,7 +4,7 @@
  *   T2-1 = 동작: 반려 회신은 세 갈래(정상 · 상한 안내 · 보내지 않음) 모두 회신 제목 · 본문을 같은 UPDATE 에 싣는다 ·
  *          접수 완료 회신은 싣지 않는다 · 칸 없음 = 종전 문장 · 칸 확인이 던짐 = 종전 문장(메일 한 번 · 상태 기록 됨) ·
  *          42703 = 캐시를 지우고 종전 문장 한 번 더(메일 한 번).
- *   T2-2 = 소스 계약(구문 트리): 회신 호출 8곳 = 반려 6곳 sendRejectReply · 접수 완료 2곳 sendReplyAndRecord(저장 인자 없음).
+ *   T2-2 = 소스 계약(구문 트리): 반려 6곳 = rejectMail(★1210 C183 · 그 안 sendRejectReply 한 곳) · 접수 완료 2곳 sendReplyAndRecord(저장 인자 없음).
  *   T2-5 = 동작: 관제 「최근 반려」 = 칸 있음 · 없음 · 확인 실패 · 새 SELECT 42703 네 갈래(관제가 사라지지 않는다).
  * DB = 가짜(문장 꼴로 응답) · 메일 = 가짜(보낸 횟수만 센다). 실 PG 문장은 agency-reply-body-c130.pg 가 본다.
  */
@@ -169,33 +169,54 @@ describe('T2-1 상한 안내 갈래(시간당 상한이 켜진 운영) = 실제�
 });
 
 describe('T2-2 회신 호출 분류(구문 트리 · 기계 추출)', () => {
-  it('반려 6곳 = sendRejectReply · 접수 완료 2곳 = sendReplyAndRecord(저장 인자 없음) · sendReplyAndRecord 를 직접 부르는 반려 0', () => {
+  it('반려 6곳 = rejectMail(그 안 sendRejectReply 한 곳) · 접수 완료 2곳 = sendReplyAndRecord(저장 인자 없음) · sendReplyAndRecord 를 직접 부르는 반려 0', () => {
     const file = join(__dirname, '..', 'agency-send-mail-worker.ts');
     const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-    const calls: Array<{ name: string; inFn: string | null; args: number; subject: string }> = [];
+    const calls: Array<{ name: string; inFn: string | null; inVar: string | null; args: number; subject: string }> = [];
     const enclosingFn = (n: ts.Node): string | null => {
       for (let p: ts.Node | undefined = n.parent; p; p = p.parent) if (ts.isFunctionDeclaration(p)) return p.name?.text ?? null;
       return null;
     };
+    /** 감싼 화살표 함수가 걸린 const 이름(processMessage 안 rejectMail · reject 도우미) */
+    const enclosingVar = (n: ts.Node): string | null => {
+      for (let p: ts.Node | undefined = n.parent; p; p = p.parent) {
+        if (ts.isArrowFunction(p) && ts.isVariableDeclaration(p.parent) && ts.isIdentifier(p.parent.name)) return p.parent.name.text;
+      }
+      return null;
+    };
+    const subjectOf = (c: ts.CallExpression): string => {
+      const o = c.arguments[0];
+      if (o && ts.isObjectLiteralExpression(o)) {
+        const prop = o.properties.find((x) => ts.isPropertyAssignment(x) && ts.isIdentifier(x.name) && x.name.text === 'subject');
+        return prop && ts.isPropertyAssignment(prop) ? prop.initializer.getText(sf) : '';
+      }
+      return c.arguments[3]?.getText(sf) ?? '';
+    };
     const walk = (n: ts.Node): void => {
-      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && ['sendRejectReply', 'sendReplyAndRecord'].includes(n.expression.text)) {
-        calls.push({ name: n.expression.text, inFn: enclosingFn(n), args: n.arguments.length, subject: n.arguments[3]?.getText(sf) ?? '' });
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && ['sendRejectReply', 'sendReplyAndRecord', 'rejectMail'].includes(n.expression.text)) {
+        calls.push({ name: n.expression.text, inFn: enclosingFn(n), inVar: enclosingVar(n), args: n.arguments.length, subject: subjectOf(n) });
       }
       ts.forEachChild(n, walk);
     };
     walk(sf);
+    // 반려 자리 = rejectMail 여섯(processMessage 안 · reject 도우미는 그중 하나) · 고객 회신은 rejectMail 안 sendRejectReply 한 곳
+    const rejectSites = calls.filter((c) => c.name === 'rejectMail');
+    expect(rejectSites).toHaveLength(6);
+    expect(rejectSites.every((c) => c.inFn === 'processMessage')).toBe(true);
     const reject = calls.filter((c) => c.name === 'sendRejectReply');
+    expect(reject).toHaveLength(1);
+    expect([reject[0].inFn, reject[0].inVar]).toEqual(['processMessage', 'rejectMail']);
     const plain = calls.filter((c) => c.name === 'sendReplyAndRecord' && c.inFn !== 'sendRejectReply');
-    expect(reject).toHaveLength(6);
-    expect(reject.every((c) => c.inFn === 'processMessage')).toBe(true);
     expect(plain).toHaveLength(2);
     // 접수 완료 두 곳 = 9번째 인자(저장 선택)를 넘기지 않는다 · 반려 문구 제목을 쓰지 않는다
     for (const c of plain) {
       expect(c.args).toBeLessThanOrEqual(8);
       expect(c.subject).not.toMatch(/접수 불가|이미 접수된/);
     }
-    // 반려 제목(「접수 불가」 · 「이미 접수된」)을 쓰는 호출은 전부 sendRejectReply
-    expect(calls.filter((c) => /접수 불가|이미 접수된/.test(c.subject)).every((c) => c.name === 'sendRejectReply')).toBe(true);
+    // 반려 제목(「접수 불가」 · 「이미 접수된」)을 쓰는 호출은 전부 rejectMail
+    const titled = calls.filter((c) => /접수 불가|이미 접수된/.test(c.subject));
+    expect(titled).toHaveLength(6);
+    expect(titled.every((c) => c.name === 'rejectMail')).toBe(true);
     // sendRejectReply 안의 sendReplyAndRecord = 하나 · 저장 켬
     const inner = calls.filter((c) => c.name === 'sendReplyAndRecord' && c.inFn === 'sendRejectReply');
     expect(inner).toHaveLength(1);

@@ -151,12 +151,15 @@ export interface IsolatedWorkbookPlan {
    *   onlyPair 를 준 호출(원스텝 = 고른 건 하나)은 그 짝만 명단을 싣는다(나머지 = null).
    */
   parsed?: Array<{ form: ParsedAgencyForm; list: ParsedAgencyList | null } | null>;
+  /** ★ 2026-12-10 판정 실패 표식(PLAN_FAILED 만 참 · 잠긴 첨부를 푼 뒤 판정이 실패하면 직원 손 처리로 · 기존 소비처는 이 칸을 읽지 않는다) */
+  failed?: boolean;
 }
 
 /** 판정 실패(자식 죽음 · 시간 초과 · 판정 없는 답) = 접수를 멈춘다 */
 const PLAN_FAILED: IsolatedWorkbookPlan = {
   plan: { kind: 'invalid', reasons: ['요청서 파일을 끝까지 확인하지 못했습니다. 잠시 뒤 다시 올려 주세요.'] },
   imageNames: [],
+  failed: true,
 };
 
 /** 판정 + 이름표(자식 · 같은 프로세스 대체 경로가 같은 함수) */
@@ -193,6 +196,53 @@ export async function planAgencyWorkbookIsolated(buf: Buffer, opts: { timeoutMs?
     (msg) => (msg.plan
       ? { plan: msg.plan, imageNames: Array.isArray(msg.imageNames) ? msg.imageNames : [], ...(Array.isArray(msg.parsed) ? { parsed: msg.parsed } : {}) }
       : PLAN_FAILED),
+    opts.timeoutMs ?? AGENCY_PARSE_TIMEOUT_MS,
+  );
+}
+
+/**
+ * ★ 2026-12-10 잠긴 첨부 풀기 · 암호 확인을 자식 프로세스에서(설계서 docs/2026-12-10-agency-mail-locked-excel-design.md §3-3 · §3-6)
+ *   10만 회 해시를 본 프로세스에서 돌리지 않는다 · 자식을 못 띄우거나 죽거나 시간을 넘기거나 엉뚱하게 답하면 error
+ *   (같은 프로세스 대체 실행 없음 · 부르는 쪽이 직원 손 처리 · 다시 넣어 달라는 안내로 간다).
+ */
+export type IsolatedUnlock =
+  | { kind: 'open'; index: number; plain: Buffer }
+  | { kind: 'nomatch' }
+  | { kind: 'unsupported' }
+  | { kind: 'error' };
+
+const UNLOCK_ERROR: IsolatedUnlock = { kind: 'error' };
+
+const childBuffer = (v: any): Buffer | null =>
+  (v && typeof v.byteLength === 'number' ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : null);
+
+export async function unlockAgencyWorkbookIsolated(buf: Buffer, candidates: string[], opts: { timeoutMs?: number } = {}): Promise<IsolatedUnlock> {
+  return runInChild<IsolatedUnlock>(
+    { kind: 'unlock', buf, candidates },
+    () => UNLOCK_ERROR,
+    UNLOCK_ERROR,
+    (msg) => {
+      if (msg?.kind === 'nomatch' || msg?.kind === 'unsupported') return { kind: msg.kind };
+      const plain = msg?.kind === 'open' ? childBuffer(msg.plain) : null;
+      const index = Number(msg?.index);
+      if (plain && plain.length > 0 && Number.isInteger(index) && index >= 0 && index < candidates.length) return { kind: 'open', index, plain };
+      return UNLOCK_ERROR;
+    },
+    opts.timeoutMs ?? AGENCY_PARSE_TIMEOUT_MS,
+  );
+}
+
+/** 잠긴 파일 머리(EncryptionInfo)마다 이 암호가 맞는가 · 자식 장애 = null */
+export async function verifyOfficePasswordsIsolated(infos: Buffer[], password: string, opts: { timeoutMs?: number } = {}): Promise<Array<boolean | 'unsupported'> | null> {
+  return runInChild<Array<boolean | 'unsupported'> | null>(
+    { kind: 'verify', infos, password },
+    () => null,
+    null,
+    (msg) => {
+      const r = msg?.results;
+      if (!Array.isArray(r) || r.length !== infos.length) return null;
+      return r.every((v: unknown) => v === true || v === false || v === 'unsupported') ? (r as Array<boolean | 'unsupported'>) : null;
+    },
     opts.timeoutMs ?? AGENCY_PARSE_TIMEOUT_MS,
   );
 }

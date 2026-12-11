@@ -126,6 +126,7 @@
 | C180 | a903943f |
 | C181 | 50683bd7 |
 | C182 | cc1cb7c0 · d2354863 · a1f05b29 · 4ce23f7d |
+| C183 | 미커밋 |
 
 ## §1 대기
 
@@ -4197,6 +4198,68 @@ CREATE TABLE IF NOT EXISTS viral_mail_inbox (
 CREATE INDEX IF NOT EXISTS viral_mail_inbox_company_idx ON viral_mail_inbox (company_id, link_seq) WHERE state = 'linked';
 CREATE INDEX IF NOT EXISTS viral_mail_inbox_unlinked_idx ON viral_mail_inbox (created_at) WHERE state = 'unlinked';
 ```
+
+### C183-DDL-1 · 대행 메일 잠긴(암호) 첨부 · 암호 기억 · 보류 · 직원 알림 표 셋(설계서 docs/2026-12-10-agency-mail-locked-excel-design.md §4) · ★ 코드 쓰기 전
+- 카드: C183
+- 단계: DDL
+- 선행: 없음(새 표 셋 · 옛 코드는 이 표를 모른다)
+- 의미 바꿈: 아니오(새 표만 · 원장 agency_send_email_intake 는 ALTER 0 · 새 코드는 보류 표 gen 칸 ∧ 알림 표 kind 칸 ∧ 봉인 열쇠가 있을 때만 켜진다)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_name IN ('agency_send_file_passwords','agency_send_mail_holds','agency_send_hold_notices') ORDER BY 1, ordinal_position;
+- 확인: 세 표 칸 7 · 12 · 10줄(agency_send_file_passwords id · company_id · secret · is_rule · source · created_at · last_matched_at / agency_send_mail_holds intake_id · gen · base_at · from_email · subject · files · linkable · tries · state · released_at · created_at · updated_at / agency_send_hold_notices id · intake_id · gen · kind · body · status · attempts · next_at · created_at · updated_at)
+- 결과: 1211 Harold 서버 출력(코드 쓰기 전 · 사전 확인 = 원장 15칸 + companies.id 있음 · 새 표 0) = SET · CREATE TABLE · CREATE INDEX · CREATE TABLE · CREATE TABLE · CREATE INDEX → 확인 agency_send_file_passwords 7 · agency_send_hold_notices 10 · agency_send_mail_holds 12 · 닫힘
+
+> C183-DDL-1 · 코드 쓰기 전 · 새 표 셋 · 되돌리기 = 남겨도 무해(옛 코드가 읽지 않음) · 지우려면 DROP TABLE agency_send_hold_notices, agency_send_mail_holds, agency_send_file_passwords
+
+```sql ddl:C183-DDL-1
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS agency_send_file_passwords (
+  id bigserial PRIMARY KEY,
+  company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  secret text NOT NULL,
+  is_rule boolean NOT NULL DEFAULT false,
+  source varchar(10) NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT NOW(),
+  last_matched_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_agency_file_passwords_company ON agency_send_file_passwords (company_id);
+CREATE TABLE IF NOT EXISTS agency_send_mail_holds (
+  intake_id bigint PRIMARY KEY REFERENCES agency_send_email_intake(id) ON DELETE CASCADE,
+  gen uuid NOT NULL,
+  base_at timestamptz NOT NULL,
+  from_email varchar(320),
+  subject varchar(200),
+  files jsonb,
+  linkable boolean NOT NULL,
+  tries int NOT NULL DEFAULT 0,
+  state varchar(10) NOT NULL DEFAULT 'held',
+  released_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT NOW(),
+  updated_at timestamptz NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS agency_send_hold_notices (
+  id bigserial PRIMARY KEY,
+  intake_id bigint NOT NULL REFERENCES agency_send_email_intake(id) ON DELETE CASCADE,
+  gen uuid NOT NULL,
+  kind varchar(10) NOT NULL,
+  body text,
+  status varchar(10) NOT NULL DEFAULT 'pending',
+  attempts int NOT NULL DEFAULT 0,
+  next_at timestamptz NOT NULL DEFAULT NOW(),
+  created_at timestamptz NOT NULL DEFAULT NOW(),
+  updated_at timestamptz NOT NULL DEFAULT NOW(),
+  UNIQUE (intake_id, gen, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_agency_hold_notices_pending ON agency_send_hold_notices (next_at) WHERE status = 'pending';
+```
+
+### C183-H1 · 한줄로 배포(대행 메일 잠긴(암호) 첨부 · 백엔드 + 프론트 · DDL = C183-DDL-1 운영 적용 끝 · ENV = CDP_SECRET_BOX_KEY 있음 확인)
+- 카드: C183
+- 단계: 한줄로 배포
+- 선행: Codex 구현 approve · 단위 전체 · 실 PG 전체(스탬프) · 커밋(Harold) · C183-DDL-1(1211 끝) · 서버 봉인 열쇠 줄 있음(값은 보지 않음 · 설계서 §9 · 0 이면 기능이 꺼진 채 배포 = 잠긴 첨부는 오늘처럼 반려)
+- 의미 바꿈: 예(잠긴 엑셀 첨부 메일 = 기억 암호 · 본문 「암호: 값」 · 규칙으로 풀어 평소 접수 · 못 풀면 고객 회신 0 · 직원 메일(mobile@) 암호 넣기 링크 · 슈퍼관리자 반려 · 오류 목록에 「암호 대기」 줄 · 잠기지 않은 메일 = 변화 0 · 설계서 §1)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 reload
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep closeFinishedHolds · runHoldNoticeTick(utils/agency-send-unlock.js · utils/agency-send-mail-worker.js) · dist grep agency-unlock(app.js) · 에러 로그 재시작 뒤 새 줄 · 직원 시트 S1 ~ S7(설계서 §8)
+- 결과:
 
 ## §2 덤프 뒤 적용분
 

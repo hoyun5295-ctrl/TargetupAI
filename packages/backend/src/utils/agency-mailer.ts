@@ -12,6 +12,7 @@
  */
 import nodemailer from 'nodemailer';
 import { isRecipientRejected, isRecipientRefusedError } from './billing-recipients';
+import { INVITO_INFO } from '../config/defaults';
 
 export type AgencyMailOutcome = 'sent' | 'rejected' | 'unknown';
 
@@ -118,5 +119,24 @@ export async function sendAgencyReplyMail(input: {
     // 자동응답 루프 방지(§18-5): 우리 회신은 자동 발신임을 밝힌다
     headers: { 'Auto-Submitted': 'auto-replied' },
     inReplyTo: input.inReplyTo,
+  });
+}
+
+/**
+ * ★ 2026-12-10 C183 — 잠긴 첨부 보류의 직원 알림(받는 곳 = 고정 주소 INVITO_INFO.email · 메일 내용에서 주소를 뽑지 않는다).
+ *   보내는 계정 = 대행 접수 메일함 · 첨부 0(원본 메일을 붙이지 않는다 · 본문 암호가 직원 메일에 복제되지 않게).
+ *   ⛔ 부르는 곳 = agency-send-unlock.ts:sendHoldNotices 하나(설계서 §3-5 · 불변 신설).
+ */
+export async function sendAgencyStaffMail(input: { subject: string; text: string }): Promise<{ outcome: AgencyMailOutcome; detail: string }> {
+  if (!isAgencyMailerReady()) {
+    return { outcome: 'unknown', detail: '접수 메일 계정(AGENCY_MAIL_USER/PASS)이 설정되지 않았습니다.' };
+  }
+  const account = agencyAccount();
+  return sendAccountMail(account, {
+    from: `"한줄로 대행발송" <${account.user}>`,
+    to: INVITO_INFO.email,
+    subject: input.subject,
+    text: input.text,
+    headers: { 'Auto-Submitted': 'auto-generated' },
   });
 }

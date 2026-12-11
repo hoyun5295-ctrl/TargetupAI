@@ -28,6 +28,7 @@ import onboardingRoutes from './routes/onboarding';
 import helpRoutes from './routes/help';
 import agencySendRoutes from './routes/agency-send';
 import agencyApproveRoutes from './routes/agency-approve';  // ★ 2026-08-25 링크 승인 (무인증)
+import agencyUnlockRoutes from './routes/agency-unlock';  // ★ 2026-12-10 C183 잠긴 첨부 암호 넣기 링크(무인증 · 직원 메일)
 import chargeApproveRoutes from './routes/charge-approve';  // ★ 2026-08-28(3) 충전 승인 링크 (무인증)
 import { startAgentChargeReconciler } from './utils/agent-charge-reconciler';  // ★ 2026-08-29 충전 주문 대사 워커
 import { startAgentFillBalanceWorker } from './utils/agent-fill-balance';  // ★ 2026-11-20 C147 충전 내역 반영 뒤 잔액 기록
@@ -374,6 +375,7 @@ const approveLimiterOpts = {
   message: { success: false, error: '요청이 너무 잦습니다. 잠시 후 다시 시도해주세요.', code: 'RATE_LIMITED' },
 } as const;
 app.use('/api/agency-approve', rateLimit({ ...approveLimiterOpts }));
+app.use('/api/agency-unlock', rateLimit({ ...approveLimiterOpts })); // ★ 2026-12-10 C183 암호 넣기 링크(무인증 · 버킷 따로)
 app.use('/api/charge-approve', rateLimit({ ...approveLimiterOpts }));
 app.use('/api/journey-pause', rateLimit({ ...approveLimiterOpts }));
 app.use('/api/manager-board', rateLimit({ ...approveLimiterOpts })); // ★ 2026-11-02 담당자 상황판(무인증 · 버킷 따로) // ★ 2026-10-18 여정 정지 링크(무인증 · 버킷 따로)
@@ -512,6 +514,7 @@ app.use('/api/companies', companiesRoutes);
 app.use('/api/onboarding', onboardingRoutes);
 app.use('/api/help', helpRoutes); // ★ 2026-08-22 도움말 봇 · 기능 카탈로그(docs/FEATURE-HELP-CATALOG.md)
 app.use('/api/agency-send', agencySendRoutes); // ★ 2026-08-22 대행발송 셀프 접수(docs/2026-08-22-agency-send-design.md)
+app.use('/api/agency-unlock', agencyUnlockRoutes); // ★ 2026-12-10 C183 잠긴 첨부 암호 넣기(무인증 · 토큰 = 직원 메일 안 주소)
 app.use('/api/agency-approve', agencyApproveRoutes); // ★ 2026-08-25 대행발송 담당자 링크 승인(무인증 · 토큰 = 문자 안 주소)
 app.use('/api/charge-approve', chargeApproveRoutes); // ★ 2026-08-28(3) 충전 승인 링크(무인증 · 토큰 = 문자 안 주소)
 app.use('/api/manager-board', managerBoardPublicRouter); // ★ 2026-11-02 담당자 상황판(무인증 · 토큰 = 헤더 · 읽기 전용)

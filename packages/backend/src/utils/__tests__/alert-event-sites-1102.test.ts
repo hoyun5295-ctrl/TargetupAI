@@ -57,6 +57,8 @@ vi.mock('../sms-queue', async (orig) => ({
   smsExecAll: vi.fn(async (_t: string[], sql: string, params: any[]) => { m.execs.push({ sql, params }); }),
 }));
 vi.mock('../agency-send-email', async (orig) => ({ ...(await orig<any>()), resolveEmailSender: vi.fn(async () => m.sender) }));
+// ★1210 C183 — 보류 표 없음(이 시험이 보는 C183 앞 세계 · 실패 기록 = 보류 가드 없는 UPDATE · 보류 갈래는 agency-unlock-flow-1210.pg 가 본다)
+vi.mock('../agency-send-unlock', async (orig) => ({ ...(await orig<any>()), holdTablesReady: vi.fn(async () => false) }));
 vi.mock('../ai-credit', async (orig) => ({
   ...(await orig<any>()),
   chargedAmountByKey: vi.fn(async () => 3),

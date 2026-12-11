@@ -226,7 +226,7 @@ const columnCache = new Map<string, { value: boolean; checkedAt: number }>();
 export async function hasAgencyColumn(
   client: any,
   column: string,
-  table: 'agency_send_requests' | 'agency_send_recipients' | 'agency_send_email_intake' | 'spam_filter_tests' | 'email_campaigns' = 'agency_send_requests',   // ★ 2026-11-13 C130 메일 원장 회신 본문 칸 · ★1124 확인 판 diag_of(spam-diag hasDiagColumn) · ★1203 이메일 발송 기준 시각 send_base_at(email-channel sendEmailCampaign · C172-DDL-2)
+  table: 'agency_send_requests' | 'agency_send_recipients' | 'agency_send_email_intake' | 'spam_filter_tests' | 'email_campaigns' | 'agency_send_mail_holds' | 'agency_send_hold_notices' = 'agency_send_requests',   // ★ 2026-11-13 C130 메일 원장 회신 본문 칸 · ★1124 확인 판 diag_of(spam-diag hasDiagColumn) · ★1203 이메일 발송 기준 시각 send_base_at(email-channel sendEmailCampaign · C172-DDL-2)
 ): Promise<boolean> {
   const now = Date.now();
   const key = `${table}.${column}`;
@@ -249,7 +249,7 @@ export async function hasAgencyColumn(
  */
 export function forgetAgencyColumn(
   column: string,
-  table: 'agency_send_requests' | 'agency_send_recipients' | 'agency_send_email_intake' = 'agency_send_requests',
+  table: 'agency_send_requests' | 'agency_send_recipients' | 'agency_send_email_intake' | 'agency_send_mail_holds' | 'agency_send_hold_notices' = 'agency_send_requests',
 ): void {
   columnCache.delete(`${table}.${column}`);
 }
@@ -269,6 +269,28 @@ export async function agencyAdTextValue(run: any, source: string | null | undefi
  *   (관제 전체가 null 로 사라지지 않게 · Codex 설계 1R #2). 그 밖 오류는 그대로 던진다(호출부 = 관제 묶음의 catch).
  */
 export async function readRecentRejectedIntakes(filter?: { q?: string | null; from?: string | null; to?: string | null }): Promise<{ rows: any[]; replyBodyReady: boolean; truncated: boolean }> {
+  // ★ 2026-12-10 C183(설계서 docs/2026-12-10-agency-mail-locked-excel-design.md §3-9 · §5) — 보류 표 두 개가 준비됐으면 암호 대기(held) 줄 +
+  //   줄 표시 둘(locked = 잠긴 첨부 · notice_lost = 직원 알림 못 감) · 준비 판정 뒤 표가 사라져 42P01 이면 캐시를 지우고 오늘 몸 그대로 한 번.
+  let holds = false;
+  try { holds = await agencyHoldTablesReady(); } catch { holds = false; }
+  if (!holds) return readRejectedIntakesBody(filter, false);
+  try {
+    return await readRejectedIntakesBody(filter, true);
+  } catch (err: any) {
+    if (err?.code !== '42P01') throw err;
+    forgetAgencyColumn('gen', 'agency_send_mail_holds');
+    forgetAgencyColumn('kind', 'agency_send_hold_notices');
+    return readRejectedIntakesBody(filter, false);
+  }
+}
+
+/** ★ 2026-12-10 C183 — 잠긴 첨부 보류 표 두 개 준비(C183-DDL-1 끝 줄 · 캐시) · 봉인 열쇠와 무관(이미 생긴 보류 이력을 읽는 자리가 쓴다) */
+export async function agencyHoldTablesReady(): Promise<boolean> {
+  return (await hasAgencyColumn(pool, 'gen', 'agency_send_mail_holds')) && (await hasAgencyColumn(pool, 'kind', 'agency_send_hold_notices'));
+}
+
+/** 반려 · 오류 목록 몸(withHolds = 거짓이면 C183 앞 SQL 글자 그대로) */
+async function readRejectedIntakesBody(filter: { q?: string | null; from?: string | null; to?: string | null } | undefined, withHolds: boolean): Promise<{ rows: any[]; replyBodyReady: boolean; truncated: boolean }> {
   // ★ 2026-11-17 C142(남지현 접수 「접수 날짜 · 회사 등 상세 검색」) — 거르기 = 회사명 · 보낸 주소(검색어) · 받은 날짜(서울 날짜 범위) · 상한 200 + 넘으면 truncated
   //   거르기 없음 = 종전 그대로(최근 20 · 관제 응답) · 검색어 LIKE 는 % _ \ 를 escape(likePattern) · 날짜 = buildDateRangeFilter(서울 자정 경계)
   const like = likePattern(filter?.q);
@@ -276,13 +298,17 @@ export async function readRecentRejectedIntakes(filter?: { q?: string | null; fr
   const to = filter && isYmd(filter.to) ? filter.to : undefined;
   const filtered = Boolean(like || from || to);
   const params: any[] = [];
-  let where = `i.status IN ('rejected', 'failed')`;
+  let where = withHolds ? `i.status IN ('rejected', 'failed', 'held')` : `i.status IN ('rejected', 'failed')`;
   if (like) { params.push(like); where += ` AND (c.company_name ILIKE $${params.length} OR i.from_email ILIKE $${params.length})`; }
   const dr = buildDateRangeFilter('i.claimed_at', from, to, params.length + 1);
   where += dr.sql;
   params.push(...dr.params);
   const limit = filtered ? REJECTED_FILTER_LIMIT + 1 : 20;
-  const sql = (withBody: boolean) => `SELECT i.uidl, i.from_email, i.reason, i.reply_status, i.claimed_at, i.decided_at, c.company_name${withBody ? ', i.reply_subject, i.reply_text' : ''}
+  const holdCols = withHolds
+    ? `, i.status, EXISTS (SELECT 1 FROM agency_send_mail_holds h WHERE h.intake_id = i.id) AS locked`
+      + `, EXISTS (SELECT 1 FROM agency_send_hold_notices n WHERE n.intake_id = i.id AND n.status IN ('alerting', 'gave_up')) AS notice_lost`
+    : '';
+  const sql = (withBody: boolean) => `SELECT i.uidl, i.from_email, i.reason, i.reply_status, i.claimed_at, i.decided_at, c.company_name${withBody ? ', i.reply_subject, i.reply_text' : ''}${holdCols}
        FROM agency_send_email_intake i
        LEFT JOIN companies c ON c.id = i.company_id
       WHERE ${where}

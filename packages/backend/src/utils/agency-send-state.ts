@@ -181,6 +181,9 @@ export const MIN_LEAD_MINUTES = 40;
  * 집행 지점은 여전히 createRequestCore(pre.minLeadMinutes) 하나다.
  */
 export const EMAIL_MIN_LEAD_MINUTES = MIN_LEAD_MINUTES;
+/** ★ 2026-12-10 C183 — 메일 원장 재시도 상한 · 선점 만료(메일 워커와 잠긴 첨부 보류 닫기가 같은 값을 쓴다 · 값은 워커 종전 그대로) */
+export const EMAIL_INTAKE_FAIL_MAX = 4;
+export const EMAIL_INTAKE_CLAIM_STALE_MS = 10 * 60 * 1000;
 /**
  * 자동 조정 폭(분) — ★2026-08-26(6) Harold 확정 "여유롭게 발송요청시각 + 30분까지 설정해도 된다".
  *

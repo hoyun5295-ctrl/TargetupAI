@@ -379,7 +379,8 @@ describe('D 대행 조회 — 서버 조건 · escape · 날짜 CT · 상한 + �
     expect(list).toMatch(/truncated/);
     // 옛 화면 검색 칸 전부(고객사 · 신청자 이름 · 아이디 · 파일명 · 문안)
     for (const col of ['c.company_name', 'u.name', 'u.login_id', 'a.file_name', 'a.current_content']) expect(list).toContain(`${col} ILIKE`);
-    const intake = fnBody(read('utils/agency-send-intake.ts'), 'readRecentRejectedIntakes');
+    // ★1210 C183 — 몸은 readRejectedIntakesBody 로 옮김(readRecentRejectedIntakes = 보류 표 판정 뒤 그 몸을 부른다)
+    const intake = fnBody(read('utils/agency-send-intake.ts'), 'readRejectedIntakesBody');
     expect(intake).toMatch(/likePattern\(filter\?\.q\)/);
     expect(intake).toMatch(/buildDateRangeFilter\('i\.claimed_at'/);
     expect(intake).toMatch(/REJECTED_FILTER_LIMIT \+ 1/);

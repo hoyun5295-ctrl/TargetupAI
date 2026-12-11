@@ -22,6 +22,7 @@ export const PUBLIC_PATHS = [
   '/jbn',
   '/proposal',
   '/agency-approve',
+  '/agency-unlock',
   '/charge-approve',
   '/planner-confirm',
   '/planner-recheck',

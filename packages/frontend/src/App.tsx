@@ -57,6 +57,7 @@ const AgencySendPage = lazyPage(() => import('./pages/AgencySendPage')); // ★ 
 const InboxPage = lazyPage(() => import('./pages/InboxPage')); // ★ 2026-11-14 C133 F5 답장 상담 상담함(회사 관리자 · 단계 개방)
 const SnsPage = lazyPage(() => import('./pages/SnsPage')); // ★ 2026-09-20 SNS 게시(S1 계정 연결)
 const AgencyApprovePage = lazyPage(() => import('./pages/AgencyApprovePage')); // ★ 2026-08-25 담당자 링크 승인(인증 X)
+const AgencyUnlockPage = lazyPage(() => import('./pages/AgencyUnlockPage')); // ★ 2026-12-10 C183 잠긴 첨부 암호 넣기(인증 X · 직원 메일)
 const ChargeApprovePage = lazyPage(() => import('./pages/ChargeApprovePage')); // ★ 2026-08-28(3) 충전 승인 링크(인증 X)
 const AutoSendPage = lazyPage(() => import('./pages/AutoSendPage'));
 const KakaoRcsPage = lazyPage(() => import('./pages/KakaoRcsPage'));
@@ -899,6 +900,7 @@ function App() {
 
         {/* ★ 2026-08-25 대행발송 담당자 링크 승인 (인증 X · 안내 문자 속 주소 ?t=토큰) */}
         <Route path="/agency-approve" element={<AgencyApprovePage />} />
+        <Route path="/agency-unlock" element={<AgencyUnlockPage />} />
         <Route path="/charge-approve" element={<ChargeApprovePage />} />
         <Route path="/planner-confirm" element={<PlannerConfirmPage />} />
         <Route path="/planner-recheck" element={<PlannerRecheckPage />} />

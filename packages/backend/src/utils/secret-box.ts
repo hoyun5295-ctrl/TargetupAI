@@ -39,6 +39,20 @@ export function sealSecret<T extends string | null | undefined>(v: T): T {
   return (PREFIX + Buffer.concat([iv, c.getAuthTag(), enc]).toString('base64')) as T;
 }
 
+/**
+ * ★ 2026-12-10 대행 잠긴 첨부 암호 기억(설계서 docs/2026-12-10-agency-mail-locked-excel-design.md §3-7)
+ * 늘 새로 봉인 = 접두사(enc:v1:)로 시작하는 평문도 봉인한다(sealSecret 은 그런 값을 그대로 넘긴다 · 고객이 정한 암호는 어떤 글자든 올 수 있다).
+ * 키가 없으면 던진다(평문으로 남기지 않는다) · 읽기 = openSecret.
+ */
+export function sealSecretAlways(v: string): string {
+  const k = boxKey();
+  if (!k) throw new Error('[secret-box] 봉인 열쇠 없음(CDP_SECRET_BOX_KEY)');
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', k, iv);
+  const enc = Buffer.concat([c.update(String(v), 'utf8'), c.final()]);
+  return PREFIX + Buffer.concat([iv, c.getAuthTag(), enc]).toString('base64');
+}
+
 /** 암호문을 풀 수 없다(키 없음 · 다른 키 · 깨짐) — 빈 값으로 읽지 않는다(Codex R1 #1 · 빈 값이면 호출부가 「자격 없음」으로 보고 플랫폼 공용 자격으로 넘어갔다) */
 export class SecretUnreadableError extends Error {
   constructor(reason: string) {
