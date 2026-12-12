@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { ACT_KINDS, PRODUCE_KINDS, failOf } from '../team-produce';
-import { isActKind } from '../team-act';
+import { isActKind, pickRun } from '../team-act';
+import { agencyPublicRow } from '../../routes/agency-send';
 import { withoutSamples } from '../team-msg-reads';
 import { CAMPAIGN_PURPOSES, KAKAO_BROAD_CODES, KAKAO_NON_PURPOSE_CODES, isKnownKakaoCode, isNewKakaoCode, purposeCodes, purposeOf } from '../campaign-purpose';
 import { MEASURE_PATHS, measurePairOk } from '../team-copy-measure';
@@ -70,5 +71,22 @@ describe('재기 길 짝(measurePairOk)', () => {
   it('안건 판(PLAN) = 안건 길(plan)에서만 · 안건 길 = 안건 판만', () => {
     expect(MEASURE_PATHS).toContain('plan');
     expect([measurePairOk('plan', 'PLAN'), measurePairOk('plan', 'SMS'), measurePairOk('direct', 'PLAN'), measurePairOk('plan', 'EMAIL')]).toEqual([true, false, false, false]);
+  });
+});
+
+describe('대행 접수 답 한 줄(pickRun · ★1212 Team 첫 방 사건)', () => {
+  it('제목 · 발송 시각 · 받는 분 수 = 목록 읽기 문(agencyPublicRow)과 같은 칸 이름 · 같은 값 · 담당자 번호 · 문안 칸 0', () => {
+    const row = {
+      id: '00000000-0000-4000-8000-000000000001', status: 'received', source: 'one_step', message_type: 'LMS', subject: '홀리데이 세일 마지막 주', is_ad: true,
+      callback_number: null, manager_phone: null, manager_phones: null, original_content: '본문', current_content: '본문', content_version: 1, revision: 1,
+      requested_at: new Date('2026-12-18T01:00:00.000Z'), recipient_count: 12400, created_at: new Date('2026-12-17T00:00:00.000Z'),
+    };
+    const listed = JSON.parse(JSON.stringify(agencyPublicRow(row)));
+    const run = JSON.parse(JSON.stringify(pickRun(agencyPublicRow(row))));
+    expect(run).toEqual({ id: row.id, status: 'received', revision: 1, contentVersion: 1, subject: listed.subject, requestedAt: listed.requestedAt, recipientCount: listed.recipientCount });
+    expect([run.subject, run.requestedAt, run.recipientCount]).toEqual(['홀리데이 세일 마지막 주', '2026-12-18T01:00:00.000Z', 12400]);
+  });
+  it('값이 없으면 null(옛 꼴 · 빈 답)', () => {
+    expect(pickRun(undefined)).toEqual({ id: null, status: null, revision: null, contentVersion: null, subject: null, requestedAt: null, recipientCount: null });
   });
 });

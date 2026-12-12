@@ -43,8 +43,14 @@ function outOf(r: CapturedReply, kind: ActKind, pick: (b: any) => Record<string,
   return failOf(r, kind);
 }
 
-/** 대행 요청 한 건 = 거울 줄에 쓰는 칸만(담당자 번호 · 회신번호 = 목록 읽기 문이 화면 꼴로) */
-const pickRun = (x: any) => ({ id: x?.id ?? null, status: x?.status ?? null, revision: x?.revision ?? null, contentVersion: x?.contentVersion ?? null });
+/**
+ * 대행 요청 한 건 = 거울 줄 · 방 첫 사건에 쓰는 칸만(담당자 번호 · 회신번호 = 목록 읽기 문이 화면 꼴로)
+ * ★1212 제목 · 발송 시각 · 받는 분 수 = Team 첫 사건 「대행발송 「제목」 · 검사 대기 · 시각 · 받는 분」(목록 읽기 문 agencyPublicRow 와 같은 칸 이름 · 같은 값)
+ */
+export const pickRun = (x: any) => ({
+  id: x?.id ?? null, status: x?.status ?? null, revision: x?.revision ?? null, contentVersion: x?.contentVersion ?? null,
+  subject: x?.subject ?? null, requestedAt: x?.requestedAt ?? null, recipientCount: x?.recipientCount ?? null,
+});
 
 async function held(user: BridgeUser, kind: ActKind, previewId: string | null, run: () => Promise<CapturedReply>): Promise<EngineOut> {
   try {
