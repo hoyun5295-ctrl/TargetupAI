@@ -42,6 +42,21 @@ export async function loadBitoAgentIds(companyIds?: string[]): Promise<Map<strin
   return out;
 }
 
+export interface BitoBindCandidate { agentSendId: string; custName: string }
+
+/**
+ * (순수 · ★ 2026-12-13 설계서 docs/2026-12-13-bito-console-followups-design.md C · 서수란 T1 둘째 문장) 묶기 후보 =
+ * 발급명 원장(getAgentCustNameMap · 게이트웨이가 「보고함」 V 를 주기마다 올림)의 V 중 어느 회사에도 묶이지 않은 것(bound = loadBitoAgentIds) ·
+ * 번호 큰 것(최근 발급) 먼저. 원장 행은 지우지 않으므로 지운 Agent 의 V 도 남는다(게이트웨이는 지운 번호를 다시 주지 않아 묶어도 새 발송 없음 · 이름으로 가린다).
+ */
+export function bitoBindCandidates(nameMap: Map<string, string>, bound: Map<string, string[]>): BitoBindCandidate[] {
+  const taken = new Set([...bound.values()].flat());
+  return [...nameMap]
+    .filter(([id]) => isBitoAgentSendId(id) && !taken.has(id))
+    .map(([agentSendId, custName]) => ({ agentSendId, custName }))
+    .sort((a, b) => Number(b.agentSendId.slice(1)) - Number(a.agentSendId.slice(1)));
+}
+
 /** 비토가 당겨 가는 목록 = V 회사 전부(번호 0 인 회사도) · 번호 = 한줄로 회사 단위 판정 집합(숫자) */
 export async function listBitoSenderCompanies(): Promise<BitoSenderCompany[]> {
   const out: BitoSenderCompany[] = [];

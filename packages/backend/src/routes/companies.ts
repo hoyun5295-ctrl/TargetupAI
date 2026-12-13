@@ -29,6 +29,8 @@ import { noticeForUser, parseNoticeEvent, recordNoticeEvent, CUSTOMER_NOTICE_RAT
 import { planTermManagedSql, PlanTermError, getPlanTermView, getScheduledFromForPlan } from '../utils/plan-term';
 import { canUseAgencySend, loadPlanContext, SPAM_FILTER_OPEN_SQL } from '../utils/plan-guard';
 import { parseAgentLedgerFields, parseAgentLedgerPatch, getAgentCustNameMap } from '../utils/pay-stats';
+import { bitoBindCandidates, loadBitoAgentIds } from '../utils/bito-sender-sync';   // ★ 2026-12-13 V 발송ID 묶기 후보
+import { isMissingSchemaError, migrationPendingBody } from '../utils/db-errors';
 // ★ 2026-08-20 발송ID 표기 정규화 CT — 저장(여기)·비교(집계)가 같은 규약(대문자)을 쓴다
 import { normalizeAgentSendId } from '../utils/send-usage-aggregation';
 // ★ 2026-07-29 회사 병합 CT — 이관 때 계정명이 달라 회사가 둘로 생긴 업체를 합친다(축 표·차단 게이트·잔존 0 검증)
@@ -2231,6 +2233,20 @@ router.get('/:id/agent-ids', requireUuidId, requireSuperAdmin, async (req: Reque
         code: 'DB_MIGRATION_PENDING',
       });
     }
+    return res.status(500).json({ error: '서버 오류가 발생했습니다.' });
+  }
+});
+
+// GET /api/companies/:id/agent-ids/bito-candidates - 게이트웨이가 발급해 아직 어느 회사에도 묶이지 않은 V 발송ID
+//   ★ 2026-12-13 설계서 docs/2026-12-13-bito-console-followups-design.md C(서수란 T1 「같은 V 를 한줄로에 다시 입력」) ·
+//   판정 = utils/bito-sender-sync.ts:bitoBindCandidates · 묶기는 아래 POST 그대로(화면 칩은 발송ID 칸만 채운다).
+router.get('/:id/agent-ids/bito-candidates', requireUuidId, requireSuperAdmin, async (_req: Request, res: Response) => {
+  try {
+    const [nameMap, bound] = await Promise.all([getAgentCustNameMap(), loadBitoAgentIds()]);
+    return res.json({ candidates: bitoBindCandidates(nameMap, bound) });
+  } catch (error: any) {
+    console.error('V 발송ID 묶기 후보 조회 에러:', error);
+    if (isMissingSchemaError(error)) return res.status(503).json(migrationPendingBody('company_agent_ids CREATE/ALTER'));
     return res.status(500).json({ error: '서버 오류가 발생했습니다.' });
   }
 });

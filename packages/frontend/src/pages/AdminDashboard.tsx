@@ -812,22 +812,28 @@ const [emailResendAt, setEmailResendAt] = useState<string | null>(null);
   });
   const [agentLedgerSaving, setAgentLedgerSaving] = useState(false);
 
-  const loadAgentIds = async (companyId: string) => {
+  // ★ 2026-12-13 못 읽음 = 빈 목록과 따로(빈 목록이면 「등록된 발송ID가 없습니다」로 보여 다시 넣게 됨) · 늦게 온 앞 요청(먼저 연 회사)의 응답은 버린다
+  //   (설계서 docs/2026-12-13-bito-console-followups-design.md F).
+  const [agentIdsLoadFailed, setAgentIdsLoadFailed] = useState(false);
+  const agentIdsSeq = useRef(0);
+  const agentIdsCompany = useRef<string | null>(null); // 지금 상세에 연 회사(열 때만 바뀜)
+  const loadAgentIds = async (companyId: string, opening = false) => {
+    // 닫고 다른 회사를 연 뒤 끝난 앞 회사 저장(추가 · 해제 · 원장)의 다시 읽기는 부르지 않는다 — 새 회사 읽기를 무효로 만들어 앞 회사 목록이 앉던 것(Codex 구현 2차 1R #1).
+    if (opening) agentIdsCompany.current = companyId;
+    else if (companyId !== agentIdsCompany.current) return;
+    const mine = ++agentIdsSeq.current;
     setEditingAgentRowId(null);
+    let rows: typeof agentIds | null = null;
     try {
       const token = localStorage.getItem('token');
       const res = await fetch(`/api/companies/${companyId}/agent-ids`, {
         headers: { 'Authorization': `Bearer ${token}` },
       });
-      if (res.ok) {
-        const data = await res.json();
-        setAgentIds(data.agentIds || []);
-      } else {
-        setAgentIds([]);
-      }
-    } catch {
-      setAgentIds([]);
-    }
+      if (res.ok) rows = (await res.json()).agentIds || [];
+    } catch { /* 아래에서 못 읽음으로 */ }
+    if (mine !== agentIdsSeq.current) return;
+    setAgentIds(rows || []);
+    setAgentIdsLoadFailed(rows === null);
   };
 
   // 신규 사용자 폼
@@ -3023,7 +3029,7 @@ const loadStatsDetail = async (date: string, companyId: string, companyName: str
       {editingUser && <UserEditModal {...{ companies, editingUser, lineGroups, loadUsers, setEditingUser, showAlert, showConfirm }} />}
 
       {/* 고객사 수정 모달 */}
-      {showEditCompanyModal && <CompanyDetailModal {...{ adminCustPage, getStatusBadge, agencyEmailActiveCount, agentIdSaving, agentIds, agentLedgerSaving, applyUnitPriceToAgents, balanceTxList, balanceTxLoading, btAccounts, btBizDraft, btBizExtracting, btBizTarget, btCompanyContact, btLoading, btRecipients, btSaving, btSettings, companyCredit, creditAdj, dashboardCardIds, dashboardCardPool, draggedCardIdx, editAgentLedger, editCompany, editCompanyTab, editingAgentRowId, enabledFields, industryOptions, labOpen, lineGroups, linePolicy, linePolicySaving, loadAdminCustomers, loadAgentIds, loadData, newAgentMemo, newAgentSendId, plans, savingUnitPrices, setAdminCustSearch, setAgencyEmailModalOpen, setAgentIdSaving, setAgentLedgerSaving, setApplyUnitPriceToAgents, setBalanceTxList, setBalanceTxLoading, setBillingToast, setBtAccounts, setBtBizDraft, setBtBizExtracting, setBtBizTarget, setBtCompanyContact, setBtLoading, setBtRecipients, setBtSaving, setBtSettings, setCompanyCredit, setCreditAdj, setCustomerDeleteConfirmName, setDashboardCardIds, setDraggedCardIdx, setEditAgentLedger, setEditCompany, setEditCompanyTab, setEditingAgentRowId, setLabOpen, setLinePolicy, setLinePolicySaving, setModal, setNewAgentMemo, setNewAgentSendId, setSavingUnitPrices, setShowCustomerDeleteAll, setShowEditCompanyModal, setShowSyncRegenConfirm, setSyncKeyVisible, setSyncKeys, setSyncLoading, setSyncSecretVisible, showAlert, showConfirm, showSyncRegenConfirm, syncKeyVisible, syncKeys, syncLoading, syncSecretVisible }} />}
+      {showEditCompanyModal && <CompanyDetailModal {...{ adminCustPage, getStatusBadge, agencyEmailActiveCount, agentIdSaving, agentIds, agentIdsLoadFailed, agentLedgerSaving, applyUnitPriceToAgents, balanceTxList, balanceTxLoading, btAccounts, btBizDraft, btBizExtracting, btBizTarget, btCompanyContact, btLoading, btRecipients, btSaving, btSettings, companyCredit, creditAdj, dashboardCardIds, dashboardCardPool, draggedCardIdx, editAgentLedger, editCompany, editCompanyTab, editingAgentRowId, enabledFields, industryOptions, labOpen, lineGroups, linePolicy, linePolicySaving, loadAdminCustomers, loadAgentIds, loadData, newAgentMemo, newAgentSendId, plans, savingUnitPrices, setAdminCustSearch, setAgencyEmailModalOpen, setAgentIdSaving, setAgentLedgerSaving, setApplyUnitPriceToAgents, setBalanceTxList, setBalanceTxLoading, setBillingToast, setBtAccounts, setBtBizDraft, setBtBizExtracting, setBtBizTarget, setBtCompanyContact, setBtLoading, setBtRecipients, setBtSaving, setBtSettings, setCompanyCredit, setCreditAdj, setCustomerDeleteConfirmName, setDashboardCardIds, setDraggedCardIdx, setEditAgentLedger, setEditCompany, setEditCompanyTab, setEditingAgentRowId, setLabOpen, setLinePolicy, setLinePolicySaving, setModal, setNewAgentMemo, setNewAgentSendId, setSavingUnitPrices, setShowCustomerDeleteAll, setShowEditCompanyModal, setShowSyncRegenConfirm, setSyncKeyVisible, setSyncKeys, setSyncLoading, setSyncSecretVisible, showAlert, showConfirm, showSyncRegenConfirm, syncKeyVisible, syncKeys, syncLoading, syncSecretVisible }} />}
 
       {/* SMS 상세 조회 모달 */}
       {smsDetailModal && <SmsDetailModal {...{ loadSmsDetail, setSmsDetailModal, setSmsDetailMsgModal, setSmsDetailSearchType, setSmsDetailSearchValue, setSmsDetailStatus, showAlert, smsDetailCampaign, smsDetailLoading, smsDetailPage, smsDetailRows, smsDetailSearchType, smsDetailSearchValue, smsDetailStatus, smsDetailTotal }} />}

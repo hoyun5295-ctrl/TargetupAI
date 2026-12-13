@@ -41,7 +41,7 @@ export interface CompaniesTabProps {
   companyUsageFilter: UsageFilter;
   getStatusBadge: (status: string) => JSX.Element;
   industryOptions: { code: string; label: string; }[];
-  loadAgentIds: (companyId: string) => Promise<void>;
+  loadAgentIds: (companyId: string, opening?: boolean) => Promise<void>;
   loadData: () => Promise<void>;
   loadUsers: () => Promise<void>;
   setCompanyPage: Dispatch<SetStateAction<number>>;
@@ -231,7 +231,7 @@ export default function CompaniesTab(props: CompaniesTabProps) {
         // ★ 2026-07-03 에이전트 발송ID 매핑 로드 (사용구분 관리)
         setNewAgentSendId('');
         setNewAgentMemo('');
-        loadAgentIds(c.id);
+        loadAgentIds(c.id, true); // 연 회사 = 이 회사(뒤 다시 읽기는 이 회사일 때만 · 설계서 docs/2026-12-13-bito-console-followups-design.md F)
         setShowEditCompanyModal(true);
       }
     } catch (error) {

@@ -2,6 +2,7 @@
  * CompanyBasicTab — 슈퍼관리자 CompanyDetailModal 에서 옮긴 화면(★ 2026-10-09 파일 분리 E · 설계서 docs/2026-10-03-admin-dashboard-split-design.md §5)
  * 옮긴 방법 = 스크립트(원문 그대로 · 글자 대조). 상태(use*)는 본체에 남고 props 로 받는다 — 탭을 옮겨 다녀도 값이 그대로다(동작 변경 0).
  */
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { formatPlanOptionLabel, trialDaysLeft } from '../../../../utils/planLabel';
 import { AdminSection, AdminField, AdminPill, ADMIN_FIELD_INPUT, ADMIN_BTN, ADMIN_BTN_DANGER } from '../../ui/admin-ui';
@@ -15,6 +16,7 @@ export interface CompanyBasicTabProps {
   agencyEmailActiveCount: number | null;
   agentIdSaving: boolean;
   agentIds: { id: string; agent_send_id: string; memo: string | null; cust_name?: string | null; billing_type?: string | null; cost_per_sms?: string | number | null; cost_per_lms?: string | number | null; cost_per_mms?: string | number | null; cost_per_kakao?: string | number | null; cost_per_brand?: string | number | null; cost_per_brand_nonfriend?: string | number | null; }[];
+  agentIdsLoadFailed: boolean;
   agentLedgerSaving: boolean;
   editAgentLedger: { billingType: string; costPerSms: string; costPerLms: string; costPerMms: string; costPerKakao: string; costPerBrand: string; costPerBrandNonfriend: string; memo: string; };
   editCompany: { id: string; companyName: string; contactName: string; contactEmail: string; contactPhone: string; status: string; planId: string; rejectNumber: string; businessNumber: string; ceoName: string; businessType: string; businessItem: string; industryCode: string; address: string; sendHourStart: number; sendHourEnd: number; dailyLimit: number; duplicateDays: number; costPerSms: string | number; costPerLms: string | number; costPerMms: string | number; costPerKakao: string | number; costPerBrand: string | number; costPerBrandNonfriend: string | number; costPerTestSms: string | number; costPerTestLms: string | number; unitPriceBasis: 'vat_included' | 'vat_excluded'; billingType: string; balance: number; balanceAdjustType: 'charge' | 'deduct'; balanceAdjustAmount: string; balanceAdjustReason: string; balanceAdjusting: boolean; targetStrategy: string; crossCategoryAllowed: boolean; excludedSegments: string[]; approvalRequired: boolean; allowCallbackSelfRegister: boolean; maxUsers: number; sessionTimeoutMinutes: number; storeCodeList: string[]; newStoreCode: string; newExcludedSegment: string; lineGroupId: string; kakaoEnabled: boolean; userIsolationEnabled: boolean; usageType: string; useAiOrchestrator: boolean; cdpAutoExecuteEnabled: boolean; cdpAutoExecuteMaxRecipients: number; cdpAutoExecuteMaxCostKrw: number; cdpAutoExecuteMaxRisk: string; agencySendEnabled: boolean; subscriptionStatus: string; trialExpiresAt: string | null | ''; planCode: string; aiOperatorTrialStartedAt: string | null | ''; aiOperatorTrialUntil: string | null | ''; };
@@ -45,7 +47,46 @@ export interface CompanyBasicTabProps {
 }
 
 export default function CompanyBasicTab(props: CompanyBasicTabProps) {
-  const { agencyEmailActiveCount, agentIdSaving, agentIds, agentLedgerSaving, editAgentLedger, editCompany, editingAgentRowId, industryOptions, labOpen, lineGroups, linePolicy, linePolicySaving, loadAgentIds, loadData, newAgentMemo, newAgentSendId, plans, setAgencyEmailModalOpen, setAgentIdSaving, setAgentLedgerSaving, setEditAgentLedger, setEditCompany, setEditingAgentRowId, setLabOpen, setLinePolicy, setLinePolicySaving, setNewAgentMemo, setNewAgentSendId, showAlert, showConfirm } = props;
+  const { agencyEmailActiveCount, agentIdSaving, agentIds, agentIdsLoadFailed, agentLedgerSaving, editAgentLedger, editCompany, editingAgentRowId, industryOptions, labOpen, lineGroups, linePolicy, linePolicySaving, loadAgentIds, loadData, newAgentMemo, newAgentSendId, plans, setAgencyEmailModalOpen, setAgentIdSaving, setAgentLedgerSaving, setEditAgentLedger, setEditCompany, setEditingAgentRowId, setLabOpen, setLinePolicy, setLinePolicySaving, setNewAgentMemo, setNewAgentSendId, showAlert, showConfirm } = props;
+
+  // ★ 2026-12-13 게이트웨이 V 발송ID 묶기 후보(설계서 docs/2026-12-13-bito-console-followups-design.md C · 서수란 T1 「같은 V 를 다시 입력」).
+  //   게이트웨이가 발급해 PAY 원장에 올린 V 중 아직 어느 회사에도 묶이지 않은 것. 칩 = 발송ID 칸 채우기만(묶는 회사 = 청구 회사라 「추가」 한 단계 유지).
+  //   탭 안 상태(탭을 다시 열면 다시 읽음) · 늦은 응답은 요청 번호로 버림.
+  const agentMappingOpen = editCompany.usageType === 'agent' || editCompany.usageType === 'both';
+  // 후보 = 그 응답을 부른 때의 회사 목록(forIds · 상위 상태 배열 그대로)과 한 벌 — 묶였는가는 서버 응답이 판정하고 forIds 는 그 응답이 지금 목록 기준인지만 가린다.
+  const [bitoCandidates, setBitoCandidates] = useState<{ forIds: typeof agentIds; rows: { agentSendId: string; custName: string }[] } | null>(null);
+  const [bitoCandidatesState, setBitoCandidatesState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const bitoCandidatesSeq = useRef(0);
+  const loadBitoCandidates = useCallback(async () => {
+    if (!editCompany.id) return;
+    const mine = ++bitoCandidatesSeq.current;
+    const forIds = agentIds;
+    setBitoCandidatesState('loading');
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`/api/companies/${editCompany.id}/agent-ids/bito-candidates`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (mine !== bitoCandidatesSeq.current) return;
+      if (!res.ok) {
+        setBitoCandidates(null);
+        setBitoCandidatesState('error');
+        return;
+      }
+      setBitoCandidates({ forIds, rows: Array.isArray(data.candidates) ? data.candidates : [] });
+      setBitoCandidatesState('idle');
+    } catch {
+      if (mine !== bitoCandidatesSeq.current) return;
+      setBitoCandidates(null);
+      setBitoCandidatesState('error');
+    }
+  }, [editCompany.id, agentIds]);
+  // loadBitoCandidates 는 회사 목록(agentIds)이 바뀌면 새 함수 → 추가 · 해제 · 목록 읽기 실패로 비워짐 모두 여기서 다시 읽는다.
+  useEffect(() => { if (agentMappingOpen) loadBitoCandidates(); }, [agentMappingOpen, editCompany.usageType, loadBitoCandidates]);
+  // 묶였는가의 판정 = 서버(후보 응답) 하나 · 칩은 등록 중이거나 받아 둔 응답이 지금 회사 목록 기준이 아니면 첫 그림부터 잠근다
+  //   (화면 쪽 가리기 없음 · Codex 구현 1R #2 · 2R #1 · 3R #1 · 4R #1 · 5R #1 같은 부류 — 콘솔 표 쪽 나누기와 같은 「받은 결과 = 부른 조건과 한 벌」).
+  const bitoChipsLocked = agentIdSaving || !bitoCandidates || bitoCandidates.forIds !== agentIds;
 
 
   const handleAddAgentId = async () => {
@@ -431,7 +472,18 @@ export default function CompanyBasicTab(props: CompanyBasicTabProps) {
                     <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3">
                       <p className="text-sm font-semibold text-gray-800">에이전트 발송ID 매핑</p>
                       <p className="text-xs text-gray-500 mt-0.5 mb-2">이 회사에 속한 QTmsg 발송ID 목록. 발송량 조회·정산 합산의 기준이 됩니다.</p>
-                      {agentIds.length > 0 ? (
+                      {agentIdsLoadFailed ? (
+                        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5">
+                          <p className="text-xs text-red-600">발송ID 목록을 불러오지 못했습니다.</p>
+                          <button
+                            type="button"
+                            onClick={() => loadAgentIds(editCompany.id)}
+                            className="whitespace-nowrap text-xs text-red-600 hover:text-red-700 shrink-0"
+                          >
+                            다시 읽기
+                          </button>
+                        </div>
+                      ) : agentIds.length > 0 ? (
                         <div className="space-y-1.5 mb-2">
                           {agentIds.map((a) => {
                             const costSummary = [
@@ -570,6 +622,44 @@ export default function CompanyBasicTab(props: CompanyBasicTabProps) {
                         >
                           {agentIdSaving ? '등록 중...' : '추가'}
                         </button>
+                      </div>
+                      <div className="mt-2 rounded-lg border border-dashed border-emerald-200 bg-white px-2.5 py-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-[11px] leading-relaxed text-gray-500">
+                            게이트웨이에서 발급해 아직 어느 회사에도 묶이지 않은 발송ID입니다. 누르면 위 칸에 들어가며, 이 회사 것이 맞는지 이름을 확인하고 「추가」를 누르세요. 방금 발급한 번호는 잠시 뒤 「후보 다시 읽기」를 누르면 보입니다.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => loadBitoCandidates()}
+                            disabled={bitoCandidatesState === 'loading'}
+                            className="whitespace-nowrap text-xs text-emerald-700 hover:text-emerald-800 disabled:text-gray-400 shrink-0"
+                          >
+                            {bitoCandidatesState === 'loading' ? '읽는 중' : '후보 다시 읽기'}
+                          </button>
+                        </div>
+                        {bitoCandidatesState === 'error' ? (
+                          <p className="mt-1.5 text-xs text-red-500">후보를 불러오지 못했습니다.</p>
+                        ) : bitoCandidates && bitoCandidates.rows.length > 0 ? (
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {bitoCandidates.rows.map((c) => {
+                              const picked = newAgentSendId.trim().toUpperCase() === c.agentSendId;
+                              return (
+                                <button
+                                  key={c.agentSendId}
+                                  type="button"
+                                  onClick={() => setNewAgentSendId(c.agentSendId)}
+                                  disabled={bitoChipsLocked}
+                                  aria-pressed={picked}
+                                  className={`whitespace-nowrap px-2.5 py-1 rounded-lg border text-xs font-mono transition disabled:opacity-50 disabled:cursor-not-allowed ${picked ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-gray-200 text-gray-700 hover:bg-gray-50'}`}
+                                >
+                                  {formatAgentIdLabel(c.agentSendId, c.custName)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : bitoCandidates ? (
+                          <p className="mt-1.5 text-xs text-gray-400">아직 묶이지 않은 게이트웨이 발송ID가 없습니다.</p>
+                        ) : null}
                       </div>
                     </div>
                   )}
