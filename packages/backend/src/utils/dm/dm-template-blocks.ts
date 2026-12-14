@@ -179,12 +179,13 @@ const RENDER: Record<string, (c: Ctx) => string> = {
       const price = won(x.price), sale = won(x.sale_price);
       const rate = price && sale && Number(String(x.sale_price).replace(/[^0-9]/g, '')) < Number(String(x.price).replace(/[^0-9]/g, ''))
         ? Math.round((1 - Number(String(x.sale_price).replace(/[^0-9]/g, '')) / Number(String(x.price).replace(/[^0-9]/g, ''))) * 100) : 0;
-      return `<a href="${safeUrl(s(x.url) || '#')}" target="_blank" rel="noopener" data-dm-product-link style="display:block;text-decoration:none;color:${c.pal.ink};position:relative">
+      // 칸 = 세로 flex · 단추 margin-top:auto = 같은 줄 칸끼리 단추 높이가 같다(상품 이름 1줄 · 2줄이 섞여도 · 1214 시세이도 덱 직원 의견)
+      return `<a href="${safeUrl(s(x.url) || '#')}" target="_blank" rel="noopener" data-dm-product-link style="display:flex;flex-direction:column;text-decoration:none;color:${c.pal.ink};position:relative">
         ${layout === 'rank' ? `<span style="position:absolute;left:8px;top:8px;z-index:1;min-width:28px;height:28px;padding:0 6px;border-radius:8px;background:${c.pal.ink};color:${c.pal.bg};${i === 0 ? 'transform:scale(1.15);transform-origin:top left;' : ''}font-weight:900;font-size:14px;display:flex;align-items:center;justify-content:center">${i + 1}</span>` : ''}
         ${img(x.image, s(x.name), `width:100%;aspect-ratio:${big ? '4/3' : '1/1'};object-fit:cover;border-radius:14px;background:${c.pal.soft}`)}
         <div style="font-size:${big ? t.body + 2 : t.small + 1}px;font-weight:700;margin-top:8px;line-height:1.4;word-break:keep-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(s(x.name))}</div>
-        <div style="margin-top:4px;font-variant-numeric:tabular-nums">${rate ? `<span style="${NOWRAP}color:#e5484d;font-weight:900;margin-right:4px">${rate}%</span>` : ''}<span style="${NOWRAP}font-weight:900;font-size:${big ? t.h2 - 3 : t.body}px">${sale || price}</span>${rate ? ` <span style="${NOWRAP}font-size:${t.small - 1}px;color:${c.pal.sub};text-decoration:line-through">${price}</span>` : ''}</div>
-        <div class="dm-cta" style="display:block;min-height:0;margin-top:8px;padding:9px 0;border-radius:10px;background:var(--dm-primary,#111);color:var(--dm-primary-contrast,#fff);font-size:${t.small}px;font-weight:800;text-align:center">구매하기</div>
+        <div style="margin:4px 0 8px;font-variant-numeric:tabular-nums">${rate ? `<span style="${NOWRAP}color:#e5484d;font-weight:900;margin-right:4px">${rate}%</span>` : ''}<span style="${NOWRAP}font-weight:900;font-size:${big ? t.h2 - 3 : t.body}px">${sale || price}</span>${rate ? ` <span style="${NOWRAP}font-size:${t.small - 1}px;color:${c.pal.sub};text-decoration:line-through">${price}</span>` : ''}</div>
+        <div class="dm-cta" style="display:block;min-height:0;margin-top:auto;padding:9px 0;border-radius:10px;background:var(--dm-primary,#111);color:var(--dm-primary-contrast,#fff);font-size:${t.small}px;font-weight:800;text-align:center">구매하기</div>
       </a>`;
     };
     let body = '';
@@ -192,7 +193,7 @@ const RENDER: Record<string, (c: Ctx) => string> = {
     else if (layout === 'rows') {
       const groups = new Map<string, any[]>();
       for (const x of items) { const g = s(x.group) || '추천'; groups.set(g, [...(groups.get(g) || []), x]); }
-      body = [...groups.entries()].map(([g, xs]) => `<div style="font-size:${t.body + 1}px;font-weight:900;margin:18px 0 10px">${escapeHtml(g)}</div><div style="display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px">${xs.map((x, i) => `<div style="flex:0 0 46%;scroll-snap-align:start">${card(x, i)}</div>`).join('')}</div>`).join('');
+      body = [...groups.entries()].map(([g, xs]) => `<div style="font-size:${t.body + 1}px;font-weight:900;margin:18px 0 10px">${escapeHtml(g)}</div><div style="display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px">${xs.map((x, i) => `<div style="flex:0 0 46%;scroll-snap-align:start;display:grid">${card(x, i)}</div>`).join('')}</div>`).join('');
     } else if (layout === 'lookbook') body = `${img(c.f.mood_image, s(c.f.title) || '분위기 사진', 'width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:18px;margin-bottom:18px')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${items.map((x, i) => card(x, i)).join('')}</div>`;
     else body = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${items.map((x, i) => card(x, i)).join('')}</div>`;
     const ends = layout === 'timesale' && s(c.f.ends_at) ? `<div style="display:inline-block;margin-top:10px;padding:6px 12px;border-radius:999px;background:${c.pal.ink};color:${c.pal.bg};font-size:${t.small}px;font-weight:800">${escapeHtml(dmKstDateTime(s(c.f.ends_at)))} 까지</div>` : '';
@@ -295,11 +296,17 @@ function eimg(c: ECtx, src: unknown, alt: string, width: number, extra = ''): st
   return `<img src="${safeUrl(c.e.abs(u))}" alt="${escapeHtml(alt)}" width="${width}" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;${extra}"/>`;
 }
 const ebtn = (c: ECtx, label: string, url: string) => (label ? c.e.button(label, url) : '');
-/** 두 칸 표(B 가로 넘김 · 그리드 = 메일은 두 칸 그리드 · A-5) — 칸 폭 = 퍼센트라 320 ~ 600 어디서도 가로 넘침 0 */
-function twoCol(cells: string[]): string {
+/** 두 칸 표(B 가로 넘김 · 그리드 = 메일은 두 칸 그리드 · A-5) — 칸 폭 = 퍼센트라 320 ~ 600 어디서도 가로 넘침 0
+ *  feet = 칸마다 밑줄(단추) · 있으면 줄마다 따로 한 행 = 같은 줄 두 칸의 단추 높이가 같다(메일 앱은 flex 를 못 믿는다 · 1214) */
+function twoCol(cells: string[], feet?: string[]): string {
   const rows: string[] = [];
   for (let i = 0; i < cells.length; i += 2) {
-    rows.push(`<tr><td width="50%" valign="top" style="width:50%;padding:0 6px 14px 0">${cells[i]}</td><td width="50%" valign="top" style="width:50%;padding:0 0 14px 6px">${cells[i + 1] || ''}</td></tr>`);
+    if (!feet) {
+      rows.push(`<tr><td width="50%" valign="top" style="width:50%;padding:0 6px 14px 0">${cells[i]}</td><td width="50%" valign="top" style="width:50%;padding:0 0 14px 6px">${cells[i + 1] || ''}</td></tr>`);
+      continue;
+    }
+    rows.push(`<tr><td width="50%" valign="top" style="width:50%;padding:0 6px 0 0">${cells[i]}</td><td width="50%" valign="top" style="width:50%;padding:0 0 0 6px">${cells[i + 1] || ''}</td></tr>`);
+    rows.push(`<tr><td width="50%" valign="top" style="width:50%;padding:0 6px 14px 0">${feet[i]}</td><td width="50%" valign="top" style="width:50%;padding:0 0 14px 6px">${feet[i + 1] || ''}</td></tr>`);
   }
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed">${rows.join('')}</table>`;
 }
@@ -374,22 +381,27 @@ const EMAIL_RENDER: Record<string, (c: ECtx) => string> = {
       const rate = price && sale && Number(String(x.sale_price).replace(/[^0-9]/g, '')) < Number(String(x.price).replace(/[^0-9]/g, ''))
         ? Math.round((1 - Number(String(x.sale_price).replace(/[^0-9]/g, '')) / Number(String(x.price).replace(/[^0-9]/g, ''))) * 100) : 0;
       const href = safeUrl(s(x.url) || '#');
-      return `<a href="${href}" target="_blank" style="display:block;text-decoration:none;color:${c.pal.ink}">
+      // 칸 = 위(그림 · 이름 · 가격) + 밑(단추) 두 덩어리 · 두 칸 표가 밑을 줄마다 따로 한 행에 둔다(twoCol feet)
+      return {
+        top: `<a href="${href}" target="_blank" style="display:block;text-decoration:none;color:${c.pal.ink}">
         ${layout === 'rank' ? `<div style="display:inline-block;min-width:28px;height:28px;line-height:28px;padding:0 6px;margin-bottom:6px;border-radius:8px;background:${c.pal.ink};color:${c.pal.bg};font-weight:900;font-size:14px;text-align:center">${i + 1}</div>` : ''}
         ${eimg(c, x.image, s(x.name), big ? 560 : 274, `border-radius:14px;background:${c.pal.soft}`)}
         <div style="font-size:${big ? t.body + 2 : t.small + 1}px;font-weight:700;margin-top:8px;line-height:1.4;word-break:keep-all">${escapeHtml(s(x.name))}</div>
         <div style="margin-top:4px">${rate ? `<span style="${NOWRAP}color:#e5484d;font-weight:900;margin-right:4px">${rate}%</span>` : ''}<span style="${NOWRAP}font-weight:900;font-size:${big ? t.h2 - 3 : t.body}px">${sale || price}</span>${rate ? ` <span style="${NOWRAP}font-size:${t.small - 1}px;color:${c.pal.sub};text-decoration:line-through">${price}</span>` : ''}</div>
-        <div style="margin-top:8px;padding:9px 0;border-radius:10px;background:${c.e.primary};color:#ffffff;font-size:${t.small}px;font-weight:800;text-align:center">구매하기</div>
-      </a>`;
+      </a>`,
+        // 단추만 따로 링크가 되므로 링크 이름에 상품명을 싣는다(화면낭독기 링크 목록에서 「구매하기」 여섯 개가 구분되게)
+        foot: `<a href="${href}" target="_blank" aria-label="${escapeHtml(`${s(x.name)} 구매하기`)}" style="display:block;text-decoration:none;color:${c.pal.ink}"><div style="margin-top:8px;padding:9px 0;border-radius:10px;background:${c.e.primary};color:#ffffff;font-size:${t.small}px;font-weight:800;text-align:center">구매하기</div></a>`,
+      };
     };
+    const grid = (xs: any[], from = 0) => { const cs = xs.map((x, i) => card(x, i + from)); return twoCol(cs.map((k) => k.top), cs.map((k) => k.foot)); };
     let body = '';
-    if (layout === 'big_first' && items.length) body = `<div style="margin-bottom:18px">${card(items[0], 0, true)}</div>${twoCol(items.slice(1).map((x, i) => card(x, i + 1)))}`;
+    if (layout === 'big_first' && items.length) { const k = card(items[0], 0, true); body = `<div style="margin-bottom:18px">${k.top}${k.foot}</div>${grid(items.slice(1), 1)}`; }
     else if (layout === 'rows') {
       const groups = new Map<string, any[]>();
       for (const x of items) { const g = s(x.group) || '추천'; groups.set(g, [...(groups.get(g) || []), x]); }
-      body = [...groups.entries()].map(([g, xs]) => `<div style="font-size:${t.body + 1}px;font-weight:900;margin:18px 0 10px">${escapeHtml(g)}</div>${twoCol(xs.map((x, i) => card(x, i)))}`).join('');
-    } else if (layout === 'lookbook') body = `${eimg(c, c.f.mood_image, s(c.f.title) || '분위기 사진', 564, 'border-radius:18px;margin-bottom:18px')}${twoCol(items.map((x, i) => card(x, i)))}`;
-    else body = twoCol(items.map((x, i) => card(x, i)));
+      body = [...groups.entries()].map(([g, xs]) => `<div style="font-size:${t.body + 1}px;font-weight:900;margin:18px 0 10px">${escapeHtml(g)}</div>${grid(xs)}`).join('');
+    } else if (layout === 'lookbook') body = `${eimg(c, c.f.mood_image, s(c.f.title) || '분위기 사진', 564, 'border-radius:18px;margin-bottom:18px')}${grid(items)}`;
+    else body = grid(items);
     const ends = layout === 'timesale' && s(c.f.ends_at) ? `<div style="display:inline-block;margin-top:10px;padding:6px 12px;border-radius:999px;background:${c.pal.ink};color:${c.pal.bg};font-size:${t.small}px;font-weight:800">${escapeHtml(dmKstDateTime(s(c.f.ends_at)))} 까지</div>` : '';
     return `${TD(c.pal.bg, c.pal.ink, '32px 18px')}
       <div style="text-align:center;margin-bottom:20px">

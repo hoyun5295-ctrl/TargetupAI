@@ -55,6 +55,49 @@ export interface AgencyNotifyContext {
    *   값 = spamOverrideOf 의 표시 재료 · 판정(label · choosable = ok · retime) · 고를 수 있는지와 따로 첫 줄은 늘 「무엇이 막혔는지」를 말한다.
    */
   rewrite?: { label: string; choosable: boolean; retime: boolean } | null;
+  /** ★ 2026-12-14 C187 D4 — 선불 · 요청 건수 기준 비용이 지금 잔액보다 많을 때 한 줄(agencyBalanceShortLine · 없으면 '') */
+  balanceLine?: string;
+}
+
+/**
+ * ★ 2026-12-14 C187(뿌리 R125 · 설계서 docs/2026-12-14-c187-agency-dispatch-reject-reason-design.md §3) — 직원 원문(서수란 접수 · 끝 마침표만 더함).
+ *   옛: 잔액 부족으로 예약이 거절돼도 담당자는 만료 때 「발송 직전 검사에 필요한 시간이 지났습니다」만 받았다.
+ */
+export const AGENCY_BALANCE_SHORT_REASON = '잔액이 부족하여 예약하지 못하였습니다. 충전 후 이용 부탁드립니다.';
+
+/** 사람이 고칠 수 있는 문안 · 시각 거절(대행 문장) — 그 밖 코드는 다시 하면 풀리거나 사람이 풀 수 없다(= 사유 없음) */
+const DISPATCH_CONTENT_REASON: Record<string, string> = {
+  LINK_PLACEHOLDER_UNEDITED: '문안에 채우지 않은 자리가 있어 예약하지 못했습니다. 로그인하여 문안을 고쳐 주세요.',
+  BENEFIT_PLACEHOLDER_UNEDITED: '문안에 채우지 않은 자리가 있어 예약하지 못했습니다. 로그인하여 문안을 고쳐 주세요.',
+  UNKNOWN_VARIABLE: '문안에 명단에 없는 항목이 있어 예약하지 못했습니다. 로그인하여 문안을 고쳐 주세요.',
+  NIGHT_AD_RESTRICTED: '광고 문자를 보낼 수 없는 시각이라 예약하지 못했습니다. 로그인하여 보낼 시각을 다시 정해 주세요.',
+};
+
+/**
+ * ★ C187 — 발송 배관 거절(코드 · DirectSendError.extra) → 담당자에게 알릴 사유(거절 사유 판정 · 문장의 유일한 주인).
+ *   잔액 부족 = prepaidDeduct 의 잔액 부족 반환만 잔액 · 필요 금액을 둘 다 싣는다(prepaid.ts) · 단가 미설정 · 차감 중 오류 · 시연은 같은 코드라도 null.
+ *   배관 원문(message)은 담당자 글에 싣지 않는다(단가 미설정 원문 = 「슈퍼관리자 단가설정」 같은 내부 안내).
+ *   followUp = 첫 거절 문자의 끝 줄 · 마감 시각 · 재시도를 약속하지 않는다(승인된 건은 보낼 시각 10분 전 만료 · 거절 뒤 10분은 다시 집지 않는다 · 설계 1R · 2R #1).
+ */
+export function agencyDispatchRejectOf(code: string, extra?: unknown): { reason: string; followUp: string; need?: number; have?: number } | null {
+  if (code === 'INSUFFICIENT_BALANCE') {
+    const x = extra && typeof extra === 'object' ? (extra as Record<string, unknown>) : {};
+    const need = x.requiredAmount;
+    const have = x.balance;
+    if (typeof need !== 'number' || typeof have !== 'number' || !Number.isFinite(need) || !Number.isFinite(have) || !(need > have)) return null;
+    return {
+      reason: AGENCY_BALANCE_SHORT_REASON,
+      followUp: '바로 충전해 주세요. 보낼 시각이 가까우면 충전해도 다시 예약을 시도할 시간이 없어 발송되지 않을 수 있습니다.',
+      need, have,
+    };
+  }
+  const reason = Object.prototype.hasOwnProperty.call(DISPATCH_CONTENT_REASON, code) ? DISPATCH_CONTENT_REASON[code] : '';
+  return reason ? { reason, followUp: '' } : null;
+}
+
+/** ★ C187 D4 — 승인 · 재승인 요청 문자의 잔액 줄(금액 = 차감과 같은 소수 둘째 자리 · 「보낼 시각 전까지」 약속 0) */
+export function agencyBalanceShortLine(amount: number, balance: number): string {
+  return `요청 건수 기준 비용은 ${amount.toLocaleString('ko-KR')}원인데 지금 잔액은 ${balance.toLocaleString('ko-KR')}원입니다. 충전하지 않으면 예약하지 못해 발송되지 않으니 미리 충전해 주세요.`;
 }
 
 /**
@@ -107,6 +150,7 @@ export function buildPassedNotify(ctx: AgencyNotifyContext): string {
       `건: ${shortLabel(ctx.label)}`,
       ctx.count ? `요청 건수: ${Number(ctx.count).toLocaleString()}건` : '',
       `요청하신 ${ctx.originalWhenText}은 준비 시간이 촉박해 ${ctx.whenText}로 잡았습니다.`,
+      ctx.balanceLine || '',
       ...(ctx.charLines || []),
       ctx.optOutLine || '',
     ctx.blankLine || '',
@@ -125,6 +169,7 @@ export function buildPassedNotify(ctx: AgencyNotifyContext): string {
     `건: ${shortLabel(ctx.label)}`,
     ctx.count ? `요청 건수: ${Number(ctx.count).toLocaleString()}건` : '',
     ctx.whenText ? `보낼 시각: ${ctx.whenText}` : '',
+    ctx.balanceLine || '',
     ...(ctx.charLines || []),
     ctx.optOutLine || '',
     ctx.blankLine || '',
@@ -178,6 +223,7 @@ export function buildReapprovalNotify(ctx: AgencyNotifyContext): string {
     `건: ${shortLabel(ctx.label)}`,
     ctx.count ? `요청 건수: ${Number(ctx.count).toLocaleString()}건` : '',
     ctx.whenText ? `보낼 시각: ${ctx.whenText}` : '',
+    ctx.balanceLine || '',
     ctx.optOutLine || '',
     ctx.rewrite
       ? rewriteApproveLine(ctx.rewrite, !!ctx.approveUrl)
@@ -282,11 +328,33 @@ export function buildExpiredNotify(ctx: AgencyNotifyContext): string {
  *
  * ⑤와 나눈 이유: ⑤는 "승인이 없어서"다. 승인한 담당자에게 그 문장을 보내면 사실과 다르다.
  */
-export function buildApprovedExpiredNotify(ctx: AgencyNotifyContext): string {
+export function buildApprovedExpiredNotify(ctx: AgencyNotifyContext & {
+  /**
+   * ★ 2026-12-14 C187 D1 — 이 승인 뒤 마지막 시도 결과(워커 lastDispatchAttemptOf) · 필수(부르는 쪽이 빠뜨리면 타입 오류).
+   *   예약 거절로 끝남 = { reason: 그 사유(agencyDispatchRejectOf) 또는 null } · 그 밖 · 시도 없음 = null(옛 문장).
+   */
+  attempt: { reason: string | null } | null;
+}): string {
+  const why = ctx.attempt
+    ? (ctx.attempt.reason || '예약을 넣지 못했습니다. 로그인하여 보낼 시각을 다시 정해 주세요.')
+    : '발송 직전 검사에 필요한 시간이 지났습니다. 로그인하여 시각을 다시 정해 주세요.';
   return compose([
     `${HEAD} 요청한 시각에 발송하지 못했습니다.`,
     `건: ${shortLabel(ctx.label)}`,
-    '발송 직전 검사에 필요한 시간이 지났습니다. 로그인하여 시각을 다시 정해 주세요.',
+    why,
+  ]);
+}
+
+/**
+ * ★ 2026-12-14 C187 D2 — 사람이 풀 수 있는 사유로 예약이 처음 거절됐다(그 승인 뒤 같은 사유로 한 번 · 워커 isFirstDispatchReject).
+ *   옛: 조용히 되풀이하다 만료 때 사유 없는 문장 하나만 나갔다. 되풀이 · 대기 · 만료 판정은 그대로다.
+ */
+export function buildDispatchRejectedNotify(ctx: AgencyNotifyContext & { reason: string; followUp?: string }): string {
+  return compose([
+    `${HEAD} ${ctx.reason}`,
+    `건: ${shortLabel(ctx.label)}`,
+    ctx.whenText ? `보낼 시각: ${ctx.whenText}` : '',
+    ctx.followUp || '',
   ]);
 }
 

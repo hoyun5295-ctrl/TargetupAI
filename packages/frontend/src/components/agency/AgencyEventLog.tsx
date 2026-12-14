@@ -97,6 +97,12 @@ const EVENT_LABEL: Record<string, string> = {
   spam_override: '스팸 검사 결과와 관계없이 그대로 보내기로 했습니다',
   spam_override_final: '발송 직전 검사에 걸렸지만 담당자 선택대로 진행합니다',
   approval_request_skipped: '그 사이 내용이 바뀌어 이전 승인 요청 문자는 보내지 않았습니다',
+  // ★ 2026-12-14 C187 승인 요청 때 선불 잔액이 요청 건수 기준 비용보다 적다(서버 agency-send-worker balanceShortLineOf · 금액은 아래 문장이 붙인다)
+  balance_short: '지금 잔액이 요청 건수 기준 비용보다 적습니다',
+  // ★ 2026-12-14 C187 예약하지 못한 사유를 담당자 문자로 보냄(그 승인 뒤 같은 사유 처음 한 번 · 문자 큐 적재가 된 때만 남는다)
+  dispatch_reject_notified: '예약하지 못한 사유를 담당자에게 문자로 알렸습니다',
+  // ★ 2026-12-14 C187 K7 — 종전부터 워커가 남기던 kind 인데 문장표에 없어 「진행 상황을 기록했습니다」로 뭉개졌다(준비 시간이 모자라 시각 확인 요청 문자를 보냄)
+  approval_window_missed: '준비 시간이 모자라 보낼 시각을 다시 정해 달라고 안내했습니다',
 };
 
 /** 줄 목록(서버가 남긴 위치 문장 · 글자 자체는 들어 있지 않다) */
@@ -155,6 +161,13 @@ export function describeAgencyEvent(e: AgencySendEvent): string {
     if (sentTo.length > 0) return `막힌 부분을 확인하려고 고친 글을 ${sentTo.join(', ')}로 다시 보냈습니다`;
   }
   if (e.kind === 'spam_result_mail' && e.payload?.outcome && e.payload.outcome !== 'sent') return '검사 결과 메일을 보내지 못했습니다';
+  // ★ 2026-12-14 C187(R125) 예약 거절 사유 · 금액 — 서버 사유 CT(agencyDispatchRejectOf)가 만든 문장만 그린다(배관 원문 message 는 그리지 않는다)
+  if ((e.kind === 'dispatch_retry' || e.kind === 'dispatch_rejected') && typeof e.payload?.reason === 'string' && e.payload.reason) {
+    const money = typeof e.payload.need === 'number' && typeof e.payload.have === 'number'
+      ? ` (필요 ${e.payload.need.toLocaleString('ko-KR')}원, 현재 ${e.payload.have.toLocaleString('ko-KR')}원)` : '';
+    return `${EVENT_LABEL[e.kind]}: ${e.payload.reason}${money}`;
+  }
+  if (e.kind === 'balance_short' && typeof e.payload?.estimate === 'number' && typeof e.payload?.balance === 'number') return `${EVENT_LABEL[e.kind]} (비용 ${e.payload.estimate.toLocaleString('ko-KR')}원, 잔액 ${e.payload.balance.toLocaleString('ko-KR')}원)`;
   if (e.kind === 'test_failed' && e.payload?.reason === 'send_rejected') return '문안을 보낼 수 없어 문안 확인이 필요합니다';
   if (e.kind === 'test_failed' && e.payload?.reason === 'unsupported_chars') return '문자로 보낼 수 없는 글자가 있어 문안 확인이 필요합니다';
   return EVENT_LABEL[e.kind] || '진행 상황을 기록했습니다';

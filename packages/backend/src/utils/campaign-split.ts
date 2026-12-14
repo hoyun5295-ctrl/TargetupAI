@@ -34,8 +34,7 @@ import { createDirectSendCampaign } from './direct-send-core';
 import { DirectSendError } from './direct-send-spec';
 import { DEFINITE_NO_COMMIT } from './planner-executor';
 import { shortenUrlsStrict, shortenedLengthPreview } from './short-url';
-import { resolveChargeUnitPriceDetailed } from './unit-price';
-import { isFreeMessagingEligible, readFreeMessagingStatus } from './free-messaging';
+import { estimatePrepaidSendCost } from './prepaid';   // ★ 2026-12-14 C187 비용 조회 한 벌(대행 잔액 줄과 같은 함수)
 import { syncCampaignResults } from './campaign-lifecycle';
 import { notifyOperatorAdmins } from './continuous-operator';
 import {
@@ -164,22 +163,15 @@ export interface SplitPlan {
   unitPrice: number; estimate: number; prepaid: boolean; balance: number | null;
 }
 
-/** 회사가 지금 낼 예상 비용 — 선불이면 잔액과 견준다(무료 제공량은 뺀다 · 읽지 못하면 0 으로 = 막는 쪽) */
+/**
+ * 회사가 지금 낼 예상 비용 — 선불이면 잔액과 견준다(무료 제공량은 뺀다 · 읽지 못하면 0 으로 = 막는 쪽)
+ * ★ 2026-12-14 C187 조회 = prepaid.ts estimatePrepaidSendCost(대행 잔액 줄과 한 벌) · 원 단위 식 · 단가 미설정 막기는 그대로.
+ */
 async function estimateSplitCost(companyId: string, msgType: SplitMsgType, total: number): Promise<{ unitPrice: number; estimate: number; prepaid: boolean; balance: number | null }> {
-  const co = await query(
-    `SELECT billing_type, balance, unit_price_basis, cost_per_sms, cost_per_lms FROM companies WHERE id = $1::uuid`, [companyId]);
-  const row = co.rows[0] || {};
-  const price = resolveChargeUnitPriceDetailed(row, msgType);
-  if (price.unset) throw reject('SPLIT_PRICE_UNSET', `${msgType} 단가가 설정되지 않아 발송할 수 없습니다. 슈퍼관리자 단가설정에서 단가를 입력해 주세요.`);
-  const prepaid = row.billing_type === 'prepaid';
-  let free = 0;
-  if (prepaid && isFreeMessagingEligible(msgType, 'campaign')) {
-    free = await readFreeMessagingStatus(companyId)
-      .then((s) => Number(s.lines.find((l) => String(l.type) === msgType)?.remaining) || 0)
-      .catch(() => 0);
-  }
-  const estimate = Math.round(price.price * Math.max(0, total - free));
-  return { unitPrice: price.price, estimate, prepaid, balance: prepaid ? Number(row.balance) || 0 : null };
+  const c = await estimatePrepaidSendCost(companyId, msgType, total);
+  if (c.unset) throw reject('SPLIT_PRICE_UNSET', `${msgType} 단가가 설정되지 않아 발송할 수 없습니다. 슈퍼관리자 단가설정에서 단가를 입력해 주세요.`);
+  const estimate = Math.round(c.unitPrice * c.chargeCount);
+  return { unitPrice: c.unitPrice, estimate, prepaid: c.prepaid, balance: c.prepaid ? c.balance : null };
 }
 
 /**

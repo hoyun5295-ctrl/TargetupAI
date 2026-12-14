@@ -55,6 +55,15 @@
 
 ## 2) 활성 버그
 
+### 🟠 B-1214-1 대행발송이 잔액 부족으로 예약을 거절당해도 담당자에게 사유가 안 가고, 만료 때 「발송 직전 검사에 필요한 시간이 지났습니다」만 감 (1214 하이웍스 메일 접수 · 폴라초이스 4bc94563 · C187 · 뿌리 R125 · 수정 · 미커밋 · 배포 대기 C187-H1)
+- 실측(운영 PG · Harold 실행) = LMS 89,354건 14:00 · 11:17 승인 · 12:01 ~ 13:46 dispatch_retry 8번 전부 INSUFFICIENT_BALANCE(필요 2,309,800.9원 / 현재 2,084,583.65원) · 13:51 만료
+- 처방 = 설계서 docs/2026-12-14-c187-agency-dispatch-reject-reason-design.md(D1 만료 문장 · D2 첫 거절 한 통 · D3 진행 기록 사유 · 금액 · D4 승인 요청 잔액 줄)
+- 닫힘 = 실 PG · 배포 뒤 확인(직원 시트 생략 · 1214 Harold 「시트는 쓸필요없어」)
+
+### 🟡 B-1214-2 대행 고객 상세 API 가 진행 기록 payload 를 그대로 내보내 배관 원문(message · 예 「잔액이 부족합니다. 필요: …」 · 단가 미설정 때 「슈퍼관리자 단가설정」 안내)이 응답 JSON 에 실림 (C187 같은 부류 점검 중 발견 · 화면은 C187 부터 message 를 안 그림 · 기록만 · 착수 = Harold)
+- 자리 = backend/src/routes/agency-send.ts:627 `SELECT kind, payload, created_at FROM agency_send_events … LIMIT 50` → 응답에 payload 통째
+- 가를 것(미실행) = 고객 응답에서 payload 를 화면이 그리는 칸으로 줄일지
+
 ### 🟡 B-1209-1 자체 ESC 키 처리 74 파일이 겹친 창 맨 위 판정(`lib/dialog-keys.ts`)을 안 씀 → 그 창이 다른 창과 겹쳐 뜨면 ESC 하나로 아래 창까지 닫힐 수 있음 (C182 겹친 창 판정 한 곳 작업 중 같은 부류로 셈 · 실제로 겹쳐 뜨는 자리는 미검증 · 기록만 · 착수 = Harold)
 - 자리 = frontend src 에서 `addEventListener('keydown'` + `Escape` 가 있고 `isTopDialog` · `useDialogKeys` 가 없는 파일 74(1209 셈 · 예 `components/ConfirmModal.tsx:122` · `components/admin/AgencyEmailSendersModal.tsx:98`)
 - 처방 꼴(선례) = 그 창을 `useDialogKeys(box, open, onClose)` 로 · 자체 keydown 0(C182 = 공용 크레딧 확인 창 · ModalBase 17곳 · 처리 덮개 셋 · 시험 `credit-confirm-dialog-1209.test.ts`)

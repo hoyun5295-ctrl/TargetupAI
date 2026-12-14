@@ -15,7 +15,7 @@ import { sendSystemAlert, queuePassFailures, flushPassAlerts } from './system-al
 import { parseDeductDescription, parseFreeCount, ledgerMessageTypeSql } from './deduct-reference';
 // ★ 2026-08-05 요금제 무료 메시징 — 소진 길목은 이 파일 하나다(설계 §5-1).
 //   호출부 11곳에 흩뿌리면 "발송 5경로 부분 패치"가 그대로 재발한다.
-import { isFreeMessagingEligible, consumeFreeQuota, recordFreeAttempt } from './free-messaging';
+import { isFreeMessagingEligible, consumeFreeQuota, recordFreeAttempt, readFreeMessagingStatus } from './free-messaging';
 import { kstDateString } from './journey-step-campaign';   // ★ C129(D10) 단계 캠페인을 고를 때와 같은 시계
 
 /**
@@ -156,6 +156,38 @@ export function resolveKakaoCharge(companyRow: any, fallback: 'SMS' | 'LMS' | nu
 
 /** 원장 열쇠(과금 방식 · 차감 꼴 · 발송 날)가 준비 때와 달라 차감하지 않았다 — 호출부는 멈추지 않고 다음 회차에 새로 읽는다 */
 const KAKAO_CHARGE_CHANGED = '과금 방식 · 단가 · 발송 날이 방금 바뀌어 이번 회차는 차감하지 않았습니다(다음 회차에 다시)';
+
+/**
+ * ★ 2026-12-14 C187(설계서 docs/2026-12-14-c187-agency-dispatch-reject-reason-design.md §3 D4) — 선불 차감 금액 식(유일한 주인).
+ *   prepaidDeduct 와 대행 승인 요청의 잔액 줄이 같은 식 = 같은 소수 둘째 자리(원 단위로 셈하면 차감은 되는데 「부족」이라 쓰는 잔액이 생긴다 · 설계 1R #3).
+ */
+export function prepaidChargeAmount(unitPrice: number, chargeCount: number): number {
+  return Math.round(unitPrice * chargeCount * 100) / 100; // 부동소수점 보정
+}
+
+/**
+ * ★ C187 — 발송 전 비용 추정 재료(읽기 전용 · 잠금 없음). 옛 campaign-split.ts estimateSplitCost 의 조회를 옮겼다(같은 SELECT + MMS 단가 칸 · 같은 단가 함수 · 같은 무료 잔량).
+ *   무료 잔량을 읽지 못하면 0 으로 셈하고(= 비용을 크게 셈 · 나눠 보내기 옛 그대로) freeUnknown 으로 알린다(대행 잔액 줄은 싣지 않는다 · 구현 1R #2).
+ *   단가 미설정이면 unset(나눠 보내기는 막고 · 대행 잔액 줄은 싣지 않는다).
+ *   금액은 부르는 쪽이 정한다 — 대행 = prepaidChargeAmount(차감과 같은 금액) · 나눠 보내기 = 지금 식(원 단위).
+ */
+export async function estimatePrepaidSendCost(companyId: string, msgType: string, count: number): Promise<{
+  prepaid: boolean; balance: number; unitPrice: number; chargeCount: number; unset: boolean; freeUnknown: boolean;
+}> {
+  const co = await query(
+    `SELECT billing_type, balance, unit_price_basis, cost_per_sms, cost_per_lms, cost_per_mms FROM companies WHERE id = $1::uuid`, [companyId]);
+  const row = co.rows[0] || {};
+  const price = resolveChargeUnitPriceDetailed(row, msgType);
+  const prepaid = row.billing_type === 'prepaid';
+  let free = 0;
+  let freeUnknown = false;
+  if (prepaid && !price.unset && isFreeMessagingEligible(msgType, 'campaign')) {
+    free = await readFreeMessagingStatus(companyId)
+      .then((s) => Number(s.lines.find((l) => String(l.type) === msgType)?.remaining) || 0)
+      .catch(() => { freeUnknown = true; return 0; });
+  }
+  return { prepaid, balance: Number(row.balance) || 0, unitPrice: price.price, chargeCount: Math.max(0, count - free), unset: !!price.unset, freeUnknown };
+}
 
 /**
  * 선불 차감
@@ -329,7 +361,7 @@ export async function prepaidDeduct(
     if (freeUsed > 0) await recordFreeAttempt(client, companyId, messageType, freeUsed, { inTransaction: true });
     const chargeCount = Math.max(0, count - freeUsed);
 
-    const totalAmount = Math.round(unitPrice * chargeCount * 100) / 100; // 부동소수점 보정
+    const totalAmount = prepaidChargeAmount(unitPrice, chargeCount);   // ★ C187 같은 식을 꺼냄(값 그대로)
     if (totalAmount === 0) {
       if (freeUsed <= 0) {
         await client.query(tx.rollback);

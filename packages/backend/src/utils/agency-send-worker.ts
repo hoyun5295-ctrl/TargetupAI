@@ -39,7 +39,9 @@ import {
   buildQueueFailedNotify, buildReapprovalNotify, buildTestErrorNotify, buildTestFailedNotify, buildTooTightNotify, formatWhen, shortLabel,
   buildLinkActionNotify, buildUnsupportedCharsNotify, buildSendRejectedNotify, buildAdGateExcludedNotify, buildAdGateAllExcludedNotify, buildSmsBytesNotify,
   agencyRewriteOf,
+  agencyDispatchRejectOf, agencyBalanceShortLine, buildDispatchRejectedNotify,   // ★ 2026-12-14 C187 거절 사유 · 잔액 줄
 } from './agency-send-notify';
+import { estimatePrepaidSendCost, prepaidChargeAmount } from './prepaid';   // ★ C187 D4 비용 추정 · 차감 금액 식(차감과 한 벌)
 import { agencyManagerPhones, buildShortAgencyApproveUrl, linkCancelTailOf } from './agency-send-link';
 import {
   isApprovalCurrent, isApprovalExpired, isApprovalTimedOut, APPROVAL_WAIT_HOURS, isFinalTestDue, isLockStale, isQueueDue, isSameKstDay,
@@ -258,6 +260,11 @@ export async function notifyManager(opts: {
    * 없으면 전 번호가 같은 text를 받는다. 있으면 phones보다 우선한다.
    */
   perPhoneTexts?: Array<{ phone: string; text: string }>;
+  /**
+   * ★ 2026-12-14 C187 — 문자 큐 적재가 1건 이상 끝나면 그 건수로 한 번 부른다(상한 안에 끝나면 바로 · 상한을 넘긴 적재가 늦게 끝나도 그때).
+   *   적재 0 · 실패 = 부르지 않는다. 「알렸는가」 기록은 이 실제 결과만 따른다(바깥에서 추정 0 · 구현 2R #1 · 3R #1).
+   */
+  onQueued?: (inserted: number) => Promise<void>;
 }): Promise<void> {
   const entries = opts.perPhoneTexts && opts.perPhoneTexts.length > 0
     ? opts.perPhoneTexts
@@ -265,17 +272,20 @@ export async function notifyManager(opts: {
   if (entries.length === 0) return;
   try {
     // ★2026-09-13(3) 적재 대기에 상한을 둔다(withNotifyTimeout 주석). 넘기면 기록만 남기고 돌아간다
-    const inserted = await withNotifyTimeout((async () => {
+    const work = (async () => {
       return sendPlatformNotice(
         entries.map(({ phone, text }) => ({
           to: phone, text, type: opts.msgType || 'L', title: opts.title, companyId: opts.companyId, images: opts.mmsImages,
         })),
         { ctx: { companyId: opts.companyId, source: 'agency-send' } as any },
       );
-    })());
+    })();
+    const inserted = await withNotifyTimeout(work);
     if (inserted === 'timeout') {
       console.error(`${LOG} 담당자 안내 대기 시간 초과 request=${opts.requestId}`);
       await logEvent(opts.requestId, 'notify_failed', { error: 'timeout', expected: entries.length });
+      const late = opts.onQueued;   // ★ C187 상한 뒤 늦게 끝난 적재도 그 결과로(늦게 실패 · 0 = 안 부름)
+      if (late) void work.then((n) => (n > 0 ? late(n) : undefined)).catch(() => undefined);
       return;
     }
     // ★2026-08-30 Codex 지적 수용 — 큐 CT는 배치 INSERT 오류를 삼키고 적재 건수만 돌려준다.
@@ -285,6 +295,7 @@ export async function notifyManager(opts: {
       console.error(`${LOG} 담당자 안내 일부 미적재 request=${opts.requestId}: ${inserted}/${entries.length}`);
       await logEvent(opts.requestId, 'notify_failed', { inserted, expected: entries.length });
     }
+    if (inserted > 0 && opts.onQueued) await opts.onQueued(inserted).catch(() => undefined);
   } catch (err: any) {
     // 안내를 못 보내도 본 흐름(상태 전이)은 멈추지 않는다. 화면에는 상태가 남는다
     console.error(`${LOG} 담당자 안내 실패 request=${opts.requestId}:`, err?.message);
@@ -1073,6 +1084,69 @@ async function acceptOverriddenFinalBlock(requestId: string, token: string, vers
   }
 }
 
+/**
+ * ★ 2026-12-14 C187 D4(설계서 docs/2026-12-14-c187-agency-dispatch-reject-reason-design.md §3) — 승인 · 재승인 요청 문자의 잔액 줄.
+ *   선불 · 단가 있음 · 요청 건수 기준 금액(차감과 같은 식 prepaidChargeAmount) > 지금 잔액일 때만 진행 기록 한 줄 + 문자 한 줄.
+ *   그 밖 · 조회 실패 = ''(승인 요청을 막지 않는다 · 실제 거절은 예약 때 D2 가 알린다).
+ */
+async function balanceShortLineOf(row: any): Promise<string> {
+  try {
+    const c = await estimatePrepaidSendCost(String(row.company_id), String(row.message_type || 'SMS'), Number(row.recipient_count || 0));
+    if (!c.prepaid || c.unset || c.freeUnknown) return '';   // 무료 잔량을 못 읽음 = 비용을 모름(구현 1R #2 · 나눠 보내기는 0 으로 셈 그대로)
+    const amount = prepaidChargeAmount(c.unitPrice, c.chargeCount);
+    if (!(amount > c.balance)) return '';
+    await logEvent(row.id, 'balance_short', { estimate: amount, balance: c.balance });
+    return agencyBalanceShortLine(amount, c.balance);
+  } catch (err: any) {
+    console.warn(`${LOG} 잔액 줄 판정 실패 request=${row.id}(줄 없이 안내):`, err?.message || err);
+    return '';
+  }
+}
+
+/**
+ * ★ C187 D2 — 이 승인(approved_at) 뒤 이 사유를 담당자에게 알린 적이 없는가(= 처음 알릴 거절).
+ *   알린 기록 = dispatch_reject_notified 사건 하나 · 문자 큐 적재가 1건 이상 된 뒤에만 남긴다(예약 거절 갈래).
+ *   시도 기록(dispatch_retry)에서 추정하지 않는다 — 설계 1R #2(사유 없는 같은 코드) · 구현 1R #1(판정 실패) · 2R #1(적재 실패)
+ *   셋 다 「알리지 못한 시도가 알린 것으로 읽혀 뒤 안내를 막음」 같은 뿌리였다.
+ *   재승인 = approved_at 이 새로 찍혀 다시 한 번. 판정 실패 = 이번엔 알리지 않는다(기록도 0 · 다음 시도가 다시 판정).
+ */
+export async function isFirstDispatchReject(row: any, reason: string): Promise<boolean> {
+  try {
+    const r = await query(
+      `SELECT 1 FROM agency_send_events
+        WHERE request_id = $1::uuid AND kind = 'dispatch_reject_notified' AND payload->>'reason' = $2
+          AND created_at >= COALESCE($3::timestamptz, '-infinity'::timestamptz)
+        LIMIT 1`,
+      [row.id, reason, row.approved_at ?? null],
+    );
+    return r.rows.length === 0;
+  } catch (err: any) {
+    console.warn(`${LOG} 첫 거절 판정 실패 request=${row.id}(안내 생략):`, err?.message || err);
+    return false;
+  }
+}
+
+/** ★ C187 D1 — 승인 뒤 예약 시도 · 재검사가 남기는 결과 사건(워커가 실제로 남기는 종류 · 계약 시험이 소스와 대조) */
+const DISPATCH_OUTCOME_KINDS = ['dispatch_retry', 'dispatch_error', 'dispatch_deadline_passed', 'dispatch_stuck_recovered', 'final_test_error', 'spam_check_error', 'lock_recovered'];
+
+/**
+ * ★ C187 D1 — 이 승인 뒤 마지막 시도 결과. 예약 거절(dispatch_retry)로 끝났으면 { reason: 그 사유 · 없으면 null } · 그 밖 · 시도 없음 = null.
+ *   승인된 건의 만료 문자가 이것으로 사유를 고른다(옛: 늘 「발송 직전 검사에 필요한 시간이 지났습니다」).
+ */
+export async function lastDispatchAttemptOf(row: any): Promise<{ reason: string | null } | null> {
+  const r = await query(
+    `SELECT kind, payload FROM agency_send_events
+      WHERE request_id = $1::uuid AND kind = ANY($2::text[])
+        AND created_at >= COALESCE($3::timestamptz, '-infinity'::timestamptz)
+      ORDER BY created_at DESC LIMIT 1`,
+    [row.id, DISPATCH_OUTCOME_KINDS, row.approved_at ?? null],
+  );
+  const last = r.rows[0];
+  if (!last || last.kind !== 'dispatch_retry') return null;
+  const reason = typeof last.payload?.reason === 'string' && last.payload.reason ? last.payload.reason : null;
+  return { reason };
+}
+
 // ────────────── A. 1차 검사 ──────────────
 
 async function runFirstTest(onlyRequestId?: string): Promise<void> {
@@ -1239,12 +1313,13 @@ async function runFirstTest(onlyRequestId?: string): Promise<void> {
       if (fixLines.length > 0) await logEvent(row.id, 'spam_fixed', { version: savedVersion, rounds });
       // ★ 2026-11-27 C167-C — 무엇이 막혔는지 · 처음 문안 그대로 승인할 수 있는지 = 지금 행으로 같은 판정(spamOverrideOf · 화면 · 링크와 한 벌)
       const rewrite = await rewriteNoticeOf(row.id);
+      const balanceLine = await balanceShortLineOf(row);   // ★ 2026-12-14 C187 D4 요청 건수 기준 비용 > 잔액 = 한 줄
       await notifyManager({
         companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(linkRow),
         title: '[대행발송] 승인 요청',
-        text: buildPassedNotify({ label, whenText, count, originalWhenText, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite }),
+        text: buildPassedNotify({ label, whenText, count, originalWhenText, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite, balanceLine }),
         perPhoneTexts: await buildApproveTexts(managerPhonesOf(linkRow), (approveUrl) =>
-          buildPassedNotify({ label, whenText, count, originalWhenText, approveUrl, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite }),
+          buildPassedNotify({ label, whenText, count, originalWhenText, approveUrl, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite, balanceLine }),
           row.company_id, row.id, linkRow, row.created_by ?? null),
       });
       console.log(`${LOG} 1차 검사 통과 request=${row.id} rounds=${rounds}`);
@@ -1402,12 +1477,13 @@ async function finalTestRow(row: any, now: Date): Promise<void> {
       // ★ 2026-11-13 C130 — 판정 글 = 1020 테스트 문자를 만든 finalContent(설계서 §4① A8 · Codex 설계 1R #4)
       const reappOptOut = agencyOptOutSmsLine({ content: finalContent, isAd: agencyAdTextApplies({ isAd: target.is_ad, adText: target.ad_text }) });
       const reappRewrite = await rewriteNoticeOf(target.id);   // ★ 2026-11-27 C167-C 무엇이 막혔는지 · 그대로 승인 길(화면 · 링크와 같은 판정)
+      const reappBalance = await balanceShortLineOf(target);   // ★ 2026-12-14 C187 D4
       await notifyManager({
         companyId: target.company_id, requestId: target.id, phones: managerPhonesOf(reappRow),
         title: '[대행발송] 재승인 요청',
-        text: buildReapprovalNotify({ label, whenText: formatWhen(new Date(target.requested_at)), count: reappCount, optOutLine: reappOptOut, rewrite: reappRewrite }),
+        text: buildReapprovalNotify({ label, whenText: formatWhen(new Date(target.requested_at)), count: reappCount, optOutLine: reappOptOut, rewrite: reappRewrite, balanceLine: reappBalance }),
         perPhoneTexts: await buildApproveTexts(managerPhonesOf(reappRow), (approveUrl) =>
-          buildReapprovalNotify({ label, whenText: formatWhen(new Date(reappRow.requested_at)), count: reappCount, approveUrl, optOutLine: reappOptOut, rewrite: reappRewrite }),
+          buildReapprovalNotify({ label, whenText: formatWhen(new Date(reappRow.requested_at)), count: reappCount, approveUrl, optOutLine: reappOptOut, rewrite: reappRewrite, balanceLine: reappBalance }),
           target.company_id, target.id, reappRow, target.created_by ?? null),
       });
       return;
@@ -1757,12 +1833,13 @@ async function dispatchAttempt(
     // ★ 2026-11-13 C130 — 판정 글 = 이 갈래 테스트 문자를 만든 row.current_content(buildSample(row) · 설계서 §4① A8)
     const unappOptOut = agencyOptOutSmsLine({ content: row.current_content, isAd: agencyAdTextApplies({ isAd: row.is_ad, adText: row.ad_text }) });
     const unappRewrite = await rewriteNoticeOf(row.id);   // ★ 2026-11-27 C167-C 이 버전 표식이 남아 있으면 그대로 승인 길도 알린다
+    const unappBalance = await balanceShortLineOf(row);   // ★ 2026-12-14 C187 D4
     await notifyManager({
       companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(unappRow),
       title: '[대행발송] 재승인 요청',
-      text: buildReapprovalNotify({ label, whenText: formatWhen(new Date(row.requested_at)), count: unappCount, optOutLine: unappOptOut, rewrite: unappRewrite }),
+      text: buildReapprovalNotify({ label, whenText: formatWhen(new Date(row.requested_at)), count: unappCount, optOutLine: unappOptOut, rewrite: unappRewrite, balanceLine: unappBalance }),
       perPhoneTexts: await buildApproveTexts(managerPhonesOf(unappRow), (approveUrl) =>
-        buildReapprovalNotify({ label, whenText: formatWhen(new Date(unappRow.requested_at)), count: unappCount, approveUrl, optOutLine: unappOptOut, rewrite: unappRewrite }),
+        buildReapprovalNotify({ label, whenText: formatWhen(new Date(unappRow.requested_at)), count: unappCount, approveUrl, optOutLine: unappOptOut, rewrite: unappRewrite, balanceLine: unappBalance }),
         row.company_id, row.id, unappRow, row.created_by ?? null),
     });
     return;
@@ -1979,6 +2056,9 @@ async function dispatchAttempt(
     //   그 순간 적재 워커가 읽는 행을 지우면 **일부만 나가는 발송**이 된다. 다음 시도가 같은 자리에 다시 쓴다.
     const code = err instanceof DirectSendError ? err.code : 'DISPATCH_ERROR';
     console.error(`${LOG} 예약 생성 거절 request=${row.id} code=${code}:`, err?.message || err);
+    // ★ 2026-12-14 C187(R125) 사람이 풀 수 있는 사유 = 사건 · 화면 · 문자에 같은 문장(사유 CT 하나 · 배관 원문은 담당자 글에 싣지 않는다)
+    const rej = agencyDispatchRejectOf(code, err instanceof DirectSendError ? err.extra : undefined);
+    const rejPayload = rej ? { reason: rej.reason, need: rej.need, have: rej.have } : {};
 
     // ⛔ **결과를 확인하기 전에는 닫지 않는다**(★2026-08-23 Codex 2R critical).
     //   배관은 "활성화 결과 미확정"으로도 던진다. 그때 캠페인이 실제로 살아 있을 수 있는데 여기서 닫고
@@ -1995,7 +2075,7 @@ async function dispatchAttempt(
       // ★2026-09-13(3) ⓕ 상태 변경이 실패해도 알린다(캠페인이 더 나가지 않음이 조회로 확정됐고, 가져간 쪽은 문자를 보내지 않는다)
       const closed = await setStatus(row.id, 'expired', { ...RELEASE, campaign_id: made.id, expired_at: new Date() }, token);
       await notifyFailed('dispatch_rejected', {
-        code, campaignId: made.id, message: String(err?.message || ''), ...(closed ? {} : { statusChanged: false }),
+        code, campaignId: made.id, message: String(err?.message || ''), ...rejPayload, ...(closed ? {} : { statusChanged: false }),
       });
       return;
     }
@@ -2014,7 +2094,8 @@ async function dispatchAttempt(
       return;
     }
     // 캠페인이 없다 = 이번 시도는 아무것도 만들지 못했다. 시도 키를 그대로 두고 되돌려 다음 tick이 다시 한다.
-    //   안내는 보내지 않는다 — 반복 실패마다 문자를 쏘면 담당자에게 같은 문장이 쌓인다(만료 때 한 번 간다).
+    //   반복 실패마다 문자를 쏘지 않는다 — ★ 2026-12-14 C187 D2 사람이 풀 수 있는 사유(잔액 부족 등)만 이 승인 뒤 처음 한 번 알린다
+    //   (옛: 안내 0 · 만료 때 「검사 시간」 문장 하나 · 1214 폴라초이스 1시간 50분 모름). 첫 판정은 이번 사건을 남기기 전에 본다.
     // ★2026-09-13(3) 이 시도의 staging을 지운다(대행 등재분 ①). 종전에는 남겨 두어 끝내 만료되면 staging이 영영 남았다.
     //   위 "지우지 않는다"는 캠페인 확인 **전** 이야기다. 지금은 시도 키 잠금을 쥔 채 이 키의 캠페인이 없음을 확인했다
     //   (배관이 던졌으니 만들다 만 캠페인도 커밋돼 있으면 위 조회에 보인다). 같은 문장에서 캠페인 부재를 한 번 더 건다.
@@ -2025,8 +2106,19 @@ async function dispatchAttempt(
           AND NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.staging_id = $1::uuid)`,
       [stagingId],
     ).catch((delErr: any) => console.error(`${LOG} 거절된 시도의 staging 정리 실패 request=${row.id}:`, delErr?.message || delErr));
+    const first = rej ? await isFirstDispatchReject(row, rej.reason) : false;
     if (await setStatus(row.id, 'approved', { ...RELEASE }, token)) {
-      await logEvent(row.id, 'dispatch_retry', { code, message: String(err?.message || '') });
+      await logEvent(row.id, 'dispatch_retry', { code, message: String(err?.message || ''), ...rejPayload });
+      if (first && rej) {
+        const reason = rej.reason;
+        await notifyManager({
+          companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
+          title: '[대행발송] 확인 요청',
+          text: buildDispatchRejectedNotify({ label, whenText: formatWhen(new Date(row.requested_at)), reason, followUp: rej.followUp }),
+          // 알린 기록 = 실제 적재가 끝난 때만(상한 뒤 늦게 끝나도 그때 · 적재 0 · 실패 = 기록 0 → 다음 시도가 다시 알린다 · 구현 2R · 3R)
+          onQueued: async () => { await logEvent(row.id, 'dispatch_reject_notified', { reason }); },
+        });
+      }
     }
   }
 }
@@ -2126,11 +2218,14 @@ async function runExpire(): Promise<void> {
             row.company_id, row.id, linkRow, row.created_by ?? null),
         });
       } else {
+        // ★ 2026-12-14 C187 D1 — 승인된 건은 이 승인 뒤 마지막 시도 결과대로(예약 거절 = 그 사유 · 그 밖 = 옛 문장).
+        //   이미 만료로 잡은 뒤라 읽기 실패로 안내를 놓치지 않는다(실패 = 옛 문장).
+        const attempt = wasApproved ? await lastDispatchAttemptOf(row).catch(() => null) : null;
         await notifyManager({
           companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
           title: '[대행발송] 미발송 안내',
           // 승인한 담당자에게 "승인이 없어서"라고 보내면 사실과 다르다. 사유대로 나눈다.
-          text: wasApproved ? buildApprovedExpiredNotify({ label }) : buildExpiredNotify({ label }),
+          text: wasApproved ? buildApprovedExpiredNotify({ label, attempt }) : buildExpiredNotify({ label }),
         });
       }
       console.log(`${LOG} 발송하지 않고 만료 request=${row.id} from=${row.status}`);
@@ -2750,12 +2845,13 @@ export async function sendAgencyApprovalRequest(requestId: string, opts: { withT
     const optOutLine = agencyOptOutSmsLine({ content: row.current_content, isAd: agencyAdTextApplies({ isAd: row.is_ad, adText: row.ad_text }) });
     // ★ 2026-11-25 채우지 않은 자리 한 줄(판정 글 = 지금 승인 대상 글 · 설계서 §5-4)
     const blankLine = agencyBlankApprovalLine(findAgencyBlanks(row.current_content));
+    const balanceLine = await balanceShortLineOf(row);   // ★ 2026-12-14 C187 D4
     await notifyManager({
       companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(linkRow),
       title: '[대행발송] 승인 요청',
-      text: buildPassedNotify({ label, whenText, count, spellCount, charLines, optOutLine, overridden, blankLine, rewrite }),
+      text: buildPassedNotify({ label, whenText, count, spellCount, charLines, optOutLine, overridden, blankLine, rewrite, balanceLine }),
       perPhoneTexts: await buildApproveTexts(managerPhonesOf(linkRow), (approveUrl) =>
-        buildPassedNotify({ label, whenText, count, approveUrl, spellCount, charLines, optOutLine, overridden, blankLine, rewrite }),
+        buildPassedNotify({ label, whenText, count, approveUrl, spellCount, charLines, optOutLine, overridden, blankLine, rewrite, balanceLine }),
         row.company_id, row.id, linkRow, row.created_by ?? null),
     });
   } catch (err: any) {

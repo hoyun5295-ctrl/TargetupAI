@@ -102,6 +102,21 @@ describe('메일 렌더 계약(같은 칸 = 같은 글)', () => {
       expect(noButtons).not.toContain(PRIMARY);
     });
   }
+  it('상품 모음 = 구매 단추는 줄마다 따로 한 행(같은 줄 두 칸 단추 높이 같음 · 이름 줄 수와 무관 · 1214) · 상품마다 단추 하나 · 구매 주소', () => {
+    const items = PRODUCTS.map((p, i) => ({ ...p, name: i % 2 ? '견본 상품 이름이 두 줄로 넘어가도록 길게 쓴 견본 이름' : '짧은 이름' }));
+    for (const layout of ['grid', 'big_first', 'rank', 'rows', 'timesale', 'lookbook']) {
+      const html = renderTplBlockEmail({ block: 'products', fields: { layout, items, title: '견본 기획전', mood_image: IMG } }, CTX);
+      const rows = [...html.matchAll(/<tr><td width="50%"[\s\S]*?<\/td><\/tr>/g)].map((m) => m[0]);
+      const buyRows = rows.filter((r) => r.includes('구매하기'));
+      expect(buyRows.length, layout).toBeGreaterThan(0);
+      // 단추 행 = 그림 · 보이는 상품명 0(상품명은 링크 이름 aria-label 에만)
+      for (const r of buyRows) expect(r, layout).not.toMatch(/<img|>[^<]*(?:견본 상품 이름|짧은 이름)[^<]*</);
+      // 단추 = 구매하기 글 하나 · 링크 이름(aria-label) = 상품명 + 구매하기
+      expect((html.match(/>구매하기</g) || []).length, layout).toBe(items.length);
+      for (const p of items) expect(html, layout).toContain(p.url);
+      for (const p of items) expect(html, layout).toContain(`<a href="${p.url}" target="_blank" aria-label="${p.name} 구매하기"`);
+    }
+  });
   it('이벤트 알림 = 확률 · 수량 칸 0 · 단추 = 지금 참여하기 · 링크 없으면 시험 링크 · 받는 분 링크 = 그 식', () => {
     expect(TPL_BLOCK_FIELDS.event_notice.map((f) => f.id).some((id) => /prob|count|quantity/.test(id))).toBe(false);
     const fields = { ...sampleFields('event_notice'), ...extra('event_notice'), cta_label: '' };

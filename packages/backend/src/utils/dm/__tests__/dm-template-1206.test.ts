@@ -74,6 +74,13 @@ describe('블록 렌더 계약(등록부 전부 · 견본 재료)', () => {
       for (const m of html.matchAll(/<(?:a|div) [^>]*class="dm-cta[^"]*"[^>]*style="([^"]*)"/g)) expect(m[1]).toMatch(/display:block/);
       // 가격 덩어리(○○원 · ○%) = 줄바꿈 안 함(폭 320 에서 「39,」 「000원」 으로 꺾이던 것)
       for (const m of html.matchAll(/<span style="([^"]*)">[0-9,]+(?:원|%)<\/span>/g)) expect(m[1]).toContain('white-space:nowrap');
+      // 같은 줄 칸끼리 구매 단추 높이 같음(1214 · 이름 1줄 · 2줄이 섞여도) = 상품 칸 세로 flex + 단추 margin-top:auto
+      const cards = [...html.matchAll(/<a [^>]*data-dm-product-link style="([^"]*)"/g)];
+      expect(cards, layout).toHaveLength(PRODUCTS.length);
+      for (const m of cards) expect(m[1], layout).toContain('display:flex;flex-direction:column');
+      const ctas = [...html.matchAll(/<div class="dm-cta" style="([^"]*)"/g)];
+      expect(ctas, layout).toHaveLength(PRODUCTS.length);
+      for (const m of ctas) expect(m[1], layout).toContain('margin-top:auto');
     }
   });
   it('꼬리 = 회사 정보 + 수신거부 · 빠진 칸 = 그 줄 없음 · 빈 이름표 · 남는 구분점 0', () => {
