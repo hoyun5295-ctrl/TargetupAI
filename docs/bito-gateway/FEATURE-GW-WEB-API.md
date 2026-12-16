@@ -380,4 +380,6 @@ API 로 붙는 고객용이라 묶음과 무관하게 그대로다.
 | 시험 | `web/api/test/hanjul-template-sync-test.js` · PG = `hanjul-template-sync-postgres-test.js`(pg-suite) |
 | 배포 실측(1127) | 등록부 CT 교체 · 일꾼 --create · server.js 교체 GW_DEPLOY_OK 16:43 · dryrun 첫 회차 = 계정 51 same=98 · V0006 agent_inactive · true 16:45 · 한줄로 POST results 200 16B 1분마다 · 넣은 줄 0 |
 
+**★1216 C188 바뀐 것** — 넣는 자리 = 고객사 등록부(customer_kakao_template_map · 108) · 판정 · 잠금 = 고객사 단위(고객사 등록부 열쇠 `customerLockKey` · 그 고객사 활성 Agent 로 주인 판정) · 로그 「V=… 고객사=… 회사=… 결과=…」 · 배포 1216 21:26 첫 줄 = V0027 unmapped · V0006 agent_inactive(12-01 뒤 옛 판에도 같은 줄 · 기존 상태) · 원문 = [FEATURE-BITO-GATEWAY §15](../FEATURE-BITO-GATEWAY.md)
+
 **남긴 것(기록 · 착수 = Harold)** — 비토 발송계정 주인 이전 때 등록부(옛 프로필 · 기본 프로필 · 손 연결 · 자동 연결) 정리 확인 장치 없음 · 한줄로에서 삭제된 템플릿의 연결 정리(손 작업) · 한줄로 BUGS B-1127-1 · 2.

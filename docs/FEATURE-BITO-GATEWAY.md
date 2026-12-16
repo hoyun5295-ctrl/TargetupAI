@@ -592,6 +592,18 @@ cd /var/lib/bito-agent-control/<AGENT>/package-v1.0.20 && bash install.sh --conf
 
 한줄로에서 승인된 V 발송ID 회사의 알림톡 템플릿(코드 · 발신프로필 키)을 비토 관리 API 일꾼이 60초마다 당겨 가 그 발송계정 카카오 등록부(kakao_template_map)에 **넣기만** 한다(같은 키 프로필이 사용 중으로 이미 있을 때만 · 손 연결 · 프로필 고치기 · 지우기 · 만들기 0 · 등록부 없는 계정 = 쓰기 0). 결과는 한줄로에 돌려주고 한줄로는 사람이 고칠 것만 운영 경보. 1127 켤 때 등록부가 있는 계정 = 베네통(51 · V0015) 하나 · same 98 · 넣은 줄 0.
 - 운영 · 켜기 · 끄기 = [스포크 FEATURE-GW-WEB-API §11](bito-gateway/FEATURE-GW-WEB-API.md) · 설계 · Codex 경위 = [설계서](2026-11-27-bito-template-auto-link-design.md) · 배포 기록 = `status/DEPLOY-LEDGER.md` C168
+- ★1216 C188 부터 넣는 자리 = 고객사 등록부(customer_kakao_template_map) · 판정 = 그 고객사 활성 Agent · 아래 §15
+
+## 15. 카카오 발신프로필 등록부 = 고객사 단위 · 한줄로 발송ID 서버 발급 · 같은 고객사 V 자동 묶음 (★2026-12-16 배포 · 한줄로 C188 · B-1216-4 · 뿌리 R126 ~ R128)
+
+서수란 재오픈 둘을 닫는다. ① 발신프로필 · 템플릿 연결은 고객사에 한 번 넣으면 그 고객사 발송계정 전부(나중에 만든 계정 포함)가 같이 쓴다. 108 = 새 표 customer_kakao_sender_profile · customer_kakao_template_map · 키 식 함수 kakao_row_sender_key(엔진 · SQL 같은 식) · 옛 계정 표 옮겨 담기(꼴이 갈리면 RAISE 로 전부 되돌림) · 옛 표 얼리기 트리거. 엔진 = Agent → 발송계정 → 고객사 등록부(108 없으면 기동 게이트가 막음). 콘솔 = 고객사 상세 「카카오 발신프로필」 칸 하나. ② 「한줄로 통계 보고」를 보고함으로 저장하면(수정 창 · 발급 창 단건 · 대량 · API) 서버가 다음 V 를 발급하고, 발신번호 거울 일꾼 7단계가 V 둘 이상 고객사의 V 묶음을 한줄로 `POST /api/bito-sync/agent-groups` 로 보내 같은 고객사 V 가 묶인 한줄로 회사에 자동으로 묶는다(첫 V · 손으로 푼 V 가 있는 그룹 = 사람 · 단가 · 선불 후불 = 사람).
+- 배포 1216 = 한줄로 45a1c63f 19:57 → Q7 0 → 108 21:03 → 109 21:04(§16) → Q4 0 → 바이너리 d0e3fa6 21:13 → 관리 API 9파일 21:26 → 대시보드 21:49 · 결과 원문 = `status/DEPLOY-LEDGER.md` C188-S0 ~ C188-G2 · 설계 · Codex 경위 = [설계서](2026-12-14-bito-console-reopen-design.md) · 흐름 표 = [흐름 표](2026-12-14-bito-console-reopen-flow-ledger.md)
+- 옛 표(kakao_sender_profile · kakao_template_map) = 얼려 둠 · 지우기 = 다음 배포 별도 DDL
+
+## 16. 아이티앤 · 런소프트 이관 장치 (★2026-12-16 게이트웨이 배포 · C188 과 한 커밋 d0e3fa6)
+
+옛 중계(.58)에서 넘어오는 업체를 위한 장치. 109 = legacy_relay_link(링크 행) · legacy_relay_report(중계 결과 전달) 두 표. 엔진 이관 관문 = 링크 행이 있는 Agent 는 그 업체 기존 문자 모듈이 중계에 붙어 있거나 끊긴 지 5분이 안 되면 접속을 받지 않음(같은 발송 표를 둘이 읽어 두 번 나가는 것을 막음 · 붙은 연결도 30초마다 다시 봄 · 행 없음 = 종전 그대로 · 표 없음 = 경고 한 번 · 관문 끔 · `internal/gateway/session/legacy_relay.go`). 관리 API 받는 문 `/api/legacy-relay/events`(열쇠 ENV LEGACY_RELAY_INGEST_KEY · IPS 없으면 401 · 1216 확인 401). .58 다리 = 게이트웨이 저장소 scripts/gw/legacy-relay-bridge.sh.
+- 1216 = 링크 행 0 = 대상 0(동작 변화 0) · 남은 = 이관 날 링크 행 · .58 다리 · V 발송ID · 선불 넣기 → 업체 묶음(1215 배포버전) 전달
 
 ## 9. 관련 문서
 
