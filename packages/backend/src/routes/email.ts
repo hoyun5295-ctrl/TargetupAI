@@ -56,7 +56,7 @@ import { normalizeEmailDesign } from '../utils/email/email-tokens';
 import { resolveEmailSectionsForCustomer } from '../utils/email/email-personalization';
 import { rate, relativeDelta, pointDelta } from '../utils/email/email-analytics-calc';
 import { buildPreviewCustomers } from '../utils/inapp-personalization';
-import { getCompanyBrandKit, getCompanyBrandKitRaw } from '../utils/dm/dm-brand-kit';
+import { brandFormReload, brandIndustryOf, brandKitOf, brandKitRawOf, brandViewOf, requestBrandActor, requestBrandScope } from '../utils/brand-scope';   // ★ 2026-12-16 C190 브랜드 범위 CT
 import { normalizeEventText } from '../utils/event-brief';
 // ★ 2026-07-08 연동 몰 상품 자동 첨부 (이메일 상품 블록 항목명 → 몰 이름매칭 이미지·링크)
 import { attachMallImagesToProductCarousels } from '../utils/mall-product-match';
@@ -73,7 +73,6 @@ import { getLineComposition, draftLineCook, buildLineCookEmail, lineCookManual, 
 import { runLineCookOrder } from '../utils/one-line-ct/order';   // ★ 2026-10-23 돈 순서 한 곳
 import { prepareLineStepsRequest, isLineStepsReqError, resolveLineStepsDelivery } from '../utils/line-steps-context';
 import { placeLineHero, placeLineLink } from '../utils/line-materials';
-import { getBrandBasicInfo } from '../utils/brand-basic-info';
 import { createSection } from '../utils/dm/dm-section-registry';
 import { randomUUID } from 'crypto';
 import { getCreditCost } from '../utils/ai-credit-calc';
@@ -557,7 +556,7 @@ router.post('/campaigns', async (req: Request, res: Response) => {
     let finalText = text_body ? String(text_body) : undefined;
     let finalSections: unknown[] | null = null;
     if (Array.isArray(sections) && sections.length > 0) {
-      const brandKit = await getCompanyBrandKit(auth.companyId);
+      const brandKit = await brandKitOf({ companyId: auth.companyId, userId: auth.userId });   // ★ 1216 C190 새 캠페인 = 요청 계정
       finalHtml = renderEmailSections(sections as Section[], { brandKit, design, publicBase: process.env.PUBLIC_BASE_URL });
       finalText = extractEmailText(sections as Section[]);
       finalSections = sections;
@@ -640,11 +639,12 @@ router.patch('/campaigns/:id', async (req: Request, res: Response) => {
     if (Array.isArray(req.body.sections)) {
       patch.sections = req.body.sections;
       if (req.body.sections.length > 0) {
-        const brandKit = await getCompanyBrandKit(auth.companyId);
+        const existing = await getEmailCampaign(auth.companyId, req.params.id, auth.ownerId);
+        // ★ 1216 C190 저장된 캠페인 = 그 캠페인 작성자의 브랜드(관리자가 고쳐도)
+        const brandKit = await brandKitOf({ companyId: auth.companyId, userId: existing ? existing.createdBy ?? null : auth.userId });
         // 재렌더 design = 이번 요청 우선, 미전달이면 저장된 캠페인 design 유지(테마 유실 방지)
         let renderDesign = patch.design ?? null;
         if (req.body.design === undefined) {
-          const existing = await getEmailCampaign(auth.companyId, req.params.id, auth.ownerId);
           renderDesign = existing?.design ?? null;
         }
         patch.htmlBody = renderEmailSections(req.body.sections as Section[], { brandKit, design: renderDesign, publicBase: process.env.PUBLIC_BASE_URL });
@@ -693,7 +693,7 @@ router.post('/campaigns/:id/send', async (req: Request, res: Response) => {
     // placeholder 잔존(미입력 자리) · ★2026-09-22 링크 결함 = 발송 차단 — ★ 2026-09-27 만들기 개편 S3 판정은 CT(`email-send-gate`)가 소유
     //   (완성 `/complete` 도 같은 CT 를 차감 앞에서 부른다). 문구·코드는 옛 인라인과 같다.
     // ★ 1206 §26-5 D-2 관문 하나(본문 잠금 + 템플릿 메일 잠금 · 템플릿 메일이 아니면 emailContentBlocker 와 같은 답)
-    const contentBlock = await emailReleaseBlocker(auth.companyId, campaign);
+    const contentBlock = await emailReleaseBlocker({ companyId: auth.companyId, userId: campaign.createdBy ?? null }, campaign);
     if (contentBlock) {
       return res.status(contentBlock.status).json({ success: false, error: contentBlock.error, code: contentBlock.code });
     }
@@ -1215,8 +1215,9 @@ router.post('/ai/generate-sections', singleFlight('email-generate', emailHandler
       if (!stepsPayload || !attemptToken) return res.status(400).json({ success: false, error: '단계에서 받은 답을 다시 확인해 주세요.', code: 'LINE_STEPS_INVALID' });
       if (tplSel && !compDef) return res.status(400).json({ success: false, error: '고른 모양을 지금은 쓸 수 없어요. 화면을 새로 고친 뒤 구성을 다시 골라 주세요.', code: 'LINE_TEMPLATE_RETIRED' });
       const lineActor = await resolveIntegrationActor(req.user);
-      const kitRaw = (await getCompanyBrandKitRaw(auth.companyId).catch(() => null)) as Record<string, unknown> | null;
-      const brand = compDef ? await lineTemplateBrand(auth.companyId, kitRaw) : null;
+      const brandScope = { companyId: auth.companyId, userId: auth.userId };   // ★ 1216 C190 요청 계정 범위
+      const kitRaw = (await brandKitRawOf(brandScope)) as Record<string, unknown> | null;
+      const brand = compDef ? await lineTemplateBrand(brandScope, kitRaw) : null;
       const compManual = compDef ? lineCookManual(steps.body.manual, steps.body.rich.categories) : null;
       const order = await runLineCookOrder({
         companyId: auth.companyId, userId: auth.userId, channel: 'email', steps, payload: stepsPayload,
@@ -1227,7 +1228,7 @@ router.post('/ai/generate-sections', singleFlight('email-generate', emailHandler
           if (compDef) {
             // ★ 2026-10-22 구성 = 한줄 CT 요리(문구 AI 1회 · 묶음 안 · 값 = 코드) · 상품 · 사진 · 주소는 구성 조립이 놓는다(1017 끼우기 · 몰 이름 첨부 0)
             const tplCards: LineMallCard[] = [...cards, ...compManual!.cards];
-            const delivery = await resolveLineStepsDelivery(auth.companyId, lineActor, steps, { channel: 'email', line: linePrompt, cards: tplCards, companyKitRaw: kitRaw });
+            const delivery = await resolveLineStepsDelivery(brandScope, lineActor, steps, { channel: 'email', line: linePrompt, cards: tplCards, companyKitRaw: kitRaw });
             const cook = await draftLineCook({
               composition: compDef, channel: 'email', companyId: auth.companyId, line: linePrompt, ...brand!,
               pinnedPrimary: linePinnedPrimary(kitRaw), cards: tplCards, cardCategories: [...cards.map(() => null), ...compManual!.categories],
@@ -1253,7 +1254,7 @@ router.post('/ai/generate-sections', singleFlight('email-generate', emailHandler
           // ★ 2026-10-17 대표 사진(메일 맨 위 · 직접 올린 사진만 · 몰 사진은 외부 주소라 쓰지 않는다) · 버튼 주소(생성기가 늘 비운다 → 코드가 채운다)
           let stepsHero = false;
           if (Array.isArray((result as any)?.sections)) {
-            const delivery = await resolveLineStepsDelivery(auth.companyId, lineActor, steps, { channel: 'email', line: linePrompt, cards: allCards });
+            const delivery = await resolveLineStepsDelivery(brandScope, lineActor, steps, { channel: 'email', line: linePrompt, cards: allCards });
             (result as any).sections = placeLineLink(placeLineHero((result as any).sections, delivery.hero, (order) => createSection('hero', randomUUID(), order)), delivery.link);
             stepsHero = !!delivery.hero;
           }
@@ -1267,8 +1268,7 @@ router.post('/ai/generate-sections', singleFlight('email-generate', emailHandler
       // ★ 2026-10-24 ② 결과 안내 = 뺀 상품 · 값 차이 · 뺀 효능(서버 문장)
       const effNote = made.kind === 'generic' ? efficacyNote('generate', made.result.efficacyDropped) : null;
       const notes = [...order.excluded.map((e) => `상품${e.name ? ` "${e.name}"` : ''} 제외: ${e.reason}`), ...linePriceNotes(genPrompt, order.cards), ...(effNote ? [effNote] : [])];
-      const basic = await getBrandBasicInfo(auth.companyId).catch(() => null);
-      const industry = String((basic as any)?.industry_code || '').trim() || null;
+      const industry = await brandIndustryOf(brandScope);
       if (made.kind === 'comp') {
         console.log(`[one-line steps] email company=${auth.companyId} cost=${order.cost} completion=${order.completionDue} shown=${steps.body.meta.shown.join(',')} answered=${steps.body.meta.answered.join(',')} skipped=${steps.body.meta.skipped.join(',')} manual_cards=${compManual!.cards.length} hero=${steps.hero ? 1 : 0} template=${made.id} page=${steps.body.page ? 1 : 0}`);
         const tplDesign = lineEmailDesign({ pinned: made.primary, companyArtDirection: kitRaw?.art_direction ?? null, industry, preheader: made.em.preheader.slice(0, 90) });
@@ -1339,7 +1339,7 @@ router.post('/render-preview', async (req: Request, res: Response) => {
   if (!auth) return;
   try {
     const sections = Array.isArray(req.body?.sections) ? req.body.sections : [];
-    const brandKit = await getCompanyBrandKit(auth.companyId);
+    const brandKit = await brandKitOf({ companyId: auth.companyId, userId: auth.userId });   // ★ 1216 C190 편집 중 미리보기 = 요청 계정
     // ★ 2026-07-13 디자인 3.0 — 편집기 design 동승 렌더(편집 화면 = 발송물)
     const design = normalizeEmailDesign(req.body?.design);
     // 샘플 고객 동봉 시 수신자별 개인화(변수 치환 + 조건부 표시) 후 렌더 — 미리보기 전용(발송·저장 무관).
@@ -1753,7 +1753,7 @@ router.post('/campaigns/:id/resend-non-openers', async (req: Request, res: Respo
     // ★ 2026-07-12 재발송 제목에 미입력 자리 유입 차단 — 엔진 가드(sendEmailCampaign)가 최종 방어선이나 즉시 안내가 낫다
     // ★ 2026-10-24 세 채널 구조체크 ⑥ · Codex 1R — 보낼 모습(최종 제목 + 원본 본문)을 엔진과 같은 잠금(채울 자리 + 링크 결함)으로 자식 생성 **앞**에서 본다.
     //   옛: 제목만 봐서 원본 본문(완료 뒤 PATCH)의 깨진 링크는 자식을 만든 뒤 엔진에서 실패했고, 실패한 자식이 재발송 1회 한도를 써 버렸다.
-    const resendBlock = await emailReleaseBlocker(auth.companyId, {   // ★ 1206 §26-5 D-2 · 판정 재료 = parent.sections
+    const resendBlock = await emailReleaseBlocker({ companyId: auth.companyId, userId: parent.createdBy ?? null }, {   // ★ 1206 §26-5 D-2 · 판정 재료 = parent.sections
       subject: subjectOverride && subjectOverride.trim() ? subjectOverride.trim() : parent.subject,
       htmlBody: parent.htmlBody, textBody: parent.textBody, sections: parent.sections,
     });
@@ -1765,7 +1765,7 @@ router.post('/campaigns/:id/resend-non-openers', async (req: Request, res: Respo
     const sendingSet = await emailSendingSet();
     const child = await withKeyedLock('email-resend', parent.id, async () => {
       if ((await countResendChildren(auth.companyId, parent.id)) > 0) return null;
-      return createResendChildCampaign(parent, auth.userId, subjectOverride);
+      return createResendChildCampaign(parent, subjectOverride);   // ★ 1216 C190 자식 주인 = 원본 작성자(위 잠금 확인 · 발송 엔진이 같은 범위)
     });
     if (!child) {
       return res.status(400).json({ success: false, error: '이미 재발송한 캠페인입니다 (재발송 1회 한도, 발신 도메인 평판 보호).', code: 'RESEND_LIMIT' });
@@ -1814,7 +1814,7 @@ router.get('/templates', emailHandlers.templates = async (req: Request, res: Res
   const auth = await ensureEmailAccess(req, res);
   if (!auth) return;
   try {
-    return res.json({ success: true, ...(await templateGalleryOf(auth.companyId, 'email')) });
+    return res.json({ success: true, ...(await templateGalleryOf({ companyId: auth.companyId, userId: auth.userId }, 'email')) });
   } catch (err: any) {
     return emailTemplateFail(res, err, '템플릿 목록 불러오기');
   }
@@ -1886,13 +1886,13 @@ router.post('/templates/capture', singleFlight('email-template-capture', async (
     return emailTemplateFail(res, err, '캡처 읽기');
   }
 }));
-const frameAdmin = (req: any) => req.user?.userType === 'company_admin' || req.user?.userType === 'super_admin';
+// ★ 2026-12-16 C190 옛 주소 = 회사 값 · 저장 409 · 새 주소 /v2 = 요청 계정 범위(DM 주소와 같은 처리 · 설계서 §5-4)
 router.get('/brand-frame', async (req: Request, res: Response) => {
   const auth = await ensureEmailAccess(req, res);
   if (!auth) return;
   try {
-    const { frame, missing } = await brandFrameOf(auth.companyId);
-    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: frameAdmin(req) });
+    const { frame, missing } = await brandFrameOf({ companyId: auth.companyId, userId: null });
+    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: requestBrandActor(req).isAdmin });
   } catch (err: any) {
     return emailTemplateFail(res, err, '회사 정보 불러오기');
   }
@@ -1900,11 +1900,26 @@ router.get('/brand-frame', async (req: Request, res: Response) => {
 router.put('/brand-frame', async (req: Request, res: Response) => {
   const auth = await ensureEmailAccess(req, res);
   if (!auth) return;
+  return emailTemplateFail(res, brandFormReload(), '회사 정보 저장');
+});
+router.get('/brand-frame/v2', async (req: Request, res: Response) => {
+  const auth = await ensureEmailAccess(req, res);
+  if (!auth) return;
   try {
-    return res.json({ success: true, ...(await saveBrandFrame(auth.companyId, { isAdmin: frameAdmin(req) }, req.body)) });
+    const scope = requestBrandScope(req, auth.companyId);
+    const [{ frame, missing }, view] = await Promise.all([brandFrameOf(scope), brandViewOf(scope, requestBrandActor(req))]);
+    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: view.editable.includes('business_number') });
+  } catch (err: any) {
+    return emailTemplateFail(res, err, '회사 정보 불러오기');
+  }
+});
+router.put('/brand-frame/v2', async (req: Request, res: Response) => {
+  const auth = await ensureEmailAccess(req, res);
+  if (!auth) return;
+  try {
+    return res.json({ success: true, ...(await saveBrandFrame(requestBrandScope(req, auth.companyId), requestBrandActor(req), req.body)) });
   } catch (err: any) {
     return emailTemplateFail(res, err, '회사 정보 저장');
   }
 });
-
 export default router;

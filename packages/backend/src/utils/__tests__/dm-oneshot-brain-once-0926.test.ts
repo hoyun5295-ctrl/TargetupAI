@@ -41,12 +41,12 @@ describe('원스텝 배선', () => {
   const src = readFileSync(join(__dirname, '..', 'dm', 'dm-ai.ts'), 'utf8');
   const one = src.slice(src.indexOf('export async function oneShotGenerate('));
   it('루프 앞에서 한 번 만들고 섹션마다 넘긴다', () => {
-    const iBrain = one.indexOf('const copyBrainSuffix = await resolveDmCopyBrainSuffix(opts.companyId);');
+    const iBrain = one.indexOf('const copyBrainSuffix = await resolveDmCopyBrainSuffix(opts.companyId, opts.userId);');   // ★ 1216 C190 요청 계정
     const iLoop = one.indexOf('for (let i = 0; i < sectionTypes.length; i++) {');
     expect(iBrain).toBeGreaterThan(-1);
     expect(iBrain).toBeLessThan(iLoop);
     // ★ 2026-10-24 ② 여섯째 인자 = 효능 근거(사람 글)
-    expect(one).toContain('generateCopy(spec, section, opts.companyId, eventContext, copyBrainSuffix, efficacyGround)');
+    expect(one).toContain('generateCopy(spec, section, opts.companyId, eventContext, copyBrainSuffix, efficacyGround, opts.userId)');
   });
 });
 

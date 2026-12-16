@@ -148,7 +148,7 @@ teamBridgeInternalRoutes.get('/v1/studio/templates', async (req: Request, res: R
   if (!UUID_RE.test(companyId)) return res.status(400).json({ error: 'BAD_INPUT', message: '요청 꼴이 맞지 않아요.' });
   try {
     if (!(await isTeamBridgeEnabled(companyId))) return res.status(403).json({ error: 'TEAM_BRIDGE_OFF', message: '이 업체는 Team 한줄로 연결이 꺼져 있어요.' });
-    res.json(await produceTemplates(companyId));
+    res.json(await produceTemplates({ companyId, userId: null }));   // ★ 1216 C190 이 다리는 사용자를 받지 않는다 = 회사 값(지금 그대로)
   } catch (err) {
     produceError(err, res, '템플릿');
   }

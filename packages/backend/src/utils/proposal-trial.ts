@@ -37,7 +37,7 @@ import { autoSpamTestWithRegenerate, spamVerdictOf, isSpamHold, type SpamVerdict
 import { getRegisteredCallbackSet } from './callback-filter';
 import { deleteDm } from './dm/dm-builder';
 import { dmShortUrlOf, dmPublishBlockOf, publishDmWithPrizes } from './dm/dm-publish-core';
-import { getBrandBasicInfo } from './brand-basic-info';
+import { brandIdentityOf, type BrandScope } from './brand-scope';   // ★ 2026-12-16 C190
 import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 import { sendSystemAlert } from './system-alert';
 import { PROPOSAL_PAGE_CSS, PROPOSAL_INTRO_HTML } from '../content/gated/proposal-page';
@@ -372,7 +372,8 @@ export async function requestProposalTrial(input: ProposalRequestInput, deps: Pr
 // ─────────────── 제작 ───────────────
 
 export interface ProduceDeps {
-  companyInfo(companyId: string): Promise<{ name: string; industry: string | null }>;
+  /** ★ 2026-12-16 C190 scope = 체험을 요청한 계정(requested_by) · 브랜드명 · 업종 = 그 계정 범위 */
+  companyInfo(scope: BrandScope): Promise<{ name: string; industry: string | null }>;
   pickHeadlines(input: { companyId: string; userId: string; companyName: string; industry: string | null; line: string }): Promise<{ picks: string[]; title: string }>;
   makePoster(input: { companyId: string; templateId: string; title: string; photoUrl: string }): Promise<{ url: string }>;
   /** 그 주소의 자산 번호 — 이미 있으면 그 번호 · 없으면 등재 */
@@ -395,8 +396,8 @@ export interface ProduceDeps {
 /** 운영 부품 — 전부 있는 CT 를 부른다 */
 export function defaultProduceDeps(): ProduceDeps {
   return {
-    companyInfo: async (companyId) => {
-      const b: any = await getBrandBasicInfo(companyId).catch(() => null);
+    companyInfo: async (scope) => {
+      const b: any = await brandIdentityOf(scope).catch(() => null);
       return { name: String(b?.brand_name || '').trim() || String(b?.company_name || '').trim() || '우리 브랜드', industry: String(b?.industry_code || '').trim() || null };
     },
     pickHeadlines: async (i) => {
@@ -425,7 +426,7 @@ export function defaultProduceDeps(): ProduceDeps {
       const reject = await getOpt080Number(i.userId, i.companyId).catch(() => '');
       const r: any = await generateMessages(i.brief, { total_count: 0 }, {
         brandName: i.companyName, channel: i.channel, isAd: true, rejectNumber: reject, usePersonalization: false, exactVars: [],
-        licenseText: i.brief, voiceKind: 'marketing', companyId: i.companyId,
+        licenseText: i.brief, voiceKind: 'marketing', companyId: i.companyId, brandUserId: i.userId ?? null,   // ★ 1216 C190 요청 계정
       });
       if (r?.fallback) throw stepFailed('문안을 만들지 못했습니다');
       return (r?.variants || []).slice(0, PROPOSAL_COPIES).map((v: any) => ({ subject: collapse(v.subject).slice(0, 40), text: stripAdParts(String(v.lms_text || '')).trim() }));
@@ -574,7 +575,7 @@ export async function runProposalProduce(companyId: string, token: string, deps:
           throw err;
         }
       };
-      const info = await deps.companyInfo(companyId);
+      const info = await deps.companyInfo({ companyId, userId: row.requested_by ?? null });
 
       // 1) 포스터 안 헤드라인 · 템플릿 후보
       if (!kit.title || !kit.picks?.length) {

@@ -17,7 +17,7 @@ import { InsufficientCreditError } from '../utils/ai-credit';
 import { getCreditCost } from '../utils/ai-credit-calc';
 import { readCfBrief, readCfPlan, planCf, cfFlagsOf, cfLineSyllables, judgeCfDraft, cfFormOf } from '../utils/video-cf';
 import { CF_RECIPES, recipeOf } from '../utils/video-cf-recipes';
-import { getBrandBasicInfo } from '../utils/brand-basic-info';
+import { brandDisplayNameOf } from '../utils/brand-scope';   // ★ 2026-12-16 C190
 import {
   admitVideoJob, isVideoCfReady, videoCfGate, readVideoJob, listVideoJobs, videoJobFile, videoJobView, CF_PRICE_KEY, VIDEO_MSG,
 } from '../utils/video-cf-jobs';
@@ -46,11 +46,11 @@ videoCfRouter.use((req: any, res: Response, next) => {
 
 videoCfRouter.get('/quote', async (req: any, res: Response) => {
   try {
-    // C182 브랜드 칸 미리 채움 = 회사 칸 그대로(brand_name → company_name · 못 읽으면 빈 칸 · 화면이 사람에게 묻는다)
-    const basic = await getBrandBasicInfo(req.user.companyId).catch(() => ({} as Record<string, string | null>));
+    // C182 브랜드 칸 미리 채움(brand_name → company_name · 못 읽으면 빈 칸 · 화면이 사람에게 묻는다) · ★ 1216 C190 = 요청 계정 범위
+    const brandName = await brandDisplayNameOf({ companyId: req.user.companyId, userId: req.user.userId ?? null }).catch(() => '');
     res.json({
       success: true, ready: await isVideoCfReady(), prices: { draft: getCreditCost(CF_PRICE_KEY.draft), final: getCreditCost(CF_PRICE_KEY.final) },
-      brand: String(basic.brand_name || basic.company_name || '').trim(),
+      brand: String(brandName || '').trim(),
       form: cfFormOf(),   // 칸 꼴 = 서버 표 하나
       // C182 예시 = 레시피 CT 그대로(카드 글 · 영상 주소 · 칸 · 사진 필수) · pins 는 서버에만
       recipes: CF_RECIPES.map((r) => ({

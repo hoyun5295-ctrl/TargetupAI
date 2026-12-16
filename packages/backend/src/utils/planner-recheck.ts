@@ -15,6 +15,7 @@
  *   - 승인 직후 즉시 실행은 이 파일이 하지 않는다(실행부 순환 import 금지) — 라우트가 `kickPlannerTouchpointNow`(실행부 · 발송 시간대 안에서만 · B1)를 부른다.
  *   - 고객 문장은 사유 사전(planner-reasons) · 원문 오류는 로그에만 · 줄표 0.
  */
+import { brandDisplayNameOf, type BrandScope } from './brand-scope';
 import { SPAM_ERROR_RETRY_MAX, isSpamHold } from './spam-test-queue';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { pool, query } from '../config/database';
@@ -630,7 +631,7 @@ async function prepareProposal(p: RecheckPair, today: string): Promise<void> {
   let proposalError: PlannerRecheckMeta['proposalError'] = 'failed';
   let proposalReason: string | null = null;
   try {
-    const ctx = await loadPlannerCompanyContext(p.ev.companyId);
+    const ctx = await loadPlannerCompanyContext({ companyId: p.ev.companyId, userId: p.ev.createdBy || null });
     const callback = await loadPlannerDefaultCallback(p.ev.companyId);
     const opt080 = await getOpt080Number(p.ev.createdBy || null, p.ev.companyId);
     if (ctx && callback && opt080 && (!withDmLink || url)) {
@@ -817,9 +818,10 @@ export interface RecheckView {
   canUnapprove: boolean;
 }
 
-async function loadCompanyName(companyId: string): Promise<string> {
-  const r = await query(`SELECT COALESCE(NULLIF(brand_name, ''), company_name) AS name FROM companies WHERE id = $1::uuid`, [companyId]).catch(() => null);
-  return String(r?.rows[0]?.name || '').trim();
+/** ★ 2026-12-16 C190 행사 작성자 범위 브랜드명 · 없으면 상호 */
+async function loadCompanyName(scope: BrandScope): Promise<string> {
+  const name = await brandDisplayNameOf(scope).catch(() => '');
+  return String(name || '').trim();
 }
 
 /**
@@ -850,7 +852,7 @@ export async function buildRecheckView(p: RecheckPair, opts: { mode: 'public' | 
     prChoice ? pairHashFor(p, prChoice, numbers).then((h) => h.seen) : Promise.resolve(null),
     countPairAudience(p),
     listDeferDates(p, now).catch(() => [] as string[]),
-    loadCompanyName(p.ev.companyId),
+    loadCompanyName({ companyId: p.ev.companyId, userId: p.ev.createdBy || null }),
   ]);
   let dmHtml: string | null = null;
   const dmTp = p.carrier.channel === 'dm' ? p.carrier : p.dm;

@@ -94,6 +94,46 @@ export interface AgencySendRequest {
   callbackSole?: string | null;
   /** ★ 2026-11-24 지금 문안 = 그대로 보내기를 고른 글(단건 응답에만 · 서버 판정 · null = 확인 못 함 = 「통과」 문구도 쓰지 않는다) */
   spamOverridden?: boolean | null;
+  /** ★ 2026-12-16 C191 같은 날 받는 분이 겹치는 다른 접수(상세 · 동작 뒤 단건 응답 전부 · 서버 CT findAgencyOverlaps · null = 확인 못 함) */
+  overlaps?: AgencyOverlapView | null;
+}
+
+/** ★ 2026-12-16 C191(설계서 docs/2026-12-16-agency-overlap-confirm-design.md §5-4) — 서버 findAgencyOverlaps 의 몸(링크 · 로그인 같은 꼴) */
+export interface AgencyOverlapItem {
+  id: string; revision: number; label: string; status: AgencySendStatus;
+  gone: boolean; earlier: boolean; createdAt: string; requestedAt: string;
+  recipientCount: number; overlap: number; target: boolean;
+  cancel: { ok: boolean; reason: string | null };
+}
+export interface AgencyOverlapView {
+  items: AgencyOverlapItem[];
+  targets: string[];
+  cancelable: boolean;
+  cancelReason: string | null;
+  waiting: boolean;
+  maxOverlap: number;
+}
+export type AgencyOverlapChoice = 'both' | 'cancel_others';
+
+/** 확인값 = 화면이 그린 목록(id · revision) + 고른 것 · 서버는 목록이 지금과 같을 때만 받는다 */
+export function agencyOverlapAck(view: AgencyOverlapView, choice: AgencyOverlapChoice) {
+  return { choice, items: view.items.map((i) => ({ id: i.id, revision: i.revision })) };
+}
+
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+/** 상자 · 확인 창 문장(순수 · 두 화면 한 벌) */
+export function agencyOverlapText(view: AgencyOverlapView): { title: string; confirmTitle: string; lines: string[]; footer: string } {
+  const lines = view.items.map((i) => {
+    const state = i.gone ? '이미 나갔어요' : i.status === 'cancelling' ? '취소 처리 중' : STATUS_LABEL[i.status];
+    return `${i.earlier ? '먼저 접수' : '나중에 접수'} ${hhmm(i.createdAt)} · ${i.label || '다른 접수'} · 보낼 시각 ${hhmm(i.requestedAt)} · ${state} · ${i.recipientCount.toLocaleString()}명 중 ${i.overlap.toLocaleString()}명 겹침`;
+  });
+  return {
+    title: '같은 날 같은 분들께 나갈 다른 접수가 있어요',
+    confirmTitle: '같은 분들께 두 번 나갈 수 있어요',
+    lines,
+    footer: view.waiting ? '앞 접수 취소를 처리하고 있어요. 끝난 뒤 승인할 수 있어요.' : '둘 다 승인하면 겹친 분들은 같은 날 문자를 두 번 받아요.',
+  };
 }
 
 /**
@@ -285,9 +325,9 @@ export async function createAgencyRequest(input: CreateAgencyRequestInput): Prom
  * ★ 2026-11-24 통신사 스팸 막힘 「그대로 보내기」 · ★ 2026-11-27 C167-C = 「{처음 접수한 문안} 그대로 승인」(글 교체 + 승인 한 번 · approve: true = 새 화면 표시 ·
  *   빈 자리가 있으면 blankAck · 발신 인증 403 은 화면 인증 창).
  */
-export async function overrideAgencySpamBlock(id: string, revision: number, blankAck = false): Promise<AgencySendRequest> {
+export async function overrideAgencySpamBlock(id: string, revision: number, blankAck = false, overlapAck?: unknown): Promise<AgencySendRequest> {
   const res = await fetch(`/api/agency-send/${id}/spam-override`, {
-    method: 'POST', headers: json(), body: JSON.stringify({ revision, approve: true, ...(blankAck ? { blankAck: true } : {}) }),
+    method: 'POST', headers: json(), body: JSON.stringify({ revision, approve: true, ...(blankAck ? { blankAck: true } : {}), ...(overlapAck ? { overlapAck } : {}) }),
   });
   return (await unwrap(res)).request;
 }
@@ -334,9 +374,9 @@ export function agencyChoiceView(status: AgencySendStatus, choice: AgencySpamCho
 }
 
 /** ★ 2026-11-25 blankAck = 「채우지 않은 자리 그대로 승인」 확인(빈 자리가 있으면 서버가 이 값 없이는 409 BLANK_ACK_REQUIRED) */
-export async function approveAgencyRequest(id: string, revision: number, blankAck = false): Promise<AgencySendRequest> {
+export async function approveAgencyRequest(id: string, revision: number, blankAck = false, overlapAck?: unknown): Promise<AgencySendRequest> {
   const res = await fetch(`/api/agency-send/${id}/approve`, {
-    method: 'POST', headers: json(), body: JSON.stringify({ revision, ...(blankAck ? { blankAck: true } : {}) }),
+    method: 'POST', headers: json(), body: JSON.stringify({ revision, ...(blankAck ? { blankAck: true } : {}), ...(overlapAck ? { overlapAck } : {}) }),
   });
   return (await unwrap(res)).request;
 }

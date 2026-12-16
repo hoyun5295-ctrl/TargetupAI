@@ -41,6 +41,7 @@ import {
   agencyRewriteOf,
   agencyDispatchRejectOf, agencyBalanceShortLine, buildDispatchRejectedNotify,   // ★ 2026-12-14 C187 거절 사유 · 잔액 줄
 } from './agency-send-notify';
+import { agencyOverlapNoticeLine } from './agency-send-overlap';   // ★ 2026-12-16 C191 승인 요청 문자 겹침 줄
 import { estimatePrepaidSendCost, prepaidChargeAmount } from './prepaid';   // ★ C187 D4 비용 추정 · 차감 금액 식(차감과 한 벌)
 import { agencyManagerPhones, buildShortAgencyApproveUrl, linkCancelTailOf } from './agency-send-link';
 import {
@@ -579,7 +580,7 @@ async function runSpamRound(row: any, startRound: number, opts: SpamRoundOpts = 
       }
       if (rounds >= MAX_TEST_ROUNDS) break;
 
-      const refined = await refineForSpam({ companyId: row.company_id, original: content, round: rounds });
+      const refined = await refineForSpam({ companyId: row.company_id, brandUserId: row.created_by ?? null, original: content, round: rounds });   // ★ 1216 C190 접수 계정
       if (!refined.ok || !refined.content) {
         await logEvent(row.id, 'refine_failed', { round: rounds, reason: refined.reason });
         // ★ 2026-10-24 다듬기 AI 장애는 내용 반려가 아니다(B-0823-1 나) — 검사 장애와 같은 갈래(원문 그대로 · 다시 시도)
@@ -1314,12 +1315,13 @@ async function runFirstTest(onlyRequestId?: string): Promise<void> {
       // ★ 2026-11-27 C167-C — 무엇이 막혔는지 · 처음 문안 그대로 승인할 수 있는지 = 지금 행으로 같은 판정(spamOverrideOf · 화면 · 링크와 한 벌)
       const rewrite = await rewriteNoticeOf(row.id);
       const balanceLine = await balanceShortLineOf(row);   // ★ 2026-12-14 C187 D4 요청 건수 기준 비용 > 잔액 = 한 줄
+      const overlapLine = await agencyOverlapNoticeLine(row);   // ★ 2026-12-16 C191 같은 날 겹치는 접수 한 줄
       await notifyManager({
         companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(linkRow),
         title: '[대행발송] 승인 요청',
-        text: buildPassedNotify({ label, whenText, count, originalWhenText, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite, balanceLine }),
+        text: buildPassedNotify({ label, whenText, count, originalWhenText, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite, balanceLine, overlapLine }),
         perPhoneTexts: await buildApproveTexts(managerPhonesOf(linkRow), (approveUrl) =>
-          buildPassedNotify({ label, whenText, count, originalWhenText, approveUrl, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite, balanceLine }),
+          buildPassedNotify({ label, whenText, count, originalWhenText, approveUrl, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite, balanceLine, overlapLine }),
           row.company_id, row.id, linkRow, row.created_by ?? null),
       });
       console.log(`${LOG} 1차 검사 통과 request=${row.id} rounds=${rounds}`);
@@ -1478,12 +1480,13 @@ async function finalTestRow(row: any, now: Date): Promise<void> {
       const reappOptOut = agencyOptOutSmsLine({ content: finalContent, isAd: agencyAdTextApplies({ isAd: target.is_ad, adText: target.ad_text }) });
       const reappRewrite = await rewriteNoticeOf(target.id);   // ★ 2026-11-27 C167-C 무엇이 막혔는지 · 그대로 승인 길(화면 · 링크와 같은 판정)
       const reappBalance = await balanceShortLineOf(target);   // ★ 2026-12-14 C187 D4
+      const reappOverlap = await agencyOverlapNoticeLine(target);   // ★ 2026-12-16 C191
       await notifyManager({
         companyId: target.company_id, requestId: target.id, phones: managerPhonesOf(reappRow),
         title: '[대행발송] 재승인 요청',
-        text: buildReapprovalNotify({ label, whenText: formatWhen(new Date(target.requested_at)), count: reappCount, optOutLine: reappOptOut, rewrite: reappRewrite, balanceLine: reappBalance }),
+        text: buildReapprovalNotify({ label, whenText: formatWhen(new Date(target.requested_at)), count: reappCount, optOutLine: reappOptOut, rewrite: reappRewrite, balanceLine: reappBalance, overlapLine: reappOverlap }),
         perPhoneTexts: await buildApproveTexts(managerPhonesOf(reappRow), (approveUrl) =>
-          buildReapprovalNotify({ label, whenText: formatWhen(new Date(reappRow.requested_at)), count: reappCount, approveUrl, optOutLine: reappOptOut, rewrite: reappRewrite, balanceLine: reappBalance }),
+          buildReapprovalNotify({ label, whenText: formatWhen(new Date(reappRow.requested_at)), count: reappCount, approveUrl, optOutLine: reappOptOut, rewrite: reappRewrite, balanceLine: reappBalance, overlapLine: reappOverlap }),
           target.company_id, target.id, reappRow, target.created_by ?? null),
       });
       return;
@@ -1834,12 +1837,13 @@ async function dispatchAttempt(
     const unappOptOut = agencyOptOutSmsLine({ content: row.current_content, isAd: agencyAdTextApplies({ isAd: row.is_ad, adText: row.ad_text }) });
     const unappRewrite = await rewriteNoticeOf(row.id);   // ★ 2026-11-27 C167-C 이 버전 표식이 남아 있으면 그대로 승인 길도 알린다
     const unappBalance = await balanceShortLineOf(row);   // ★ 2026-12-14 C187 D4
+    const unappOverlap = await agencyOverlapNoticeLine(row);   // ★ 2026-12-16 C191
     await notifyManager({
       companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(unappRow),
       title: '[대행발송] 재승인 요청',
-      text: buildReapprovalNotify({ label, whenText: formatWhen(new Date(row.requested_at)), count: unappCount, optOutLine: unappOptOut, rewrite: unappRewrite, balanceLine: unappBalance }),
+      text: buildReapprovalNotify({ label, whenText: formatWhen(new Date(row.requested_at)), count: unappCount, optOutLine: unappOptOut, rewrite: unappRewrite, balanceLine: unappBalance, overlapLine: unappOverlap }),
       perPhoneTexts: await buildApproveTexts(managerPhonesOf(unappRow), (approveUrl) =>
-        buildReapprovalNotify({ label, whenText: formatWhen(new Date(unappRow.requested_at)), count: unappCount, approveUrl, optOutLine: unappOptOut, rewrite: unappRewrite, balanceLine: unappBalance }),
+        buildReapprovalNotify({ label, whenText: formatWhen(new Date(unappRow.requested_at)), count: unappCount, approveUrl, optOutLine: unappOptOut, rewrite: unappRewrite, balanceLine: unappBalance, overlapLine: unappOverlap }),
         row.company_id, row.id, unappRow, row.created_by ?? null),
     });
     return;
@@ -2846,12 +2850,13 @@ export async function sendAgencyApprovalRequest(requestId: string, opts: { withT
     // ★ 2026-11-25 채우지 않은 자리 한 줄(판정 글 = 지금 승인 대상 글 · 설계서 §5-4)
     const blankLine = agencyBlankApprovalLine(findAgencyBlanks(row.current_content));
     const balanceLine = await balanceShortLineOf(row);   // ★ 2026-12-14 C187 D4
+    const overlapLine = await agencyOverlapNoticeLine(row);   // ★ 2026-12-16 C191 같은 날 겹치는 접수 한 줄
     await notifyManager({
       companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(linkRow),
       title: '[대행발송] 승인 요청',
-      text: buildPassedNotify({ label, whenText, count, spellCount, charLines, optOutLine, overridden, blankLine, rewrite, balanceLine }),
+      text: buildPassedNotify({ label, whenText, count, spellCount, charLines, optOutLine, overridden, blankLine, rewrite, balanceLine, overlapLine }),
       perPhoneTexts: await buildApproveTexts(managerPhonesOf(linkRow), (approveUrl) =>
-        buildPassedNotify({ label, whenText, count, approveUrl, spellCount, charLines, optOutLine, overridden, blankLine, rewrite, balanceLine }),
+        buildPassedNotify({ label, whenText, count, approveUrl, spellCount, charLines, optOutLine, overridden, blankLine, rewrite, balanceLine, overlapLine }),
         row.company_id, row.id, linkRow, row.created_by ?? null),
     });
   } catch (err: any) {

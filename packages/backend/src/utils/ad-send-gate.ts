@@ -612,10 +612,10 @@ export class AdHold {
  * 대조군 · 우선순위 설정 저장(★ C113 구현 1R #7) — 요금제 판정을 쓰는 문장 안에서(강등과 같은 회사 행 잠금 뒤 다시 판정 · 늦은 저장이 비운 칸을 되살리는 길 0)
  *   'none' = 바꿀 칸 없음 · 'unpaid' = 0 행(요금제 아님) · 'saved'
  */
-export async function saveAdGateSettings(companyId: string, body: Parameters<typeof buildAdGateSettingsUpdate>[1]): Promise<'saved' | 'unpaid' | 'none'> {
+export async function saveAdGateSettings(companyId: string, body: Parameters<typeof buildAdGateSettingsUpdate>[1], run: Run = query): Promise<'saved' | 'unpaid' | 'none'> {   // ★ 1216 run = 부르는 쪽 트랜잭션(회사 설정 저장 한 판)
   const upd = buildAdGateSettingsUpdate(companyId, body, `COALESCE((SELECT ${ACTIVE_PAID_PLAN_WHERE} FROM plans p WHERE p.id = c.plan_id), false)`);
   if (!upd) return 'none';
-  const r = await query(upd.sql, upd.params as any[]);
+  const r = await run(upd.sql, upd.params as any[]);
   return (r.rowCount || 0) > 0 ? 'saved' : 'unpaid';
 }
 

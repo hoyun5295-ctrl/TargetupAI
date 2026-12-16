@@ -198,6 +198,9 @@ describe('T1 R87 넓힘 — 진입을 막는 판정은 미완료 조각을 지�
       'utils/journey-pretest-notifier.ts | weeklyCheckRows': '주간 검사 대상',
       'utils/journey-resume.ts | RESUME_REVIVE_SQL': '되살리기(멈춤 → 진행 중)',
       'utils/journey-resume.ts | RESUME_STALE_ANCHOR_SQL': '닫기(다시 켤 때 지난 날 실행)',
+      // ★ 1216 C189 — 다시 켤 때 정한 시각 지키기(진행 중 실행의 예정 시각만 옮김) · 미리보기 셈(읽기 · 진행 중 + 되살릴 멈춤)
+      'utils/journey-resume.ts | RESUME_KEEP_CLOCK_SQL': '다시 켜기 보정(정한 시각 지키기 · 진행 중 실행)',
+      'utils/journey-resume.ts | resumeStats': '다시 켜기 미리보기 셈(읽기)',
       'utils/journey-stats.ts | getJourneyLiveSnapshot': '통계 · 화면',
       'utils/journey-stats.ts | getJourneyOverview': '통계 · 화면',
       'utils/manager-board.ts | loadManagerBoardFor': '화면(담당자 상황판)',

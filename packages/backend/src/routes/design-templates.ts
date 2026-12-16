@@ -34,7 +34,8 @@ designTemplatesRouter.get('/golden-templates', async (req: any, res: any) => {
     const blockedIds = new Set(violations.map((v) => v.templateId));
 
     // 브랜드 학습 파이프 — 고객센터·브랜드명 자동 주입(미학습 = 빈 골격 그대로)
-    const profile = await resolveBrandProfile(companyId).catch(() => null);
+    // ★ 2026-12-16 C190 연락처 = 요청 계정 범위(사용자 값 · 없으면 회사 값)
+    const profile = await resolveBrandProfile({ companyId, userId: req.user?.userId ? String(req.user.userId) : null }).catch(() => null);
     const opts = {
       contact: profile?.contact,
       brandName: undefined as string | undefined,

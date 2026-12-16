@@ -567,7 +567,10 @@ describe('3. 원문 계약 — 계약만 · 먼저 세기 · 0명 조용히 · �
   const gen = co.slice(co.indexOf('export async function generateProposalForOperator('), co.indexOf('export async function adminStopProposal('));
 
   it('회차 = 계약으로 먼저 센다(AI 전) · 계약 없음 = 멈춤 + 알림 · 0명 = 조용히 기록', () => {
-    expect(gen.indexOf('const m = await countOperatorAudienceFor({')).toBeLessThan(gen.indexOf('const loaded = await loadOperatorCompanyContext(operator.companyId);'));
+    // ★ 2026-12-16 C190 회사 맥락 = 운영자 주인(created_by) 범위 브랜드
+    const loadAt = gen.indexOf('const loaded = await loadOperatorCompanyContext({ companyId: operator.companyId, userId: operator.createdBy ?? null });');
+    expect(loadAt).toBeGreaterThan(-1);
+    expect(gen.indexOf('const m = await countOperatorAudienceFor({')).toBeLessThan(loadAt);
     expect(gen).toContain('const contract = operatorContract(operator);');
     expect(gen).toContain('if (!contract) {');
     const zero = gen.slice(gen.indexOf('if (measuredCount === 0) {'), gen.indexOf('if (measuredCount === 0) {') + 400);

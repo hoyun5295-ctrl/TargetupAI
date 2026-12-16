@@ -34,9 +34,8 @@ import { brandFrameOf, frameLabel, type BrandFrame } from './dm-brand-frame';
 import { TPL_BLOCK_FIELDS, isTemplateEmail, EVENT_NOTICE_CTA } from './dm-template-blocks';
 import { templateExampleOf } from './dm-template-examples';
 import { isTemplateDm, templateBlocksFor, templateWizardFor, templatesFor, templateLabelFor, TEMPLATE_AGES, TEMPLATE_AGE_LABEL, TEMPLATE_INDUSTRY_LABEL, templateIndustryOf, type DmTemplate, type TemplateBlock, type TemplateChannel } from './dm-template-registry';
-import { getBrandBasicInfo } from '../brand-basic-info';
+import { brandBasicOf, brandKitOf, type BrandScope } from '../brand-scope';
 import type { DmPublishBlock } from './dm-publish-core';
-import { getCompanyBrandKit } from './dm-brand-kit';
 import { renderEmailSections, extractEmailText } from '../email/email-section-renderer';
 import { normalizeEmailDesign } from '../email/email-tokens';
 import { createEmailCampaign, resolveEmailSender, emailFromMissingError } from '../email-channel';
@@ -256,8 +255,8 @@ export function templateQuoteOf(tpl: DmTemplate, channel: TemplateChannel = 'dm'
 }
 
 /** 갤러리 한 판 = 등록부(채널마다 블록 줄 · 칸 표 · 견적) + 회사 업종 + 진행 중 이벤트 — DM · 메일 갤러리 라우트 · Team 다리 문이 같은 함수 */
-export async function templateGalleryOf(companyId: string, channel: TemplateChannel) {
-  const basic: any = await getBrandBasicInfo(companyId);
+export async function templateGalleryOf(scope: BrandScope, channel: TemplateChannel) {
+  const basic: any = await brandBasicOf(scope);
   return {
     industry: templateIndustryOf(basic?.industry_code),
     industries: Object.entries(TEMPLATE_INDUSTRY_LABEL).map(([value, label]) => ({ value, label })),
@@ -267,7 +266,7 @@ export async function templateGalleryOf(companyId: string, channel: TemplateChan
       poster: !!t.posterPrompt && channel === 'dm', wizard: templateWizardFor(t, channel), blocks: templateBlocksFor(t, channel), quote: templateQuoteOf(t, channel),
       example: { brand: templateExampleOf(t).brand, subject: templateExampleOf(t).subject },
     })),
-    live_events: await liveTemplateEvents(companyId),
+    live_events: await liveTemplateEvents(scope.companyId),
   };
 }
 
@@ -339,7 +338,7 @@ async function writeCopy(companyId: string, userId: string, tpl: DmTemplate, blo
     run: async (): Promise<CopyOut> => {
       // 회사 목소리 = 목소리 CT 한 곳(HTML 판 글 = 어미 · 호칭 · 맺음만 · 템플릿 DM · 메일 = 판촉 광고)
       const { system } = await composeVoicePrompt({
-        companyId, producer: email ? 'email-template-copy' : 'dm-template-copy', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind,
+        companyId, brandUserId: userId || null, producer: email ? 'email-template-copy' : 'dm-template-copy', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind,
         basePrompt: email ? EMAIL_COPY_SYSTEM : COPY_SYSTEM,
       });
       const text = await callAIWithFallback({ system, userMessage: user, maxTokens: 1500, temperature: 0.6, companyId, userId, source: COPY_SOURCE });
@@ -451,7 +450,7 @@ export async function buildTemplateDm(input: {
   const poster = photoPng ? await makePoster(companyId, userId, tpl, photoPng, palette?.bg || '#ffffff', idem) : null;
   const posterFallback = !!tpl.posterPrompt && !poster;
   const cuts = photoPng ? await detailCuts(companyId, photoPng) : [];
-  const { frame } = await brandFrameOf(companyId);
+  const { frame } = await brandFrameOf({ companyId, userId });
   const ff = await frameFieldsOf(companyId, userId, frame);
   const sections = assembleTemplateSections(tpl, tpl.blocks, { m, copy, posterUrl: poster?.url || null, cuts, palette, age, frame, ff });
   const ai = (block: string, id: string) => copy[`${block}.${id}`] || '';
@@ -527,14 +526,14 @@ export async function buildTemplateEmail(input: {
   }
   const cuts = photoPng ? await detailCuts(companyId, photoPng) : [];
   const { copy, flags, subjects, preheader, charged } = await writeCopy(companyId, userId, tpl, blocks, m, idem, 'email');
-  const { frame } = await brandFrameOf(companyId);
+  const { frame } = await brandFrameOf({ companyId, userId });
   const ff = await frameFieldsOf(companyId, userId, frame);
   const sections = assembleTemplateSections(tpl, blocks, { m, copy, posterUrl: null, cuts, palette, age, frame, ff });
 
   const name = `${templateLabelFor(tpl, 'email').name} ${new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)}`;
   const { subject, preheader: usedPreheader } = templateEmailCopyOf(input, { subjects, preheader }, sections, name);
   const design = normalizeEmailDesign({ preheader: usedPreheader });
-  const brandKit = await getCompanyBrandKit(companyId);
+  const brandKit = await brandKitOf({ companyId, userId });
   const campaign = await createEmailCampaign({
     companyId, createdBy: userId, name, subject,
     htmlBody: renderEmailSections(sections, { brandKit, design, publicBase: process.env.PUBLIC_BASE_URL }),
@@ -638,9 +637,10 @@ export function templatePreviewHtml(tpl: DmTemplate, age: 'base' | 'senior', cha
 }
 
 /** 머리 · 꼬리 블록을 지금 회사 정보로 맞춘 섹션(만든 뒤 저장한 회사 정보가 발행물 · 발송 메일에 들어가게) · 바뀐 것이 없으면 같은 배열 */
-export async function syncTemplateFrame(companyId: string, userId: string | null, sections: any[], frame?: BrandFrame): Promise<any[]> {
+/** opt080UserId = 080 번호를 고를 계정(기본 = 범위 계정 · 메일 발송 엔진은 지금처럼 회사 번호 = null) */
+export async function syncTemplateFrame(scope: BrandScope, sections: any[], frame?: BrandFrame, opt080UserId: string | null = scope.userId): Promise<any[]> {
   if (!sections.some((s: any) => s?.type === 'tpl' && (s.props?.block === 'head' || s.props?.block === 'frame'))) return sections;
-  const ff = await frameFieldsOf(companyId, userId, frame || (await brandFrameOf(companyId)).frame);
+  const ff = await frameFieldsOf(scope.companyId, opt080UserId, frame || (await brandFrameOf(scope)).frame);
   let changed = false;
   const next = sections.map((s: any) => {
     if (s?.type !== 'tpl' || (s.props?.block !== 'head' && s.props?.block !== 'frame')) return s;
@@ -670,10 +670,11 @@ async function eventNoticeBlock(companyId: string, sections: any[]): Promise<DmP
  * DM = 꼬리 꼭 칸 · 지정 명단 · 잠금이 없으면 머리 · 꼬리 블록을 지금 회사 정보로 맞춘다(같으면 쓰기 0).
  * 메일 = 꼬리 꼭 칸 · 알림 블록의 이벤트 DM(발행 중 · 같은 코드) · 머리 · 꼬리 맞춤 = 발송 엔진이 보낼 때(syncTemplateFrame).
  */
-export async function templateReleaseBlock(companyId: string, channel: 'dm' | 'email', draft: any): Promise<DmPublishBlock | null> {
+export async function templateReleaseBlock(scope: BrandScope, channel: 'dm' | 'email', draft: any): Promise<DmPublishBlock | null> {
   if (channel === 'email' ? !isTemplateEmail(draft?.sections) : (!draft || !isTemplateDm(draft.template_id))) return null;
+  const { companyId } = scope;   // ★ 2026-12-16 C190 범위 = 그 일감의 작성자(부르는 쪽이 DM · 캠페인 created_by 로 넘긴다)
   const dm = draft;
-  const { frame, missing } = await brandFrameOf(companyId);
+  const { frame, missing } = await brandFrameOf(scope);
   if (missing.length) {
     const names = missing.map(frameLabel);
     return { status: 400, code: 'TEMPLATE_FRAME_MISSING', error: `꼬리에 ${names.join(' · ')} 이 없어요. 회사 정보를 한 번 넣으면 모든 ${channel === 'email' ? '메일' : 'DM'} 에 들어가요.`, items: names.map((n) => ({ area: '머리 · 꼬리', message: `${n} 없음` })) };
@@ -685,7 +686,7 @@ export async function templateReleaseBlock(companyId: string, channel: 'dm' | 'e
     return { status: 400, code: 'PRESET_LIST_MISSING', error: `당첨자 명단을 올려 주세요. ${why}`, items: [{ area: '추첨 이벤트', message: '당첨자 명단 없음' }] };
   }
   if (Array.isArray(dm.sections)) {
-    const next = await syncTemplateFrame(companyId, dm.created_by || null, dm.sections, frame);
+    const next = await syncTemplateFrame(scope, dm.sections, frame);
     if (next !== dm.sections) await query(`UPDATE dm_pages SET sections = $1::jsonb, updated_at = NOW() WHERE id = $2 AND company_id = $3`, [JSON.stringify(next), dm.id, companyId]);
   }
   return null;

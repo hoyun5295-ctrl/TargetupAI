@@ -21,6 +21,7 @@
  *   - 한줄로 운영 영향 0 (Read-only 진단 + 추천만)
  */
 
+import { withScopedBrandName } from './brand-scope';
 import { nightRangeKo, sendWindowKo } from './send-time-util';
 import { readJourneyCopyFacts, journeyCopyGround, journeyCopyFacts, fillBenefitSpots, hasBenefitSpot } from './journey-copy-facts';
 import { ensureOnceLink, stripOmittedLinks } from './voice-form-slots';
@@ -284,7 +285,7 @@ export async function recommendNextJourneyStep(
 ): Promise<NextStepRecommendation> {
   // journey 정보 조회
   const journeyRes = await query(
-    `SELECT j.id, j.name, j.template_code, j.trigger_event, j.goal_kind,
+    `SELECT j.id, j.name, j.template_code, j.trigger_event, j.goal_kind, j.created_by,
             (SELECT json_agg(s ORDER BY s.step_order)
              FROM (
                SELECT id, step_order, step_type, channel, delay_hours, message_template, subject
@@ -309,10 +310,10 @@ export async function recommendNextJourneyStep(
 
   // 회사 정보
   const companyRes = await query(
-    `SELECT company_name, brand_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
+    `SELECT company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
     [companyId],
   );
-  const company = companyRes.rows[0] || {};
+  const company: any = await withScopedBrandName(companyRes.rows[0], { companyId, userId: journey.created_by ?? null });   // ★ 1216 C190 여정 작성자 범위
 
   const system = `당신은 CRM 여정(journey) 설계 전문가입니다.
 ${EFFICACY_PROMPT_RULES}
@@ -394,7 +395,7 @@ ${stepsDescription || '(단계 영역 없음)'}
       run: async () => {
         // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-5 — 다음 단계 추천 = 쓰기 · 성격별 블록 둘 · 목소리 회사 = 톤 칸 줄 대신 가이드라인 톤
         const voice = await composeVoicePrompt({
-          companyId, producer: 'journey-next-step', mode: 'write', kind: VOICE_KIND_BY_STEP, channel: 'LMS', isAd: true, basePrompt: system,
+          companyId, brandUserId: journey.created_by ?? null, producer: 'journey-next-step', mode: 'write', kind: VOICE_KIND_BY_STEP, channel: 'LMS', isAd: true, basePrompt: system,
         });
         const text = await callAIWithFallback({
           system: voice.voiceLearned ? voice.system.replace(/- 브랜드 톤: [^\n]*\n/, '') : voice.system,

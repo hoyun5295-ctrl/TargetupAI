@@ -470,7 +470,7 @@ export async function generateSnsCaption(input: SnsAiCaptionInput): Promise<SnsA
 
   // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-2 — SNS 캡션 = 사진 초안은 쓰기 · 다듬기는 고치기 · SNS 라 말투 · 호칭 · 맺음만(모양 · 이모지 = SNS 규칙)
   const { system: voiceSystem } = await composeVoicePrompt({
-    companyId: input.companyId, producer: 'sns-caption', mode: mode === 'photo_draft' ? 'write' : 'rewrite', scope: 'tone',
+    companyId: input.companyId, brandUserId: input.userId ?? null, producer: 'sns-caption', mode: mode === 'photo_draft' ? 'write' : 'rewrite', scope: 'tone',
     kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: mode === 'photo_draft' ? PHOTO_SYSTEM : REFINE_SYSTEM,
   });
   const raw = await callAIWithFallback({
@@ -704,7 +704,7 @@ export async function generateSnsChannelSet(input: SnsChannelSetInput): Promise<
   lines.push('', set.length ? `고를 수 있는 태그(tags 칸은 이 목록 밖은 절대 쓰지 마라 · 없으면 빈 배열): ${set.join(', ')}` : '고를 태그가 없다. tags 칸은 빈 배열로 둔다.');
 
   const { system } = await composeVoicePrompt({
-    companyId: input.companyId, producer: 'sns-channel-set', mode: mode === 'photo_draft' ? 'write' : 'rewrite', scope: 'tone',
+    companyId: input.companyId, brandUserId: input.userId ?? null, producer: 'sns-channel-set', mode: mode === 'photo_draft' ? 'write' : 'rewrite', scope: 'tone',
     kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: CHANNEL_SET_SYSTEM,
   });
   const raw = await callAIWithFallback({

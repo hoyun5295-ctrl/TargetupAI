@@ -25,7 +25,6 @@ import fs from 'fs';
 import path from 'path';
 // ★ 2026-09-27 R126 — 가드 이미지 CT
 import { fetchImageGuarded, studioIndustryCategories } from '../utils/sales-outreach-produce';
-import { resolveCompanyIndustry } from '../utils/copy-prompt-composer';
 import { authenticate } from '../middlewares/auth';
 import { resolveOwnerScope } from '../utils/owner-scope';
 import { LIMITS } from '../config/defaults';
@@ -42,7 +41,7 @@ import { addStudioSource, STUDIO_PRODUCT_MAX_BYTES, isStudioReady, StudioError, 
 import { getTemplate, listTemplatesPublic, findUnfilledTemplateText } from '../utils/image-studio-templates';
 // ★ 2026-11-08 C114 B 할인 포스터 = 혜택 검사 · 확인 줄 · 브랜드 강조색(CT 한 곳)
 import { readDiscountOffer, discountCheckLine, discountBrandColor, type DiscountOffer } from '../utils/studio-discount';
-import { getCompanyBrandKitRaw } from '../utils/dm/dm-brand-kit';
+import { brandIndustryOf, brandKitRawOf } from '../utils/brand-scope';   // ★ 2026-12-16 C190
 import { SUB_ORDER } from '../utils/image-studio-template-subs';
 import { createHash } from 'crypto';
 // ★ §26-7 의뢰서 → 장면 → 그림 · 같은 디자인 이어 가기 · 바탕 그림 다시 올리기(CT 한 곳)
@@ -126,7 +125,7 @@ imageStudioRouter.get('/templates', async (req: any, res: Response) => {
     return { ...t, exampleUrl: t.exampleUrl || (s ? `/api/image-studio/template-sample/${t.id}?v=${s.v}` : null) };
   });
   const companyId = req.user?.companyId;
-  const industryCategories = companyId ? studioIndustryCategories(await resolveCompanyIndustry(companyId)) : null;
+  const industryCategories = companyId ? studioIndustryCategories(await brandIndustryOf({ companyId, userId: req.user?.userId ?? null })) : null;   // ★ 1216 C190 요청 계정 범위
   // ★ 2026-10-06 subOrder = 카테고리별 세부 칩 순서(화면이 이 순서로 칩을 그린다)
   // ★ §26-7 uses = 의뢰서 쓰임 표(이름 · 비율 · 채널 메모 · 프롬프트 0)
   return res.json({ success: true, templates, subOrder: SUB_ORDER, industryCategories, uses: designUsesPublic() });
@@ -240,7 +239,7 @@ imageStudioRouter.post('/generate', studioHandlers.generate = async (req: any, r
       productCount: productIds.length,
       textPosition: textPos,
       offer: discountOffer,
-      brandColor: discountOffer ? discountBrandColor(await getCompanyBrandKitRaw(companyId).catch(() => null)) : null,
+      brandColor: discountOffer ? discountBrandColor(await brandKitRawOf({ companyId, userId: null })) : null,   // ★ 1216 C190 색 = 회사 공통 시각 칸
     });
 
     // ★ 2026-07-30 1장 생성 (Harold 확정) — 옛 후보 2장은 같은 prompt·preset 무작위 2회 호출이라 레시피 차이가 없었다.

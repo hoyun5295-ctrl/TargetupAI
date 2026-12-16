@@ -192,11 +192,11 @@ describe('5. 채널 · 겹친 창 · 업종 응답', () => {
     expect(front('components/dm/build/CatalogPageModal.tsx')).not.toContain('closeOnEsc=');
     expect(front('components/dm/build/BlockEditModal.tsx')).not.toContain('closeOnEsc=');
   });
-  it('/templates 는 회사 업종 카테고리를 기존 조회 함수로 싣고 공용 캐시를 붙이지 않는다', () => {
+  it('/templates 는 업종 카테고리를 브랜드 범위 CT 로 싣고 공용 캐시를 붙이지 않는다(★ 1216 C190 요청 계정 범위)', () => {
     const r = back('routes/image-studio.ts');
     const at = r.indexOf("imageStudioRouter.get('/templates'");
     const h = r.slice(at, r.indexOf('imageStudioRouter.', at + 10));
-    expect(h).toContain('studioIndustryCategories(await resolveCompanyIndustry(companyId))');
+    expect(h).toContain('studioIndustryCategories(await brandIndustryOf({ companyId, userId: req.user?.userId ?? null }))');
     expect(h).toContain('industryCategories');
     expect(h).not.toMatch(/Cache-Control/);
   });

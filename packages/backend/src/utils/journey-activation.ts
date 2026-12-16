@@ -22,9 +22,11 @@ import { nextTriggerEvents } from './journey-trigger-capability';
 import { buildLifecycleMap } from './journey-lifecycle-map';
 import { lineageColumnsReady, pausedClosedSiblings } from './journey-lineage';
 import { chargesFirstActivation } from './journey-activation-cost';   // ★ V.3 §5-1 처음 켜기 200 = 계보당 1번(판정 한 곳)
+import { mergeResumeOutcomes, type ResumeTiming, type ResumeOutcome, type ResumeChoice } from './journey-resume';   // ★ 2026-12-16 C189 다시 켤 때 보낼 때
 
 export type GuardedActivation =
-  | { ok: true; firstActivation: boolean; charged: number; /** ★ 2026-11-02 E1-2 — 켜짐 · 받는 분 넣기는 회복이 이어 감 */ dispatchPending?: boolean }
+  | { ok: true; firstActivation: boolean; charged: number; /** ★ 2026-11-02 E1-2 — 켜짐 · 받는 분 넣기는 회복이 이어 감 */ dispatchPending?: boolean; /** ★ C189 다시 켜기 보정 결과(원값) */ resume?: ResumeOutcome }
+  | { ok: false; code: 'RESUME_TIMING_REQUIRED'; message: string; /** ★ C189 — ask 로 켰는데 그 시각에 때가 지난 실행이 있음 = 켜지 않음 · 고를 셈 */ resumeChoice: ResumeChoice }
   | { ok: false; code: 'NOT_FOUND' | 'DB_MIGRATION_PENDING' | 'PRETEST_REQUIRED' | 'INSUFFICIENT_CREDIT' | 'ACTIVATE_FAILED' | 'CREDIT_SETTLE_FAILED' | 'DISPATCH_FAILED' | 'CHANGED'; message: string }
   | { ok: false; code: 'CALLBACK_CONFIRM_REQUIRED'; message: string; callbackUnregisteredCount: number; unregisteredDetails: unknown };
 
@@ -66,7 +68,7 @@ export async function activateJourneyGuarded(
    * setCap ★ 2026-11-13 C133 — 켜기 창이 보여 준 최대 인원(주면 켜는 문장이 함께 쓴다 · journey-builder activateJourney)
    * draftOnly ★ 2026-11-15 C134 S3 — 초안일 때만 켠다(켜는 트랜잭션 안에서 판정 · journey-builder activateJourney)
    */
-  opts: { confirmCallbackExclusion?: boolean; requireActiveSource?: string; setCap?: number | null; draftOnly?: boolean; expectFingerprint?: string } = {},
+  opts: { confirmCallbackExclusion?: boolean; requireActiveSource?: string; setCap?: number | null; draftOnly?: boolean; expectFingerprint?: string; /** ★ C189 다시 켤 때 보낼 때(안 주면 now = 종전) */ resumeTiming?: ResumeTiming } = {},
 ): Promise<GuardedActivation> {
   let stRow;
   try {
@@ -134,9 +136,12 @@ export async function activateJourneyGuarded(
   // draftOnly 를 받았을 때만 다섯째 인자를 싣는다(안 받은 호출 = 종전 호출 글자 그대로)
   // ★ 2026-12-06 Team 다리 §26-3 C-6 — 기대 지문을 받았을 때만 싣는다(안 받은 호출 = 종전 인자 그대로)
   const fp = opts.expectFingerprint !== undefined ? { expectFingerprint: opts.expectFingerprint } : {};
+  // ★ C189 — 보낼 때를 받았을 때만 싣는다(안 받은 호출 = 종전 인자 그대로 = now)
+  const rt = opts.resumeTiming !== undefined ? { resumeTiming: opts.resumeTiming } : {};
   const result = opts.draftOnly
-    ? await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap, ...fp }, true)
-    : await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap, ...fp });
+    ? await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap, ...fp, ...rt }, true)
+    : await activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap, ...fp, ...rt });
+  if (!result.ok && result.resumeChoice) return { ok: false, code: 'RESUME_TIMING_REQUIRED', message: result.reason || '보낼 때를 골라 주세요.', resumeChoice: { choice: true, ...result.resumeChoice } };
   if (!result.ok) return { ok: false, code: result.changed ? 'CHANGED' : 'ACTIVATE_FAILED', message: result.reason || '활성화 실패' };
 
   // ★ 2026-11-02 엔진 재설계 E1-2 — 한 번 보내기 · 이번 켜기가 넣기 대기를 찍은 판 = 정산 · 되돌리기 · 적재를 여정 잠금 안에서(토큰 = 이번 시도만).
@@ -144,7 +149,7 @@ export async function activateJourneyGuarded(
   if (String(row.start_kind) === 'one_shot' && result.oneShot === 'pending' && result.attemptToken) {
     const os = await settleAndDispatchOneShot(companyId, journeyId, userId, { token: result.attemptToken, firstActivation });
     if (!os.ok) return { ok: false, code: os.code, message: os.message };
-    return { ok: true, firstActivation, charged: os.charged ? getCreditCost('journey-activate') : 0, dispatchPending: os.dispatchPending };
+    return { ok: true, firstActivation, charged: os.charged ? getCreditCost('journey-activate') : 0, dispatchPending: os.dispatchPending, resume: result.resume };
   }
 
   // ★ V.3 Codex 적대 A8 — charged = 실제로 받은 크레딧(차감 결말 그대로). 크레딧제 미적용 = 0(화면이 받지 않은 금액을 말하지 않게).
@@ -195,7 +200,7 @@ export async function activateJourneyGuarded(
   }
   // ★ 2026-12-01 C170 A9 — 날짜축 = 켜자마자 그 여정을 한 번 판정(23시 45분 켜기 · 지난 기준일 반복 여정의 넘김 뒤 오늘 칸도 같은 날 · 기다리지 않음 · 실패 = 로그 · 다음 회차가 다시)
   if (String(row.start_kind) === 'date_anchor') runAnchorJourneyNow(journeyId);
-  return { ok: true, firstActivation, charged };
+  return { ok: true, firstActivation, charged, resume: result.resume };
 }
 
 /**
@@ -263,20 +268,25 @@ export async function persistOverlapAcks(companyId: string, journeyIds: string[]
   }
 }
 
-/** ★ V.3 §6-5 — 지금 판을 다시 켜면 같은 계보의 멈춘 옛 판(진입 닫힘 · 진행 중 고객 마무리분)도 같은 관문으로 다시 켠다. */
-export async function resumeLineageSiblings(companyId: string, journeyId: string, userId: string): Promise<{ resumed: string[]; failed: Array<{ id: string; message: string }> }> {
+/**
+ * ★ V.3 §6-5 — 지금 판을 다시 켜면 같은 계보의 멈춘 옛 판(진입 닫힘 · 진행 중 고객 마무리분)도 같은 관문으로 다시 켠다.
+ * ★ C189 — 옛 판은 본판이 실제로 쓴 보낼 때(now · scheduled)로 켠다(ask 를 넘기지 않는다 · 본판 ask 가 옛 판까지 함께 셌다) ·
+ *   판마다 보정 결과를 모아 resume 으로(합친 원값 · 날짜는 라우트 resumeAnswer 한 번).
+ */
+export async function resumeLineageSiblings(companyId: string, journeyId: string, userId: string, timing: 'now' | 'scheduled'): Promise<{ resumed: string[]; failed: Array<{ id: string; message: string }>; resume: ResumeOutcome }> {
   const resumed: string[] = [];
   const failed: Array<{ id: string; message: string }> = [];
+  const outcomes: ResumeOutcome[] = [];
   for (const id of await pausedClosedSiblings(companyId, journeyId)) {
     try {
-      const r = await activateJourneyGuarded(companyId, id, userId, { confirmCallbackExclusion: true });
-      if (r.ok) resumed.push(id);
+      const r = await activateJourneyGuarded(companyId, id, userId, { confirmCallbackExclusion: true, resumeTiming: timing });
+      if (r.ok) { resumed.push(id); if (r.resume) outcomes.push(r.resume); }
       else failed.push({ id, message: r.message });
     } catch (e: any) {
       failed.push({ id, message: e?.message || '다시 켜지 못했어요' });
     }
   }
-  return { resumed, failed };
+  return { resumed, failed, resume: mergeResumeOutcomes(outcomes) };
 }
 
 /** 묶음 켜기 한 번에 받는 여정 수 상한(문장으로 만들기 = 최대 4 · 여유 포함). */
@@ -307,6 +317,8 @@ export interface BatchActivationItem {
   journeyId: string;
   name: string;
   result: GuardedActivation | { ok: false; code: 'NOT_ALLOWED'; message: string };
+  /** ★ C189 — 켠 여정의 본판 + 옛 판 보정 결과(라우트가 resumeAnswer 로 바꿔 답한다) */
+  resume?: { outcome: ResumeOutcome; olderFailed: number };
 }
 
 export type BatchActivation =
@@ -326,7 +338,7 @@ export async function activateJourneysInOrder(
    * caps ★ 2026-11-13 C133 — 여정 id → 켜기 창이 보여 준 최대 인원(null = 비움). 든 여정만 그 값으로 켠다(없는 여정 = 최대 인원 그대로).
    * draftOnly ★ 2026-11-15 C134 S3 — 초안만 켠다(멈춘 여정은 「켤 수 없음」 · 같은 계보의 멈춘 옛 판도 다시 켜지 않는다 · 합성 회사 여정 세트 워커)
    */
-  opts: { confirmCallbackExclusionIds?: string[]; acknowledgedOverlaps?: string[]; caps?: Map<string, number | null>; draftOnly?: boolean } = {},
+  opts: { confirmCallbackExclusionIds?: string[]; acknowledgedOverlaps?: string[]; caps?: Map<string, number | null>; draftOnly?: boolean; /** ★ C189 묶음 하나에 하나(멈춘 여정마다 같은 값) */ resumeTiming?: ResumeTiming } = {},
 ): Promise<BatchActivation> {
   const ids = [...new Set(journeyIds.map(String))].slice(0, MAX_BATCH_ACTIVATION);
   const lineageReady = await lineageColumnsReady();
@@ -382,11 +394,19 @@ export async function activateJourneysInOrder(
         confirmCallbackExclusion: confirmSet.has(j.id),
         ...(opts.caps?.has(j.id) ? { setCap: opts.caps.get(j.id) as number | null } : {}),
         ...(opts.draftOnly ? { draftOnly: true } : {}),
+        resumeTiming: opts.resumeTiming,
       });
-      items.push({ journeyId: j.id, name: j.name, result });
+      const item: BatchActivationItem = { journeyId: j.id, name: j.name, result };
+      items.push(item);
       if (result.ok) {
         await persistOverlapAcks(companyId, [j.id], opts.acknowledgedOverlaps || []).catch((e: any) => console.warn('[Journeys activate-batch] 고른 겹침 저장 실패(켜기는 유지):', j.id, e?.message));
-        if (j.status === 'paused') await resumeLineageSiblings(companyId, j.id, userId).catch((e: any) => console.warn('[Journeys activate-batch] 옛 판 다시 켜기 실패:', j.id, e?.message));
+        // ★ C189 — 옛 판 결과를 그 여정 항목의 resume 에 합친다(단건과 같은 합치기 · 날짜는 라우트 resumeAnswer)
+        let older: { failed: number; resume: ResumeOutcome | null } = { failed: 0, resume: null };
+        if (j.status === 'paused') {
+          const sib = await resumeLineageSiblings(companyId, j.id, userId, result.resume?.timing ?? 'now').catch((e: any) => { console.warn('[Journeys activate-batch] 옛 판 다시 켜기 실패:', j.id, e?.message); return null; });
+          if (sib) older = { failed: sib.failed.length, resume: sib.resume };
+        }
+        item.resume = { outcome: mergeResumeOutcomes([result.resume, older.resume]), olderFailed: older.failed };
       }
     } catch (err: any) {
       console.error('[Journeys activate-batch] 여정 켜기 오류:', j.id, err?.message);

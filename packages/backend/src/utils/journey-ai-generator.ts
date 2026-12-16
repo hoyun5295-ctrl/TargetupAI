@@ -15,6 +15,7 @@
  *   - (광고)+080+KISA 제목 = 시스템 자동 합성 (직접 작성 X)
  */
 
+import { withScopedBrandName, type BrandScope } from './brand-scope';
 import { ensureOnceLink, rewriteDropsLinks, stripOmittedLinks, type VoiceFormDecision } from './voice-form-slots';
 import { journeyCopyFacts, journeyCopyGround, fillBenefitSpots, hasBenefitSpot, type JourneyCopyFacts } from './journey-copy-facts';
 import { UserFacingError } from './http-error';
@@ -211,6 +212,8 @@ export interface JourneyStepAiContext {
 
 export interface StepRefineInput {
   companyId: string;
+  /** ★ 2026-12-16 C190 브랜드 주인 = 저장된 여정이면 그 작성자 · 아니면 요청 계정 */
+  userId: string | null;
   /** ★ 2026-11-01 여정 재발 방지 B1-3 — 저장된 여정의 사람 값 원장(혜택 · 링크). 없으면(새 여정 · 남의 여정 · DDL 전) 옛 근거. */
   copyFacts?: JourneyCopyFacts | null;
   /** 비어 있으면 **생성 모드** — 여정 맥락(journey)으로 처음부터 쓴다(§13-3). */
@@ -239,6 +242,8 @@ export interface StepRefineCandidate {
 
 export interface StepSpamRegenInput {
   companyId: string;
+  /** ★ 2026-12-16 C190 브랜드 주인 = 그 여정 작성자(journeys.created_by) */
+  userId: string | null;
   /** ★ 2026-11-01 여정 재발 방지 B1-3 — 그 여정의 사람 값 원장(재작성 = 고치기 모드 근거 · 없으면 원문만) */
   copyFacts?: JourneyCopyFacts | null;
   currentMessage: string;
@@ -264,14 +269,15 @@ interface CompanyContext {
   rejectNumber: string | null;
 }
 
-async function loadCompanyContext(companyId: string): Promise<CompanyContext> {
+/** ★ 2026-12-16 C190 scope = 그 일의 주인 · 브랜드명 = 그 계정 범위 */
+async function loadCompanyContext(scope: BrandScope): Promise<CompanyContext> {
   const r = await query(
-    `SELECT company_name, brand_name, brand_tone, business_type,
+    `SELECT company_name, brand_tone, business_type,
             COALESCE(reject_number, opt_out_080_number) AS reject_number
      FROM companies WHERE id = $1::uuid`,
-    [companyId]
+    [scope.companyId]
   );
-  const row = r.rows[0] || {};
+  const row: any = await withScopedBrandName(r.rows[0], scope);
   return {
     companyName: row.company_name || '',
     brandName: row.brand_name || null,
@@ -327,7 +333,7 @@ export async function generateJourneyPackage(input: JourneyAIGenerateInput): Pro
   let effDroppedPkg = 0;
   const audienceLine = String(input.audienceLine || '').trim().slice(0, 300);
 
-  const ctx = await loadCompanyContext(input.companyId);
+  const ctx = await loadCompanyContext({ companyId: input.companyId, userId: input.createdBy || null });
   // ★ D210+ Phase 2 (Harold 명시 2026-05-23): 회사 customer DB 실측 프로필 (CT-58).
   //   AI 시스템 프롬프트 안 안전/분기/차단 3단계 분류 동적 주입.
   const dataProfile = await getCompanyDataProfile(input.companyId).catch(() => null);
@@ -595,7 +601,7 @@ ${buildWeatherPromptBlock()}
   // ★ D225+ Brand Voice Learning — 회사별 가이드라인 자동 주입 (회사 등록 미존재 시 옛 흐름 그대로)
   // ★ 2026-10-28 AI 메모리 설계 K11-4 — 여정 패키지 = 한 호출이 여러 단계 · 성격별 목소리 블록 둘 + 단계마다 contentType 칸(목소리 없는 회사 = 지금 글자)
   system = (await composeVoicePrompt({
-    companyId: input.companyId, producer: 'journey-package', mode: 'write', kind: VOICE_KIND_BY_STEP, channel: 'LMS', isAd: true, basePrompt: system, formDecision: input.voiceForm ?? null,
+    companyId: input.companyId, brandUserId: input.createdBy || null, producer: 'journey-package', mode: 'write', kind: VOICE_KIND_BY_STEP, channel: 'LMS', isAd: true, basePrompt: system, formDecision: input.voiceForm ?? null,
     outputFormat: '[출력 다시 확인] 앞에서 정한 JSON 하나 · steps 마다 "contentType" 칸을 더한다.',
   })).system;
 
@@ -857,7 +863,7 @@ async function refineStepMessageWithAi(input: StepRefineInput): Promise<{ candid
     return { candidates: [] };
   }
 
-  const ctx = await loadCompanyContext(input.companyId);
+  const ctx = await loadCompanyContext({ companyId: input.companyId, userId: input.userId });
 
   const maxBytes = input.channel === 'sms' ? 90 : 2000;
 
@@ -933,7 +939,7 @@ ${single
 
   // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-4 — 본문이 있으면 고치기(예시 0 · 원문 꼴 유지) · 없으면 쓰기 · 성격 = 그 단계 종류(없으면 광고 여부)
   system = (await composeVoicePrompt({
-    companyId: input.companyId, producer: 'journey-step-refine', mode: hasBody ? 'rewrite' : 'write',
+    companyId: input.companyId, brandUserId: input.userId, producer: 'journey-step-refine', mode: hasBody ? 'rewrite' : 'write',
     kind: resolveCopyIntent({ inputType: input.contentType, isAd: input.isAd }).kind, contentType: isCopyContentType(input.contentType) ? input.contentType : null,
     channel: input.channel.toUpperCase(), isAd: input.isAd, basePrompt: system,
   })).system;
@@ -1021,10 +1027,12 @@ ${single
 // ════════════════════════════════════════════════════════════════════
 export async function generateAnchorStepMessage(input: {
   companyId: string;
+  /** ★ 2026-12-16 C190 요청 계정(새로 만드는 날짜 여정) */
+  userId: string | null;
   objective: string;
   offsetDays: number;
 }): Promise<{ subject: string; message: string }> {
-  const ctx = await loadCompanyContext(input.companyId);
+  const ctx = await loadCompanyContext({ companyId: input.companyId, userId: input.userId });
   const offset = Math.max(0, Math.floor(Number(input.offsetDays) || 0));
   const timing = offset === 0 ? '기준일 당일(D-0, 마지막 안내)' : `기준일 ${offset}일 전(D-${offset})`;
 
@@ -1061,7 +1069,7 @@ ${EFFICACY_PROMPT_RULES}
 
   // ★ 2026-10-28 K11-1 — 기준일 단계 = 쓰기 · LMS 광고 단계(성격 = 광고 여부)
   system = (await composeVoicePrompt({
-    companyId: input.companyId, producer: 'journey-anchor-step', mode: 'write', kind: resolveCopyIntent({ isAd: true }).kind, channel: 'LMS', isAd: true, basePrompt: system,
+    companyId: input.companyId, brandUserId: input.userId, producer: 'journey-anchor-step', mode: 'write', kind: resolveCopyIntent({ isAd: true }).kind, channel: 'LMS', isAd: true, basePrompt: system,
   })).system;
 
   const userMessage = `여정 목표(회사 입력): ${String(input.objective || '').trim() || '(미입력)'}\n\n위 목표와 발송 시점(${timing})에 맞춰 LMS 제목+본문 1건을 JSON으로 응답하세요. 구체 혜택은 placeholder로 두세요.`;
@@ -1133,6 +1141,8 @@ export async function generateAnchorJourneyPlan(input: {
   /** 화면이 만든 요청 키(같은 창 · 같은 목표의 재시도 = 같은 키 · 없으면 매번 새 키) */
   requestId?: string | null;
   companyId: string;
+  /** ★ 2026-12-16 C190 요청 계정 */
+  userId: string | null;
   objective: string;
 }): Promise<AnchorPlan> {
   if (!input.requestId) return (await makeAnchorJourneyPlan(input, `journey-anchor-plan:${input.companyId}:${randomUUID()}`, false)).plan;
@@ -1149,7 +1159,7 @@ export async function generateAnchorJourneyPlan(input: {
   });
 }
 
-async function makeAnchorJourneyPlan(input: { companyId: string; objective: string }, key: string, paid: boolean): Promise<{ plan: AnchorPlan; settled: boolean }> {
+async function makeAnchorJourneyPlan(input: { companyId: string; userId: string | null; objective: string }, key: string, paid: boolean): Promise<{ plan: AnchorPlan; settled: boolean }> {
   const offsets = parseAnchorOffsets(input.objective);
   // ★ 2026-09-27 한줄로 V2 R260 — 옛: 오프셋마다 AI를 순차 호출하며 1크레딧씩 뺐다 → 중간 실패·부족이면 앞 차감은 남고 결과는 없었다(402·500).
   //   필요 크레딧을 먼저 확인하고(부족하면 InsufficientCreditError → 402), 묶음 실행(안쪽 차감 없음)으로 동시 3개까지 만든 뒤
@@ -1162,7 +1172,7 @@ async function makeAnchorJourneyPlan(input: { companyId: string; objective: stri
     const worker = async () => {
       while (next < offsets.length) {
         const i = next++;
-        const m = await generateAnchorStepMessage({ companyId: input.companyId, objective: input.objective, offsetDays: offsets[i] });
+        const m = await generateAnchorStepMessage({ companyId: input.companyId, userId: input.userId, objective: input.objective, offsetDays: offsets[i] });
         out[i] = { offsetDays: offsets[i], subject: m.subject, message: m.message };
       }
     };
@@ -1208,7 +1218,7 @@ export async function regenerateStepAvoidingSpam(
 async function regenerateStepAvoidingSpamWithAi(input: StepSpamRegenInput): Promise<string | null> {
   if (!input.currentMessage || input.currentMessage.trim().length < 5) return null;
 
-  const ctx = await loadCompanyContext(input.companyId);
+  const ctx = await loadCompanyContext({ companyId: input.companyId, userId: input.userId });
   const maxBytes = input.channel === 'sms' ? 90 : 2000;
   const avoid = (input.matchedStopWords || []).filter(Boolean).slice(0, 30);
 
@@ -1230,7 +1240,7 @@ ${EFFICACY_REWRITE_RULE}
 
   // ★ 2026-10-28 K11-1 — 스팸 재작성 = 고치기(예시 0 · 원문 꼴 유지) · 성격 = 광고 여부
   system = (await composeVoicePrompt({
-    companyId: input.companyId, producer: 'journey-spam-rewrite', mode: 'rewrite', kind: resolveCopyIntent({ isAd: input.isAd }).kind,
+    companyId: input.companyId, brandUserId: input.userId, producer: 'journey-spam-rewrite', mode: 'rewrite', kind: resolveCopyIntent({ isAd: input.isAd }).kind,
     channel: input.channel.toUpperCase(), isAd: input.isAd, basePrompt: system,
   })).system;
 

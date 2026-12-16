@@ -571,7 +571,7 @@ async function settleQuestions(e: PreviewEntry): Promise<PreviewBlock | null> {
   // ★ 2026-10-29 목소리 꼴 칸(자동마케팅 = 광고 = 마케팅 성격) · 저장된 결정은 다시 묻지 않는다(§7-1)
   //   ★ Codex 구현 1R — 저장 결정은 미리 채워 이 창에서 한 번 보여 준다(정정 길 · 갱신 포함) · 이 창에서 답했으면 다시 묻지 않는다
   const savedVoice = readVoiceFormDecision(e.input.voiceForm);
-  const voiceAsks = e.voiceAnswered ? [] : (await voiceFormAsksFor(e.companyId, { kinds: ['marketing'] })).asks;
+  const voiceAsks = e.voiceAnswered ? [] : (await voiceFormAsksFor(e.companyId, { kinds: ['marketing'], brandUserId: owner || null })).asks;   // ★ 1216 C190 운영자 주인
   e.questions = buildOperatorQuestions({
     translation: tr, axes, everyoneCount,
     schedule: e.input.schedule || 'monthly',
@@ -609,7 +609,7 @@ async function refreshEntry(
   /** generate = 필요하면 AI 문안을 만든다 · existing = 만들지 않고 있는 것만(돈 0) · skip = 문안 없이(승인 창 · 회차가 만든다) */
   copyStep: 'generate' | 'existing' | 'skip' = 'existing',
 ): Promise<PreviewOutcome> {
-  const loaded = await loadOperatorCompanyContext(e.companyId);
+  const loaded = await loadOperatorCompanyContext({ companyId: e.companyId, userId: e.input.createdBy || e.userId || null });   // ★ 1216 C190 운영자 주인(settleQuestions owner 와 같은 값 · 승인 창은 보는 사람이 달라도 운영자 주인)
   if (!loaded) throw new PreviewInputError('회사 정보를 찾을 수 없습니다.');
   const block = await settleQuestions(e);
   const win = windowFor(e.input);

@@ -324,14 +324,14 @@ async function buildPlate(i: { hint: SpamBlockHints; owner: 'screen' | 'agency';
     return base ? { text: base.text, subject: base.subject, swap: true } : null;
   }
   const r = await refineForSpam({
-    companyId: p.companyId, original: h.sentText, round: i.kind === 'w1' ? 1 : 2,
+    companyId: p.companyId, brandUserId: p.userId || null, original: h.sentText, round: i.kind === 'w1' ? 1 : 2,
     editable: i.editable.map((e) => e.sentLine), avoid: avoidTokens(h, i.editable), source: SPAM_REWRITE_AI_SOURCE,
   });
   if (!r.ok || !r.content) return null;
   let subject = p.subject;
   // 제목(w2 · 화면 소유만) — 원문 제목이 보낸 제목에 글자 그대로이고 수신자 값 자리가 없을 때만 한 줄 · 실패면 그대로(대행은 제목을 바꾸지 않는다)
   if (i.kind === 'w2' && i.owner === 'screen' && p.subject && p.subject.trim() && i.template.subject === p.subject && !hasValueSlot(p.subject) && !p.subject.includes('\n')) {
-    const s = await refineForSpam({ companyId: p.companyId, original: p.subject, round: 2, editable: [0], source: SPAM_REWRITE_AI_SOURCE });
+    const s = await refineForSpam({ companyId: p.companyId, brandUserId: p.userId || null, original: p.subject, round: 2, editable: [0], source: SPAM_REWRITE_AI_SOURCE });
     if (s.ok && s.content && !s.content.includes('\n')) subject = s.content;
   }
   return { text: r.content, subject, swap: knownUrls(h.plates).length > 0 };

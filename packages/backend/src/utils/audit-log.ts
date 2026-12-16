@@ -6,7 +6,7 @@
  * - recordAuditLog는 실패를 내부에서 흡수 — 본 동작(사용자 수정/라인그룹 변경 등)에 절대 영향 없음.
  * - 열람 권한: ENV AUDIT_LOG_VIEWER_IDS (콤마 구분 super_admins.login_id, 기본 'ceo')만 허용.
  */
-import { query } from '../config/database';
+import { query, type TxRun } from '../config/database';
 import { fetchAdminRole, canRead } from './admin-role';
 
 export interface AuditLogInput {
@@ -21,10 +21,11 @@ export interface AuditLogInput {
 /**
  * 감사 로그 기록 — 실패를 던진다. 감사 기록 자체가 상태의 원장인 곳(고객 공지 확인 등)만 쓴다.
  * ★ 2026-10-29 recordAuditLog 본문을 그대로 옮겼다(INSERT 꼴 한 곳 · 고객 보안 공지 설계 Codex 2R).
+ * ★ 2026-12-14 C188 run = 부르는 쪽 트랜잭션(withTransaction 의 run) · 없으면 지금 그대로 풀에서 한 문장.
  */
-export async function recordAuditLogStrict(input: AuditLogInput): Promise<void> {
+export async function recordAuditLogStrict(input: AuditLogInput, run: TxRun = query): Promise<void> {
   const req = input.req;
-  await query(
+  await run(
     `INSERT INTO audit_logs (user_id, action, target_type, target_id, details, ip_address, user_agent)
      VALUES ($1, $2, $3, $4, $5, $6, $7)`,
     [

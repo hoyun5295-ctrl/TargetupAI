@@ -10,7 +10,7 @@
 import { randomUUID } from 'crypto';
 import { voiceLearned } from './brand-voice-prompt';
 import { linePeriodLabel } from './one-line-steps';
-import { getBrandBasicInfo } from './brand-basic-info';
+import { brandBasicOf, brandIndustryOf, type BrandScope } from './brand-scope';
 import { sanitizeLineUrl } from './one-line-steps';
 import type { LineMallCard } from './line-mall-cards';
 import type { LinePageMaterial } from './line-template-page';
@@ -90,10 +90,11 @@ export function lineTemplateMaterials(input: LineTemplateRunInput): { t: LineTem
 }
 
 /** 회사 이름 · 로고 · 고객센터(헤더 · 푸터 재료) — 실패 = 빈 값(생성은 막지 않는다) */
-export async function lineTemplateBrand(companyId: string, kitRaw: Record<string, unknown> | null): Promise<{ brandName: string; logoUrl: string | null; csPhone: string | null }> {
+/** ★ 2026-12-16 C190 scope = 그 일의 주인 계정(브랜드명 = 그 계정 값 · kitRaw = 부르는 쪽이 같은 범위로 읽은 킷) */
+export async function lineTemplateBrand(scope: BrandScope, kitRaw: Record<string, unknown> | null): Promise<{ brandName: string; logoUrl: string | null; csPhone: string | null }> {
   let brandName = '';
   try {
-    const b = await getBrandBasicInfo(companyId);
+    const b = await brandBasicOf(scope);
     brandName = String(b.brand_name || b.company_name || '').trim().slice(0, 30);
   } catch { brandName = ''; }
   const contact = kitRaw && typeof kitRaw.contact === 'object' && kitRaw.contact ? kitRaw.contact as Record<string, unknown> : {};
@@ -125,7 +126,7 @@ export async function draftLineTemplate(input: LineTemplateRunInput, ai: { userI
   const ground: LineCopyGround = opts?.factsOnly ? { ...g0, line: withoutBenefitSpans(g0.line), benefit: null, periodLabel: null, pageText: null } : g0;
   let filled: Awaited<ReturnType<typeof fillLineTemplateCopy>>;
   try {
-    filled = await fillLineTemplateCopy(t, ground, { companyId: input.companyId, userId: ai.userId, source: ai.source, exemplars: await lineCopyExemplars(input.companyId, input.channel) });
+    filled = await fillLineTemplateCopy(t, ground, { companyId: input.companyId, userId: ai.userId, source: ai.source, exemplars: await lineCopyExemplars({ companyId: input.companyId, userId: ai.userId ?? null }, input.channel) });
   } catch (err: any) {
     throw new LineTemplateError(503, 'LINE_TEMPLATE_AI_FAILED', '문구를 만들지 못했어요. 크레딧은 쓰지 않았어요. 잠시 뒤 다시 만들어 주세요.', String(err?.message || ''));
   }
@@ -142,13 +143,14 @@ export async function draftLineTemplate(input: LineTemplateRunInput, ai: { userI
  * ★ 2026-10-21 문구 AI 참고 예시 = 같은 업종 직원 실물(DB 실물 + seed · 가린 글) · 리듬 · 길이만(설계서 §3-5) · 실패 = 없음(생성은 막지 않는다).
  *   인앱 = 이메일 예시(짧은 제목 · 본문 결이 가깝다).
  */
-export async function lineCopyExemplars(companyId: string, channel: LineChannel): Promise<string | null> {
+export async function lineCopyExemplars(scope: BrandScope, channel: LineChannel): Promise<string | null> {
+  const { companyId } = scope;   // ★ 1216 C190 업종 = 요청 계정 범위 · 목소리 = 회사 공통
   try {
     // ★ 2026-10-28 AI 메모리 설계 K11-3 — 목소리 회사 = 다른 브랜드 예시 0(자기 대표 문안 뼈대는 생산자의 목소리 CT 가 싣는다) · 목소리 없는 회사 = 지금 그대로
     if (await voiceLearned(companyId)) return null;
-    const basic = await getBrandBasicInfo(companyId).catch(() => null);
+    const industry = await brandIndustryOf(scope);
     const source = await loadOutreachExemplarSource();
-    const r = pickOutreachExemplarsDetail(channel === 'dm' ? 'DM' : 'EMAIL', String(basic?.industry_code || '') || null, { source, max: 3, budget: 2400 });
+    const r = pickOutreachExemplarsDetail(channel === 'dm' ? 'DM' : 'EMAIL', industry, { source, max: 3, budget: 2400 });
     return r.text || null;
   } catch { return null; }
 }

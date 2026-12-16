@@ -38,7 +38,7 @@ export async function generateCompanyDailyBrief(companyId: string): Promise<Dail
       console.warn('[DailyBrief] 신호 수집 경고:', e?.message);
       return [] as Awaited<ReturnType<typeof buildJourneyOpportunities>>;
     }),
-    buildCompanyMemoryContext(companyId).catch(() => ''),
+    buildCompanyMemoryContext({ companyId, userId: null }).catch(() => ''),   // ★ 1216 C190 회사 일일 브리핑 = 회사 단위(회사 값)
     query(
       `SELECT name, objective FROM continuous_operators
         WHERE company_id = $1::uuid AND status IN ('active', 'paused_no_credit')`,

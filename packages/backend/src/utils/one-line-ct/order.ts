@@ -97,7 +97,7 @@ export async function runLineCookOrder<R>(input: LineOrderInput<R>, deps: LineOr
     if (!deps.tryLock(lineLock)) return refuse(409, 'IN_FLIGHT', '같은 한 줄로 지금 만드는 중이에요. 완성되면 다시 시도해 주세요.');
     lineLockHeld = true;
     // ★ 2026-10-29 꼴 칸 답 → 결정(질문 = 서버가 다시 계산 · 화면이 보낸 질문을 믿지 않는다 · 비움 = 명시 생략) · 꼴 틀림 = 차감 0 거절
-    const voiceAsks = (await voiceFormAsksFor(companyId, { kinds: ['marketing', 'notice'], scope: 'tone' })).asks;
+    const voiceAsks = (await voiceFormAsksFor(companyId, { kinds: ['marketing', 'notice'], scope: 'tone', brandUserId: input.userId || null })).asks;   // ★ 1216 C190 요청 계정
     const rawVoice = input.voiceFormRaw && typeof input.voiceFormRaw === 'object' && !Array.isArray(input.voiceFormRaw) ? input.voiceFormRaw as Record<string, unknown> : {};
     // ★ Codex 구현 2R — 요청이 보낸 칸(서버 화이트리스트) = 사람의 결정 · 그 결정만으로 지문(회사 값이 바뀌어도 같은 요청 = 같은 지문)
     //   지금 물을 칸인데 요청에 없는 칸 = 생략(결정 · 지문 밖)

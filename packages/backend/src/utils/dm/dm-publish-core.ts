@@ -52,7 +52,7 @@ export async function dmPublishBlockOf(companyId: string, dmId: string): Promise
       const block = await dmPublishBlocker(dmBodyRow);
       if (block) return { status: block.status, code: block.code, error: block.error, items: block.items || [] };
       // ★ 1206 §26-4 템플릿 DM 잠금(꼬리 꼭 칸 · 지정 명단) · 템플릿 DM 이 아니면 판정 0(지금 DM 동작 무변경)
-      const tplBlock = await templateReleaseBlock(companyId, 'dm', dmBodyRow);
+      const tplBlock = await templateReleaseBlock({ companyId, userId: dmBodyRow.created_by ?? null }, 'dm', dmBodyRow);   // ★ 1216 C190 범위 = DM 작성자(관리자가 대신 발행해도)
       if (tplBlock) return { status: tplBlock.status, code: tplBlock.code, error: tplBlock.error, items: tplBlock.items || [] };
     } else {
       const dmLinkDefect = findLinkDefectDeep(

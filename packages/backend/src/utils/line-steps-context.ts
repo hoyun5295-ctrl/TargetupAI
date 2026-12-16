@@ -5,6 +5,7 @@
  * ⛔ 사실마다 따로 시도한다. 하나가 실패해도 판정 전체를 멈추지 않고 그 칸만 안전한 기본값(몰 = 모름이면 묻는 쪽 · 홈페이지 없음 · 업로드 불가 · 금액 모름 = null).
  * ⛔ 금액은 원장이 진실이다 — 「오늘 이 한 줄로 한 줄 완성을 냈는가」는 원장 접두 조회(조회 실패 = 모름 = 금액 null · 생성 라우트는 503).
  */
+import { brandKitRawOf, type BrandScope } from './brand-scope';
 import { listMallProviders } from './mall-providers';
 import { getCreditCost, outcomeSettled } from './ai-credit-calc';
 import { hasChargeWithKeyPrefix, chargedKeysAmong, type DeductOutcome } from './ai-credit';
@@ -84,7 +85,9 @@ export interface LineStepsCompanyFacts {
 }
 
 /** 판정에 넣을 회사 사실 모으기(칸마다 따로 · 실패 = 그 칸만 기본값) */
-export async function loadLineStepsCompanyFacts(companyId: string, actor: IntegrationActor, channel: LineStepsChannel, lineFp: string | null, nowMs: number): Promise<LineStepsCompanyFacts> {
+/** ★ 2026-12-16 C190 scope = 요청 계정(홈페이지 = 그 계정 범위 킷 연락처) · 나머지 판정 = 회사 */
+export async function loadLineStepsCompanyFacts(scope: BrandScope, actor: IntegrationActor, channel: LineStepsChannel, lineFp: string | null, nowMs: number): Promise<LineStepsCompanyFacts> {
+  const { companyId } = scope;
   const out: LineStepsCompanyFacts = { mall: false, mallHome: null, inappBlocked: false, upload: false, website: null, cost: null };
   try {
     const { list, failed } = await listMallProviders(companyId, actor, { relookupOnly: true });
@@ -111,8 +114,7 @@ export async function loadLineStepsCompanyFacts(companyId: string, actor: Integr
     }
   } catch { out.upload = false; }
   try {
-    const { getCompanyBrandKitRaw } = await import('./dm/dm-brand-kit');
-    const kit = await getCompanyBrandKitRaw(companyId);
+    const kit = await brandKitRawOf(scope);
     out.website = sanitizeLineUrl((kit as any)?.contact?.website ?? null);
   } catch { out.website = null; }
   try {
@@ -247,16 +249,17 @@ export async function settleLineStepsPrice(p: LineStepsPrepared, companyId: stri
  *   사진 = 사람이 올린 사진 → (DM · 인앱) 담은 상품 사진 · (이메일) 직접 올린 상품 사진만(몰 사진은 외부 주소 · 메일 첫 화면에 쓰지 않는다).
  */
 export async function resolveLineStepsDelivery(
-  companyId: string,
+  scope: BrandScope,   // ★ 2026-12-16 C190 요청 계정 범위(홈페이지 = 그 계정 킷 연락처 · 몰 = 회사)
   actor: IntegrationActor,
   p: LineStepsPrepared,
   input: { channel: LineStepsChannel; line: string; cards: readonly LineMallCard[]; companyKitRaw?: Record<string, unknown> | null },
 ): Promise<{ link: string | null; hero: string | null }> {
+  const { companyId } = scope;
   const answer = p.body.facts.link ?? null;
   const lineUrl = lineUrls(input.line)[0] ?? null;
   let website: string | null = null;
   try {
-    const kit = input.companyKitRaw !== undefined ? input.companyKitRaw : await (await import('./dm/dm-brand-kit')).getCompanyBrandKitRaw(companyId);
+    const kit = input.companyKitRaw !== undefined ? input.companyKitRaw : await brandKitRawOf(scope);
     website = sanitizeLineUrl((kit as any)?.contact?.website ?? null);
   } catch { website = null; }
   let mallHome: string | null = null;

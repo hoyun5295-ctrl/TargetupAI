@@ -33,7 +33,7 @@ import { dmRecipientLink } from './dm/dm-recipient-link';
 import { generateDmToken, recordDmRecipientToken } from './dm/dm-recipient-token';
 import { resolveEmailSectionsForCustomer, renderEmailTextKeepingTokens } from './email/email-personalization';
 import type { EmailDesign } from './email/email-tokens';
-import { getCompanyBrandKit } from './dm/dm-brand-kit';
+import { brandKitOf } from './brand-scope';
 import { buildCustomerFilter } from './customer-filter';
 // ★ 2026-09-27 한줄로 V2 S5-04 — 발송 주인 분류코드 범위
 import { getOwnerCustomerScopeSql } from './store-scope';
@@ -579,7 +579,7 @@ async function sendEmailCampaignInner(input: SendCampaignInput): Promise<{ messa
   // ★ 2026-10-24 세 채널 구조체크 ⑥ — 판정 = 즉시 발송 · 완성과 같은 CT(채울 자리 + 링크 결함). 옛: 채울 자리만 봐서
   //   예약 뒤 고친(PATCH) 본문의 깨진 링크가 예약 · 재발송 · 플래너 길로 그대로 나갔다.
   // ★ 1206 §26-5 D-2 — 관문 하나(본문 잠금 + 템플릿 메일 잠금) · 즉시 · 예약 일꾼 · 플래너 · 다시 보내기가 모두 지나는 길목
-  const contentBlock = await emailReleaseBlocker(campaign.companyId, { subject: campaign.subject, htmlBody: campaign.htmlBody, textBody: campaign.textBody, sections: campaign.sections });
+  const contentBlock = await emailReleaseBlocker({ companyId: campaign.companyId, userId: campaign.createdBy ?? null }, { subject: campaign.subject, htmlBody: campaign.htmlBody, textBody: campaign.textBody, sections: campaign.sections });
   if (contentBlock) {
     await query(
       `UPDATE email_campaigns SET status = 'failed', updated_at = NOW() WHERE id = $1::uuid`,
@@ -626,11 +626,11 @@ async function sendEmailCampaignInner(input: SendCampaignInput): Promise<{ messa
   // 섹션 캠페인이면 수신자별로 Section[]을 렌더(변수 치환 + 조건부 표시). 섹션 없으면 기존 html_body 경로(무회귀).
   // ★ 1206 §26-5 — 템플릿 메일 머리 · 꼬리 = 보낼 때의 회사 정보(만든 뒤 저장한 회사 정보가 들어가게 · DM 발행 맞춤과 같은 함수 · 읽기만)
   const savedSections = Array.isArray(campaign.sections) ? (campaign.sections as Section[]) : [];
-  const campaignSections = isTemplateEmail(savedSections) ? ((await syncTemplateFrame(campaign.companyId, null, savedSections)) as Section[]) : savedSections;
+  const campaignSections = isTemplateEmail(savedSections) ? ((await syncTemplateFrame({ companyId: campaign.companyId, userId: campaign.createdBy ?? null }, savedSections, undefined, null)) as Section[]) : savedSections;
   const hasSections = campaignSections.length > 0;
   // ★ 2026-11-14 C133 F2 ① — 「받는 분마다 관심 상품을 앞에」 판정은 발송 한 번에 한 번(켠 묶음이 있고 추천 상품이 열린 회사)
   const recoOrder = hasSections && await recoOrderOn(campaignSections, campaign.companyId);
-  const brandKit = hasSections ? await getCompanyBrandKit(campaign.companyId) : null;
+  const brandKit = hasSections ? await brandKitOf({ companyId: campaign.companyId, userId: campaign.createdBy ?? null }) : null;   // ★ 1216 C190 범위 = 캠페인 작성자
   // ★ 1206 §26-5 C-4 · C-5 템플릿 메일 = 받는 분마다 평문 · 이벤트 알림 = 받는 분마다 링크(고객 기록 = 그 이벤트 DM 토큰 · 없음 = 공개)
   //   템플릿 메일이 아니면 토큰 · ctx 0 · 평문 = 저장값(지금 그대로)
   const tplEmail = isTemplateEmail(campaignSections);
@@ -1395,10 +1395,12 @@ export async function countResendChildren(companyId: string, campaignId: string)
   return Number(res.rows[0]?.cnt) || 0;
 }
 
-/** 재발송 자식 캠페인 생성 — 원본 콘텐츠 복사 + parent_campaign_id + resend_generation. 완성 크레딧 재부과 없음(콘텐츠 재사용=무료). */
+/**
+ * 재발송 자식 캠페인 생성 — 원본 콘텐츠 복사 + parent_campaign_id + resend_generation. 완성 크레딧 재부과 없음(콘텐츠 재사용=무료).
+ *   ★ 1216 C190 구현 1R #1 — 만든 사람 = 원본 작성자(같은 메일을 다시 보내는 것 · 브랜드 범위 · 목록 · 실패 알림이 원본과 한 주인 · 관리자가 눌러도 그 작성자 브랜드).
+ */
 export async function createResendChildCampaign(
   parent: EmailCampaign,
-  createdBy: string | null,
   subjectOverride?: string,
 ): Promise<EmailCampaign> {
   const childName = `${parent.name} (재발송)`.slice(0, 200);
@@ -1425,7 +1427,7 @@ export async function createResendChildCampaign(
      ) RETURNING *`,
     [
       parent.companyId,
-      createdBy,
+      parent.createdBy,
       childName,
       childSubject,
       parent.htmlBody,

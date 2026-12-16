@@ -111,7 +111,7 @@ export async function operatorCheck(companyId: string, operatorId: string, scope
   } catch (e) {
     creditOk = e instanceof InsufficientCreditError ? false : null;
   }
-  const ctx = await loadOperatorCompanyContext(companyId);
+  const ctx = await loadOperatorCompanyContext({ companyId, userId: op.createdBy ?? null });   // ★ 1216 C190 주인 범위
   const log = Array.isArray(op.roundLog) ? op.roundLog : [];
   return buildOperatorCheck({
     lastRound: log.length > 0 ? log[log.length - 1] : null,

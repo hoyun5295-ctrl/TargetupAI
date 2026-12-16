@@ -178,11 +178,11 @@ describe('겹침 확인 — 하나씩 켜기 · 고른 쌍 저장(V.3 §6-4)', (
     const fs = await import('fs');
     const path = await import('path');
     const a = fs.readFileSync(path.join(__dirname, '..', '..', 'routes', 'ai.ts'), 'utf-8');
-    const r = a.slice(a.indexOf("router.post('/operator/journeys/:id/activate'"), a.indexOf("router.post('/operator/journeys-activate-batch'"));
+    const r = a.slice(a.indexOf('const journeyActivateWith = '), a.indexOf("router.post('/operator/journeys/:id/activate'"));   // ★ 1216 C189 구현 1R #5 몸 = 주소 둘이 함께 쓰는 처리 함수
     const check = r.indexOf('await unresolvedOverlapPairs(companyId, [journeyId]');
     const act = r.indexOf('await activateJourneyGuarded(companyId, journeyId');
     const persist = r.indexOf('await persistOverlapAcks(companyId, [journeyId]');
-    const sib = r.indexOf('await resumeLineageSiblings(companyId, journeyId, userId)');
+    const sib = r.indexOf('await resumeLineageSiblings(companyId, journeyId, userId, ');   // ★ 1216 C189 넷째 = 본판이 쓴 보낼 때
     expect(check).toBeGreaterThan(0);
     expect(act).toBeGreaterThan(check);
     expect(persist).toBeGreaterThan(act);

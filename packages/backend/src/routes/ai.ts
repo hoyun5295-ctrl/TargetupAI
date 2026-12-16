@@ -58,7 +58,6 @@ import { finishMany, copyResponse } from '../utils/copy-finish';
 import { checkJourney } from '../utils/journey-check';
 import { accessibleJourneyIds } from '../utils/journey-access';
 import type { LineCompositionId } from '../utils/line-compositions';
-import { getBrandBasicInfo } from '../utils/brand-basic-info';
 import { resolveIntegrationActor } from '../utils/integration-scope';
 import { getCompanyCosts } from '../config/defaults';
 // ★ D209+ (Harold 명시 2026-05-22) Phase D 비용 안전 매트릭스 — 회사별 월 한도 + cache 통계
@@ -136,6 +135,7 @@ import { refineStepMessage, generateAnchorJourneyPlan } from '../utils/journey-a
 import { suggestJourneyTrigger } from '../utils/journey-trigger-suggest';
 // ★ 2026-06-29: 대화형 여정 수정 — 초안 패키지에 자연어 수정 반영
 import { editJourneyPackage } from '../utils/journey-ai-editor';
+import { brandIndustryOf, requestBrandScope, withScopedBrandName } from '../utils/brand-scope';   // ★ 2026-12-16 C190 브랜드 범위 CT
 // ★ 2026-06-29: AI 꾸미기 — 추천 메시지에 선택 컬럼(%변수%) 자연스럽게 녹임
 import { decorateOperatorMessages } from '../utils/operator-message-decorator';
 import { countJourneyTargetCustomers, selectAnchorAudienceIds, countAnchorAudience, countJourneyTargetsWithGrace, journeyEntryInputs } from '../utils/journey-target-extractor';
@@ -175,7 +175,8 @@ import { pauseReasonView } from '../utils/journey-pause-reason';
 import { reshapeJourney, ReshapeInputError } from '../utils/journey-reshape';
 import { buildAttachCheck } from '../utils/journey-lifecycle-map';
 import { isEndChipEnabled } from '../utils/journey-step-limits';
-import { lockLineage } from '../utils/journey-lineage';
+import { lockLineage, pausedClosedSiblings } from '../utils/journey-lineage';
+import { parseResumeTiming, resumeStats, resumeAnswer, mergeResumeOutcomes, isSingleShotStartKind, type ResumeTiming } from '../utils/journey-resume';   // ★ 2026-12-16 C189 다시 켤 때 보낼 때
 import { prepareInterviewPreset } from '../utils/journey-interview-ai';
 import { startGenOf } from '../utils/journey-after-config';
 import { attachCandidates, attachJourney, detachJourney, AFTER_OUTCOMES, type AfterOutcome } from '../utils/journey-attach';
@@ -232,8 +233,7 @@ router.get('/style-gallery', async (req: Request, res: Response) => {
     if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다' });
 
     // 업종 조회 (미설정 시 스타일 예시 없이 myBest만)
-    const compR = await query('SELECT industry_code FROM companies WHERE id = $1', [companyId]);
-    const industryCode = compR.rows[0]?.industry_code ? String(compR.rows[0].industry_code).trim() : null;
+    const industryCode = await brandIndustryOf(requestBrandScope(req, companyId));   // ★ 1216 C190 업종 = 요청 계정 범위
 
     // 내 승리 문안 — 자사 학습 로그 성과 상위 4 (성과 라벨 있는 발송만, 실데이터)
     const tenantRef = getTenantRef(companyId);
@@ -286,10 +286,10 @@ router.post('/generate-message', requirePlanFeature('ai_messaging'), aiHandlers.
 
     // 회사 정보 조회 (브랜드 정보 포함)
     const companyResult = await query(
-      'SELECT COALESCE(reject_number, opt_out_080_number) as reject_number, brand_name, brand_slogan, brand_description, brand_tone, customer_schema FROM companies WHERE id = $1',
+      'SELECT COALESCE(reject_number, opt_out_080_number) as reject_number, brand_slogan, brand_description, brand_tone, customer_schema FROM companies WHERE id = $1',
       [companyId]
     );
-    const companyInfo = companyResult.rows[0] || {};
+    const companyInfo: any = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190 브랜드명 = 요청 계정 범위
     // ★ D102: getOpt080Number 컨트롤타워 사용 (인라인 조회 제거)
     const userOpt080 = await getOpt080Number(userId || null, companyId);
     if (userOpt080) companyInfo.reject_number = userOpt080;
@@ -371,6 +371,7 @@ router.post('/generate-message', requirePlanFeature('ai_messaging'), aiHandlers.
       availableVars: availableVars,
       recentMessages,
       companyId,  // ★ D225+ Brand Voice Learning — 회사별 가이드라인 자동 주입
+      brandUserId: userId || null,   // ★ 1216 C190 요청 계정
     };
 
     const result = await generateMessages(prompt, targetInfo, extraContext);
@@ -412,10 +413,10 @@ router.post('/recommend-target', async (req: Request, res: Response) => {
 
     // 회사 정보 조회 (스키마 포함)
     const companyResult = await query(
-      `SELECT company_name, business_type, COALESCE(reject_number, opt_out_080_number) as reject_number, brand_name, customer_schema FROM companies WHERE id = $1::uuid`,
+      `SELECT company_name, business_type, COALESCE(reject_number, opt_out_080_number) as reject_number, customer_schema FROM companies WHERE id = $1::uuid`,
       [companyId]
     );
-    const companyInfo = companyResult.rows[0] || {};
+    const companyInfo: any = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
     companyInfo.name = companyInfo.company_name;
     // ★ D102: getOpt080Number 컨트롤타워 사용 (인라인 조회 제거)
     const userOpt080 = await getOpt080Number(userId || null, companyId);
@@ -722,10 +723,10 @@ router.post('/refine-message', requirePlanFeature('ai_messaging'), async (req: R
       ? bodyCompanyName.trim()
       : undefined;
     const companyResult = await query(
-      'SELECT brand_name, company_name, COALESCE(reject_number, opt_out_080_number) AS reject_number FROM companies WHERE id = $1',
+      'SELECT company_name, COALESCE(reject_number, opt_out_080_number) AS reject_number FROM companies WHERE id = $1',
       [companyId],
     );
-    const row = companyResult.rows[0] || {};
+    const row: any = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
     if (!companyName) {
       companyName = row.brand_name || row.company_name || undefined;
     }
@@ -743,6 +744,7 @@ router.post('/refine-message', requirePlanFeature('ai_messaging'), async (req: R
       companyId, cost: getCreditCost('refine-direct'), source: 'refine-direct', createdBy: req.user?.userId || null,
       run: () => refineDirectMessage({
         message,
+        brandUserId: req.user?.userId ? String(req.user.userId) : null,   // ★ 1216 C190 요청 계정
         tone: safeTone,
         companyName,
         recentMessages,
@@ -814,7 +816,7 @@ router.post('/one-line/gaps', async (req: Request, res: Response) => {
   // ★ 2026-10-23 ① 듣기 한 곳(설계서 docs/2026-10-23-oneline-ct-complete-design.md A4) — 혜택 · 기간 · 상품 낱말 · 주소 · 구성 순위.
   //   구성 순위 = 업종 반영(판단 대체와 같은 순위 · 업종 읽기 실패 = 업종 없이)
   const compositionMenu = !!companyId && isLineStepsChannel(menu) && !!line.trim();
-  const industry = compositionMenu ? (String((await getBrandBasicInfo(companyId!).catch(() => null))?.industry_code || '') || null) : null;
+  const industry = compositionMenu ? await brandIndustryOf(requestBrandScope(req, companyId)) : null;   // ★ 1216 C190 업종 = 요청 계정 범위
   const heard = listenLine(line, { reads: readList, industry, nowMs: Date.now() });
   const typed = heard.typed;
   // ★ 2026-10-10 한 줄 묻기(설계서 docs/2026-10-10-oneline-ask-design.md §3-1) — 질문인가 만들기인가(AI 0 · DB 0 · 별도 스위치).
@@ -836,7 +838,7 @@ router.post('/one-line/gaps', async (req: Request, res: Response) => {
     if (line.trim()) {
       try {
         const lineFp = lineStepsFp(line, readList);
-        const facts = await loadLineStepsCompanyFacts(companyId, await resolveIntegrationActor(req.user), menu, lineFp, Date.now());
+        const facts = await loadLineStepsCompanyFacts(requestBrandScope(req, companyId), await resolveIntegrationActor(req.user), menu, lineFp, Date.now());
         const planInput = {
           judged: heard.judged, line, typed, channel: menu, lineFp,
           mall: facts.mall, inappBlocked: facts.inappBlocked, upload: facts.upload,
@@ -845,7 +847,7 @@ router.post('/one-line/gaps', async (req: Request, res: Response) => {
         plan = buildLineStepsPlan(planInput);
         compositions = { infos: compositionInfos(), ranks: heard.rank, plans: buildCompositionPlans(planInput, heard) };
         // ★ 2026-10-29 목소리 꼴 칸 질문 = 기본 판 · 구성 판 같은 질문(한 번 계산 · 묶음 B)
-        const voiceQs = voiceFormQuestions((await voiceFormAsksFor(companyId, { kinds: ['marketing', 'notice'], scope: 'tone' })).asks);
+        const voiceQs = voiceFormQuestions((await voiceFormAsksFor(companyId, { kinds: ['marketing', 'notice'], scope: 'tone', brandUserId: req.user?.userId ? String(req.user.userId) : null })).asks);
         if (voiceQs.length > 0) {
           plan = { ...plan, voice: voiceQs };
           for (const k of Object.keys(compositions.plans) as Array<keyof typeof compositions.plans>) compositions.plans[k] = { ...compositions.plans[k], voice: voiceQs } as any;
@@ -1534,10 +1536,10 @@ router.post('/operator/performance/explain', async (req: Request, res: Response)
     if (await aiZonePlanBlocked(req, res, planCtx)) return;
 
     const companyResult = await query(
-      `SELECT company_name, business_type, brand_name, brand_tone FROM companies WHERE id = $1::uuid`,
+      `SELECT company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
       [companyId]
     );
-    const companyInfo = companyResult.rows[0] || {};
+    const companyInfo = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
     const snapshot = await buildPerformanceSnapshot(companyId);
     // ★ 2026-07-03 고객 축 — 등급 실측 상위 라인을 AI 진단 입력에 주입 (실패 시 skip, 진단은 계속)
     let extraLines: string[] | undefined;
@@ -1577,10 +1579,10 @@ router.post('/operator/performance/quick-action', async (req: Request, res: Resp
     const actionType = actionTypeParam as QuickActionType;
 
     const companyResult = await query(
-      `SELECT company_name, business_type, brand_name, brand_tone FROM companies WHERE id = $1::uuid`,
+      `SELECT company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
       [companyId]
     );
-    const companyInfo = companyResult.rows[0] || {};
+    const companyInfo = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
     const snapshot = await buildPerformanceSnapshot(companyId);
     const result = await generateQuickAction(companyId, actionType, snapshot, companyInfo);
     return res.json({ success: true, result });
@@ -2020,10 +2022,10 @@ router.post('/operator/marketing-calendar/generate', async (req: Request, res: R
     if (!planCtx) return res.status(404).json({ success: false, error: '회사 정보를 찾을 수 없습니다.' });
     if (await aiZonePlanBlocked(req, res, planCtx)) return;
     const [infoRes, cntRes] = await Promise.all([
-      query(`SELECT business_type, brand_name, brand_tone FROM companies WHERE id = $1::uuid`, [companyId]),
+      query(`SELECT business_type, brand_tone FROM companies WHERE id = $1::uuid`, [companyId]),
       query(`SELECT COUNT(*)::int AS n FROM customers WHERE company_id = $1::uuid AND is_active = true`, [companyId]),
     ]);
-    const info = infoRes.rows[0] || {};
+    const info: any = await withScopedBrandName(infoRes.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
     const { buildCalendarSystemPrompt, buildCalendarUserMessage, buildCalendarRepairMessage, missingCalendarMonths, sanitizeCalendarEntries } = await import('../utils/marketing-calendar-policy');
     const { extractJsonObject } = await import('../utils/daily-brief-policy');
     const kstMonth = new Date(Date.now() + 9 * 60 * 60 * 1000).getUTCMonth() + 1;
@@ -2127,10 +2129,10 @@ router.post('/operator/marketing-calendar/regenerate-month', async (req: Request
     const userId = req.user?.userId ? String(req.user.userId) : undefined;
 
     const [infoRes, cntRes] = await Promise.all([
-      query(`SELECT business_type, brand_name, brand_tone FROM companies WHERE id = $1::uuid`, [companyId]),
+      query(`SELECT business_type, brand_tone FROM companies WHERE id = $1::uuid`, [companyId]),
       query(`SELECT COUNT(*)::int AS n FROM customers WHERE company_id = $1::uuid AND is_active = true`, [companyId]),
     ]);
-    const info = infoRes.rows[0] || {};
+    const info: any = await withScopedBrandName(infoRes.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
     const { buildCalendarSystemPrompt, buildCalendarRepairMessage, sanitizeCalendarEntries } = await import('../utils/marketing-calendar-policy');
     const { extractJsonObject } = await import('../utils/daily-brief-policy');
     const kstMonth = new Date(Date.now() + 9 * 60 * 60 * 1000).getUTCMonth() + 1;
@@ -2813,7 +2815,7 @@ router.post('/operator/multi-goal/analyze', async (req: Request, res: Response) 
     // ★ 2026-09-26 한줄로 V2 R1-20 — id를 함께 읽는다. 빠지면 analyzeGoalConflicts가 AI 관문에 회사 id를 못 넘겨
     //   회사별 월 AI 호출 한도·캐시·통계가 전부 꺼졌다(고급 모델 호출이 한도 밖).
     const companyRes = await query(
-      `SELECT id, company_name, business_type, brand_name, brand_tone FROM companies WHERE id = $1::uuid`,
+      `SELECT id, company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
       [companyId]
     );
     const consentU = await viewerConsentJoin(companyId, req.user, '', 'customers.id');   // ★ 2026-10-02 수신동의 읽기 = CT(mall-consent)
@@ -2828,7 +2830,7 @@ router.post('/operator/multi-goal/analyze', async (req: Request, res: Response) 
 
     const analysis = await analyzeGoalConflicts({
       goals: normalizedGoals,
-      companyInfo: companyRes.rows[0] || {},
+      companyInfo: await withScopedBrandName(companyRes.rows[0], requestBrandScope(req, companyId)),   // ★ 1216 C190
       customerStats: statsRes.rows[0] || {},
     });
 
@@ -3085,7 +3087,7 @@ router.post('/operator/journeys-interview/parse', aiHandlers.journeyParse = asyn
     const sentence = String((req.body || {}).sentence || '').trim();
     if (sentence.length < 4) return res.status(400).json({ success: false, error: '만들고 싶은 여정을 한 문장으로 적어 주세요.' });
     if (sentence.length > MAX_INTERVIEW_SENTENCE) return res.status(400).json({ success: false, error: `${MAX_INTERVIEW_SENTENCE}자 안으로 적어 주세요.` });
-    const out = await prepareInterview(companyId, sentence);
+    const out = await prepareInterview(companyId, sentence, req.user?.userId ? String(req.user.userId) : null);   // ★ 1216 C190 요청 계정
     if (out.plans.length === 0) {
       return res.status(422).json({ success: false, code: 'NO_PLAN', error: '문장에서 만들 여정을 찾지 못했어요. 예: "가입한 고객이 첫 구매까지 오게 해 줘"' });
     }
@@ -3107,7 +3109,7 @@ router.post('/operator/journeys-interview/preset', async (req: Request, res: Res
       triggerEvent: b.triggerEvent ? String(b.triggerEvent) : null,
       templateCode: b.templateCode ? String(b.templateCode) : null,
       objective: b.objective ? String(b.objective) : null,
-    });
+    }, req.user?.userId ? String(req.user.userId) : null);   // ★ 1216 C190 요청 계정
     return res.json({ success: true, ...out });
   } catch (err: any) {
     return journeyError(res, err, 'interview preset', '질문을 준비하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
@@ -3541,8 +3543,30 @@ router.post('/operator/journeys/preview-message', async (req: Request, res: Resp
   }
 });
 
+// GET /api/ai/operator/journeys/:id/resume-preview — ★ 2026-12-16 C189 다시 켜기 창 안내(누르기 전 · 켜기 판정에는 쓰지 않는다 · 본판 + 함께 켜지는 옛 판 한 집합)
+//   choice = 멈춘 여정이고 단발(날짜 기준 · 한 번 보내기)이 아님 · 셈 = 켜기 'ask' 와 같은 함수(resumeStats) · 기준 = DB 지금
+router.get('/operator/journeys/:id/resume-preview', async (req: Request, res: Response) => {
+  try {
+    const gate = await journeyGate(req, res);
+    if (!gate) return;
+    const { companyId } = gate;
+    const journeyId = String(req.params.id);
+    const j = await query(`SELECT status, start_kind FROM journeys WHERE id = $1::uuid AND company_id = $2::uuid`, [journeyId, companyId]);
+    if (j.rows.length === 0) return res.status(404).json({ success: false, error: '여정을 찾을 수 없습니다.' });
+    // 멈춘 여정이 아니면 다시 켜기 보정이 없다(켜기 = 판정 안 함) → 셈 0
+    const startKind = j.rows[0].start_kind ?? null;   // 창 문장 갈래(날짜 기준 · 한 번 보내기)
+    if (String(j.rows[0].status) !== 'paused') return res.json({ success: true, startKind, choice: false, overdue: 0, staleEnd: 0, eventWait: 0, firstSendAt: null });
+    const stats = await resumeStats(pool, [journeyId, ...(await pausedClosedSiblings(companyId, journeyId))], 'now');
+    return res.json({ success: true, startKind, choice: !isSingleShotStartKind(startKind), ...stats });
+  } catch (err: any) {
+    return journeyError(res, err, 'resume preview', '보낼 때 안내를 불러오지 못했어요.');
+  }
+});
+
 // POST /api/ai/operator/journeys/:id/activate — 활성화
-router.post('/operator/journeys/:id/activate', aiHandlers.journeyActivate = async (req: Request, res: Response) => {
+// ★ 2026-12-16 C189 구현 1R #5 — 보낼 때(resumeTiming)는 /v2 만 읽는다. 옛 주소 · Team 다리(aiHandlers) = 몸에 무엇이 와도 now(배포본 그대로).
+//   새 화면 = /v2 → 옛 서버(배포 사이 · 되돌림)엔 그 주소가 없어 404 = 「정한 시각」을 고른 켜기가 버려진 채 지금 켜지는 일 0.
+const journeyActivateWith = (timingOf: (req: Request) => ResumeTiming) => async (req: Request, res: Response) => {
   try {
     const gate = await journeyGate(req, res);
     if (!gate) return;
@@ -3562,18 +3586,26 @@ router.post('/operator/journeys/:id/activate', aiHandlers.journeyActivate = asyn
     }
     // ★ 2026-12-06 Team 다리 §26-3 C-6 — 기대 지문(컨펌한 시안 판의 여정 · 화면은 안 보냄 = 종전)
     const expectedFingerprint = typeof (req.body as any)?.expectedFingerprint === 'string' ? String((req.body as any).expectedFingerprint) : undefined;
+    // ★ 2026-12-16 C189 — 보낼 때(옛 주소 = now · /v2 = 몸 값 · 그 밖 값 = 400(journeyError))
+    const resumeTiming = timingOf(req);
     const r = await activateJourneyGuarded(companyId, journeyId, userId, {
       confirmCallbackExclusion: !!(req.body && (req.body as any).confirmCallbackExclusion),
       ...(expectedFingerprint !== undefined ? { expectFingerprint: expectedFingerprint } : {}),
+      resumeTiming,
     });
     if (r.ok) {
       await persistOverlapAcks(companyId, [journeyId], requestAcks).catch((e: any) => console.warn('[Journeys activate] 고른 겹침 저장 실패(켜기는 유지):', e?.message));
       // ★ V.3 §6-5 — 같은 계보의 멈춘 옛 판(진행 중 고객 마무리분)도 다시 켠다(사람 멈춤이 계보 전체를 멈췄다).
-      const siblings = r.firstActivation ? { resumed: [], failed: [] } : await resumeLineageSiblings(companyId, journeyId, userId);
+      //   ★ C189 — 옛 판은 본판이 실제로 쓴 값으로 · 보정 결과는 본판 + 옛 판 합(날짜는 resumeAnswer 한 번)
+      const siblings = r.firstActivation ? { resumed: [], failed: [], resume: null } : await resumeLineageSiblings(companyId, journeyId, userId, r.resume?.timing ?? 'now');
       // ★ 2026-11-02 E1-2 — dispatchPending = 켜짐 · 받는 분 넣기는 회복이 이어 감(화면 안내 한 줄)
-      return res.json({ success: true, charged: r.charged, dispatchPending: r.dispatchPending === true, olderResumed: siblings.resumed.length, olderFailed: siblings.failed.length });
+      return res.json({
+        success: true, charged: r.charged, dispatchPending: r.dispatchPending === true, olderResumed: siblings.resumed.length, olderFailed: siblings.failed.length,
+        resume: resumeAnswer(mergeResumeOutcomes([r.resume, siblings.resume]), siblings.failed.length),
+      });
     }
     switch (r.code) {
+      case 'RESUME_TIMING_REQUIRED': return res.status(409).json({ success: false, error: r.message, code: r.code, resumeChoice: r.resumeChoice });   // ★ C189 켜지 않음(되돌림) · 고를 셈
       case 'NOT_FOUND': return res.status(404).json({ success: false, error: r.message });
       case 'DB_MIGRATION_PENDING': return res.status(503).json({ success: false, error: r.message, code: 'DB_MIGRATION_PENDING' });
       case 'PRETEST_REQUIRED': return res.status(400).json({ success: false, error: r.message, code: 'PRETEST_REQUIRED' });
@@ -3597,11 +3629,14 @@ router.post('/operator/journeys/:id/activate', aiHandlers.journeyActivate = asyn
     }
     return journeyError(res, err, 'activate', '활성화 실패');
   }
-});
+};
+router.post('/operator/journeys/:id/activate', aiHandlers.journeyActivate = journeyActivateWith(() => 'now'));
+router.post('/operator/journeys/:id/activate/v2', journeyActivateWith((req) => parseResumeTiming((req.body as any)?.resumeTiming)));
 
 // POST /api/ai/operator/journeys-activate-batch — ★ 2026-09-30 여정 V2 2차 [모두 켜기]
 //   받는 여정 먼저 · 시작 전 최초 활성화 합계 잔액 확인 · 여정마다 단건과 같은 게이트(activateJourneyGuarded) · 카드별 결과.
-router.post('/operator/journeys-activate-batch', async (req: Request, res: Response) => {
+//   ★ C189 구현 1R #5 — 보낼 때 = /v2 만(하나씩 켜기와 같은 까닭)
+const journeysActivateBatchWith = (timingOf: (req: Request) => ResumeTiming) => async (req: Request, res: Response) => {
   try {
     const gate = await journeyGate(req, res);
     if (!gate) return;
@@ -3623,14 +3658,18 @@ router.post('/operator/journeys-activate-batch', async (req: Request, res: Respo
       confirmCallbackExclusionIds: Array.isArray(confirmCallbackExclusionIds) ? confirmCallbackExclusionIds.map(String) : [],
       acknowledgedOverlaps: Array.isArray(acknowledgedOverlaps) ? acknowledgedOverlaps.map(String) : [],
       caps,
+      resumeTiming: timingOf(req),   // ★ C189 묶음 하나에 하나(옛 주소 = now)
     });
     if (!out.ok && out.code === 'OVERLAP_UNRESOLVED') return res.status(409).json({ success: false, error: out.message, code: out.code, pairs: out.pairs });   // ★ 1019 B-1009-5
     if (!out.ok) return res.status(402).json({ success: false, error: out.message, code: out.code, needed: out.needed });
-    return res.json({ success: true, items: out.items });
+    // ★ C189 — 항목 resume = 본판 + 옛 판 합 → 화면이 읽는 값(첫 문자 시각은 여기서 한 번)
+    return res.json({ success: true, items: out.items.map(({ resume, ...it }) => (resume ? { ...it, resume: resumeAnswer(resume.outcome, resume.olderFailed) } : it)) });
   } catch (err: any) {
     return journeyError(res, err, 'activate-batch', '여정을 켜지 못했어요. 잠시 뒤 다시 시도해 주세요.');
   }
-});
+};
+router.post('/operator/journeys-activate-batch', journeysActivateBatchWith(() => 'now'));
+router.post('/operator/journeys-activate-batch/v2', journeysActivateBatchWith((req) => parseResumeTiming((req.body || {}).resumeTiming)));
 
 // PATCH /api/ai/operator/journeys/:id/steps/:stepId — step 본문 갱신 (활성화 전 회사 admin 편집)
 router.patch('/operator/journeys/:id/steps/:stepId', aiHandlers.journeyStep = async (req: Request, res: Response) => {
@@ -4355,10 +4394,13 @@ router.post('/operator/journeys-refine-step', async (req: Request, res: Response
     }
     const ch = ['sms', 'lms', 'mms'].includes(channel) ? channel : 'lms';
     // ★ 2026-11-01 여정 재발 방지 B1-3 — 저장된 여정이면 사람 값 원장(혜택 · 링크)으로 근거를 잡는다(남의 여정 = 원장 없음 = 옛 근거)
-    const copyFacts = typeof journeyId === 'string' && /^[0-9a-f-]{36}$/i.test(journeyId) && (await canAccessJourney(gate, journeyId))
-      ? await readJourneyCopyFacts(companyId, journeyId) : null;
+    const savedJid = typeof journeyId === 'string' && /^[0-9a-f-]{36}$/i.test(journeyId) && (await canAccessJourney(gate, journeyId)) ? journeyId : null;
+    const copyFacts = savedJid ? await readJourneyCopyFacts(companyId, savedJid) : null;
+    // ★ 1216 C190 브랜드 주인 = 저장된 여정이면 그 작성자(보낼 때와 같은 브랜드) · 아니면 요청 계정
+    const refineOwner = savedJid ? await query('SELECT created_by FROM journeys WHERE id = $1::uuid AND company_id = $2::uuid', [savedJid, companyId]) : null;
     const { candidates } = await refineStepMessage({
       companyId,
+      userId: (refineOwner?.rows[0]?.created_by ?? (savedJid ? null : req.user?.userId)) || null,
       copyFacts,
       currentMessage: body,
       channel: ch,
@@ -4435,7 +4477,7 @@ router.post('/operator/journeys/anchor-generate-plan', async (req: Request, res:
       return res.status(400).json({ success: false, error: '무엇을 알릴지 목표를 입력해주세요.' });
     }
     const requestId = isUuid(String(req.body?.requestId || '')) ? String(req.body.requestId) : null;
-    const { steps } = await generateAnchorJourneyPlan({ companyId, objective: String(objective), requestId });
+    const { steps } = await generateAnchorJourneyPlan({ companyId, userId: req.user?.userId ? String(req.user.userId) : null, objective: String(objective), requestId });   // ★ 1216 C190 요청 계정
     if (steps.length === 0) {
       return res.status(502).json({ success: false, error: 'AI 자동 생성에 실패했습니다. 잠시 후 다시 시도해주세요.' });
     }
@@ -4465,7 +4507,7 @@ router.post('/operator/journeys-ai-edit', async (req: Request, res: Response) =>
     if (!instruction || String(instruction).trim().length < 2) {
       return res.status(400).json({ success: false, error: '수정 요청 문구를 입력해주세요.' });
     }
-    const pkg = await editJourneyPackage({ companyId, currentPackage, instruction: String(instruction) });
+    const pkg = await editJourneyPackage({ companyId, userId: req.user?.userId ? String(req.user.userId) : null, currentPackage, instruction: String(instruction) });   // ★ 1216 C190 저장 전 패키지 = 요청 계정
     // ★ 배포 2 C2 — 문자 칸 글 = 출구(검사 + 표식 · 글은 그대로 · 사실 판정 = 편집기) · 칸마다 즉시 검사(check)
     const msgSteps = (Array.isArray(pkg?.steps) ? pkg.steps : []).filter((s: any) => s?.stepType === 'message' && s?.channel !== 'kakao');
     const fin = await finishMany(msgSteps.map((s: any) => ({ text: String(s.messageTemplate || ''), subject: typeof s.subject === 'string' ? s.subject : null })),
@@ -5162,7 +5204,7 @@ router.post('/operator/journeys/steps/:stepId/variants/auto-generate', async (re
     const { companyId } = gate;
     // 회사 격리 검증 — step → journey → 회사 영역
     const own = await query(
-      `SELECT s.channel FROM journey_steps s
+      `SELECT s.channel, j.created_by FROM journey_steps s
        INNER JOIN journeys j ON j.id = s.journey_id
        WHERE s.id = $1::uuid AND j.company_id = $2::uuid`,
       [req.params.stepId, companyId]
@@ -5186,6 +5228,7 @@ router.post('/operator/journeys/steps/:stepId/variants/auto-generate', async (re
       channel: channel as 'sms' | 'lms' | 'mms',
       subject: typeof subject === 'string' ? subject : null,
       isAd: !!isAd,
+      ownerUserId: own.rows[0].created_by ?? null,   // ★ 1216 C190 브랜드 = 그 여정 작성자
     });
     return res.json({ success: true, ...result });
   } catch (err: any) {

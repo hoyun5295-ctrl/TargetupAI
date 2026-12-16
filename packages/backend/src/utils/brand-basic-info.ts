@@ -58,12 +58,7 @@ export async function getBrandBasicInfo(companyId: string, run: Run = query): Pr
   return out;
 }
 
-/**
- * ★ 2026-09-27 한줄로 V2 R170 — 세금계산서 공급받는자 정보(상호·사업자등록번호·업태·종목). 관리자만 바꾼다(라우트).
- * 담당자는 브랜드명·업종만(문안 참고 정보).
- */
-export const BRAND_LEGAL_FIELDS = ['company_name', 'business_number', 'business_type', 'business_category', 'ceo_name', 'address'] as const;
-
+// ★ 2026-09-27 한줄로 V2 R170 법정 칸 = 관리자만 · ★ 2026-12-16 C190 관리자 칸 목록 · 거르기 = CT utils/brand-scope.ts(BRAND_ADMIN_FIELDS · saveBrand skipped) 한 곳
 const bizDigits = (v: unknown) => String(v ?? '').replace(/\D/g, '');
 /** 「같은 값」 판정 한 곳(§26-4 H) — 글자 그대로 같음(앞뒤 공백 무시) · 사업자번호는 비지 않은 숫자가 같아도 같음.
  *  옛: 사업자번호를 숫자만 비교해 숫자 없는 글끼리 「같은 번호」가 되어 형식 판정 없이 조용히 버려졌다. */
@@ -72,10 +67,6 @@ export const sameLegalValue = (field: string, a: unknown, b: unknown) => {
   return field === 'business_number' && bizDigits(a) !== '' && bizDigits(a) === bizDigits(b);
 };
 
-/** 요청이 법정 칸을 **실제로** 바꾸는가. 화면은 저장 때 전체를 보내므로 지금 값과 같으면(사업자번호는 숫자만 비교) 바뀐 것이 아니다. */
-export function findLegalFieldChanges(current: BrandBasicInfo, picked: BrandBasicInfo): string[] {
-  return BRAND_LEGAL_FIELDS.filter((f) => f in picked && !sameLegalValue(f, picked[f], current[f]));
-}
 
 export async function updateBrandBasicInfo(companyId: string, patch: unknown, run: Run = query): Promise<BrandBasicInfo> {
   const picked = pickBasicInfoFields(patch);

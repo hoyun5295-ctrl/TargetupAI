@@ -11,7 +11,7 @@
  *   - 요리 금액(합계 15 · 다시 3)은 `line-steps-context.ts` resolveLineStepsCharge 한 곳.
  */
 import { randomUUID } from 'crypto';
-import { getBrandBasicInfo } from '../brand-basic-info';
+import { brandIdentityOf } from '../brand-scope';
 import { checkCredit, deductCreditOutcome, InsufficientCreditError } from '../ai-credit';
 import { runInCreditBundle } from '../ai-credit-context';
 import { aiLineBaseKeyOfFp } from '../ai-line';
@@ -138,11 +138,13 @@ export async function runLineJudge(input: {
   const lock = lineFpLockKey(input.companyId, input.lineFp);
   if (!tryAcquireInflight(lock)) throw new LineJudgeBusyError();
   try {
-    const basic = await getBrandBasicInfo(input.companyId).catch(() => null);
-    const industry = String(basic?.industry_code || '') || null;
-    const brandName = String(basic?.brand_name || basic?.company_name || '').trim().slice(0, 30);
+    // ★ 2026-12-16 C190 브랜드 = 요청 계정 범위 · 기억 열쇠 = 회사 · 요청 계정 · 그 범위 브랜드명 · 업종 · 지문
+    //   (같은 회사 두 계정은 기억을 나누지 않는다 · 같은 계정이 브랜드를 바꾸면 옛 기억 0 · 차감 멱등 = 회사 · 지문 그대로)
+    const brand = await brandIdentityOf({ companyId: input.companyId, userId: input.userId ?? null }).catch(() => null);
+    const industry = String(brand?.industry_code || '') || null;
+    const brandName = String(brand?.display_name || '').trim().slice(0, 30);
     const paid = await lineJudgeCovered(input.companyId, input.lineFp, nowMs);
-    const memKey = `${input.companyId}:${input.lineFp}`;
+    const memKey = JSON.stringify([input.companyId, input.userId ?? null, brand?.brand_name ?? null, industry, input.lineFp]);
     const hit = judged.get(memKey);
     if (paid && hit && nowMs - hit.at < JUDGE_TTL_MS) return { ...hit.v, charged: false, paid: true };
     if (!takeDailyQuota(`line-judge:${input.companyId}`, LINE_JUDGE_DAILY_MAX, nowMs)) return ruleJudge(input.line, industry, 'DAILY_LIMIT', paid);
@@ -270,7 +272,7 @@ export async function draftLineCook(input: LineCookInput, ai: { userId?: string;
   if (missing.length > 0) throw new LineCookError(400, 'LINE_COMPOSITION_MISSING', `${missing.map((s) => s.ask).join(' · ')}이(가) 있어야 이 구성을 만들 수 있어요. 크레딧은 쓰지 않았어요.`, missing.map((s) => s.key).join(','), missing.map((s) => s.step));
   const ground: LineCtGround = { line: withoutBenefitSpans(input.line), brandName: input.brandName, industry: null, productNames: materials.products.map((p) => p.name) };
   try {
-    const r = await writeLineRichCopy(comp, ground, { companyId: input.companyId, userId: ai.userId, source: ai.source, exemplars: await lineCopyExemplars(input.companyId, input.channel) });
+    const r = await writeLineRichCopy(comp, ground, { companyId: input.companyId, userId: ai.userId, source: ai.source, exemplars: await lineCopyExemplars({ companyId: input.companyId, userId: ai.userId ?? null }, input.channel) });
     return { comp, materials, copy: r.copy };
   } catch (err: any) {
     throw new LineCookError(503, 'LINE_TEMPLATE_AI_FAILED', '문구를 만들지 못했어요. 크레딧은 쓰지 않았어요. 잠시 뒤 다시 만들어 주세요.', String(err?.message || ''));

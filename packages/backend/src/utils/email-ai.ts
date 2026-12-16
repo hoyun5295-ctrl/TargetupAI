@@ -297,11 +297,12 @@ export async function generateEmailSections(input: {
 
   // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-2 — 이메일 생성 = 쓰기 · HTML 이라 말투 · 호칭 · 맺음만(모양 · 이모지 = 이메일 규칙)
   const baseSystem = (await composeVoicePrompt({
-    companyId: input.companyId, producer: 'email-generate', mode: 'write', scope: 'tone',
+    companyId: input.companyId, brandUserId: input.userId ?? null, producer: 'email-generate', mode: 'write', scope: 'tone',
     kind: resolveCopyIntent({ isAd: input.isAd }).kind, isAd: input.isAd, basePrompt: EMAIL_BLOCKS_SYSTEM,
   })).system;
   const brain = await composeCopyBrain({
     companyId: input.companyId,
+    userId: input.userId ?? null,   // ★ 1216 C190 요청 계정
     channels: ['EMAIL', 'LMS', 'MMS', 'SMS'],
     isAd: input.isAd,
   });
@@ -384,7 +385,7 @@ export async function refineEmail(input: {
 }): Promise<{ subject: string; htmlBody: string }> {
   // ★ 2026-10-28 K11-1 — 이메일 다듬기 = 고치기(예시 0 · 원문 꼴 유지) · 성격을 받지 않는 편집기라 광고 여부 기본(마케팅 편집기)
   const { system } = await composeVoicePrompt({
-    companyId: input.companyId, producer: 'email-refine', mode: 'rewrite', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind,
+    companyId: input.companyId, brandUserId: input.userId ?? null, producer: 'email-refine', mode: 'rewrite', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind,
     basePrompt: `당신은 한국어 이메일 마케팅 카피 에디터입니다. 기존 이메일의 구조를 유지하면서 지시에 따라 다듬습니다.
 ${EMAIL_HTML_RULES}
 
@@ -452,7 +453,7 @@ export async function refineEmailSections(input: {
 
   // ★ 2026-10-28 K11-1 — 블록 카피 다듬기 = 고치기(예시 0 · 원문 꼴 유지)
   const { system } = await composeVoicePrompt({
-    companyId: input.companyId, producer: 'email-section-refine', mode: 'rewrite', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind,
+    companyId: input.companyId, brandUserId: input.userId ?? null, producer: 'email-section-refine', mode: 'rewrite', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind,
     basePrompt: EMAIL_SECTION_REFINE_SYSTEM,
   });
   const userInstruction = (input.instruction || '전체 카피를 더 매끄럽고 자연스럽게 다듬어주세요.').trim();

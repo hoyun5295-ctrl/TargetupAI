@@ -26,6 +26,7 @@ import { approveAgencyRequestTx } from '../utils/agency-send-approve';
 import { findAgencyBlanks, blankLabel, matchBlankColumns } from '../utils/agency-send-blanks';   // ★ 2026-11-25 빈 자리 판정 CT
 import { senderAuthRejection } from '../utils/sender-auth';
 import { cancelAgencyRequestTx } from '../utils/agency-send-cancel';
+import { findAgencyOverlaps } from '../utils/agency-send-overlap';   // ★ 2026-12-16 C191 같은 날 겹치는 접수
 import { editAgencyContentTx, rescheduleAgencyRequestTx, overrideSpamBlockTx } from '../utils/agency-send-change';
 import { spamOverrideOf } from '../utils/agency-send-actions';   // ★ 2026-11-24 상세 응답의 그대로 보내기 판정
 import { approvalDeadline } from '../utils/agency-send-state';
@@ -200,11 +201,13 @@ function withCallbackKinds(row: any, kinds: AgencyCallbackKinds | undefined): an
   return kinds ? { ...row, callback_kinds: kinds.callbackKinds, callback_sole: kinds.callbackSole } : row;
 }
 
-/** 단건 응답: 회신번호 종류를 조회해 싣고 공개형으로 바꾼다(조회 실패는 CT가 흡수 · 대표 번호 표시) */
-async function toPublicWithKinds(row: any) {
+/** 단건 응답: 회신번호 종류 · 같은 날 겹치는 접수를 조회해 싣고 공개형으로 바꾼다(조회 실패는 CT가 흡수 · 대표 번호 표시) */
+async function toPublicWithKinds(row: any, req: Request, auth: { userId: string; seesAll: boolean }) {
   // 커밋 뒤 응답 = 조회 실패를 실패로 돌리지 않는다(null = 확인 못 함 · 화면은 「통과」도 「그대로 보내기」도 쓰지 않는다 · Codex 구현 2R #4)
   const spamOverridden = await isSpamOverriddenVersion(String(row.id), Number(row.content_version)).catch(() => null);
-  return toPublic(withCallbackKinds({ ...row, spam_overridden: spamOverridden }, (await loadAgencyCallbackKinds([row])).get(row.id)));
+  // ★ 2026-12-16 C191 같은 날 겹치는 접수 = 상세 · 동작 뒤 단건 응답 전부(링크 loadLinkExtras 와 같은 꼴 · 관리자 = 회사 전체 · 일반 사용자 = 본인 접수 · 실패 = null = 상자 안 그림 · 관문은 승인 CT 가 다시 본다)
+  const overlaps = await findAgencyOverlaps(row, { via: 'screen', userId: auth.userId, ownerUserId: ownerParam(auth), userType: req.user?.userType }).catch(() => null);
+  return { ...toPublic(withCallbackKinds({ ...row, spam_overridden: spamOverridden }, (await loadAgencyCallbackKinds([row])).get(row.id))), overlaps };
 }
 
 // ════════════════════════════════════════════════════════════
@@ -634,7 +637,7 @@ router.get('/:id', async (req: Request, res: Response) => {
       : [];
     // ★ 2026-11-25 문안 항목 값이 빈 수신자 수(읽을 때 셈 · 실패 = 줄 안 그림 · 설계서 §5-3)
     const emptyVarRows = await loadAgencyEmptyVarRows(row0).catch(() => []);
-    return res.json({ success: true, request: { ...(await toPublicWithKinds(row0)), emptyVarRows }, events: events.rows, optOutNotice });
+    return res.json({ success: true, request: { ...(await toPublicWithKinds(row0, req, auth)), emptyVarRows }, events: events.rows, optOutNotice });
   } catch (err: any) {
     if (isMissingRelation(err)) return migrationPending(res);
     console.error('[agency-send] 상세 조회 실패:', err);
@@ -756,12 +759,14 @@ router.post('/:id/approve', async (req: Request, res: Response) => {
       req: { ip: req.ip, headers: req.headers },
       // ★ 2026-11-25 「채우지 않은 자리 그대로 승인」 확인(설계서 §5)
       blankAck: req.body?.blankAck === true,
+      // ★ 2026-12-16 C191 겹침 확인값 · 범위(관리자 = 회사 전체) · 앞 접수 취소의 취소자 종류
+      ownerUserId: ownerParam(auth), userType: req.user?.userType, overlapAck: req.body?.overlapAck,
     });
     if (!outcome.ok) {
       if (outcome.senderAuth) return res.status(403).json(senderAuthRejection(outcome.senderAuth));
       return res.status(outcome.status).json({ success: false, error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}) });
     }
-    return res.json({ success: true, request: await toPublicWithKinds(outcome.row) });
+    return res.json({ success: true, request: await toPublicWithKinds(outcome.row, req, auth) });
   } catch (err: any) {
     if (isMissingRelation(err)) return migrationPending(res);
     console.error('[agency-send] 승인 실패:', err);
@@ -788,7 +793,7 @@ router.post('/:id/content', async (req: Request, res: Response) => {
     });
     if (!out.ok) return res.status(out.status).json({ success: false, error: out.error, ...(out.code ? { code: out.code } : {}) });
     // ★ 2026-11-06 C109 글자 정리 알림 · ★ 2026-11-13 C130 저장한 문안의 수신거부 줄 안내(화면 상자 · 저장 문안과 같은 응답)
-    return res.json({ success: true, request: await toPublicWithKinds(out.row), notice: out.notice || [], optOutNotice: out.optOutNotice || [] });
+    return res.json({ success: true, request: await toPublicWithKinds(out.row, req, auth), notice: out.notice || [], optOutNotice: out.optOutNotice || [] });
   } catch (err: any) {
     if (isMissingRelation(err)) return migrationPending(res);
     console.error('[agency-send] 문안 수정 실패:', err);
@@ -811,6 +816,7 @@ router.post('/:id/spam-override', async (req: Request, res: Response) => {
     }
     const out = await overrideSpamBlockTx({
       requestId: req.params.id, companyId: auth.companyId, revision: req.body?.revision, blankAck: req.body?.blankAck === true,
+      overlapAck: req.body?.overlapAck, userType: req.user?.userType,   // ★ 2026-12-16 C191
       actor: { via: 'screen', userId: auth.userId, ownerUserId: ownerParam(auth) },
       req: { ip: req.ip, headers: req.headers },
     });
@@ -819,7 +825,7 @@ router.post('/:id/spam-override', async (req: Request, res: Response) => {
       if ('senderAuth' in out) return res.status(403).json(senderAuthRejection(out.senderAuth));
       return res.status(out.status).json({ success: false, error: out.error, ...(out.code ? { code: out.code } : {}) });
     }
-    return res.json({ success: true, request: await toPublicWithKinds(out.row) });
+    return res.json({ success: true, request: await toPublicWithKinds(out.row, req, auth) });
   } catch (err: any) {
     if (isMissingRelation(err)) return migrationPending(res);
     console.error('[agency-send] 그대로 보내기 실패:', err);
@@ -844,7 +850,7 @@ router.post('/:id/reschedule', async (req: Request, res: Response) => {
     // ★0826(6) 시각 변경도 촉박하면 자동 조정된다 — 응답에 사실을 실어 화면이 그 자리에서 알린다
     return res.json({
       success: true,
-      request: await toPublicWithKinds(out.row),
+      request: await toPublicWithKinds(out.row, req, auth),
       ...(out.timeShifted ? { timeShifted: true } : {}),
     });
   } catch (err: any) {
@@ -882,9 +888,9 @@ router.post('/:id/cancel', agencyHandlers.cancel = async (req: Request, res: Res
     }
     if (result.pending) {
       // 화면에는 현재 상태(`cancelling` = "취소 중")를 그대로 준다. 워커가 마무리하면 상태가 따라온다.
-      return res.status(202).json({ success: true, pending: true, code: 'CANCEL_IN_PROGRESS', request: await toPublicWithKinds(result.row) });
+      return res.status(202).json({ success: true, pending: true, code: 'CANCEL_IN_PROGRESS', request: await toPublicWithKinds(result.row, req, auth) });
     }
-    return res.json({ success: true, request: await toPublicWithKinds(result.row) });
+    return res.json({ success: true, request: await toPublicWithKinds(result.row, req, auth) });
   } catch (err: any) {
     if (isMissingRelation(err)) return migrationPending(res);
     console.error('[agency-send] 취소 실패:', err);

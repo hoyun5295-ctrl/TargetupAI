@@ -22,6 +22,7 @@
  *   - 0건 자동 완화 X (segment 0건이면 안내만)
  */
 
+import { brandKitRawOf, withScopedBrandName, type BrandScope } from './brand-scope';
 import { UserFacingError } from './http-error';
 import { replaceInventedBenefits, replaceInventedBenefitsDeep, dropInventedEfficacyDeep, guardReadingSequence, EFFICACY_PLACEHOLDER, HEADLINE_PLACEHOLDER, EFFICACY_PROMPT_RULES, EFFICACY_RETRY_HINT } from './copy-benefit-detector';
 
@@ -34,7 +35,6 @@ import { checkCredit, settleCreditAfterSuccess } from './ai-credit';
 import { entryCreditCost, runInCreditBundle } from './ai-credit-context';
 import { getCompanyDataProfile, formatProfileForAiPrompt } from './company-data-profile';
 import { query } from '../config/database';
-import { getCompanyBrandKitRaw } from './dm/dm-brand-kit';
 import { buildEventPromptBlock, benefitMatchesEventText, normalizeEventText, validateProductsAgainstEventText, type ExtractedEventProduct } from './event-brief';
 // ★ 2026-07-14 디자인 3.0 — og:image 자동 채움 (연결 고정 + 바이트 상한 공용 CT — DM/이메일과 동일 엔진)
 import { fetchProductOgImages } from './dm/dm-brand-extractor';
@@ -277,13 +277,14 @@ interface CompanyContext {
   businessType: string | null;
 }
 
-async function loadCompanyContext(companyId: string): Promise<CompanyContext> {
+/** ★ 2026-12-16 C190 scope = 만드는 계정(브랜드명 = 그 계정 범위) */
+async function loadCompanyContext(scope: BrandScope): Promise<CompanyContext> {
   const r = await query(
-    `SELECT company_name, brand_name, brand_tone, business_type
+    `SELECT company_name, brand_tone, business_type
      FROM companies WHERE id = $1::uuid`,
-    [companyId]
+    [scope.companyId]
   );
-  const row = r.rows[0] || {};
+  const row: any = await withScopedBrandName(r.rows[0], scope);
   return {
     companyName: row.company_name || '',
     brandName: row.brand_name || null,
@@ -439,13 +440,13 @@ export async function generateInAppMessagePackage(
     suggestedTrigger = seed.defaultTrigger;
   }
 
-  const ctx = await loadCompanyContext(input.companyId);
+  const ctx = await loadCompanyContext({ companyId: input.companyId, userId: input.createdBy || null });
   const season = getSeasonContext();
   const dataProfile = await getCompanyDataProfile(input.companyId).catch(() => null);
   const dataProfilePrompt = dataProfile ? formatProfileForAiPrompt(dataProfile) : '';
   // ★ 2026-07-07(2) 강조색 기준 확립 — 회사가 설정한 브랜드 킷(companies.brand_kit) 색만 사용.
   //   미설정 회사만 AI 제안(모델 임의 hex) → 시나리오 팔레트 순 폴백.
-  const brandKitRaw = await getCompanyBrandKitRaw(input.companyId).catch(() => null);
+  const brandKitRaw = await brandKitRawOf({ companyId: input.companyId, userId: null });   // ★ 1216 C190 강조색 = 회사 공통 시각 칸
   const brandAccent = isAccentHex(brandKitRaw?.accent_color) ? String(brandKitRaw!.accent_color).trim() : null;
 
   const system = `당신은 한국 마케팅 자동화 인앱 메시지 설계 전문가입니다.
@@ -684,7 +685,7 @@ ${brandAccent
   // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-2 — 인앱 생성 = 쓰기 · 화면 글이라 말투 · 호칭 · 맺음만(모양 · 기호 = 인앱 규칙)
   //   인앱은 자사몰 방문 고객에게 띄우는 판촉 글(광고 여부 축 없음) · 행사 글이 오면 행사 종류
   const { system: systemWithVoice } = await composeVoicePrompt({
-    companyId: input.companyId, producer: 'inapp-generate', mode: 'write', scope: 'tone',
+    companyId: input.companyId, brandUserId: input.createdBy || null, producer: 'inapp-generate', mode: 'write', scope: 'tone',
     kind: resolveCopyIntent({ inputType: eventText ? 'promo' : null, isAd: true }).kind, basePrompt: system,
   });
 

@@ -17,7 +17,7 @@ import {
 } from './image-studio';
 import { getStorageUsage, getAssetByUrl, registerAssetConfirmed, type RegisterAssetInput } from './assets';
 import { dmImageLocalPath } from './dm/dm-viewer-utils';
-import { getCompanyBrandKitRaw, setBrandKitLogoIfEmpty } from './dm/dm-brand-kit';
+import { brandKitRawOf, fillCompanyKitLogo } from './brand-scope';   // ★ 2026-12-16 C190 킷 읽기 · 쓰기 = CT
 import { fetchHtmlGuarded } from './dm/dm-brand-extractor';
 import { normalizeReadUrl } from './brand-page-reader';
 import { fetchImageGuarded } from './sales-outreach-produce';
@@ -53,7 +53,8 @@ export interface LogoSourceDeps {
   fetchImage: GuardedImageFetcher;
 }
 export const defaultLogoDeps: LogoSourceDeps = {
-  readKit: (companyId) => getCompanyBrandKitRaw(companyId),
+  // ★ 2026-12-16 C190 로고 = 회사 공통 시각 칸(회사 킷 · 사용자 범위 아님)
+  readKit: (companyId) => brandKitRawOf({ companyId, userId: null }),
   fetchImage: (url) => fetchImageGuarded(url),
 };
 
@@ -480,7 +481,7 @@ export interface HomepageLogoDeps extends LogoSourceDeps {
 export const defaultHomepageLogoDeps: HomepageLogoDeps = {
   ...defaultLogoDeps,
   fetchHtml: (url) => fetchHtmlGuarded(url, OUTREACH_FETCH_OPTS),
-  setLogoIfEmpty: (companyId, url) => setBrandKitLogoIfEmpty(companyId, url),
+  setLogoIfEmpty: (companyId, url) => fillCompanyKitLogo(companyId, url),
 };
 /** 후보 크기 상한 = 홈페이지 페이지 읽기의 로고 거르기와 같은 값(brand-page-reader.ts 의 `img.buffer.length > 400_000`) */
 const HOMEPAGE_LOGO_MAX_BYTES = 400_000;

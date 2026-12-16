@@ -947,7 +947,7 @@ router.post('/brand-voice/sample', async (req: Request, res: Response) => {
     }
     const cost = bvPrices().sample;
     await checkCredit(companyId, cost);
-    const samples = await generateBrandVoiceSamples(companyId);
+    const samples = await generateBrandVoiceSamples({ companyId, userId: req.user?.userId ? String(req.user.userId) : null });   // ★ 1216 C190 누른 계정 범위
 
     const client = await pool.connect();
     try {

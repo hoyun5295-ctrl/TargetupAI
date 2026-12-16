@@ -86,7 +86,7 @@ export async function runCompanyExplain(i: {
 }): Promise<CompanyExplainResult> {
   await assertCompanyWide(i.user);
   const companyId = String(i.user!.companyId);
-  const documents = [...(await buildCompanyDocuments(companyId)), ...(i.extraDocs || [])];
+  const documents = [...(await buildCompanyDocuments({ companyId, userId: i.user?.userId ? String(i.user.userId) : null })), ...(i.extraDocs || [])];   // ★ 1216 C190 묻는 계정
   if (documents.length === 0) throw new UserFacingError(400, 'EXPLAIN_NO_DATA', EXPLAIN_NO_DATA_TEXT);
 
   // ★ 2026-09-27 한줄로 V2 R082 — 잔액을 먼저 보고 호출 · 성공 뒤 1회 차감(단가표 5)

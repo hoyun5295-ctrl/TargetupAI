@@ -518,7 +518,7 @@ export async function planCf(brief: CfBrief, opts: { hasProduct: boolean; compan
   let out: string;
   try {
     // 회사 목소리 = 목소리 CT 한 곳(R24 · 대사 = 어미 · 호칭 · 맺음만 · CF = 판촉 광고)
-    const { system } = await composeVoicePrompt({ companyId: opts.companyId, producer: 'video-cf-plan', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: recipe ? CF_PLAN_RECIPE_SYSTEM : CF_PLAN_SYSTEM });
+    const { system } = await composeVoicePrompt({ companyId: opts.companyId, brandUserId: opts.userId ?? null, producer: 'video-cf-plan', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: recipe ? CF_PLAN_RECIPE_SYSTEM : CF_PLAN_SYSTEM });
     out = await call({ system, userMessage: `자료(JSON):\n${JSON.stringify(material)}`, maxTokens: 2000, temperature: 0.5, companyId: opts.companyId, userId: opts.userId ?? undefined, source: 'video-cf-plan', noCache: true });
   } catch {
     return fail;

@@ -22,6 +22,7 @@
  *   - 사용자 신뢰 #4 — 근거 박음 (회사 데이터 출처 + 박은 영역 박음)
  */
 
+import { withScopedBrandName, type BrandScope } from './brand-scope';
 import Anthropic from '@anthropic-ai/sdk';
 import { query } from '../config/database';
 import { resolveConsentScope, consentJoinSql } from './mall-consent';
@@ -66,17 +67,19 @@ export interface CitedAnswer {
  *   3. 박은 메모리 (success_pattern + customer_insight + channel_performance)
  *   4. 고객 통계 (총 고객 수 + RFM)
  */
-export async function buildCompanyDocuments(companyId: string): Promise<CompanyDocument[]> {
+/** ★ 2026-12-16 C190 scope = 묻는 계정 · 브랜드명 = 그 계정 범위 */
+export async function buildCompanyDocuments(scope: BrandScope): Promise<CompanyDocument[]> {
+  const { companyId } = scope;
   const docs: CompanyDocument[] = [];
 
   // 1. 회사 정보
   const companyRes = await query(
-    `SELECT company_name, business_type, brand_name, brand_slogan, brand_description, brand_tone, customer_schema
+    `SELECT company_name, business_type, brand_slogan, brand_description, brand_tone, customer_schema
      FROM companies WHERE id = $1::uuid`,
     [companyId]
   );
   if (companyRes.rows.length > 0) {
-    const c = companyRes.rows[0];
+    const c: any = await withScopedBrandName(companyRes.rows[0], scope);
     const companyText = [
       `회사명: ${c.company_name || '(미설정)'}`,
       `브랜드: ${c.brand_name || '(미설정)'}`,

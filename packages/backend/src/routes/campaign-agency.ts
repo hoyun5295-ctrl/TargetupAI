@@ -450,7 +450,7 @@ async function executeDesignForRequest(requestId: string): Promise<
   { ok: true; summary: any } | { ok: false; status: number; error: string }
 > {
   const r = await query(
-    `SELECT id, company_id, title, parsed_json, image_paths, status FROM campaign_agency_requests WHERE id = $1::uuid`,
+    `SELECT id, company_id, created_by, title, parsed_json, image_paths, status FROM campaign_agency_requests WHERE id = $1::uuid`,
     [requestId],
   );
   const row = r.rows[0];
@@ -467,7 +467,7 @@ async function executeDesignForRequest(requestId: string): Promise<
 
   // ★ 업체 단일 스코프 — 요청 행의 company_id 하나만 엔진에 전달. 행사 이미지 = vision 전사 축(무과금 번들 안).
   const { inputs: imageInputs, embeddablePaths } = loadImageInputs(row.image_paths);
-  const result = await generateAgencyProposal(row.company_id, parsed, imageInputs);
+  const result = await generateAgencyProposal({ companyId: row.company_id, userId: row.created_by ?? null }, parsed, imageInputs);   // ★ 1216 C190 접수 작성자 범위
 
   // PDF 생성 → 파일 저장 (스트림 완료 대기). bufferPages = 페이지 번호 푸터용.
   const PDFDocument = require('pdfkit');

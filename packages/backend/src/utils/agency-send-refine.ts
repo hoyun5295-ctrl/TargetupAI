@@ -176,6 +176,8 @@ export interface RefineResult {
  */
 export async function refineForSpam(opts: {
   companyId: string;
+  /** ★ 2026-12-16 C190 브랜드 주인(그 일의 주인 · 대행 = 접수 계정 · 스팸 진단 = 판 계정) */
+  brandUserId: string | null;
   original: string;
   round: number;
   /** 피할 표현(★ 2026-11-26 C164 — 기록으로 좁힌 의심 조각 · 다른 말로 바꿔 달라고 한다) */
@@ -205,7 +207,7 @@ export async function refineForSpam(opts: {
   const built = buildRefinePrompt(original, opts.round, avoid, masked || undefined);
   // ★ 2026-10-28 AI 메모리 설계 K11-1 — 대행 스팸 회피 = 고치기(예시 0 · 원문 꼴 유지 · 평문 출력) · 성격 = 원문 광고 표기
   const { system } = await composeVoicePrompt({
-    companyId: opts.companyId, producer: 'agency-spam-refine', mode: 'rewrite',
+    companyId: opts.companyId, brandUserId: opts.brandUserId, producer: 'agency-spam-refine', mode: 'rewrite',
     kind: resolveCopyIntent({ isAd: /\(광고\)/.test(original) }).kind, basePrompt: built.system,
     outputFormat: picked ? '[출력 다시 확인] 번호가 붙은 줄만, 받은 줄 수 그대로 평문으로 출력한다.' : '[출력 다시 확인] 다듬은 문안 본문만 평문으로 출력한다.',
   });

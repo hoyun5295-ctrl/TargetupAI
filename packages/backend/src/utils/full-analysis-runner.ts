@@ -4,6 +4,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { query } from '../config/database';
+import { withScopedBrandName } from './brand-scope';
 import { updateProgress, completeJob, failJob, FULL_ANALYSIS_PDF_DIR } from './full-analysis-job';
 import { buildPerformanceSnapshot, buildPerformanceSnapshotV2, type PerformancePeriod } from './next-action-advisor';
 import { explainPerformance } from './performance-explainer';
@@ -29,10 +30,10 @@ export async function runFullAnalysis(jobId: string, companyId: string, period: 
     await updateProgress(jobId, 1);
     const snapshot = await buildPerformanceSnapshotV2(companyId, period);
     const companyMeta = await query(
-      `SELECT company_name, business_type, brand_name, brand_tone FROM companies WHERE id = $1::uuid`,
+      `SELECT company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
       [companyId],
     );
-    const companyInfo = companyMeta.rows[0] || {};
+    const companyInfo: any = await withScopedBrandName(companyMeta.rows[0], { companyId, userId: createdBy });   // ★ 1216 C190 그 실행의 created_by 범위
     const companyName = companyInfo.company_name || '';
 
     await updateProgress(jobId, 2);

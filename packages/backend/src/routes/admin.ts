@@ -79,6 +79,7 @@ import { executeAgentChargeBatch } from '../utils/agent-charge-core';
 import { buildStaffCancelledNotify, formatWhen as agencyFormatWhen, shortLabel } from '../utils/agency-send-notify';
 import { notifyManager } from '../utils/agency-send-worker';
 import { agencyManagerPhones } from '../utils/agency-send-link';
+import { loadAgencyOverlapCounts } from '../utils/agency-send-overlap';   // ★ 2026-12-16 C191 같은 날 겹침 표시
 import { normalizeCdpAutoExecuteGate } from '../utils/autosend-policy';
 import { grantFreeTrial } from '../utils/basic-trial';
 // ★ 2026-07-25 요금제 변경 이력 CT — 청구서 일할계산의 진실의 원천(빠지면 그 구간이 증발)
@@ -6867,6 +6868,9 @@ router.get('/agency-send', authenticate, requireSuperAdmin, async (req: Request,
     );
     const truncated = rows.rows.length > AGENCY_LEDGER_LIMIT;
     if (truncated) rows.rows.length = AGENCY_LEDGER_LIMIT;
+    // ★ 2026-12-16 C191 안 나간 줄마다 같은 날 겹치는 접수 수(회사 전체 · 실패 = 표시 0 · 목록은 그대로)
+    const overlapCounts = await loadAgencyOverlapCounts(rows.rows);
+    for (const r of rows.rows) r.overlap_count = overlapCounts.get(String(r.id)) || 0;
     const summary = await query(
       `SELECT status, COUNT(*)::int AS c FROM agency_send_requests GROUP BY status`,
     );

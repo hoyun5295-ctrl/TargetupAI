@@ -57,6 +57,8 @@ export interface AgencyNotifyContext {
   rewrite?: { label: string; choosable: boolean; retime: boolean } | null;
   /** ★ 2026-12-14 C187 D4 — 선불 · 요청 건수 기준 비용이 지금 잔액보다 많을 때 한 줄(agencyBalanceShortLine · 없으면 '') */
   balanceLine?: string;
+  /** ★ 2026-12-16 C191 — 같은 날 받는 분이 겹치는 다른 접수가 있을 때 한 줄(agencyOverlapNoticeLine · 없으면 '') */
+  overlapLine?: string;
 }
 
 /**
@@ -151,6 +153,7 @@ export function buildPassedNotify(ctx: AgencyNotifyContext): string {
       ctx.count ? `요청 건수: ${Number(ctx.count).toLocaleString()}건` : '',
       `요청하신 ${ctx.originalWhenText}은 준비 시간이 촉박해 ${ctx.whenText}로 잡았습니다.`,
       ctx.balanceLine || '',
+    ctx.overlapLine || '',
       ...(ctx.charLines || []),
       ctx.optOutLine || '',
     ctx.blankLine || '',
@@ -170,6 +173,7 @@ export function buildPassedNotify(ctx: AgencyNotifyContext): string {
     ctx.count ? `요청 건수: ${Number(ctx.count).toLocaleString()}건` : '',
     ctx.whenText ? `보낼 시각: ${ctx.whenText}` : '',
     ctx.balanceLine || '',
+    ctx.overlapLine || '',
     ...(ctx.charLines || []),
     ctx.optOutLine || '',
     ctx.blankLine || '',
@@ -224,6 +228,7 @@ export function buildReapprovalNotify(ctx: AgencyNotifyContext): string {
     ctx.count ? `요청 건수: ${Number(ctx.count).toLocaleString()}건` : '',
     ctx.whenText ? `보낼 시각: ${ctx.whenText}` : '',
     ctx.balanceLine || '',
+    ctx.overlapLine || '',
     ctx.optOutLine || '',
     ctx.rewrite
       ? rewriteApproveLine(ctx.rewrite, !!ctx.approveUrl)

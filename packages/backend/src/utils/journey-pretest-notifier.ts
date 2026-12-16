@@ -410,7 +410,7 @@ async function processBundle(b: PretestBundle, summary: ScanSummary): Promise<vo
   try {
     regenBody = await regenerateStepAvoidingSpam({
       // ★ 1101 B1-3 — 그 여정의 사람 값 원장(혜택 · 링크)을 근거로(없으면 원문만 · DDL 전 = 옛 동작)
-      companyId: b.companyId, currentMessage: body, copyFacts: await readJourneyCopyFacts(b.companyId, b.journeyId).catch(() => null),
+      companyId: b.companyId, userId: b.createdBy || null, currentMessage: body, copyFacts: await readJourneyCopyFacts(b.companyId, b.journeyId).catch(() => null),
       channel: b.channel, isAd: b.isAd, matchedStopWords: r1.matchedStopWords || [],
     }, { idempotencyKey: regenChargeKey(b.companyId, snapId!), stillMine: () => candidateStillMine(snapId!, claim.token) });
   } catch (regenErr: any) {
@@ -930,7 +930,7 @@ export async function weeklyCheckStep(b: PretestBundle, held: boolean): Promise<
   let regenBody: string | null = null;
   try {
     regenBody = await regenerateStepAvoidingSpam({
-      companyId: b.companyId, currentMessage: body, copyFacts: await readJourneyCopyFacts(b.companyId, b.journeyId).catch(() => null),
+      companyId: b.companyId, userId: b.createdBy || null, currentMessage: body, copyFacts: await readJourneyCopyFacts(b.companyId, b.journeyId).catch(() => null),
       channel: b.channel, isAd: b.isAd, matchedStopWords: stopWords,
     }, { idempotencyKey: regenChargeKey(b.companyId, snapId), stillMine: () => candidateStillMine(snapId, claim.token) });
   } catch (e: any) {

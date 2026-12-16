@@ -9,6 +9,7 @@
  *    (같은 색이 두 뜻이면 고칠 곳 신호가 묻힌다 · 디자이너 최종 검증).
  * ⛔ 사용자 문구에 영문 식별자 · 내부어 · 모델명 · 줄표를 쓰지 않는다.
  */
+import type { ResumeAnswerView, ResumeChoiceView } from './journey-credit-copy';
 
 export type JourneyLane = 'signup' | 'first_purchase' | 'repurchase' | 'product' | 'winback' | 'moment' | 'standing';
 export type LineState = 'connected' | 'leak' | 'no_receiver' | 'receiver_draft' | 'receiver_off' | 'receiver_locked' | 'reentry_off' | 'sender_off' | 'dormant_mismatch';
@@ -269,10 +270,12 @@ export interface InterviewPrepared {
   notes?: string[];
 }
 
-export type BatchResultCode = 'NOT_FOUND' | 'DB_MIGRATION_PENDING' | 'PRETEST_REQUIRED' | 'INSUFFICIENT_CREDIT' | 'ACTIVATE_FAILED' | 'CALLBACK_CONFIRM_REQUIRED' | 'NOT_ALLOWED';
+export type BatchResultCode = 'NOT_FOUND' | 'DB_MIGRATION_PENDING' | 'PRETEST_REQUIRED' | 'INSUFFICIENT_CREDIT' | 'ACTIVATE_FAILED' | 'CALLBACK_CONFIRM_REQUIRED' | 'NOT_ALLOWED' | 'RESUME_TIMING_REQUIRED';
 export interface BatchActivationItem {
   journeyId: string;
   name: string;
   /** ★ V.3 §5-1 — charged = 이번에 낸 처음 켜기 크레딧(계보당 1번 · 새 판 초안 · 다시 켜기 = 0). */
-  result: { ok: true; firstActivation: boolean; charged: number; dispatchPending?: boolean } | { ok: false; code: BatchResultCode; message: string; callbackUnregisteredCount?: number };
+  result: { ok: true; firstActivation: boolean; charged: number; dispatchPending?: boolean } | { ok: false; code: BatchResultCode; message: string; callbackUnregisteredCount?: number; /** ★ C189 RESUME_TIMING_REQUIRED = 켜지 않음 · 고를 셈 */ resumeChoice?: ResumeChoiceView };
+  /** ★ C189 — 켠 여정의 다시 켜기 보정 결과(본판 + 옛 판 · 서버 resumeAnswer) */
+  resume?: ResumeAnswerView;
 }

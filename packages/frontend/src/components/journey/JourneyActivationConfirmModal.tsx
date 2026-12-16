@@ -25,6 +25,8 @@ import {
 import { useToast } from '../ToastProvider';
 import CreditConfirmModal from '../credit/CreditConfirmModal';
 import { journeyCapHelp } from '../../utils/journey-cap-copy';
+import { RESUME_CHOOSE_FROM_LIST, resumeDoneLine, withOlderFailedLine, type ResumeChoiceView } from '../../utils/journey-credit-copy';
+import type { ResumePick } from './ResumeTimingChoice';
 
 interface Props {
   journeyId: string;
@@ -39,6 +41,10 @@ interface Props {
   onClose: () => void;
   onActivated: () => void;
   token: string;
+  /** ★ 2026-12-16 C189 — 다시 켜기 창이 넘긴 보낼 때(없음 = 'ask' · 켜는 순간 서버가 고를 것을 다시 센다) */
+  resumeTiming?: ResumePick | 'ask';
+  /** ★ C189 — 서버가 RESUME_TIMING_REQUIRED(켜지 않음)를 주면 그 셈을 다시 켜기 창에 넘긴다(없음 = 알림으로 안내) */
+  onResumeChoice?: (rc: ResumeChoiceView) => void;
 }
 
 interface FailedStep {
@@ -92,6 +98,7 @@ const SUB_AGENT_CARDS = [
 
 export default function JourneyActivationConfirmModal({
   journeyId, journeyName, journeyStatus, goalExitEnabled, thresholdRecipients, activationCost, onClose, onActivated, token,
+  resumeTiming = 'ask', onResumeChoice,
 }: Props) {
   const toast = useToast();
   const navigate = useNavigate();
@@ -210,12 +217,19 @@ export default function JourneyActivationConfirmModal({
     }
     setPhase('activating');
     try {
-      const res = await fetch(`/api/ai/operator/journeys/${journeyId}/activate`, {
+      const res = await fetch(`/api/ai/operator/journeys/${journeyId}/activate/v2`, {   // ★ 구현 1R #5 보낼 때를 읽는 주소
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ confirmCallbackExclusion: confirmExclusion, acknowledgedOverlaps: acks }),
+        body: JSON.stringify({ confirmCallbackExclusion: confirmExclusion, acknowledgedOverlaps: acks, resumeTiming }),
       });
       const data = await res.json();
+      // ★ C189 — 멈춘 동안 예정 시각이 지난 고객이 있어 켜지 않았다 → 두 단추는 다시 켜기 창 한 곳
+      if (data?.code === 'RESUME_TIMING_REQUIRED' && data.resumeChoice) {
+        if (onResumeChoice) onResumeChoice(data.resumeChoice);
+        else toast.info(RESUME_CHOOSE_FROM_LIST);
+        onClose();
+        return;
+      }
       if (data?.code === 'OVERLAP_UNRESOLVED' && Array.isArray(data.pairs)) {
         setOverlapPairs(data.pairs.map(String));
         setPhase('overlap');
@@ -223,7 +237,7 @@ export default function JourneyActivationConfirmModal({
       }
       if (res.ok && data.success) {
         // ★ 2026-11-02 E1-2 — 한 번 보내기 받는 분 넣기가 잠깐 막힘 = 켜짐 그대로 · 30분 안에 자동으로 다시 넣는다
-        toast.success(data.dispatchPending ? '켰어요. 받는 분을 넣는 중이에요(30분 안에 자동으로 다시 넣어요).' : '여정이 활성화되었습니다');
+        toast.success(withOlderFailedLine(data.dispatchPending ? '켰어요. 받는 분을 넣는 중이에요(30분 안에 자동으로 다시 넣어요).' : resumeDoneLine(data.resume) ?? '여정이 활성화되었습니다', data.resume));
         onActivated();
         onClose();
       } else if (data?.callbackConfirmRequired) {

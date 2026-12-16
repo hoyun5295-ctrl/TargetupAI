@@ -3,7 +3,7 @@ import { demoBlock } from '../utils/demo-company';   // ★ 2026-10-09 시연 �
 import { withTemplateStateViews } from '../utils/kakao-template-state';   // ★ 2026-12-01 C170 B 템플릿 카카오 쪽 상태
 import nodemailer from 'nodemailer';
 import rateLimit from 'express-rate-limit';
-import pool, { query } from '../config/database';
+import pool, { query, withTransaction } from '../config/database';
 import { adGateSchemaReady, loadAdGatePolicy, endAdGateIfUnpaid, saveAdGateSettings } from '../utils/ad-send-gate';   // ★ 2026-11-06 C110 광고 관문 설정 · ★ C113 D1 요금제
 import { omitAdminOnlySettings } from '../utils/company-settings-fields';   // ★ C113 D3 관리자 전용 칸
 import { resolveOwnerScope } from '../utils/owner-scope';
@@ -29,7 +29,7 @@ import { noticeForUser, parseNoticeEvent, recordNoticeEvent, CUSTOMER_NOTICE_RAT
 import { planTermManagedSql, PlanTermError, getPlanTermView, getScheduledFromForPlan } from '../utils/plan-term';
 import { canUseAgencySend, loadPlanContext, SPAM_FILTER_OPEN_SQL } from '../utils/plan-guard';
 import { parseAgentLedgerFields, parseAgentLedgerPatch, getAgentCustNameMap } from '../utils/pay-stats';
-import { bitoBindCandidates, loadBitoAgentIds } from '../utils/bito-sender-sync';   // ★ 2026-12-13 V 발송ID 묶기 후보
+import { bitoBindCandidates, loadBitoAgentIds, unbindCompanyAgentId } from '../utils/bito-sender-sync';   // ★ 2026-12-13 V 발송ID 묶기 후보 · ★ 1214 C188 해제 기록
 import { isMissingSchemaError, migrationPendingBody } from '../utils/db-errors';
 // ★ 2026-08-20 발송ID 표기 정규화 CT — 저장(여기)·비교(집계)가 같은 규약(대문자)을 쓴다
 import { normalizeAgentSendId } from '../utils/send-usage-aggregation';
@@ -48,7 +48,8 @@ import { buildRcsTemplateSheet, templateExportFilename } from '../utils/template
 import { swrCacheWithAt, dashboardCardsGenKey } from '../utils/swr-cache';
 import { CACHE_TTL } from '../config/defaults';
 import { computeMonthlyUsage } from '../utils/monthly-usage';
-import { publicErrorText } from '../utils/http-error';
+import { publicErrorText, respondUserError, UserFacingError } from '../utils/http-error';
+import { brandFormReload, brandIdentityOf, brandSettingsFieldsOf, brandViewOf, requestBrandActor, requestBrandScope, saveBrand } from '../utils/brand-scope';   // ★ 2026-12-16 C190 브랜드 범위 CT
 import { parsePageParams, parseQueryInt, QUERY_LIMIT_NO_CAP, QUERY_PAGE_MAX } from '../utils/normalize';   // ★ C105 H4(R59) 주소 · SQL 숫자 값 CT
 import { journeyCreditForecast, journeyCreditOverPlan } from '../utils/journey-credit-forecast';   // ★ 2026-10-20 여정 V.3 §5-5 요금제 내림 경고   // ★ 2026-10-18 이번달 사용금액 카드 = 발송 현황과 같은 CT
 
@@ -146,13 +147,15 @@ router.use(authenticate);
 
 // ⚠️ /settings 라우트를 /:id 보다 먼저 정의해야 함!
 // 회사 설정 조회
-router.get('/settings', async (req: Request, res: Response) => {
+// ★ 2026-12-16 C190 브랜드 두 칸(브랜드명 · 업태) = 브랜드 범위 CT(설계서 docs/2026-12-16-brand-basic-info-per-user-design.md §5-4)
+//   옛 주소 = 회사 값(사용자 없이 CT = 지금 응답과 같은 값) · 새 주소 /v2 = 요청 계정 범위 값 + brand_editable · brand_legal_source
+const settingsGet = (v2: boolean) => async (req: Request, res: Response) => {
   try {
     const companyId = (req as any).user?.companyId;
     const userId = (req as any).user?.userId;
     const result = await query(`
       SELECT
-        company_name, brand_name, business_type, reject_number, manager_phone,
+        company_name, business_type, reject_number, manager_phone,
         monthly_budget, cost_per_sms, cost_per_lms, cost_per_mms, cost_per_kakao, cost_per_brand,
         send_start_hour, send_end_hour, daily_limit_per_customer,
         holiday_send_allowed, duplicate_prevention_days,
@@ -170,6 +173,11 @@ router.get('/settings', async (req: Request, res: Response) => {
     const syncBlockActive = !!result.rows[0]?.use_db_sync && syncActive.rows.length > 0;
 
     const row = result.rows[0] || {};
+    if (v2) {
+      Object.assign(row, brandSettingsFieldsOf(await brandViewOf(requestBrandScope(req, companyId), requestBrandActor(req))));
+    } else {
+      row.brand_name = (await brandIdentityOf({ companyId, userId: null })).brand_name;
+    }
     // ★ D102: getOpt080Number 컨트롤타워 사용 (인라인 조회 제거)
     const userOpt080 = await getOpt080Number(userId || null, companyId);
     if (userOpt080) row.reject_number = userOpt080;
@@ -236,19 +244,29 @@ router.get('/settings', async (req: Request, res: Response) => {
     res.json(row);
   } catch (error) {
     console.error('설정 조회 에러:', error);
+    if (respondUserError(res, error)) return;
     res.status(500).json({ error: '설정 조회 실패' });
   }
-});
+};
+router.get('/settings', settingsGet(false));
+router.get('/settings/v2', settingsGet(true));
 
 // 회사 설정 수정
-router.put('/settings', async (req: Request, res: Response) => {
+// ★ 2026-12-16 C190 옛 주소 = 쓰기 0 · 409(옛 화면은 불러온 브랜드명 · 업태를 통째로 되돌려 보낸다 · 설정 칸 전부 쓰기 0)
+router.put('/settings', async (_req: Request, res: Response) => {
+  respondUserError(res, brandFormReload());
+});
+// 새 주소 = 지금 처리 그대로 + 브랜드 두 칸은 몸의 brand_changes 에 온 것만 CT 저장(몸 바로 아래 brand_name · business_type 은 읽지 않는다) ·
+//   광고 관문 · 설정 칸 · 080 사용자 칸 · 피로도 · 여정 제외 · 브랜드 저장 = 한 트랜잭션 · 못 바꾸는 칸 = 답의 skipped
+router.put('/settings/v2', async function saveCompanySettingsV2(req: Request, res: Response) {   // ★ 1216 C190 구현 1R #3 이름 = 이 요청의 쓰기 전부를 한 트랜잭션으로 묶는 곳(동작 같음)
   try {
     const companyId = (req as any).user?.companyId;
     const userId = (req as any).user?.userId;
+    const brandChanges = req.body?.brand_changes && typeof req.body.brand_changes === 'object' ? req.body.brand_changes : null;
     // ★ 2026-11-07 C113 D3 · R2 — 회사 관리자 전용 칸은 서버가 역할을 본다(일반 사용자 = 그 칸을 걸러냄 · 목록 = CT · 화면 블록과 계약)
     if (resolveOwnerScope(req) !== null) req.body = omitAdminOnlySettings(req.body || {});
     const {
-      brand_name, business_type, reject_number, manager_phones,
+      reject_number, manager_phones,
       monthly_budget,
       send_start_hour, send_end_hour, daily_limit_per_customer,
       holiday_send_allowed, duplicate_prevention_days,
@@ -269,24 +287,6 @@ router.put('/settings', async (req: Request, res: Response) => {
     if (send_priority_order !== undefined && send_priority_order !== null && !normalizePriorityOrder(send_priority_order)) {
       return res.status(400).json({ error: '우선순위 순서는 일곱 갈래를 한 번씩 모두 담아야 합니다.' });
     }
-    // ★ 2026-11-06 C110 광고 관문 저장 — 보낸 칸만 · 전체 대조군 비율이 바뀌면 새 비교 기간(since = 지금 · 끄면 NULL · 설계서 D3)
-    // ★ 2026-11-07 C113 D1 · 구현 1R #7 — 요금제 판정 = 쓰는 문장 안(강등과 같은 회사 행 잠금 뒤 다시 판정 · 늦은 저장이 비운 칸을 되살리는 길 0) ·
-    //   요금제 아님 = 0 행 → 403(나머지 칸도 저장 0 = 다른 칸보다 먼저 저장 · 화면은 그 칸을 그리지 않는다)
-    if (adGateTouched) {
-      let saved: Awaited<ReturnType<typeof saveAdGateSettings>>;
-      try {
-        saved = await saveAdGateSettings(companyId, { global_holdout_pct, campaign_holdout_pct, send_priority_order });
-      } catch (agErr: any) {
-        const m = String(agErr?.message || '');
-        if (m.includes('column') && m.includes('does not exist')) {
-          return res.status(503).json({ code: 'DB_MIGRATION_PENDING', error: 'DB 마이그레이션 필요: companies 광고 관문 칸(C110-DDL-1) ALTER 실행 요청' });
-        }
-        throw agErr;
-      }
-      if (saved === 'unpaid') {
-        return res.status(403).json({ code: 'AD_GATE_PLAN_REQUIRED', error: '대조군과 우선순위는 요금제를 이용하는 회사에서 쓸 수 있습니다.' });
-      }
-    }
     // ★ D97: manager_contacts는 test_contacts 테이블로 완전 이관
     // PUT /settings에서 manager_contacts 저장 로직 완전 제거
     // 담당자 추가/삭제는 /api/test-contacts API에서만 처리
@@ -294,31 +294,44 @@ router.put('/settings', async (req: Request, res: Response) => {
     // manager_phones 배열 → JSON 문자열로 저장 (하위 호환)
     const managerPhoneJson = manager_phones ? JSON.stringify(manager_phones) : null;
 
-    await query(`
+    // ★ 2026-12-16 C190 구현 1R #3 — 이 요청의 쓰기 전부(광고 관문 · 설정 칸 · 080 · 피로도 · 여정 제외 · 브랜드) = 한 트랜잭션(어느 하나라도 실패하면 전부 그대로)
+    const brandSaved = await withTransaction(async (run) => {
+    // ★ 2026-11-06 C110 광고 관문 저장 — 보낸 칸만 · 전체 대조군 비율이 바뀌면 새 비교 기간(since = 지금 · 끄면 NULL · 설계서 D3)
+    // ★ 2026-11-07 C113 D1 · 구현 1R #7 — 요금제 판정 = 쓰는 문장 안(강등과 같은 회사 행 잠금 뒤 다시 판정 · 늦은 저장이 비운 칸을 되살리는 길 0) ·
+    //   요금제 아님 = 0 행 → 403(나머지 칸도 저장 0 = 던져서 되돌린다 · 화면은 그 칸을 그리지 않는다)
+    if (adGateTouched) {
+      let saved: Awaited<ReturnType<typeof saveAdGateSettings>>;
+      try {
+        saved = await saveAdGateSettings(companyId, { global_holdout_pct, campaign_holdout_pct, send_priority_order }, run);
+      } catch (agErr: any) {
+        if (isMissingSchemaError(agErr)) throw new UserFacingError(503, 'DB_MIGRATION_PENDING', 'DB 마이그레이션 필요: companies 광고 관문 칸(C110-DDL-1) ALTER 실행 요청');
+        throw agErr;
+      }
+      if (saved === 'unpaid') throw new UserFacingError(403, 'AD_GATE_PLAN_REQUIRED', '대조군과 우선순위는 요금제를 이용하는 회사에서 쓸 수 있습니다.');
+    }
+    await run(`
       UPDATE companies SET
-        brand_name = COALESCE($1, brand_name),
-        business_type = COALESCE($2, business_type),
-        reject_number = COALESCE($3, reject_number),
-        opt_out_080_number = COALESCE($3, opt_out_080_number),
-        manager_phone = COALESCE($4, manager_phone),
-        monthly_budget = COALESCE($5, monthly_budget),
-        cost_per_sms = COALESCE($6, cost_per_sms),
-        cost_per_lms = COALESCE($7, cost_per_lms),
-        cost_per_mms = COALESCE($8, cost_per_mms),
-        cost_per_kakao = COALESCE($9, cost_per_kakao),
-        send_start_hour = COALESCE($10, send_start_hour),
-        send_end_hour = COALESCE($11, send_end_hour),
-        daily_limit_per_customer = COALESCE($12, daily_limit_per_customer),
-        holiday_send_allowed = COALESCE($13, holiday_send_allowed),
-        duplicate_prevention_days = COALESCE($14, duplicate_prevention_days),
-        target_strategy = COALESCE($15, target_strategy),
-        cross_category_allowed = COALESCE($16, cross_category_allowed),
-        excluded_segments = COALESCE($17, excluded_segments),
-        approval_required = COALESCE($18, approval_required),
+        reject_number = COALESCE($1, reject_number),
+        opt_out_080_number = COALESCE($1, opt_out_080_number),
+        manager_phone = COALESCE($2, manager_phone),
+        monthly_budget = COALESCE($3, monthly_budget),
+        cost_per_sms = COALESCE($4, cost_per_sms),
+        cost_per_lms = COALESCE($5, cost_per_lms),
+        cost_per_mms = COALESCE($6, cost_per_mms),
+        cost_per_kakao = COALESCE($7, cost_per_kakao),
+        send_start_hour = COALESCE($8, send_start_hour),
+        send_end_hour = COALESCE($9, send_end_hour),
+        daily_limit_per_customer = COALESCE($10, daily_limit_per_customer),
+        holiday_send_allowed = COALESCE($11, holiday_send_allowed),
+        duplicate_prevention_days = COALESCE($12, duplicate_prevention_days),
+        target_strategy = COALESCE($13, target_strategy),
+        cross_category_allowed = COALESCE($14, cross_category_allowed),
+        excluded_segments = COALESCE($15, excluded_segments),
+        approval_required = COALESCE($16, approval_required),
         updated_at = NOW()
-      WHERE id = $19
+      WHERE id = $17
     `, [
-      brand_name, business_type, reject_number, managerPhoneJson,
+      reject_number, managerPhoneJson,
       monthly_budget,
       // ★2026-07-26 단가 쓰기 경로 통합 — 고객사 설정 화면은 단가를 저장하지 않는다.
       //   단가는 계약 값이고 기준(unit_price_basis)과 원자적으로 써야 해서 슈퍼관리자 전용
@@ -335,45 +348,35 @@ router.put('/settings', async (req: Request, res: Response) => {
     //   표시 소스와 일치하도록 현재 user의 opt_out_080_number도 함께 갱신/삭제(빈값/공백=삭제).
     //   기존 오버라이드(비어있지 않은 값)가 있는 user만 갱신 — 없던 user엔 신규 생성 X(회사 기본값 fallback 흐름 보존).
     if (userId && reject_number !== undefined) {
-      await query(
+      await run(
         `UPDATE users SET opt_out_080_number = $1
            WHERE id = $2 AND COALESCE(opt_out_080_number, '') <> ''`,
         [normalizeOpt080Input(reject_number), userId]
       );
     }
-
-    // ★ 2026-07-05 발송 피로도 보호 저장 — 명시 null = 해제라 COALESCE 미사용 별도 UPDATE.
-    //   컬럼 미마이그레이션(42703)이어도 기존 설정 저장은 성공 (try/catch 분리 — db_alter_safety_net 정신).
+    // ★ 2026-07-05 발송 피로도 보호 — 명시 null = 해제라 COALESCE 미사용 별도 UPDATE.
+    //   ★ 1216 C190 구현 1R #3 — 같은 트랜잭션(옛: 따로 커밋 · 오류 삼킴). 칸은 운영 덤프에 있다(07-05 · 08-04 ALTER 실행) · 칸 부재 = 아래 catch 503.
     if (fatigue_cap_days !== undefined || fatigue_cap_max !== undefined) {
-      try {
-        const fdNum = Number(fatigue_cap_days);
-        const fmNum = Number(fatigue_cap_max);
-        const fd = fatigue_cap_days == null || !Number.isFinite(fdNum) || fdNum < 1 ? null : Math.min(Math.floor(fdNum), 30);
-        const fm = fatigue_cap_max == null || !Number.isFinite(fmNum) || fmNum < 1 ? null : Math.min(Math.floor(fmNum), 100);
-        await query(
-          `UPDATE companies SET fatigue_cap_days = $1, fatigue_cap_max = $2, updated_at = NOW() WHERE id = $3`,
-          [fd, fm, companyId]
-        );
-      } catch (fgErr: any) {
-        console.warn('[settings] 피로도 보호 설정 저장 실패 (컬럼 미마이그레이션?):', fgErr?.message);
-      }
+      const fdNum = Number(fatigue_cap_days);
+      const fmNum = Number(fatigue_cap_max);
+      const fd = fatigue_cap_days == null || !Number.isFinite(fdNum) || fdNum < 1 ? null : Math.min(Math.floor(fdNum), 30);
+      const fm = fatigue_cap_max == null || !Number.isFinite(fmNum) || fmNum < 1 ? null : Math.min(Math.floor(fmNum), 100);
+      await run(`UPDATE companies SET fatigue_cap_days = $1, fatigue_cap_max = $2, updated_at = NOW() WHERE id = $3`, [fd, fm, companyId]);
     }
-
-    // ★ 2026-08-04 (Harold 확정) 여정 진행 중 고객 제외(자동마케팅) — 피로도와 같은 격리 저장 패턴
+    // ★ 2026-08-04 (Harold 확정) 여정 진행 중 고객 제외(자동마케팅)
     if (automarketing_exclude_journey !== undefined) {
-      try {
-        await query(
-          `UPDATE companies SET automarketing_exclude_journey = $1, updated_at = NOW() WHERE id = $2`,
-          [automarketing_exclude_journey === true, companyId]
-        );
-      } catch (ejErr: any) {
-        console.warn('[settings] 여정 제외 설정 저장 실패 (컬럼 미마이그레이션?):', ejErr?.message);
-      }
+      await run(`UPDATE companies SET automarketing_exclude_journey = $1, updated_at = NOW() WHERE id = $2`, [automarketing_exclude_journey === true, companyId]);
     }
+    // ★ 2026-12-16 C190 브랜드 두 칸 = CT 저장(같은 트랜잭션 · 사용자 = 브랜드명 → 자기 값 · 업태 = skipped)
+    return brandChanges ? saveBrand(requestBrandScope(req, companyId), requestBrandActor(req), { basic: brandChanges }, { run }) : null;
+    });
 
-    res.json({ message: '설정이 저장되었습니다' });
+    // ★ 1216 C190 구현 2R #2 · 3R — 브랜드를 보냈으면 같은 트랜잭션의 저장 뒤 보기(요청 범위 · 불러오기와 같은 네 칸 = 값 · 바꿀 수 있는 칸 · 사업자 출처)를 싣는다 · 화면 = 이 보기를 불러오기와 같은 함수로 반영
+    res.json({ message: '설정이 저장되었습니다', skipped: brandSaved?.skipped ?? [], ...(brandSaved ? { brand: brandSettingsFieldsOf(brandSaved) } : {}) });
   } catch (error) {
     console.error('설정 수정 에러:', error);
+    if (respondUserError(res, error)) return;   // 사업자등록번호 형식 400 · 광고 관문 403 · 새 표 없음 503 DB_MIGRATION_PENDING(UserFacingError)
+    if (isMissingSchemaError(error)) return res.status(503).json(migrationPendingBody('companies 설정 칸 ALTER'));   // db_alter_safety_net
     res.status(500).json({ error: '설정 저장 실패' });
   }
 });
@@ -2328,11 +2331,8 @@ router.delete('/:id/agent-ids/:agentIdRowId', requireUuidId, requireSuperAdmin, 
       return res.status(400).json({ error: '잘못된 ID 형식입니다.' });
     }
     // 효과 검증: 삭제 후 잔존 확인 (RETURNING으로 실제 삭제 행 확정)
-    const result = await query(
-      `DELETE FROM company_agent_ids WHERE id = $1 AND company_id = $2 RETURNING id`,
-      [agentIdRowId, id]
-    );
-    if (result.rows.length === 0) {
+    // ★ 2026-12-14 C188 지우기 + 해제 기록 = 한 트랜잭션(손으로 푼 V 는 같은 고객사 자동 묶음이 다시 넣지 않는다 · utils/bito-sender-sync.ts)
+    if (!(await unbindCompanyAgentId(id, agentIdRowId, req))) {
       return res.status(404).json({ error: '매핑을 찾을 수 없습니다.' });
     }
     return res.json({ message: '발송ID 매핑이 해제되었습니다.' });

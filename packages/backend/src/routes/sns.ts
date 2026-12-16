@@ -19,6 +19,7 @@
  *   복귀 HTML 이 인라인 스크립트를 쓰기 때문이다. CSP 뒤에 두면 창이 안 닫힌다.
  */
 
+import { brandDisplayNameOf, brandProtectedWordsOf } from '../utils/brand-scope';   // ★ 2026-12-16 C190
 import { respondUserError, publicErrorText, uploadGuard } from '../utils/http-error';
 import { Router, Request, Response, urlencoded, raw } from 'express';
 import { isUuid } from '../utils/normalize';
@@ -672,9 +673,9 @@ router.post('/typo-check', async (req: Request, res: Response) => {
   const body = String(req.body?.body ?? '');
   if (!body.trim()) return res.status(400).json({ success: false, error: '검사할 글을 먼저 써 주세요.' });
   try {
-    const c = await query(`SELECT company_name, brand_name FROM companies WHERE id = $1::uuid`, [companyId]);
+    const words = await brandProtectedWordsOf({ companyId, userId });   // ★ 1216 C190 지킴말 = 문자 검사와 같은 한 벌(회사 상호 · 회사 브랜드명 + 요청 계정 브랜드명)
     const set = await readSnsTagSet(companyId);
-    const protectedWords = [c.rows[0]?.company_name, c.rows[0]?.brand_name, ...set.tags].filter(Boolean).map(String);
+    const protectedWords = [...words, ...set.tags].filter(Boolean).map(String);
     const out = await checkSnsSpelling({ companyId, userId, body, protectedWords });
     if (out.failed) return res.status(502).json({ success: false, code: 'SPELL_UNREADABLE', error: '검사 결과를 읽지 못했어요. 한 번 더 눌러 주세요.' });
     return res.json({ success: true, bodyHash: out.bodyHash, issues: out.issues });
@@ -713,8 +714,7 @@ router.post('/caption', snsHandlers.caption = async (req: Request, res: Response
     // ★ 0925 사진 초안의 면허에 회사 이름이 든다(브랜드명 우선)
     let brandName = '';
     if (photoDraft && media.images.length) {
-      const c = await query(`SELECT company_name, brand_name FROM companies WHERE id = $1::uuid`, [companyId]);
-      brandName = String(c.rows[0]?.brand_name || c.rows[0]?.company_name || '').trim();
+      brandName = String(await brandDisplayNameOf({ companyId, userId })).trim();   // ★ 1216 C190 요청 계정 범위
     }
 
     const out = await generateSnsCaption({ companyId, userId, action, body, previous, tags, tagSet, media, fit, brandName });
@@ -758,8 +758,7 @@ router.post('/channel-set', snsHandlers.channelSet = async (req: Request, res: R
     const [tagSet, voices] = await Promise.all([readSnsTagSet(companyId), readSnsChannelVoice(companyId)]);
     let brandName = '';
     if (photoDraft && media.images.length) {
-      const c = await query(`SELECT company_name, brand_name FROM companies WHERE id = $1::uuid`, [companyId]);
-      brandName = String(c.rows[0]?.brand_name || c.rows[0]?.company_name || '').trim();
+      brandName = String(await brandDisplayNameOf({ companyId, userId })).trim();   // ★ 1216 C190 요청 계정 범위
     }
     const out = await generateSnsChannelSet({
       companyId, userId, message, channels, instagramFormat,

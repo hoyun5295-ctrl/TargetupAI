@@ -13,6 +13,7 @@
  *   - 공개 화면은 잔액을 싣지 않는다(로그인 화면만).
  *   - 미리보기 HTML은 렌더러 출력 그대로 내보내고 화면이 sandbox iframe(스크립트 0 · 열람 비콘 0)으로 그린다.
  */
+import { brandDisplayNameOf, type BrandScope } from './brand-scope';
 import { createHash, randomBytes } from 'crypto';
 import { query, pool } from '../config/database';
 import { SEND_HOURS } from '../config/defaults';
@@ -321,9 +322,9 @@ export interface ConfirmView {
   preview: { issuedAt: string; expiresAt: string } | null;
 }
 
-async function loadCompanyName(companyId: string): Promise<string> {
-  const r = await query(`SELECT COALESCE(NULLIF(brand_name, ''), company_name) AS name FROM companies WHERE id = $1::uuid`, [companyId]);
-  return String(r.rows[0]?.name || '').trim();
+/** ★ 2026-12-16 C190 행사 작성자 범위 브랜드명 · 없으면 상호 */
+async function loadCompanyName(scope: BrandScope): Promise<string> {
+  return String((await brandDisplayNameOf(scope)) || '').trim();
 }
 
 /** 완성본을 만들 때 낸 크레딧(생성 · 판독) — 원장 키로 직접 센다(사본 표식 0). */
@@ -345,7 +346,7 @@ export async function buildConfirmView(ev: PlannerEventRow, opts: { mode: 'publi
   const fingerprint = eventFingerprint(ev, fps, plannerNumbersOf(sendNo));
   const first = firstSendDate(ev, tps);
   const [companyName, opt080, smsAudience, emailCount, quote, buildPaid, balance] = await Promise.all([
-    loadCompanyName(ev.companyId),
+    loadCompanyName({ companyId: ev.companyId, userId: ev.createdBy || null }),
     Promise.resolve(sendNo.opt080),   // 지문에 넣은 그 080 으로 그린다
     tps.some((t) => (t.channel === 'sms' || t.channel === 'dm') && t.status !== 'skipped')
       ? countEventSmsAudience({ companyId: ev.companyId, createdBy: ev.createdBy, eventId: ev.id })

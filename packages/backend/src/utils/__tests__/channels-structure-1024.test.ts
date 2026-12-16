@@ -179,7 +179,8 @@ describe('⑥ 예약 · 재발송 · 플래너 메일 = 즉시 발송과 같은 
   it('엔진 · 예약 워커가 emailContentBlocker(채울 자리 + 링크 결함)를 쓴다', () => {
     const engine = fnBody(be('utils/email-channel.ts'), 'async function sendEmailCampaignInner(');
     // ★ 1206 §26-5 D-2 관문 하나 = emailReleaseBlocker(본문 잠금 emailContentBlocker 먼저 → 템플릿 메일 잠금)
-    expect(engine).toContain('const contentBlock = await emailReleaseBlocker(campaign.companyId, { subject: campaign.subject, htmlBody: campaign.htmlBody, textBody: campaign.textBody, sections: campaign.sections });');
+    // ★ 2026-12-16 C190 범위 = 캠페인 작성자(created_by)
+    expect(engine).toContain('const contentBlock = await emailReleaseBlocker({ companyId: campaign.companyId, userId: campaign.createdBy ?? null }, { subject: campaign.subject, htmlBody: campaign.htmlBody, textBody: campaign.textBody, sections: campaign.sections });');
     const gate = fnBody(be('utils/email/email-send-gate.ts'), 'export async function emailReleaseBlocker(');
     expect(gate).toContain('const b = emailContentBlocker(campaign);');
     expect(engine).not.toContain('hasUneditedPlaceholder(');
@@ -190,7 +191,7 @@ describe('⑥ 예약 · 재발송 · 플래너 메일 = 즉시 발송과 같은 
   it('미오픈 재발송 = 자식 캠페인을 만들기 전에 보낼 모습(최종 제목 + 원본 본문)으로 같은 잠금(재발송 한도를 실패로 쓰지 않게 · Codex 1R)', () => {
     const em = be('routes/email.ts');
     const r = em.slice(em.indexOf("router.post('/campaigns/:id/resend-non-openers'"));
-    const b = r.indexOf('const resendBlock = await emailReleaseBlocker(auth.companyId, {');   // ★ 1206 §26-5 D-2 관문 하나(본문 잠금 포함)
+    const b = r.indexOf('const resendBlock = await emailReleaseBlocker({ companyId: auth.companyId, userId: parent.createdBy ?? null }, {');   // ★ 1206 §26-5 D-2 관문 하나(본문 잠금 포함) · ★ 1216 C190 범위 = 원 캠페인 작성자
     expect(b).toBeGreaterThan(-1);
     expect(b).toBeLessThan(r.indexOf("withKeyedLock('email-resend'"));
     expect(r.slice(b, b + 400)).toContain('htmlBody: parent.htmlBody, textBody: parent.textBody,');   // 머리 줄 주석이 늘어 창을 넓힘(같은 문장)

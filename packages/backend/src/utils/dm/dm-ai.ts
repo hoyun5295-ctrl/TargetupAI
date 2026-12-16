@@ -11,6 +11,7 @@
  *
  * 설계서: status/DM-PRO-DESIGN.md §9
  */
+import { brandKitOf, brandKitRawOf } from '../brand-scope';
 import { UserFacingError } from '../http-error';
 import { composeVoicePrompt, voiceLearned } from '../brand-voice-prompt';
 import { resolveCopyIntent } from '../copy-content-type';
@@ -37,7 +38,7 @@ import {
 } from './dm-section-registry';
 import type { DmBrandKit } from './dm-tokens';
 // ★ 2026-07-21 브랜드 학습 통합 — one-shot 생성 시 회사 brand_kit.contact를 footer·store_info에 시드(페이지 분할 전)
-import { getCompanyBrandKit, getCompanyBrandKitRaw } from './dm-brand-kit';
+
 import { DM_AUTO_LAYOUT, splitSectionsIntoPages, type DmLayoutMode } from './dm-page-split';
 import { normalizeVisualConcept, applyVisualDirection, type VisualConcept } from './dm-visual-direction';
 import { normalizeSectionChain } from './dm-section-layout';
@@ -326,10 +327,11 @@ export interface EventCopyContext {
  * ★ 2026-09-26 한줄로 V2 R1-29 — DM 문안두뇌(회사 성과 문안 RAG + 브랜드 키트) 덧붙임 문자열. 실패하면 ''(기본 프롬프트로 진행).
  * 원스텝 생성은 루프 앞에서 한 번 만들어 섹션마다 넘긴다(옛: 섹션 수만큼 같은 조회를 반복).
  */
-export async function resolveDmCopyBrainSuffix(companyId?: string): Promise<string> {
+/** ★ 2026-12-16 C190 brandUserId = 브랜드 주인(업종 = 그 계정 범위 · 없으면 null = 회사 값) */
+export async function resolveDmCopyBrainSuffix(companyId: string | undefined, brandUserId: string | null): Promise<string> {
   if (!companyId) return '';
   try {
-    const brain = await composeCopyBrain({ companyId, channels: ['DM'], isAd: true });
+    const brain = await composeCopyBrain({ companyId, userId: brandUserId, channels: ['DM'], isAd: true });
     return brain.promptSuffix || '';
   } catch (err) {
     console.warn('[copy-brain] DM generateCopy 주입 실패 — 기본 프롬프트로 진행:', (err as Error)?.message);
@@ -341,7 +343,8 @@ export async function resolveDmCopyBrainSuffix(companyId?: string): Promise<stri
  * @param humanGround ★ 2026-10-24 ② 효능 근거 = 사람이 보고 남긴 글(한 줄 · 행사 원문 · 브랜드 · 상품 이름). 없으면 행사 원문.
  *   specSummary(parsePrompt 의 AI 요약)는 효능 근거가 아니다(자기 참조).
  */
-export async function generateCopy(spec: CampaignSpec, section: Section, companyId?: string, eventContext?: EventCopyContext, copyBrainSuffix?: string, humanGround?: string): Promise<CopyDraft> {
+/** ★ 2026-12-16 C190 brandUserId = 브랜드 주인(목소리 꼴 칸 대표전화 = 그 계정 범위 · 부르는 곳 = oneShotGenerate 하나가 요청 계정을 넘긴다) */
+export async function generateCopy(spec: CampaignSpec, section: Section, companyId?: string, eventContext?: EventCopyContext, copyBrainSuffix?: string, humanGround?: string, brandUserId: string | null = null): Promise<CopyDraft> {
   const specSummary = JSON.stringify({
     brand: spec.brand.name,
     objective: spec.objective,
@@ -472,12 +475,13 @@ ${schema}`;
     ? COPY_GEN_SYSTEM + '\n- 예외: [행사 원문]에 사용자가 직접 적은 혜택·수치·상품명·기간은 원문 그대로 인용해 반영한다 (원문에 없는 수치는 여전히 금지)'
     : COPY_GEN_SYSTEM;
   // ★ 2026-09-26 한줄로 V2 R1-29 — 호출부가 미리 만든 값을 넘기면 다시 읽지 않는다(원스텝 = 한 번). 안 넘기면 지금처럼 읽는다.
-  const brainSuffix = copyBrainSuffix !== undefined ? copyBrainSuffix : await resolveDmCopyBrainSuffix(companyId);
+  // ★ 1216 C190 접미어 없이 부른 길도 받은 주인 칸(brandUserId · 없으면 null = 회사 값)으로 읽는다
+  const brainSuffix = copyBrainSuffix !== undefined ? copyBrainSuffix : await resolveDmCopyBrainSuffix(companyId, brandUserId);
   if (brainSuffix) genSystem = genSystem + brainSuffix;
 
   // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-2 — DM 생성 = 쓰기 · 페이지 글이라 말투 · 호칭 · 맺음만 · DM = 판촉 기본(광고)
   genSystem = (await composeVoicePrompt({
-    companyId, producer: 'dm-generate', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ inputType: rawEvent ? 'promo' : null, isAd: true }).kind, basePrompt: genSystem,
+    companyId, brandUserId, producer: 'dm-generate', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ inputType: rawEvent ? 'promo' : null, isAd: true }).kind, basePrompt: genSystem,
   })).system;
 
   // ★ 2026-10-24 ② 「1회 생성」 = 부르기 + 혜택 출구 가드 + 효능 거름(재생성 결과도 같은 거름을 지난다)
@@ -586,7 +590,8 @@ export type ImprovementSuggestion = {
   reason: string;
 };
 
-export async function improveMessage(sections: Section[], brandKit?: DmBrandKit, companyId?: string): Promise<{ suggestions: ImprovementSuggestion[]; rejected: number }> {
+/** ★ 2026-12-16 C190 brandUserId = 요청 계정(목소리 꼴 칸 대표전화 = 그 계정 범위) */
+export async function improveMessage(sections: Section[], brandKit: DmBrandKit | undefined, companyId: string | undefined, brandUserId: string | null): Promise<{ suggestions: ImprovementSuggestion[]; rejected: number }> {
   // AI가 분석 가능한 섹션만 추려 페이로드 축소
   const payload = sections
     .filter((s) => SECTION_META[s.type].aiAware && s.visible && !s.ai_locked)
@@ -609,7 +614,7 @@ ${JSON.stringify(payload, null, 2)}
 
   // ★ 2026-10-28 K11-1 — DM 개선 = 고치기(예시 0 · 원문 꼴 유지) · 말투만
   const { system: improveSystem } = await composeVoicePrompt({
-    companyId, producer: 'dm-improve', mode: 'rewrite', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: IMPROVE_SYSTEM,
+    companyId, brandUserId, producer: 'dm-improve', mode: 'rewrite', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: IMPROVE_SYSTEM,
   });
   const raw = await callAIWithFallback({
     system: improveSystem,
@@ -908,6 +913,8 @@ export async function oneShotGenerate(opts: {
   scenario?: string;
   brandName?: string;
   companyId?: string; // ★ D227+ 종량제: 묶음 집계용 — 내부 parse/copy에 전파
+  /** ★ 2026-12-16 C190 브랜드 주인 = 요청 계정(문안 두뇌 업종 · 킷 연락처 시드 = 그 계정 범위) */
+  userId: string | null;
   eventText?: string; // ★ 2026-07-08 행사 원문 — product_carousel 상품 구조 추출 근거(없으면 prompt로 폴백)
   /**
    * ★ 2026-08-13 원스텝 생성 — **사람이 고른 구성**. 오면 AI 구조 설계를 하지 않는다.
@@ -1041,7 +1048,7 @@ export async function oneShotGenerate(opts: {
 
   // 3. 섹션 영역 생성 + 카피 자동 매핑
   // ★ 2026-09-26 한줄로 V2 R1-29 — 문안두뇌는 한 번만 읽어 섹션마다 넘긴다(같은 회사·채널·입력 = 같은 결과)
-  const copyBrainSuffix = await resolveDmCopyBrainSuffix(opts.companyId);
+  const copyBrainSuffix = await resolveDmCopyBrainSuffix(opts.companyId, opts.userId);
   // ★ 2026-10-24 ② 효능 근거 = 사람 글 + 브랜드 · 확정 상품 이름(AI 요약 spec · brief 는 근거가 아니다)
   const efficacyGround = [
     opts.groundText !== undefined ? opts.groundText : (rawEvent || prompt),
@@ -1064,7 +1071,7 @@ export async function oneShotGenerate(opts: {
     const type = section.type as SectionType;
     if (!SECTION_META[type]?.aiAware) return;
     try {
-      const copy = await generateCopy(spec, section, opts.companyId, eventContext, copyBrainSuffix, efficacyGround);
+      const copy = await generateCopy(spec, section, opts.companyId, eventContext, copyBrainSuffix, efficacyGround, opts.userId);
       efficacyDropped += copy.efficacyDropped || 0;
       section.props = mergeCopyIntoProps(section.props as any, type, copy) as any;
     } catch (err) {
@@ -1126,7 +1133,7 @@ export async function oneShotGenerate(opts: {
 
   // ★ AI 비주얼 디렉터 — 캠페인별 색·무드·강조 + 섹션 구도(treatment)를 설계해 섹션에 입힘(사진 없어도 완성형).
   // ★ 2026-09-27 한줄로 V2 R210 — 회사가 저장한 브랜드 킷(설정한 경우만)을 넘긴다. 옛: undefined라 대표 색이 프롬프트에 안 들어가 생성 색이 브랜드와 무관했다.
-  const brandKitRaw = opts.companyId ? await getCompanyBrandKitRaw(opts.companyId).catch(() => null) : null;
+  const brandKitRaw = opts.companyId ? await brandKitRawOf({ companyId: opts.companyId, userId: opts.userId }) : null;   // ★ 1216 C190
   const concept = await designVisualConcept(spec, (brandKitRaw || undefined) as DmBrandKit | undefined, opts.companyId);
   // ★ 2026-10-10 — 회사 저장 주색 고정(읽히게 보정한 값만 온다). 히어로 배경 · 글자색이 이 값으로 정해진다(렌더러 무접촉 · 새 초안 값만).
   if (opts.pinPrimary) concept.palette = { ...concept.palette, primary: opts.pinPrimary };
@@ -1157,7 +1164,8 @@ export async function oneShotGenerate(opts: {
   //   페이지 분할 "전"에 적용해 sections·pages가 동일하게 시드됨(에디터=발송·#3 파리티. Codex R2 High 2건 정정).
   let seeded = directed;
   if (opts.companyId) {
-    try { seeded = seedBrandContact(directed, await getCompanyBrandKit(opts.companyId)); } catch { /* 조회 실패 = 미시드(회귀 0) */ }
+    // ★ 1216 C190 연락처 = 요청 계정 범위(사용자 값 · 없으면 회사 값)
+    try { seeded = seedBrandContact(directed, await brandKitOf({ companyId: opts.companyId, userId: opts.userId })); } catch { /* 조회 실패 = 미시드(회귀 0) */ }
   }
   // ★ 2026-10-21 형태 = 세로 스크롤(자동 판정 폐지 · dm-page-split DM_AUTO_LAYOUT) · 슬라이드는 사람이 고를 때만
   const layoutMode: DmLayoutMode = DM_AUTO_LAYOUT;

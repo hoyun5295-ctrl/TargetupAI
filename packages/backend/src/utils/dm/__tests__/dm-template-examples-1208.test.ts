@@ -8,7 +8,8 @@ import { readFileSync, existsSync } from 'fs';
 import { resolve } from 'path';
 
 vi.mock('../../../config/database', () => ({ query: vi.fn(async () => ({ rows: [] })) }));
-vi.mock('../../brand-basic-info', () => ({ getBrandBasicInfo: vi.fn(async () => ({ industry_code: 'food' })) }));
+// ★ 2026-12-16 C190 갤러리 업종 = 브랜드 범위 CT(brandBasicOf) 한 곳
+vi.mock('../../brand-scope', async (orig) => ({ ...(await orig<typeof import('../../brand-scope')>()), brandBasicOf: vi.fn(async () => ({ industry_code: 'food' })) }));
 
 import { DM_TEMPLATES, templatesFor, templateBlocksFor, type TemplateChannel } from '../dm-template-registry';
 import { TPL_BLOCK_FIELDS } from '../dm-template-blocks';
@@ -70,7 +71,7 @@ describe('미리보기 = 예시 브랜드로 채움', () => {
 
   it('5 · 갤러리 카드마다 예시 표(브랜드 · 제목)', async () => {
     for (const ch of CHANNELS) {
-      const g = await templateGalleryOf('c0000000-0000-4000-8000-000000000000', ch);
+      const g = await templateGalleryOf({ companyId: 'c0000000-0000-4000-8000-000000000000', userId: null }, ch);
       for (const c of g.templates) {
         expect(c.example.brand, c.key).toBeTruthy();
         expect(c.example.subject, c.key).toBeTruthy();

@@ -13,6 +13,7 @@
  *   - 입력 지문(`copyInputHash` = 행사명·기간·혜택·상품·DM 동반·시점·대상)이 바뀌면 문안과 스팸 결과를 무효로 하고 다시 만든다(회의론자 H6).
  *   - 이 파일은 **완성본 엔진을 부르지 않는다**(워커 = 엔진 호출 0 · §3-3).
  */
+import { withScopedBrandName, type BrandScope } from './brand-scope';
 import { createHash, randomBytes } from 'crypto';
 import { pool, query } from '../config/database';
 import { resolveConsentScope, consentJoinSql } from './mall-consent';
@@ -37,16 +38,18 @@ import { PLANNER_REASON, plannerCharsReason, plannerSendRejectedReason } from '.
 // ── 회사 축(실행부와 공용 — 같은 값으로 검사하고 같은 값으로 보낸다) ─────────
 export interface PlannerCompanyContext { companyInfo: any; customerStats: any; rejectNumber: string }
 
-export async function loadPlannerCompanyContext(companyId: string): Promise<PlannerCompanyContext | null> {
+/** ★ 2026-12-16 C190 scope = 행사 작성자(ev.createdBy) · 브랜드명 = 그 계정 범위 */
+export async function loadPlannerCompanyContext(scope: BrandScope): Promise<PlannerCompanyContext | null> {
+  const { companyId } = scope;
   const ctxRes = await query(
-    `SELECT c.company_name, c.business_type, c.brand_name, c.brand_slogan,
+    `SELECT c.company_name, c.business_type, c.brand_slogan,
             c.brand_description, c.brand_tone, c.customer_schema,
             COALESCE(c.reject_number, c.opt_out_080_number) AS reject_number,
             c.cost_per_sms, c.cost_per_lms, c.cost_per_mms, c.cost_per_kakao, c.unit_price_basis
        FROM companies c WHERE c.id = $1::uuid`,
     [companyId],
   );
-  const ctx = ctxRes.rows[0];
+  const ctx = ctxRes.rows[0] ? await withScopedBrandName(ctxRes.rows[0], scope) : null;
   if (!ctx) return null;
   const statsConsent = consentJoinSql(await resolveConsentScope(companyId, null), '', 'customers.id');
   const statsRes = await query(
@@ -237,7 +240,7 @@ async function runPlannerSpamTest(input: PlannerSpamInput) {
           generateMessages(
             buildSpamRegeneratePrompt(objective, ''),
             { total_count: 0 },
-            { channel: 'LMS', isAd: true, rejectNumber: input.rejectNumber || undefined, model: 'opus', companyId: tp.companyId },
+            { brandUserId: tp.createdBy || null, channel: 'LMS', isAd: true, rejectNumber: input.rejectNumber || undefined, model: 'opus', companyId: tp.companyId },
           ),
         );
         const nv: any = (regen as any)?.variants?.[0];
@@ -392,7 +395,7 @@ export async function preparePlannerEventCopy(companyId: string, eventId: string
       }
       // 생성 시작 때의 문안(없으면 null) — 아래 쓰기는 전부 이 값이 그대로일 때만(★ Codex 1R M10)
       const before = carrier.execMeta?.copy ?? null;
-      ctx = ctx || await loadPlannerCompanyContext(companyId);
+      ctx = ctx || await loadPlannerCompanyContext({ companyId, userId: ev.createdBy || null });
       const callback = await loadPlannerDefaultCallback(companyId);
       const opt080 = await getOpt080Number(ev.createdBy || null, companyId);
       if (!ctx || !callback || !opt080) {

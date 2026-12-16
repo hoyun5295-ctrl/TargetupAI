@@ -9,7 +9,7 @@
  * 소비처: 3채널 생성기(문안·디자인 추천)·브랜드 학습 UI. 쓰기는 기존 CT(updateCompanyBrandKit ·
  * Brand Voice API)를 그대로 사용 — 이 파일은 읽기 전용 집계만 담당한다.
  */
-import { getCompanyBrandKit, getCompanyBrandKitRaw } from '../dm/dm-brand-kit';
+import { brandKitOf, brandKitRawOf, type BrandScope } from '../brand-scope';
 import type { DmBrandKit } from '../dm/dm-tokens';
 import { getBrandGuideline, type BrandGuideline } from '../brand-voice-prompt';
 
@@ -31,11 +31,12 @@ export interface BrandProfile {
   } | null;
 }
 
-export async function resolveBrandProfile(companyId: string): Promise<BrandProfile> {
+/** ★ 2026-12-16 C190 scope = 요청 계정(킷 연락처 · SNS = 그 계정 범위 · 시각 칸 · 목소리 = 회사 공통) */
+export async function resolveBrandProfile(scope: BrandScope): Promise<BrandProfile> {
   const [kit, kitRaw, guideline] = await Promise.all([
-    getCompanyBrandKit(companyId),
-    getCompanyBrandKitRaw(companyId),
-    getBrandGuideline(companyId).catch(() => null as BrandGuideline | null),
+    brandKitOf(scope),
+    brandKitRawOf(scope),
+    getBrandGuideline(scope.companyId).catch(() => null as BrandGuideline | null),
   ]);
   return {
     kit,

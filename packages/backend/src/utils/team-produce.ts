@@ -29,7 +29,7 @@ import { SUB_ORDER } from './image-studio-template-subs';
 // ★ §26-7 쓰임 표 · 바탕 그림 다시 올리기(CT utils/studio-design.ts)
 import { addDesignBase, designUseOf, designUsesPublic } from './studio-design';
 import { studioIndustryCategories } from './sales-outreach-produce';
-import { resolveCompanyIndustry } from './copy-prompt-composer';
+import { brandIndustryOf, type BrandScope } from './brand-scope';
 import { storeDmImage } from './dm/dm-image-upload';
 import { getDmDetail } from './dm/dm-builder';
 import { renderDmViewerHtml, renderDmViewerHtmlWithCustomer } from './dm/dm-viewer';
@@ -732,9 +732,10 @@ export async function produceQuote(user: BridgeUser, kind: 'dm' | 'email' | 'pos
 }
 
 /** 스튜디오 공개 템플릿 목록(은닉 프롬프트 0) + 그 회사 업종 칸 = Agent 의 고르기 재료 */
-export async function produceTemplates(companyId: string): Promise<Record<string, unknown>> {
+/** ★ 2026-12-16 C190 scope = Team 이 넘기는 사용자(지금 이 다리는 사용자를 넘기지 않는다 = userId null = 회사 값 · 지금 그대로) */
+export async function produceTemplates(scope: BrandScope): Promise<Record<string, unknown>> {
   const templates = listTemplatesPublic().map((t) => ({ ...t, exampleUrl: `/api/image-studio/template-sample/${t.id}` }));
-  const industryCategories = studioIndustryCategories(await resolveCompanyIndustry(companyId));
+  const industryCategories = studioIndustryCategories(await brandIndustryOf(scope));
   // ★ §26-7 uses = 의뢰서 쓰임 표(이름 · 비율 · 채널 메모 · 프롬프트 0)
   return { templates, subOrder: SUB_ORDER, industryCategories, uses: designUsesPublic() };
 }

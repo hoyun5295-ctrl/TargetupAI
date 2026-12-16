@@ -15,6 +15,7 @@ import { AlertTriangle, CalendarClock, Check, Loader2, RotateCcw, Send, SpellChe
 import {
   agencyCallbackLabel, formatWhen, linkApprovedCard, lockLinkActions, sendChangeLockStartsAt, toLocalInput, STATUS_LABEL, STATUS_TONE,
   agencyChoiceView, type AgencyLinkActions, type AgencySendStatus, type AgencySpamChoice,
+  agencyOverlapAck, agencyOverlapText, type AgencyOverlapView,
 } from '../components/agency/agency-send-api';
 import { useClockTick } from '../hooks/useClockTick';
 import { CUI_BTN_PRIMARY, CUI_PILL_BASE, CUI_PILL_TONE } from '../utils/console-ui';
@@ -57,6 +58,8 @@ interface ApprovalView {
   emptyVarRows?: Array<{ name: string; count: number }>;
   /** ★ 2026-11-27 C167-C 처음 접수한 문안 그대로 승인(서버 판정 · 표시 재료 · 옛 서버 = 없음) */
   choice?: AgencySpamChoice;
+  /** ★ 2026-12-16 C191 같은 날 받는 분이 겹치는 다른 접수(같은 계정 범위 · 이 화면은 앞 접수를 취소하지 않는다 · null = 확인 못 함) */
+  overlaps?: AgencyOverlapView | null;
 }
 
 type Sheet = 'approve' | 'submitted' | 'cancel' | 'reschedule' | 'resume' | 'spell' | null;
@@ -169,7 +172,9 @@ export default function AgencyApprovePage() {
     try {
       // ★ 2026-11-25 빈 자리가 있으면 이 확인 창의 단추가 곧 「그대로 승인」 확인이다(서버는 이 값 없이는 409 · 단계 0)
       const hasBlanks = (state.request.blanks || []).length > 0;
-      const out = await post('approve', { revision: state.request.revision, ...(hasBlanks ? { blankAck: true } : {}) });
+      // ★ 2026-12-16 C191 겹침이 있으면 이 확인 창의 단추가 곧 「둘 다 보내기」다(서버는 그린 목록과 같을 때만 받는다)
+      const ov = state.request.overlaps;
+      const out = await post('approve', { revision: state.request.revision, ...(hasBlanks ? { blankAck: true } : {}), ...(ov && ov.items.length > 0 ? { overlapAck: agencyOverlapAck(ov, 'both') } : {}) });
       if (!out) return;
       if (!out.failed) { setSheet(null); setState({ kind: 'done', request: out.request }); return; }
       setSheet(null);
@@ -187,7 +192,8 @@ export default function AgencyApprovePage() {
     setWorking(true);
     try {
       const blanks = state.request.choice?.shown?.blanks || [];
-      const out = await post('spam-override', { revision: state.request.revision, approve: true, ...(blanks.length > 0 ? { blankAck: true } : {}) });
+      const ov = state.request.overlaps;
+      const out = await post('spam-override', { revision: state.request.revision, approve: true, ...(blanks.length > 0 ? { blankAck: true } : {}), ...(ov && ov.items.length > 0 ? { overlapAck: agencyOverlapAck(ov, 'both') } : {}) });
       if (!out) return;
       setSheet(null);
       if (!out.failed) { setState({ kind: 'done', request: out.request }); return; }
@@ -251,6 +257,27 @@ export default function AgencyApprovePage() {
   const cv = agencyChoiceView(r.status, r.choice, r.content);
   const canSubmitted = !!cv.submitted?.ok && !!a?.spamOverride?.ok;
   const submittedBlankLabels = (cv.submitted?.blanks || []).join(', ');
+  // ★ 2026-12-16 C191 같은 날 겹치는 접수(상자 · 확인 창 문장 = 로그인 화면과 같은 함수)
+  const ov = r.overlaps && r.overlaps.items.length > 0 ? r.overlaps : null;
+  const ot = ov ? agencyOverlapText(ov) : null;
+  const overlapNotes = ot ? [
+    { tone: 'warn' as const, text: ot.footer },
+    ...(ov?.cancelReason ? [{ tone: 'info' as const, text: ov.cancelReason }] : []),
+  ] : [];
+  // 겹침 확인 = 승인 · 처음 문안 그대로 승인 두 창이 같은 한 벌(제목 · 목록 · 「이 건 취소」 · 확인 단추 = 「둘 다 보내기」 · Codex 구현 1R #2)
+  const overlapSheetBody = ot ? (
+    <div className="space-y-2">
+      <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 space-y-1">
+        {ot.lines.map((line) => <p key={line} className="text-[12.5px] text-amber-900 tabular-nums break-keep">{line}</p>)}
+      </div>
+      {a?.cancel.ok && (
+        <button type="button" onClick={() => setSheet('cancel')} disabled={working}
+          className="w-full h-11 rounded-xl border border-rose-200 bg-white text-[13.5px] font-semibold text-rose-700 inline-flex items-center justify-center gap-1.5 hover:bg-rose-50">
+          <X className="w-4 h-4" />이 건 취소
+        </button>
+      )}
+    </div>
+  ) : null;
 
   const summaryRows = [
     { label: '건', value: r.label },
@@ -318,6 +345,15 @@ export default function AgencyApprovePage() {
                 {(r.emptyVarRows || []).map((e) => (
                   <p key={e.name} className="mt-1 text-[12.5px] text-amber-800">명단 {e.count.toLocaleString()}명은 「{e.name}」 칸이 비어 있어 그 자리가 빈칸으로 나가요.</p>
                 ))}
+              </div>
+            )}
+            {ot && ready && (
+              <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 space-y-1 break-keep">
+                <p className="flex items-center gap-1.5 text-[13px] font-bold text-amber-900">
+                  <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={2} />{ot.title}
+                </p>
+                {ot.lines.map((line) => <p key={line} className="text-[12.5px] text-amber-900 tabular-nums">{line}</p>)}
+                <p className="text-[12.5px] text-amber-800 leading-relaxed">{ot.footer}</p>
               </div>
             )}
             {Array.isArray(r.spellIssues) && r.spellIssues.length > 0 && ready && (
@@ -437,27 +473,32 @@ export default function AgencyApprovePage() {
       </Shell>
 
       {/* ── 확인 창(Harold ① · 버튼마다 한 번 더 · 위험 동작 자동 포커스 끔) ── */}
-      <LinkConfirmSheet open={sheet === 'approve'} title={cv.primaryLabel ? '스팸 통과 문안으로 승인할까요?' : '이 문안 그대로 승인할까요?'} rows={summaryRows} tone="primary" busy={working}
+      <LinkConfirmSheet open={sheet === 'approve'} title={ot ? ot.confirmTitle : cv.primaryLabel ? '스팸 통과 문안으로 승인할까요?' : '이 문안 그대로 승인할까요?'} rows={summaryRows} tone={ot ? 'amber' : 'primary'} busy={working}
         notes={[
+          ...overlapNotes,
           ...(r.spamOverridden === true ? [{ tone: 'warn' as const, text: '이 문안은 스팸 검사에 걸렸지만 담당자가 그대로 보내기로 했어요. 걸린 통신사를 쓰시는 분께는 닿지 않을 수 있어요.' }] : []),
           // ★ 2026-11-25 빈 자리 = 이 창의 단추가 곧 확인(설계서 §5-2)
           ...((r.blanks || []).length > 0 ? [{ tone: 'warn' as const, text: `${blankLabels} 자리가 채워지지 않았어요. 받는 분 모두에게 이 글자 그대로 나가요.` }] : []),
           { tone: 'info', text: '승인하면 정해진 시각에 그대로 나갑니다. 보내기 전까지 이 화면에서 취소할 수 있어요.' },
         ]}
-        confirmLabel={(r.blanks || []).length > 0
+        confirmLabel={ot ? '둘 다 보내기' : (r.blanks || []).length > 0
           ? `${(r.blanks || []).length === 1 ? blankLabels : '빈 자리'} 그대로 두고 승인하기`
-          : `승인하기 · ${r.recipientCount.toLocaleString()}명`} onConfirm={() => { void approve(); }} onCancel={() => setSheet(null)} />
+          : `승인하기 · ${r.recipientCount.toLocaleString()}명`} onConfirm={() => { void approve(); }} onCancel={() => setSheet(null)}>
+        {overlapSheetBody}
+      </LinkConfirmSheet>
       {/* ★ 2026-11-27 C167-C — 처음 접수한 문안 그대로 승인 확인(글 전문 · 닿지 않을 수 있음 · 빈 자리 = 이 단추가 곧 확인) */}
-      <LinkConfirmSheet open={sheet === 'submitted'} title={`${cv.submitted?.label || '처음 접수한 문안'} 그대로 승인할까요?`} rows={summaryRows} tone="primary" busy={working}
+      <LinkConfirmSheet open={sheet === 'submitted'} title={ot ? ot.confirmTitle : `${cv.submitted?.label || '처음 접수한 문안'} 그대로 승인할까요?`} rows={summaryRows} tone={ot ? 'amber' : 'primary'} busy={working}
         notes={[
+          ...overlapNotes,
           { tone: 'warn', text: '스팸 검사에 걸린 문안이에요. 걸린 통신사를 쓰시는 분께는 문자가 닿지 않을 수 있어요.' },
           { tone: 'info', text: `${cv.submitted?.label || '처음 접수한 문안'}은 테스트 문자를 따로 보내지 않았어요. 받는 분마다 항목 값만 바뀌어 나가요.` },
           ...(submittedBlankLabels ? [{ tone: 'warn' as const, text: `${submittedBlankLabels} 자리가 채워지지 않았어요. 받는 분 모두에게 이 글자 그대로 나가요.` }] : []),
           // ★ Codex 구현 1R #1 — 글 버전이 올라 이 주소는 닫힌다 · 취소 길 = 승인 완료 문자의 새 주소
           { tone: 'info', text: '승인하면 정해진 시각에 이 글 그대로 나갑니다. 보내기 전에 취소하려면 승인 완료 문자로 새로 보내 드리는 주소를 열어 주세요.' },
         ]}
-        confirmLabel={submittedBlankLabels ? '빈 자리 그대로 두고 승인하기' : `승인하기 · ${r.recipientCount.toLocaleString()}명`}
+        confirmLabel={ot ? '둘 다 보내기' : submittedBlankLabels ? '빈 자리 그대로 두고 승인하기' : `승인하기 · ${r.recipientCount.toLocaleString()}명`}
         onConfirm={() => { void approveSubmitted(); }} onCancel={() => setSheet(null)}>
+        {overlapSheetBody}
         {/* ★ Codex 구현 1R #3 — 승인할 글 전문(테스트 문자를 따로 보내지 않는 승인의 마지막 확인) */}
         <div className="max-h-[38vh] overflow-y-auto rounded-xl bg-neutral-100 px-3.5 py-3 text-[13px] leading-relaxed text-neutral-900 whitespace-pre-wrap break-words">
           {cv.blocks.find((b) => b.kind === 'submitted')?.text || ''}

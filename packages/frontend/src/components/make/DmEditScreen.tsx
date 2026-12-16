@@ -455,7 +455,7 @@ function DmGlobalPanel({ onValidate }: { onValidate: () => void }) {
     let alive = true;
     (async () => {
       try {
-        const r = await fetch('/api/dm/brand-kit', { headers: authGet() });
+        const r = await fetch('/api/dm/brand-kit/v2', { headers: authGet() });   // ★ 2026-12-16 C190 「브랜드 기본」 칩 = 이 계정 범위 킷(연락처 · SNS)
         const d = await r.json().catch(() => ({}));
         if (alive && d?.brand_kit) setCompanyKit(d.brand_kit);
       } catch { /* 브랜드 기본 칩만 숨는다 */ }

@@ -14,6 +14,9 @@
  *     아래 줄에 합계 · 선불 잔액이 모자라면 안내(잠그지 않는다) · 회사 피로도 상한이 꺼져 있으면 안내 + 설정 링크(여기서 값을 정하지 않는다).
  *   ★ 2026-11-13 C133 — 최대 인원은 따로 저장하지 않는다. 켜기 요청이 화면의 값을 싣고 서버가 켜는 그 문장에서 함께 쓴다(켜지는 값 = 화면의 값).
  * ⛔ 피로도는 겹침 해소 선택지가 아니다(회사 전체 설정 · 설계서 §5).
+ * ★ 2026-12-16 C189 — 창을 열 때 멈춘 여정마다 다시 켜기 미리보기(안내용) · 고른 멈춘 여정에 예정 시각이 지난 고객이 있으면
+ *   「예정 시각이 지난 고객 보낼 때」 두 단추 줄(고르기 전 [모두 켜기] 잠금 · 묶음 하나에 하나) · 없으면 'ask'(켜는 순간 서버가 다시 센다) ·
+ *   항목 답 RESUME_TIMING_REQUIRED = 켜지 않음 → 결과 줄 + [보낼 때 고르기](그 여정만 다시 골라 두 단추 줄).
  * ★ 2026-11-13 C133 F1 8번(설계서 docs/2026-11-13-hanjul-v3-design.md §3-1) — 응답이 안 오면 창에 갇히던 것을 구간 둘로 갈라 푼다.
  *   검증 구간(최대 인원 저장 · 여정별 사전 검사) = 요청마다 시간 제한 · 닫기 = 취소(세대를 올리고 요청을 끊는다 · 남은 검증을 더 부르지 않는다).
  *   켜기 접수 뒤(activate-batch 를 보낸 뒤 = 서버가 여정을 차례로 켜고 차감한다 · 화면이 멈출 수 없다) = 닫기 = 숨김(「닫아도 계속 켜져요」).
@@ -23,9 +26,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Loader2, Power, Users, X, XCircle } from 'lucide-react';
 import JourneyModalShell from '../JourneyModalShell';
+import ResumeTimingChoice, { type ResumePick } from '../ResumeTimingChoice';
+import { resumeNeedsChoice, resumeChoiceLines, resumeDoneLine, resumeOlderFailedLine, resumeHeldLine, type ResumeChoiceView } from '../../../utils/journey-credit-copy';
 import { journeyCapHelp } from '../../../utils/journey-cap-copy';
 import { STANDING_TRIGGERS } from '../../../utils/journey-start-form';
-import { sendJson } from '../../../utils/dashboard-live';
+import { fetchJson, sendJson } from '../../../utils/dashboard-live';
 import { useV3Feature } from '../../../utils/v3-features';
 import { fetchJourneyEstimate, createEstimateQueue, estimateLine, stopLine, sumEstimates, totalLine, balanceShort, type JourneyEstimate, type EstimateCell } from '../../../utils/journey-estimate';
 import type { BatchActivationItem, LifecycleMapData, MapJourney } from '../../../utils/journey-map';
@@ -93,6 +98,10 @@ export default function BatchActivateModal({ open, onClose, data, preselect, onE
   }), []);
   /** 창을 열 때마다 올린다 — 추정을 비우고 다시 묻게(앞서 열었을 때의 답을 그대로 믿지 않는다) */
   const [estEpoch, setEstEpoch] = useState(0);
+  // ★ C189 — 멈춘 여정 다시 켜기 미리보기(여정마다 · 안내용) · 고른 보낼 때(묶음 하나에 하나 · 아직 안 고름 = null)
+  const [rchoice, setRchoice] = useState<Record<string, ResumeChoiceView>>({});
+  const [timingPick, setTimingPick] = useState<ResumePick | null>(null);
+  const openSeq = useRef(0);
 
   // 열 때 초기화 — 고른 여정 · 저장된 최대 인원.
   useEffect(() => {
@@ -107,6 +116,17 @@ export default function BatchActivateModal({ open, onClose, data, preselect, onE
     setError(null);
     setEsts({});
     setEstEpoch((n) => n + 1);
+    setRchoice({});
+    setTimingPick(null);
+    // ★ C189 — 멈춘 여정마다 미리보기 한 번(차례로 · 못 읽음 = 안내 없음 · 켜기 판정은 서버가 켜는 순간 다시 센다)
+    const seq = ++openSeq.current;
+    void (async () => {
+      for (const c of candidates.filter((x) => x.status === 'paused')) {
+        const r = await fetchJson(`/api/ai/operator/journeys/${c.id}/resume-preview`).catch(() => null);
+        if (seq !== openSeq.current) return;
+        if (r?.ok && r.body?.success) setRchoice((prev) => ({ ...prev, [c.id]: r.body }));
+      }
+    })();
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** 한 여정 검증(서버 사전 검증 = 스팸 검사 포함 · 같은 날 같은 글은 이어 보기) · 결과 상태를 돌려준다(stale = 그사이 다른 실행) */
@@ -177,7 +197,10 @@ export default function BatchActivateModal({ open, onClose, data, preselect, onE
   const fatigueOff = selectedEsts.some((e) => e?.fatigueCap === 'off');
   // ★ C103 F2 — 검증 통과는 누른 뒤 같은 누름 안에서(켤 때 검사 · 접수 2)
   //   ★ C133 F1 5번 — 켜면 바로 멈추는 여정이 있으면 잠근다(최대 인원을 늘리거나 비우면 풀린다 · 판정 = 지금 칸의 값)
-  const ready = selectedList.length > 0 && allCaps && allAck && !running && !capStops;
+  // ★ C189 — 고른 멈춘 여정에 고를 것이 있으면 보낼 때를 골라야 켠다(묶음 하나에 하나)
+  const timingRows = selectedList.filter((c) => c.status === 'paused' && resumeNeedsChoice(rchoice[c.id]));
+  const needTiming = timingRows.length > 0;
+  const ready = selectedList.length > 0 && allCaps && allAck && !running && !capStops && (!needTiming || timingPick !== null);
 
   const run = async () => {
     if (!ready) return;
@@ -187,6 +210,7 @@ export default function BatchActivateModal({ open, onClose, data, preselect, onE
       acks: [...acks],
       confirmCb: [...confirmCb],
       checks: { ...checks },
+      timing: needTiming && timingPick ? timingPick : 'ask' as const,
     };
     const rid = ++runId.current;
     const abort = new AbortController();
@@ -213,11 +237,11 @@ export default function BatchActivateModal({ open, onClose, data, preselect, onE
       // 3) 켜기 = 잡아 둔 값만. ⛔ 이 요청을 보낸 뒤로는 끊지 않는다(서버가 차례로 켜고 차감한다) — 닫기 = 숨김.
       if (rid !== runId.current) return;
       setPhase('activating');
-      const res = await sendJson('/api/ai/operator/journeys-activate-batch', {
+      const res = await sendJson('/api/ai/operator/journeys-activate-batch/v2', {   // ★ 구현 1R #5 보낼 때를 읽는 주소
         method: 'POST',
         // ★ 2026-10-19 B-1009-5 — 고른 겹침 해소(쌍 키)를 함께 보낸다(서버가 다시 확인한다)
         // ★ C133 — 화면이 보여 준 최대 인원을 여정마다 싣는다(서버가 켜는 문장에서 이 값을 함께 쓴다 = 켜지는 값이 곧 화면의 값)
-        body: { journeyIds: at.list.map((c) => c.id), confirmCallbackExclusionIds: at.confirmCb, acknowledgedOverlaps: at.acks, caps: Object.fromEntries(at.list.map((c) => [c.id, c.cap])) },
+        body: { journeyIds: at.list.map((c) => c.id), confirmCallbackExclusionIds: at.confirmCb, acknowledgedOverlaps: at.acks, caps: Object.fromEntries(at.list.map((c) => [c.id, c.cap])), resumeTiming: at.timing },
       }, ACTIVATE_TIMEOUT_MS);
       const d = res.body || {};
       if (res.status === 0 || (res.ok && !res.body)) {
@@ -273,6 +297,14 @@ export default function BatchActivateModal({ open, onClose, data, preselect, onE
     setSelected(new Set([id]));
   };
 
+  // ★ C189 — 켜는 순간 예정 시각이 지난 고객이 있어 켜지 않은 여정 = 그 여정만 다시 골라 두 단추 줄(그 시각의 셈)
+  const retryWithTiming = (id: string, rc: ResumeChoiceView) => {
+    setRchoice((prev) => ({ ...prev, [id]: { ...rc } }));
+    setTimingPick(null);
+    setResults(null);
+    setSelected(new Set([id]));
+  };
+
   return (
     <JourneyModalShell open={open} onClose={handleClose} labelledBy="jmap-batch-title" panelClassName="w-full max-w-2xl">
       <div className="flex items-start gap-3 px-5 pt-5 pb-3 border-b border-slate-200">
@@ -297,9 +329,15 @@ export default function BatchActivateModal({ open, onClose, data, preselect, onE
                 <div className="flex-1 min-w-0">
                   <div className="text-xs font-semibold text-slate-900">{it.name || nameOf(it.journeyId)}</div>
                   <p className="mt-0.5 text-[11px] text-slate-500">
-                    {it.result.ok ? `${it.result.charged > 0 ? `켰어요 · ${it.result.charged} 크레딧` : it.result.firstActivation ? '켰어요 · 추가 크레딧 0' : '다시 켰어요'}${it.result.dispatchPending ? ' · 받는 분을 넣는 중(30분 안에 자동)' : ''}` : it.result.message}
+                    {it.result.ok ? `${it.result.charged > 0 ? `켰어요 · ${it.result.charged} 크레딧` : it.result.firstActivation ? '켰어요 · 추가 크레딧 0' : resumeDoneLine(it.resume) ?? '다시 켰어요'}${it.result.dispatchPending ? ' · 받는 분을 넣는 중(30분 안에 자동)' : ''}${resumeOlderFailedLine(it.resume?.olderFailed ?? 0) ? ` ${resumeOlderFailedLine(it.resume?.olderFailed ?? 0)}` : ''}`
+                      : it.result.code === 'RESUME_TIMING_REQUIRED' && it.result.resumeChoice ? resumeHeldLine(it.result.resumeChoice.overdue) : it.result.message}
                   </p>
                 </div>
+                {!it.result.ok && it.result.code === 'RESUME_TIMING_REQUIRED' && it.result.resumeChoice && (
+                  <button type="button" onClick={() => retryWithTiming(it.journeyId, (it.result as { resumeChoice: ResumeChoiceView }).resumeChoice)} className="shrink-0 h-7 px-2.5 rounded-lg text-[11px] font-semibold text-white bg-slate-900 hover:bg-slate-800 break-keep">
+                    보낼 때 고르기
+                  </button>
+                )}
                 {!it.result.ok && it.result.code === 'CALLBACK_CONFIRM_REQUIRED' && (
                   <button type="button" onClick={() => retryWithCallback(it.journeyId)} className="shrink-0 h-7 px-2.5 rounded-lg text-[11px] font-semibold text-white bg-amber-600 hover:bg-amber-500">
                     알고 켜기
@@ -382,6 +420,21 @@ export default function BatchActivateModal({ open, onClose, data, preselect, onE
               })}
             </div>
 
+            {needTiming && (
+              <section className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
+                <h3 className="text-xs font-semibold text-slate-900">예정 시각이 지난 고객 보낼 때</h3>
+                {timingRows.map((c) => (
+                  <div key={c.id} className="text-[11px] leading-relaxed text-slate-700 break-keep">
+                    <span className="font-semibold text-slate-900">{c.name}</span>
+                    {resumeChoiceLines(rchoice[c.id], c.startKind).map((line) => <p key={line}>{line}</p>)}
+                  </div>
+                ))}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <ResumeTimingChoice firstSendAt={timingRows.length === 1 ? rchoice[timingRows[0].id]?.firstSendAt ?? null : null} selected={timingPick} disabled={running} onPick={setTimingPick} />
+                </div>
+              </section>
+            )}
+
             {pairs.length > 0 && (
               <section className="space-y-2">
                 <h3 className="text-xs font-semibold text-slate-900">함께 시작되는 여정</h3>
@@ -455,7 +508,7 @@ export default function BatchActivateModal({ open, onClose, data, preselect, onE
               ) : (
                 <>
                   {selectedList.length}개 켜기{totalLine(total, selectedList.length) ? ` · ${totalLine(total, selectedList.length)}` : ''} · {credit > 0 ? `처음 켜기 ${credit} 크레딧` : '크레딧 0'}
-                  {!allCaps && selectedList.length > 0 ? ' · 최대 인원은 1 이상으로 넣거나 비워 주세요' : !allAck ? ' · 함께 시작되는 여정을 골라 주세요' : capStops ? ' · 켜면 바로 멈추는 여정이 있어요. 최대 인원을 늘리거나 비워 주세요' : ' · 켤 때 스팸 검사를 해요. 오늘 같은 글은 다시 검사하지 않아요.'}
+                  {!allCaps && selectedList.length > 0 ? ' · 최대 인원은 1 이상으로 넣거나 비워 주세요' : !allAck ? ' · 함께 시작되는 여정을 골라 주세요' : needTiming && !timingPick ? ' · 예정 시각이 지난 고객을 언제 보낼지 골라 주세요' : capStops ? ' · 켜면 바로 멈추는 여정이 있어요. 최대 인원을 늘리거나 비워 주세요' : ' · 켤 때 스팸 검사를 해요. 오늘 같은 글은 다시 검사하지 않아요.'}
                 </>
               )}
             </span>

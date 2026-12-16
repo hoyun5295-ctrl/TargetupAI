@@ -68,6 +68,7 @@ import { applyBenefitToBody, buildTargetHintPromptBlock, normalizeTargetHint } f
 import { eucKrByteLength, SMS_MAX_BYTES } from '../utils/message-byte';
 import { smsAdTotalBytes } from '../utils/sms-ad-bytes';
 import { currentUserId } from '../utils/request-context';
+import { withScopedBrandName, type BrandScope } from '../utils/brand-scope';
 import { runInCreditBundle } from '../utils/ai-credit-context';
 // ★ 2026-10-18 허브 대상 수 = 승인 발송과 같은 매장 범위(옛: 회사 전체를 셌다)
 import { resolveHubStoreScope } from '../utils/store-scope';
@@ -256,14 +257,16 @@ export interface OrchestratorResult {
 // 시스템 프롬프트에 박혀 cache_control ephemeral과 결합 시 90% 비용 절감
 // ============================================================
 
-export async function buildCompanyMemoryContext(companyId: string): Promise<string> {
+/** ★ 2026-12-16 C190 scope = 그 일의 주인(오케스트레이터 = 요청 계정 · 회사 일일 브리핑 = 회사 단위 userId null) · 브랜드명 = 그 범위 값 */
+export async function buildCompanyMemoryContext(scope: BrandScope): Promise<string> {
+  const { companyId } = scope;
   try {
     const [companyRes, recentTexts] = await Promise.all([
       query(
-        `SELECT brand_name, brand_slogan, brand_description, brand_tone, business_type
+        `SELECT brand_slogan, brand_description, brand_tone, business_type
          FROM companies WHERE id = $1::uuid`,
         [companyId]
-      ),
+      ).then(async (r) => ({ rows: [await withScopedBrandName(r.rows[0], scope)] })),
       // ★ 2026-10-28 AI 메모리 K8-4 같은 뿌리 — 「사람이 보낸 발송」 CT 하나(AI 문안이 회사 예시로 되먹지 않게)
       listRecentHumanSentTexts(companyId, { days: 30, limit: 10 }),
     ]);
@@ -593,6 +596,7 @@ async function _orchestrateImpl(ctx: AgentContext): Promise<OrchestratorResult> 
       avg_total_spent: parseFloat(ctx.customerStats.avg_total_spent) || 0,
     },
     {
+      brandUserId: ctx.userId || null,   // ★ 1216 C190 요청 계정
       brandName: ctx.companyInfo.brand_name || ctx.companyInfo.company_name,
       voiceForm: ctx.voiceForm ?? null,
       brandSlogan: ctx.companyInfo.brand_slogan,
@@ -931,6 +935,7 @@ async function _orchestrateWithAIImpl(ctx: AgentContext): Promise<OrchestratorRe
             avg_total_spent: parseFloat(ctx.customerStats.avg_total_spent) || 0,
           },
           {
+            brandUserId: ctx.userId || null,   // ★ 1216 C190 요청 계정
             brandName: ctx.companyInfo.brand_name || ctx.companyInfo.company_name,
             voiceForm: ctx.voiceForm ?? null,
             brandSlogan: ctx.companyInfo.brand_slogan,
@@ -1004,7 +1009,7 @@ async function _orchestrateWithAIImpl(ctx: AgentContext): Promise<OrchestratorRe
   };
 
   // ============ Opus 4.7 Orchestrator AI 호출 ============
-  const memoryContext = await buildCompanyMemoryContext(ctx.companyId);
+  const memoryContext = await buildCompanyMemoryContext({ companyId: ctx.companyId, userId: ctx.userId || null });
 
   const systemPrompt = `당신은 한국 SMS/LMS 마케팅 자동화의 진정 Orchestrator AI입니다.
 사용자의 마케팅 목표(자연어 한 줄)를 받아, 사용 가능한 sub-agent tool 4종을 적절한 순서로 호출하여 통합 제안서를 만들어주세요.

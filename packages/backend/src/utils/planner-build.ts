@@ -15,6 +15,7 @@
  *   - 회사 단위 동시 생성 잠금은 만들기 화면과 같은 키(엔진 계약 · 같은 회사가 동시에 두 개를 만들지 않는다).
  *   - 완성본은 그 채널의 승인 전 접점(planned)에 붙인다. 승인 뒤에는 다시 만들 수 없다(읽기 전용 · F10).
  */
+import { brandKitRawOf } from './brand-scope';
 import { createHash } from 'crypto';
 import { generateFromBuildMaterials, quoteFromBuildMaterials, defaultBuildDeps, readableCustomerBrandKit, type BuildDeps } from './campaign-quick';
 import {
@@ -38,7 +39,6 @@ import { diagnoseComposition, diagnosisBlocking, compositionChannelSlots, type L
 import { linePinnedPrimary, mergeLineBrandKit, lineEmailDesign, type LineMallCard } from './line-mall-cards';
 import { resolveLinePage, isLinePageError } from './line-template-page';
 import { lineStepsCollected } from './line-steps-context';
-import { getCompanyBrandKitRaw } from './dm/dm-brand-kit';
 import { pagesFromSectionGroups } from './dm/dm-builder';
 
 export class PlannerBuildError extends Error {
@@ -278,8 +278,9 @@ export async function buildPlannerTemplateChannel(input: {
     const pg = await resolveLinePage(ev.companyId, { url: materials.link, licensedHashes: [] }).catch(() => null);
     if (pg && !isLinePageError(pg)) hero = pg.banner;
   }
-  const kitRaw = (await getCompanyBrandKitRaw(ev.companyId).catch(() => null)) as Record<string, unknown> | null;
-  const brand = await lineTemplateBrand(ev.companyId, kitRaw);
+  const brandScope = { companyId: ev.companyId, userId: ev.createdBy || null };   // ★ 1216 C190 행사 작성자 범위
+  const kitRaw = (await brandKitRawOf(brandScope)) as Record<string, unknown> | null;
+  const brand = await lineTemplateBrand(brandScope, kitRaw);
   const pinned = linePinnedPrimary(kitRaw);
   const genKey = channel === 'email' ? 'email-ai-generate' : 'dm-ai-generate';
   // ★ 2026-10-22 구성 5종 = 한줄 CT 요리(문구 AI 1회 · 값 = 코드 · 표지 아래 큰 제목 = 행사명) · 옛 템플릿 = 1018 그대로
@@ -313,12 +314,12 @@ export async function buildPlannerTemplateChannel(input: {
     draftId = String(row.id);
   } else {
     const em = cook ? buildLineCookEmail(cook) : buildLineTemplateEmail(draft!);
-    const basic = await deps.basicInfo(ev.companyId).catch(() => null);
+    const basic = await deps.basicInfo(brandScope).catch(() => null);   // ★ 1216 C190 기획 작성자 범위
     const design = lineEmailDesign({
       pinned: cook ? cook.comp.primary : draft!.t.design.primary, companyArtDirection: kitRaw?.art_direction ?? null,
       industry: String((basic as any)?.industry_code || '').trim() || null, preheader: em.preheader.slice(0, 90),
     });
-    const brandKit = readableCustomerBrandKit(await deps.brandKit(ev.companyId));
+    const brandKit = readableCustomerBrandKit(await deps.brandKit(brandScope));
     const rendered = deps.renderEmail(em.sections, brandKit, design || undefined);
     // 메일 제목 = 행사명(코드 · 템플릿 기본 제목의 시제가 예고 메일과 어긋나지 않게) · 광고 = 늘 켬(회의론자 4)
     const campaign = await deps.createEmail({

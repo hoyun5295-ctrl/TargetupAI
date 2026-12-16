@@ -15,13 +15,12 @@ import { tryAcquireInflight, releaseInflight, takeDailyQuota } from '../utils/in
 
 /** 회사당 하루 헤드라인 자동 추천 상한(한 줄 창을 열 때마다 1회 · 넘으면 갤러리에서 고른다) */
 const HEADLINE_PICKS_DAILY_MAX = 60;
-import { getBrandBasicInfo } from '../utils/brand-basic-info';
+import { brandIdentityOf, brandKitRawOf } from '../utils/brand-scope';   // ★ 2026-12-16 C190
 import { aiZonePlanBlocked } from '../utils/plan-guard';
 import { getLineComposition } from '../utils/line-compositions';
 import { previewCards, previewMaterialsOf, renderCompositionPreview } from '../utils/one-line-ct/preview';
 import { compositionCatalog, renderCompositionExample } from '../utils/one-line-ct/catalog';
 import { sanitizeLineStepsBody } from '../utils/one-line-steps';
-import { getCompanyBrandKitRaw } from '../utils/dm/dm-brand-kit';
 import { lineTemplateBrand } from '../utils/line-template-run';
 import { linePinnedPrimary } from '../utils/line-mall-cards';
 
@@ -98,7 +97,7 @@ lineTemplatesRouter.post('/headline-picks', async (req: any, res: any) => {
     return res.status(429).json({ success: false, error: '오늘 받을 수 있는 자동 추천을 다 썼어요. 「다른 템플릿 더 보기」에서 골라 주세요.', code: 'HEADLINE_PICKS_DAILY_LIMIT' });
   }
   try {
-    const basic = await getBrandBasicInfo(companyId).catch(() => null);
+    const basic = await brandIdentityOf({ companyId, userId: req.user?.userId ?? null }).catch(() => null);   // ★ 1216 C190 요청 계정 범위
     const r = await pickLineHeadlines({
       companyId, userId: req.user?.userId,
       companyName: String(basic?.brand_name || basic?.company_name || '').trim().slice(0, 30) || '우리 브랜드',
@@ -133,8 +132,9 @@ lineTemplatesRouter.post('/composition-preview', async (req: any, res: any) => {
   if (!takeDailyQuota(`composition-preview:${companyId}`, PREVIEW_DAILY_MAX)) return res.status(429).json({ success: false, error: '오늘 미리보기를 많이 썼어요. 내일 다시 볼 수 있어요.', code: 'PREVIEW_DAILY_LIMIT' });
   try {
     // 결과물과 같은 브랜드 재료(이름 · 로고 · 고객센터 · 회사 주색) · 읽기 실패 = 빈 값(미리보기는 막지 않는다)
-    const kitRaw = (await getCompanyBrandKitRaw(companyId).catch(() => null)) as Record<string, unknown> | null;
-    const brand = await lineTemplateBrand(companyId, kitRaw).catch(() => ({ brandName: '', logoUrl: null, csPhone: null }));
+    const brandScope = { companyId, userId: req.user?.userId ?? null };   // ★ 1216 C190 결과물과 같은 범위(요청 계정)
+    const kitRaw = (await brandKitRawOf(brandScope)) as Record<string, unknown> | null;
+    const brand = await lineTemplateBrand(brandScope, kitRaw).catch(() => ({ brandName: '', logoUrl: null, csPhone: null }));
     const pv = req.body?.preview && typeof req.body.preview === 'object' ? req.body.preview : {};
     const ch = channel as 'dm' | 'email' | 'inapp';
     const { comp: c2, materials } = previewMaterialsOf({

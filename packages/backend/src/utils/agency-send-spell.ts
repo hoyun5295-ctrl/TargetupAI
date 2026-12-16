@@ -61,7 +61,7 @@ export async function checkAgencySpelling(input: {
   try {
     // 20초 상한은 보호 낱말 조회까지 포함한다(조회가 늦어도 흐름을 붙잡지 않게)
     const run = (async () => {
-      const words = input.protectedWords ?? await loadSmsSpellProtectedWords(input.companyId);
+      const words = input.protectedWords ?? await loadSmsSpellProtectedWords({ companyId: input.companyId, userId: input.userId ?? null });   // ★ 1216 C190 접수 계정
       const r = await checkSmsSpelling({
         companyId: input.companyId,
         userId: input.userId,

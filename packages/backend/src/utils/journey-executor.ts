@@ -93,6 +93,7 @@ import { stepHeldSql, stepSendableSql, holdStepForCopyIssue } from './journey-pr
 import { journeyCopyIssue } from './send-placeholder-gate';   // ★ 2026-11-02 보낼 글 판정 CT(설계서 3-0 CT-J10)   // ★ 2026-11-02 보낼 판 판정 CT(설계서 3-0 CT-J1 · 3-18)
 import { runCompanyLanes } from './concurrency';
 import { enrichCustomersWithPredictions } from './predictive-suite';
+import { keepPlannedRunSql, dropErrorLogReasonsSql, PLANNED_RUN_REASON } from './journey-resume';   // ★ 2026-12-16 C189 구현 1R #4 정한 시각(계획) 보관 CT
 
 // ════════════════════════════════════════════════════════════════════
 // 타입
@@ -641,13 +642,14 @@ async function processStepBatch(input: ExecutionRow[]): Promise<BatchResult> {
 }
 
 /** 발송 창(I7 · 시작 = 실제 지금 · 끝 = 지금 + 여유 · 다음 창 = 판정과 같은 기준 시각) */
+// ★ C189 구현 1R #4 — 미루는 문장은 덮기 전 계획을 남긴다(keepPlannedRunSql · 다시 켤 때 「정한 시각」 = 그 계획 · journey-resume CT)
 async function setNextRunAt(ids: string[], at: Date | string): Promise<void> {
   if (ids.length === 0) return;
-  await query(`UPDATE journey_executions SET next_run_at = $2 WHERE id = ANY($1::uuid[]) AND status = 'active'`, [ids, at]);
+  await query(`UPDATE journey_executions e SET next_run_at = $2, error_log = ${keepPlannedRunSql('e')} WHERE e.id = ANY($1::uuid[]) AND e.status = 'active'`, [ids, at]);
 }
 async function delayExecutions(ids: string[], minutes: number): Promise<void> {
   if (ids.length === 0) return;
-  await query(`UPDATE journey_executions SET next_run_at = NOW() + ($2 || ' minutes')::interval WHERE id = ANY($1::uuid[]) AND status = 'active'`, [ids, String(minutes)]);
+  await query(`UPDATE journey_executions e SET next_run_at = NOW() + ($2 || ' minutes')::interval, error_log = ${keepPlannedRunSql('e')} WHERE e.id = ANY($1::uuid[]) AND e.status = 'active'`, [ids, String(minutes)]);
 }
 
 /** ★ 2026-11-07 C113 D10 — 관문 길 회차의 예약 주인(싸개가 끝에서 해제) */
@@ -1379,7 +1381,7 @@ async function retryOrPauseAfterLoadFailure(head: ExecutionRow, step: StepRow, e
          next_run_at = NOW() + INTERVAL '5 minutes',
          error_count = COALESCE(error_count, 0) + 1,
          last_error_at = NOW(),
-         error_log = COALESCE(e.error_log, '[]'::jsonb) || $2::jsonb
+         error_log = ${keepPlannedRunSql('e')} || $2::jsonb
        WHERE e.id = ANY($1::uuid[]) AND ${loadAttemptsSql('e', '$3')} < ${LOAD_ATTEMPT_MAX}`,
       [ids, JSON.stringify([{ at: new Date().toISOString(), reason: 'queue_insert_failed', step_id: step.id, error: errMsg.slice(0, 300) }]), step.id]
     );
@@ -1473,11 +1475,11 @@ export const JOURNEY_MONTH_COST_SQL =
 async function holdUnknownLoad(head: ExecutionRow, step: StepRow, execs: ExecutionRow[], errMsg: string, res: BatchResult): Promise<void> {
   const ids = execs.map((e) => e.execution_id);
   await query(
-    `UPDATE journey_executions SET
+    `UPDATE journey_executions e SET
        next_run_at = NOW() + INTERVAL '5 minutes',
        last_error_at = NOW(),
-       error_log = COALESCE(error_log, '[]'::jsonb) || $2::jsonb
-     WHERE id = ANY($1::uuid[])`,
+       error_log = ${keepPlannedRunSql('e')} || $2::jsonb
+     WHERE e.id = ANY($1::uuid[])`,
     [ids, JSON.stringify([{ at: new Date().toISOString(), reason: 'queue_insert_unknown', step_id: step.id, error: errMsg.slice(0, 300) }])],
   );
   const sp = await query(
@@ -1749,9 +1751,7 @@ async function advanceExecutions(head: ExecutionRow, currentStep: StepRow, items
        current_step_order = $2,
        next_run_at = x.at,
        total_cost = e.total_cost + x.cost,
-       error_log = (SELECT COALESCE(jsonb_agg(el.v ORDER BY el.n), '[]'::jsonb)
-                      FROM jsonb_array_elements(COALESCE(e.error_log, '[]'::jsonb)) WITH ORDINALITY AS el(v, n)
-                     WHERE el.v->>'reason' IS DISTINCT FROM 'load_attempt')   -- 지난 칸의 적재 시도 기록(상한 근거) = 칸이 되돌아오지 않으므로 지움
+       error_log = ${dropErrorLogReasonsSql('e', ['load_attempt', PLANNED_RUN_REASON])}   -- 지난 칸의 적재 시도 기록(상한 근거) · 보관한 계획(C189) = 칸이 되돌아오지 않으므로 지움
       FROM unnest($1::uuid[], $3::timestamptz[], $4::numeric[]) AS x(id, at, cost)
      WHERE e.id = x.id`,
     [items.map((i) => i.exec.execution_id), currentStep.step_order, items.map((i) => runAt(i.exec.customer_id).toISOString()), items.map((i) => i.addedCost)]
@@ -1807,7 +1807,7 @@ async function jumpExecutions(ids: string[], journeyId: string, targetOrder: num
   if (t.rows.length === 0) return false;
   const row = t.rows[0];
   const nextRunAt = calculateNextRunAt(String(row.delay_mode || 'relative'), Number(row.delay_hours || 0), row.target_hour_kst != null ? Number(row.target_hour_kst) : null, undefined, { nightExempt: isNightExemptStep(row) });
-  await query(`UPDATE journey_executions SET current_step_order = $2, next_run_at = $3 WHERE id = ANY($1::uuid[])`, [ids, Number(row.step_order) - 1, nextRunAt]);
+  await query(`UPDATE journey_executions e SET current_step_order = $2, next_run_at = $3, error_log = ${dropErrorLogReasonsSql('e', [PLANNED_RUN_REASON])} WHERE e.id = ANY($1::uuid[])`, [ids, Number(row.step_order) - 1, nextRunAt]);   // ★ C189 새 계획 = 보관한 계획 지움
   return true;
 }
 
@@ -2050,12 +2050,12 @@ async function handleConditionEvalError(exec: ExecutionRow, step: StepRow): Prom
         { at: new Date().toISOString(), reason: 'condition_eval_db_error', step_order: step.step_order },
       ]);
       await query(
-        `UPDATE journey_executions SET
+        `UPDATE journey_executions e SET
            next_run_at = NOW() + INTERVAL '5 minutes',
            error_count = COALESCE(error_count, 0) + 1,
            last_error_at = NOW(),
-           error_log = COALESCE(error_log, '[]'::jsonb) || $2::jsonb
-         WHERE id = $1::uuid`,
+           error_log = ${keepPlannedRunSql('e')} || $2::jsonb
+         WHERE e.id = $1::uuid`,
         [exec.execution_id, errorLogEntry]
       );
       await logFailedStep(exec.execution_id, step.id, 'condition_eval_db_error_retry_scheduled');

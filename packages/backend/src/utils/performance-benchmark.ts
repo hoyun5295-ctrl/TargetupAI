@@ -20,7 +20,7 @@
 import { query, withTransaction } from '../config/database';
 import { listDemoCompanyIds } from './demo-company';
 import { syntheticDataCompanyIds } from './demo-data';
-import { resolveCompanyIndustry } from './copy-prompt-composer';
+import { brandIndustryOf } from './brand-scope';
 import { v3StageScope } from './v3-stage';
 import { CARRIER_NET_RATES_SQL, CARRIER_WINDOW_DAYS, CARRIER_MIN_SENT, rollupLiveCompanyIds, readCarrierSendRates } from './send-ledger-rollup';
 import { spamCustomerTestSql } from './spam-trial';   // ★ 1124 확인 판(일부러 막힐 만한 글) 제외 — 통신사 차단율 지표를 흐린다
@@ -148,7 +148,8 @@ export async function benchExcludedCompanyIds(): Promise<string[]> {
 }
 
 export async function readBenchmark(companyId: string): Promise<BenchmarkView> {
-  const [industry, excluded] = await Promise.all([resolveCompanyIndustry(companyId), benchExcludedCompanyIds()]);
+  // ★ 2026-12-16 C190 회사 업종별 성과 비교 = 회사 단위 통계(userId null = 회사 값 · 설계 §5-3 「회사 단위가 뜻」)
+  const [industry, excluded] = await Promise.all([brandIndustryOf({ companyId, userId: null }), benchExcludedCompanyIds()]);
   const r = await query(BENCH_READ_SQL, [companyId, excluded, BENCH_STALE_DAYS]);
   const byMetric = new Map<string, any>(r.rows.map((x: any) => [String(x.metric), x]));
   const cell = (metric: string): BenchCell => {

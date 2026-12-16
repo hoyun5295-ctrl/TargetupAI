@@ -24,6 +24,7 @@ import { UserFacingError } from './http-error';
 import { getCreditCost } from './ai-credit-calc';
 import { runChargedAi, InsufficientCreditError } from './ai-credit';
 import { query } from '../config/database';
+import { withScopedBrandName } from './brand-scope';
 import { sanitizeForSms } from './message-sanitizer';
 import { extractJsonFromAiText, aiStr } from './ai-json';
 import { rewriteAddsFacts, EFFICACY_REWRITE_RULE } from './copy-benefit-detector';
@@ -68,6 +69,8 @@ export async function generateVariantsFromMessage(input: {
   channel: 'sms' | 'lms' | 'mms' | 'kakao';
   subject?: string | null;
   isAd?: boolean;
+  /** ★ 2026-12-16 C190 그 칸 여정의 작성자(journeys.created_by · 브랜드명 = 그 계정 범위 · 관리자가 눌러도) */
+  ownerUserId: string | null;
 }): Promise<VariantGenerationResult> {
   const { stepId, companyId, baseMessage, channel } = input;
   const warnings: string[] = [];
@@ -93,10 +96,10 @@ export async function generateVariantsFromMessage(input: {
 
   // 회사 정보 (브랜드 톤 + 업종)
   const companyRes = await query(
-    `SELECT company_name, brand_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
+    `SELECT company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
     [companyId],
   );
-  const company = companyRes.rows[0] || {};
+  const company: any = await withScopedBrandName(companyRes.rows[0], { companyId, userId: input.ownerUserId });
 
   // ★ 2026-09-30 프롬프트 점검 WP3 — 자연스러운 한국어로 다시 씀(옛 문장의 "영역" 반복이 결과 말투에 번질 수 있다) ·
   //   사실 보존 목록을 구체화 · 세 변형이 실제로 달라야 한다는 기준 · 출력 형식 통제(머리말 · 마크다운 금지).
@@ -151,7 +154,7 @@ ${baseMessage}
       run: async () => {
         // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-5 — 변형 3안 = 쓰기 · 목소리 회사 = 톤 칸 줄 대신 가이드라인 톤 · 예시
         const voice = await composeVoicePrompt({
-          companyId, producer: 'variant-generator', mode: 'write', kind: resolveCopyIntent({ isAd: true }).kind, channel, isAd: true, basePrompt: system,
+          companyId, brandUserId: input.ownerUserId, producer: 'variant-generator', mode: 'write', kind: resolveCopyIntent({ isAd: true }).kind, channel, isAd: true, basePrompt: system,
         });
         const text = await callAIWithFallback({
           system: voice.voiceLearned ? voice.system.replace(/- 브랜드 톤: [^\n]*\n/, '') : voice.system,

@@ -14,6 +14,7 @@ const h = route.slice(route.indexOf("router.post('/operator/multi-goal/analyze'"
 
 describe('다중 목표 분석 회사 id', () => {
   it('회사 조회가 id를 함께 읽는다(AI 관문의 회사별 한도·통계 적용)', () => {
-    expect(h).toContain('SELECT id, company_name, business_type, brand_name, brand_tone FROM companies WHERE id = $1::uuid');
+    expect(h).toContain('SELECT id, company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid');
+    expect(h).toContain('companyInfo: await withScopedBrandName(companyRes.rows[0], requestBrandScope(req, companyId)),');   // ★ 1216 C190 브랜드명 = 요청 범위
   });
 });

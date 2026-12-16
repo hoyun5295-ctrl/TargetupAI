@@ -5,6 +5,7 @@
  * 목소리 CT(composeVoicePrompt · write) → 공용 출구 CT(applyCopyExitGuards)를 그대로 지난다(법 출구 · 칸 잔존 판정 그대로).
  * 정산 · 세대 판정은 라우트(상태 행 잠금 트랜잭션)가 한다. 이 함수는 AI 결과만 낸다(실패 = throw).
  */
+import { brandIdentityOf, type BrandScope } from './brand-scope';
 import { callAIWithFallback } from '../services/ai';
 import { composeVoicePrompt, getBrandVoiceSnapshot, getBrandLinks, voiceLearnedOf, type BrandVoiceKind } from './brand-voice-prompt';
 import { applyCopyExitGuards } from './copy-exit-guards';
@@ -55,12 +56,14 @@ export function sampleHasBody(text: string, names: ReadonlyArray<string | null |
   return false;
 }
 
-export async function generateBrandVoiceSamples(companyId: string): Promise<BrandVoiceSampleItem[]> {
+/** ★ 2026-12-16 C190 scope = 견본을 누른 계정(브랜드명 = 그 계정 범위 · 목소리 = 회사 공통) */
+export async function generateBrandVoiceSamples(scope: BrandScope): Promise<BrandVoiceSampleItem[]> {
+  const { companyId } = scope;
   const snap = await getBrandVoiceSnapshot(companyId);
   const kinds = (['marketing', 'notice'] as const).filter((k) => voiceLearnedOf(snap, k));
   if (kinds.length === 0) throw new Error('VOICE_NOT_LEARNED');
-  const nameRow = await query(`SELECT brand_name, company_name FROM companies WHERE id = $1::uuid`, [companyId]);
-  const names = [nameRow.rows[0]?.brand_name, nameRow.rows[0]?.company_name];
+  const id = await brandIdentityOf(scope);
+  const names = [id.brand_name, id.company_name];
   const links = await getBrandLinks(companyId).catch(() => []);
 
   // 성격마다 그 성격 목소리로 한 편(한 성격만 배운 회사 = 한 편) · 성격별 목소리 블록이 달라 성격마다 호출 · 동시에(60초 한도 안)
@@ -68,7 +71,7 @@ export async function generateBrandVoiceSamples(companyId: string): Promise<Bran
     const isAd = kind === 'marketing';
     const ground = SAMPLE_GROUND[kind];
     const composed = await composeVoicePrompt({
-      companyId, producer: 'brand-voice-sample', mode: 'write', kind, channel: 'LMS', isAd,
+      companyId, brandUserId: scope.userId, producer: 'brand-voice-sample', mode: 'write', kind, channel: 'LMS', isAd,
       basePrompt: SAMPLE_BASE,
       outputFormat: '## 출력 형식\n코드펜스 없이 JSON 하나: { "subject": "LMS 제목(20자 안)", "message_text": "본문" }',
     });

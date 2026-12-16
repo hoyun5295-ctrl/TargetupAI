@@ -136,14 +136,15 @@ type PendingCharge = { cost: number; source: string; key: string };
 
 async function refineAllCopy(companyId: string, campaignId: string): Promise<{ result: QuickActionResult; charge: PendingCharge | null }> {
   // ★ 2026-09-26 한줄로 V2 R1-26 — pages 우선(요즘 DM) · 옛 sections 칸 폴백(CT)
-  const result = await query(`SELECT pages, sections FROM dm_pages WHERE id = $1 AND company_id = $2`, [campaignId, companyId]);
+  // ★ 2026-12-16 C190 created_by = 저장된 DM 의 주인(브랜드 범위 · 목소리 꼴 칸 대표전화)
+  const result = await query(`SELECT pages, sections, created_by FROM dm_pages WHERE id = $1 AND company_id = $2`, [campaignId, companyId]);
   const sections: any[] = extractFlatSectionsFromDm(result.rows[0]);
   // ★ 2026-10-25 원장 #67 · Z4 — 돈 = 바뀐 블록 수 × 단가를 성공 뒤 한 번(옛: 블록마다 응답 순간 1크레딧 · 버린 다듬기 · 바뀐 것 0 도 걷었다).
   //   AI 를 부르기 전에 최대 금액(다듬을 블록 수 × 단가)으로 잔액을 본다 · 안쪽 AI 호출은 묶음(차감 0).
   const unit = getCreditCost('dm-quick-action-refine');
   const candidates = sections.filter((sec) => { const t = extractEditableText(sec); return !!t && t.length >= 5; }).length;
   if (unit > 0 && candidates > 0) await checkCredit(companyId, unit * candidates);
-  const out = await runInCreditBundle(() => refineSectionsCopy(companyId, sections));
+  const out = await runInCreditBundle(() => refineSectionsCopy(companyId, result.rows[0]?.created_by ?? null, sections));
   // ★ 1026 Codex 1R — 걷는 때 = 바뀐 내용이 저장된 뒤(옛: 여기서 걷고 그 뒤 관문 409 · 저장 실패면 결과 없이 돈만 나갔다)
   const charge = unit > 0 && out.changes.length > 0
     ? { cost: unit * out.changes.length, source: 'dm-quick-action-refine', key: `dm-quick-action-refine:${campaignId}:${randomUUID()}` }
@@ -161,12 +162,12 @@ async function refineAllCopy(companyId: string, campaignId: string): Promise<{ r
   };
 }
 
-async function refineSectionsCopy(companyId: string, sections: any[]): Promise<{ changes: QuickActionChange[]; rejected: number }> {
+async function refineSectionsCopy(companyId: string, brandUserId: string | null, sections: any[]): Promise<{ changes: QuickActionChange[]; rejected: number }> {
   const changes: QuickActionChange[] = [];
   let rejected = 0;
   // ★ 2026-10-28 AI 메모리 설계 K11-1 — DM 빠른 고치기 = 고치기(예시 0 · 원문 꼴 유지) · 말투만
   const { system: refineSystem } = await composeVoicePrompt({
-    companyId, producer: 'dm-quick-refine', mode: 'rewrite', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: REFINE_SYSTEM,
+    companyId, brandUserId, producer: 'dm-quick-refine', mode: 'rewrite', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: REFINE_SYSTEM,
   });
 
   for (const sec of sections) {

@@ -9,7 +9,8 @@ const rows = vi.hoisted(() => ({ dm: [] as any[] }));
 vi.mock('../../../config/database', () => ({
   query: vi.fn(async (sql: string) => (/FROM dm_pages/.test(sql) ? { rows: rows.dm } : { rows: [] })),
 }));
-vi.mock('../../brand-basic-info', () => ({ getBrandBasicInfo: vi.fn(async () => ({ industry_code: 'beauty' })) }));
+// ★ 2026-12-16 C190 갤러리 업종 = 브랜드 범위 CT(brandBasicOf) 한 곳
+vi.mock('../../brand-scope', async (orig) => ({ ...(await orig<typeof import('../../brand-scope')>()), brandBasicOf: vi.fn(async () => ({ industry_code: 'beauty' })) }));
 
 import { DM_TEMPLATES, templateOf, templatesFor, templateWizardFor, templateBlocksFor, templateLabelFor } from '../dm-template-registry';
 import { TPL_BLOCK_FIELDS, renderTplBlock, renderTplBlockEmail, tplEmailText, EVENT_NOTICE_CTA } from '../dm-template-blocks';
@@ -71,7 +72,7 @@ describe('등록부 메일 판', () => {
   });
   it('갤러리 메일 판 = 포스터 0 · 칸 표 · 블록 = 메일 판 · 진행 중 이벤트', async () => {
     rows.dm = [{ id: 7, title: '룰렛 이벤트', short_code: 'abc123', sections: [{ type: 'tpl', props: { block: 'event_head', fields: { period: '12월 1일 ~ 31일' } } }, { type: 'roulette', props: { win_mode: 'random', entry: 'anyone' } }], pages: null }];
-    const g = await templateGalleryOf('c0000000-0000-4000-8000-000000000000', 'email');
+    const g = await templateGalleryOf({ companyId: 'c0000000-0000-4000-8000-000000000000', userId: null }, 'email');
     expect(g.templates.every((t) => t.poster === false)).toBe(true);
     const c = g.templates.find((t) => t.branch === 'C')!;
     expect(c.name).toBe('이벤트 알림');

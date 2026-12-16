@@ -202,25 +202,25 @@ describe('R132 관리자 계정 삭제 차단 = DB 값', () => {
 });
 
 describe('R170 브랜드 기본정보 — 세금계산서 칸은 관리자만 · 사업자번호 형식', () => {
-  it('바뀐 법정 칸 판정(보낸 값이 지금 값과 같으면 바뀐 것이 아니다)', async () => {
-    const { findLegalFieldChanges } = await import('../brand-basic-info');
-    const cur = { company_name: '(주)가', business_number: '123-45-67890', business_type: '도소매', business_category: '화장품', brand_name: 'A' };
-    expect(findLegalFieldChanges(cur, { company_name: '(주)가', business_number: '123-45-67890', brand_name: 'B' })).toEqual([]);
-    expect(findLegalFieldChanges(cur, { company_name: '(주)나' })).toEqual(['company_name']);
-    expect(findLegalFieldChanges(cur, { business_number: '1234567890' })).toEqual([]);   // 표기만 다름 = 같은 번호
-    expect(findLegalFieldChanges(cur, { business_type: '' })).toEqual(['business_type']);
+  // ★ 2026-12-16 C190 — 법정 칸 = 관리자만은 그대로 · 판정은 CT(brand-scope saveBrand) 한 곳 · 못 바꾸는 칸 = skipped(요청 전체 403 거절 0 · 설계서 docs/2026-12-16-brand-basic-info-per-user-design.md §5-2)
+  it('같은 값 판정(보낸 값이 지금 값과 같으면 바뀐 것이 아니다)', async () => {
+    const { sameLegalValue } = await import('../brand-basic-info');
+    expect(sameLegalValue('company_name', '(주)가', '(주)가 ')).toBe(true);
+    expect(sameLegalValue('company_name', '(주)나', '(주)가')).toBe(false);
+    expect(sameLegalValue('business_number', '1234567890', '123-45-67890')).toBe(true);   // 표기만 다름 = 같은 번호
+    expect(sameLegalValue('business_type', '', '도소매')).toBe(false);
   });
-  it('라우트: 담당자가 법정 칸을 바꾸면 403 · 사업자번호는 바뀔 때 형식 CT', () => {
+  it('라우트: 법정 칸은 CT 거르기(skipped) · 옛 주소 = 409 · 사업자번호는 바뀔 때 형식 CT', () => {
     const d = src('..', 'routes', 'dm.ts');
-    const b = routeBody(d, "dmRouter.put('/brand-basic-info'", '\ndmRouter.');
-    expect(b).toContain('findLegalFieldChanges(');
-    expect(b).toContain('status(403)');
-    const bb = src('brand-basic-info.ts');
-    expect(bb).toContain('normalizeBizNumber(');
+    expect(routeBody(d, "dmRouter.put('/brand-basic-info'", '\ndmRouter.')).toContain('brandFormReload()');
+    expect(routeBody(d, "dmRouter.put('/brand-basic-info/v2'", '\ndmRouter.')).toContain('saveBrand(requestBrandScope(req), requestBrandActor(req),');
+    const ct = src('brand-scope.ts');
+    expect(ct).toContain("if (!editable.has(lf)) { skipped.push({ field: lf, reason }); continue; }");
+    expect(src('brand-basic-info.ts')).toContain('normalizeBizNumber(');
   });
   it('화면이 서버 거절 사유를 보여 준다', () => {
     const t = fe('components', 'AiMemory', 'BrandBasicInfoTab.tsx');
-    expect(t).toContain("if (!r1.ok) { const d = await r1.json().catch(() => ({})); onToast(d?.error || '기본정보 저장에 실패했어요', 'error'); return; }");
+    expect(t).toContain("if (!r.ok) { onToast(brandFailText(r.status, d), 'error'); return; }");
   });
 });
 

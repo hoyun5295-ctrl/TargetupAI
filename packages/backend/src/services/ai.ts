@@ -1100,6 +1100,8 @@ export async function generateMessages(
   prompt: string,
   targetInfo: TargetInfo,
   extraContext?: {
+    /** ★ 2026-12-16 C190 브랜드 주인(문안 두뇌 업종 = 그 계정 범위 · 부르는 곳이 그 일의 주인을 넘긴다 · 없으면 null = 회사 값) */
+    brandUserId: string | null;
     productName?: string;
     discountRate?: number;
     eventName?: string;
@@ -1335,7 +1337,7 @@ ${usePersonalization ? `- 사용할 개인화 변수: ${personalizationTags}
     voiceMode ? { shape: voiceShape, lengthRange: voiceGuide?.length_range ?? null, samples: voiceSnap!.messages.filter((m) => m.kind === voiceKind).map((m) => m.message_text) } : null,
   );
   const composed = await composeVoicePrompt({
-    companyId: extraContext?.companyId, producer: 'generate-messages', mode: 'write', kind: voiceKind, contentType: intent.contentType,
+    companyId: extraContext?.companyId, brandUserId: extraContext?.brandUserId ?? null, producer: 'generate-messages', mode: 'write', kind: voiceKind, contentType: intent.contentType,
     channel, isAd, basePrompt: house.system, brandLinks: true, outputFormat: VOICE_JSON_OUTPUT, formDecision: extraContext?.voiceForm ?? null,
   });
   const baseEnriched = composed.system;
@@ -1346,6 +1348,7 @@ ${usePersonalization ? `- 사용할 개인화 변수: ${personalizationTags}
     try {
       const brain = await composeCopyBrain({
         companyId: extraContext.companyId,
+        userId: extraContext.brandUserId,
         channels: ['SMS', 'LMS', 'MMS'],
         isAd: extraContext?.isAd ?? true,
       });
@@ -2363,6 +2366,8 @@ export type RefineTone =
 
 export interface RefineDirectMessageOptions {
   message: string;
+  /** ★ 2026-12-16 C190 브랜드 주인(요청 계정 · 목소리 꼴 칸 대표전화 = 그 계정 범위) */
+  brandUserId: string | null;
   tone?: RefineTone;
   companyName?: string;
   maxBytes?: number;        // 기본 90바이트(SMS) — 결과는 SMS/LMS 자동 분류
@@ -2926,7 +2931,7 @@ export async function refineDirectMessage(
   const voiceSnap = companyId ? await getBrandVoiceSnapshot(companyId).catch(() => null) : null;
   const voiceOn = !!voiceSnap && voiceLearnedOf(voiceSnap, voiceKind);
   const baseSystemPrompt = buildRefineSystemPrompt({ tone, companyName, maxBytes, recentMessages: voiceOn ? undefined : recentMessages });
-  const composed = await composeVoicePrompt({ companyId, producer: 'refine-direct', mode: 'rewrite', kind: voiceKind, isAd: !!rejectNumber, basePrompt: baseSystemPrompt });
+  const composed = await composeVoicePrompt({ companyId, brandUserId: opts.brandUserId, producer: 'refine-direct', mode: 'rewrite', kind: voiceKind, isAd: !!rejectNumber, basePrompt: baseSystemPrompt });
   const systemPrompt = withCopyRules(composed.system);  // ★ 2026-08-21 직접 호출 경로라 관문을 안 거친다: 명시 부착
 
   // Claude 우선

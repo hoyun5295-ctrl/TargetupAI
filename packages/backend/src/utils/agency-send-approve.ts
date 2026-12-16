@@ -33,6 +33,7 @@ import { agencyManagerPhones } from './agency-send-link';
 import { loadRequestRowCallbacks } from './agency-send-intake';
 import { checkSenderAuthGate, isSenderAuthEnforced, SENDER_AUTH_NOTICE, type SenderAuthGate } from './sender-auth';
 import { findAgencyBlanks, agencyBlankAckError } from './agency-send-blanks';   // ★ 2026-11-25 빈 자리 승인 확인(설계서 §5-1)
+import { agencyOverlapGate, agencyOverlapEventOf, agencyOverlapHoldTx, settleAgencyOverlapCancel, type AgencyOverlapActor } from './agency-send-overlap';   // ★ 2026-12-16 C191 같은 날 겹치는 접수(설계서 docs/2026-12-16-agency-overlap-confirm-design.md §5-2)
 
 /**
  * 대행 접수의 발신 인증(3.5) 관문 — 잠금을 쥐기 전에 부른다(인증번호 문자 = 외부 호출) · 스위치가 꺼져 있으면 DB 를 건드리지 않고 통과한다.
@@ -114,6 +115,11 @@ export async function approveAgencyRequestTx(opts: {
    *   지금 문안에 빈 자리가 있으면 이 값이 참일 때만 승인한다(승인하는 사람이 접수한 사람과 다를 수 있다 · 지금 확인 창 단추가 곧 확인 = 단계 0).
    */
   blankAck?: boolean;
+  /** ★ 2026-12-16 C191 로그인 경로의 소유자 술어(ownerParam(auth) · null = 회사 전체를 보는 계정 · 안 넘기면 그 접수를 낸 계정 범위) */
+  ownerUserId?: string | null;
+  userType?: string;
+  /** ★ 2026-12-16 C191 겹침 확인값({ choice, items: [{ id, revision }] } · 화면이 그린 목록) */
+  overlapAck?: unknown;
 }): Promise<ApproveOutcome> {
   if (opts.via === 'link' && !opts.link) {
     return { ok: false, status: 400, error: '승인 정보가 올바르지 않습니다.' };
@@ -142,6 +148,12 @@ export async function approveAgencyRequestTx(opts: {
   if (preBlanks.length > 0 && opts.blankAck !== true) {
     return { ok: false, status: 409, error: agencyBlankAckError(preBlanks), code: 'BLANK_ACK_REQUIRED' };
   }
+  // ★ 2026-12-16 C191 관문 1 = 같은 날 겹치는 접수(발신 인증 문자 앞 · 고르지 않은 승인에 인증번호 0 · 상태 변경 0)
+  const overlapActor: AgencyOverlapActor = opts.link
+    ? { via: 'link', phone: opts.link.phone }
+    : { via: 'screen', userId: opts.approvedBy, ownerUserId: opts.ownerUserId, userType: opts.userType };
+  const overlap = await agencyOverlapGate(preRow, overlapActor, opts.overlapAck);
+  if (!overlap.ok) return { ok: false, status: overlap.status, error: overlap.error, code: overlap.code };
 
   // ④ 발신 인증(3.5) — 잠금을 쥐기 전에. 스위치가 꺼져 있으면 게이트는 DB 를 건드리지 않고 통과한다.
   if (approverUserId) {
@@ -150,6 +162,9 @@ export async function approveAgencyRequestTx(opts: {
   }
 
   const client = await pool.connect();
+  // 앞 접수 정리를 불렀는가 = 다른 행에 손댔을 수 있다 → 이 뒤 어떤 실패도 ROLLBACK 이 아니라 남기기 + COMMIT(설계서 §5-2 3 · 4)
+  let settled = false;
+  let cancelled: string[] = [];
   try {
     await client.query('BEGIN');
 
@@ -180,6 +195,16 @@ export async function approveAgencyRequestTx(opts: {
       await client.query('ROLLBACK');
       return { ok: false, status: 409, error: agencyBlankAckError(lockedBlanks), code: 'BLANK_ACK_REQUIRED' };
     }
+    // ★ 2026-12-16 C191 앞 접수 정리 = 이 건 잠금 · 재판정 뒤(그 사이 이 건을 바꾸는 요청은 이 잠금에서 기다렸다가 바뀐 revision 으로 409)
+    if (overlap.choice === 'cancel_others' && overlapActor.via === 'screen') {
+      settled = true;
+      const s = await settleAgencyOverlapCancel(client, row, overlapActor, opts.overlapAck, overlap.toCancel);
+      if (!s.ok) {
+        await client.query('COMMIT'); settled = false;
+        return { ok: false, status: s.status, error: s.error, code: s.code };
+      }
+      cancelled = s.cancelled;
+    }
 
     const updated = await client.query(
       `UPDATE agency_send_requests
@@ -193,7 +218,8 @@ export async function approveAgencyRequestTx(opts: {
         : [approverUserId, opts.requestId, opts.revision],
     );
     if (updated.rows.length === 0) {
-      await client.query('ROLLBACK');
+      if (settled) { await agencyOverlapHoldTx(client, opts.requestId); await client.query('COMMIT'); settled = false; }
+      else await client.query('ROLLBACK');
       return { ok: false, status: 409, error: '이미 처리된 접수입니다. 화면을 새로 고쳐 주세요.', code: 'CONFLICT' };
     }
 
@@ -207,16 +233,21 @@ export async function approveAgencyRequestTx(opts: {
         ...(opts.link?.phone ? { phone: opts.link.phone } : {}),
         ...(opts.link?.ip ? { ip: opts.link.ip } : {}),
         ...(opts.link?.ua ? { ua: String(opts.link.ua).slice(0, 200) } : {}),
+        ...agencyOverlapEventOf(overlap, cancelled),
       })],
     );
 
-    await client.query('COMMIT');
+    await client.query('COMMIT'); settled = false;
     // 재승인은 남은 시간이 짧다. 다음 tick을 기다리면 그 사이에 만료 기준을 지나 승인이 헛돈다.
     // 워커 기동은 커밋 **뒤**다(커밋 전이면 워커가 옛 상태를 읽는다).
     triggerAgencySendDispatch(opts.requestId);
     return { ok: true, row: updated.rows[0] };
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (settled) {
+      // 정리 뒤 예외(사건 INSERT 등) = 앞 접수는 이미 취소됐을 수 있다 → 이 건을 바뀐 채로 남긴다(못 하면 ROLLBACK · DB 장애)
+      try { await agencyOverlapHoldTx(client, opts.requestId); await client.query('COMMIT'); }
+      catch { await client.query('ROLLBACK').catch(() => {}); }
+    } else await client.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
     client.release();

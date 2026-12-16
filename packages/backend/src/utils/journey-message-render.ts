@@ -10,6 +10,7 @@
  *
  * 다른 것 하나: 링크 줄이기(short-url)는 실제 발송에서만 만든다(미리보기 · 검사가 추적 링크를 만들면 안 된다).
  */
+import { brandIdentityOf } from './brand-scope';
 import { query } from '../config/database';
 import { prepareSendMessage, prepareFieldMappings, getOpt080Number, findVarTokens, buildAdMessage } from './messageUtils';
 import { sanitizeUnsendableForSms } from './message-sanitizer';
@@ -62,8 +63,9 @@ export async function loadJourneyRenderShared(companyId: string, createdBy: stri
   const fieldMappings = await prepareFieldMappings(companyId);
   const opt080Number = await getOpt080Number(createdBy, companyId);
   // Liquid 회사 정보({{ company.name }} · {{ company.brand_name }})
-  const companyRes = await query(`SELECT company_name, brand_name FROM companies WHERE id = $1::uuid`, [companyId]);
-  return { fieldMappings, opt080Number, company: { name: companyRes.rows[0]?.company_name || '', brand_name: companyRes.rows[0]?.brand_name || '' } };
+  // ★ 2026-12-16 C190 브랜드명 = 여정 작성자(createdBy) 범위 · 상호 = 회사 값
+  const id = await brandIdentityOf({ companyId, userId: createdBy || null });
+  return { fieldMappings, opt080Number, company: { name: id.company_name || '', brand_name: id.brand_name || '' } };
 }
 
 /**

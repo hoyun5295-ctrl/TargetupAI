@@ -363,7 +363,7 @@ describe('켜기 창의 무료 추정 — 창 계약', () => {
     const util = code(front('utils/journey-estimate.ts'));
     expect(util).not.toMatch(/sendJson|method:/);
     expect(c).toContain('const capStops = selectedEsts.some((e) => e?.firstRoundCapExceeded === true);');
-    expect(c).toContain('const ready = selectedList.length > 0 && allCaps && allAck && !running && !capStops;');
+    expect(c).toContain('const ready = selectedList.length > 0 && allCaps && allAck && !running && !capStops && (!needTiming || timingPick !== null);');   // ★ 1216 C189 멈춘 여정이 있으면 보낼 때도 골라야
   });
 
   it('잔액 · 피로도 = 안내만(잠그지 않는다 · 값을 여기서 정하지 않는다)', () => {

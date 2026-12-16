@@ -15,9 +15,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { createDm, deleteDm } from './dm/dm-builder';
-import { getCompanyBrandKit } from './dm/dm-brand-kit';
+import { brandIdentityOf, brandKitOf, type BrandScope } from './brand-scope';   // ★ 2026-12-16 C190
 import { catalogPagesOf } from './dm/dm-catalog-pages';
-import { getBrandBasicInfo } from './brand-basic-info';
 import { getCreditCost } from './ai-credit-calc';
 import { duePrice, quickGenPrice } from './ai-credit-price';
 import { checkCredit, deductCreditOutcome, getCreditState, InsufficientCreditError, CreditSettleError, reportCreditMiss, type DeductOutcome } from './ai-credit';
@@ -314,8 +313,9 @@ export interface BuildDeps {
   lookupMall(companyId: string, provider: BuildMallProvider, productNos: readonly string[]): Promise<BuildMallLookup>;
   readImage(url: string, companyId: string): BuildReadImage;
   extractFromImages(input: { images: Array<{ media_type: string; data: string }>; companyId: string; userId?: string }): Promise<{ eventText: string; events: ExtractedEvent[] | null }>;
-  brandKit(companyId: string): Promise<Record<string, unknown>>;
-  basicInfo(companyId: string): Promise<{ brand_name?: unknown; company_name?: unknown; industry_code?: unknown } | null>;
+  /** ★ 2026-12-16 C190 scope = 만드는 계정(킷 연락처 · 브랜드명 · 업종 = 그 계정 범위) */
+  brandKit(scope: BrandScope): Promise<Record<string, unknown>>;
+  basicInfo(scope: BrandScope): Promise<{ brand_name?: unknown; company_name?: unknown; industry_code?: unknown } | null>;
   assembleDm(materials: EngineMaterials, opts: EngineOptions): Promise<EngineResult<OutreachLookStats>>;
   produceEmail(input: Parameters<typeof produceOutreachBrandEmail>[0], impl?: BrandEmailImpl): Promise<BrandEmailResult>;
   createDm(companyId: string, userId: string, data: Record<string, unknown>): Promise<{ id: string }>;
@@ -397,8 +397,8 @@ export function defaultBuildDeps(): BuildDeps {
     lookupMall: (companyId, provider, nos) => lookupMallProductsByNo(companyId, provider, nos),
     readImage: (url, companyId) => readBuildImage(url, companyId),
     extractFromImages: (input) => extractEventsFromImages(input),
-    brandKit: async (companyId) => (await getCompanyBrandKit(companyId)) as unknown as Record<string, unknown>,
-    basicInfo: (companyId) => getBrandBasicInfo(companyId),
+    brandKit: async (scope) => (await brandKitOf(scope)) as unknown as Record<string, unknown>,
+    basicInfo: (scope) => brandIdentityOf(scope),
     assembleDm: (m, opts) => assembleDmCampaign(m, opts, customerEngineDeps()),
     produceEmail: (input, impl) => produceOutreachBrandEmail(input, impl),
     auditRead: async (companyId, userId, readIds) => {
@@ -638,8 +638,8 @@ async function buildCatalogDm(input: { m: BuildMaterials; images: BuildImage[]; 
     console.log(`[ai-auto-build] 잔액 확인 실패(catalog) company=${companyId} err=${err?.message}`);
     throw new AiAutoBuildError(503, 'CREDIT_LOOKUP_UNAVAILABLE', '크레딧 잔액을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
-  const brandKit = readableCustomerBrandKit(await deps.brandKit(companyId));
-  const basic = await deps.basicInfo(companyId).catch(() => null);
+  const brandKit = readableCustomerBrandKit(await deps.brandKit({ companyId, userId: userId || null }));
+  const basic = await deps.basicInfo({ companyId, userId: userId || null }).catch(() => null);
   const companyName = m.brandName || String(basic?.brand_name || '').trim() || String(basic?.company_name || '').trim() || '우리 브랜드';
   const name = (m.catalogTitle || `[카탈로그] ${companyName}`).slice(0, 200);
   // ★ 2026-09-15 쪽 조립은 CT(dm-catalog-pages.ts · 아웃리치 카탈로그와 공용) · id 접두 'catalog' = 종전 그대로
@@ -798,8 +798,8 @@ export async function generateFromBuildMaterials(
   }
 
   // 엔진 재료 — 카드 → 같은 조각(materialsFromEventCards) · 면허 카드 종료일(연도 있는 표기만) → 카운트다운 재료 · 상품 = 카드(몰 이미지) + 글줄(면허)
-  const brandKit = readableCustomerBrandKit(await deps.brandKit(companyId));
-  const basic = await deps.basicInfo(companyId).catch(() => null);
+  const brandKit = readableCustomerBrandKit(await deps.brandKit({ companyId, userId: userId || null }));
+  const basic = await deps.basicInfo({ companyId, userId: userId || null }).catch(() => null);
   const companyName = m.brandName || String(basic?.brand_name || '').trim() || String(basic?.company_name || '').trim() || '우리 브랜드';
   const industry = input.industry || String(basic?.industry_code || '').trim() || null;
   // ★ 2026-09-15 업종 아트디렉션(타이포 스케일·여백·구분선) · 회사 킷에 저장값이 있으면 그 값 · DM 킷과 이메일 design 이 같은 값을 쓴다(원장 무변경)

@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Sparkles, Check, Palette } from 'lucide-react';
 import BrandLearningModal from './BrandLearningModal';
+import { BRAND_BASIC_INFO_URL } from '../../utils/brand-form';
 
 type Toast = (msg: string, type?: 'success' | 'error' | 'info') => void;
 type ConfirmOpts = { title: string; description: string; confirmLabel?: string; cancelLabel?: string; onConfirm: () => void };
@@ -19,8 +20,9 @@ export default function BrandLearningCard({ apiBase, token, onToast, onConfirm, 
   const loadSummary = async () => {
     try {
       const [k, b, v] = await Promise.all([
-        fetch(`${apiBase}/api/dm/brand-kit`, { headers: authHeaders }).then((r) => r.json()).catch(() => ({})),
-        fetch(`${apiBase}/api/dm/brand-basic-info`, { headers: authHeaders }).then((r) => r.json()).catch(() => ({})),
+        // ★ 2026-12-16 C190 요약 칩 = 이 계정 범위 값(/v2 · 브랜드명 = 계정 값 · 없으면 회사 기본값)
+        fetch(`${apiBase}/api/dm/brand-kit/v2`, { headers: authHeaders }).then((r) => r.json()).catch(() => ({})),
+        fetch(`${apiBase}${BRAND_BASIC_INFO_URL}`, { headers: authHeaders }).then((r) => r.json()).catch(() => ({})),
         fetch(`${apiBase}/api/ai-memory/brand-voice`, { headers: authHeaders }).then((r) => r.json()).catch(() => ({})),
       ]);
       setSummary({ color: k?.brand_kit?.primary_color, logo: !!k?.brand_kit?.logo_url, name: b?.basic_info?.brand_name, voice: v?.voice_learned === true });

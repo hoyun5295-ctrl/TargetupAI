@@ -14,6 +14,7 @@ import { webLinkReason } from '../normalize';
 import { isSmtpConfigured } from '../company-smtp-client';
 import { isTemplateEmail } from '../dm/dm-template-blocks';
 import { templateReleaseBlock } from '../dm/dm-template-build';
+import type { BrandScope } from '../brand-scope';
 
 export type EmailGateBlock = {
   status: 400;
@@ -27,13 +28,13 @@ export type EmailGateBlock = {
  * 템플릿 메일이 아니면 emailContentBlocker 와 같은 답(지금 메일 동작 0 변화) · sections = 필수 칸(판정 재료 빠짐 = tsc).
  */
 export async function emailReleaseBlocker(
-  companyId: string,
+  scope: BrandScope,   // ★ 2026-12-16 C190 범위 = 그 캠페인 작성자(email_campaigns.created_by · 꼬리 사업자 칸 · 브랜드명이 그 계정 값)
   campaign: { subject?: string | null; htmlBody?: string | null; textBody?: string | null; sections: unknown },
 ): Promise<EmailGateBlock | null> {
   const b = emailContentBlocker(campaign);
   if (b) return b;
   if (!isTemplateEmail(campaign.sections)) return null;
-  const t = await templateReleaseBlock(companyId, 'email', { sections: campaign.sections });
+  const t = await templateReleaseBlock(scope, 'email', { sections: campaign.sections });
   return t ? { status: 400, code: t.code as EmailGateBlock['code'], error: t.error } : null;
 }
 

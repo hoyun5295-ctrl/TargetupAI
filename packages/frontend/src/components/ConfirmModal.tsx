@@ -147,14 +147,15 @@ export default function ConfirmModal({ state, onClose }: Props) {
       className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-[2000] p-4"
     >
       <div
-        className={light ? `bg-white border ${config.border} rounded-2xl shadow-2xl max-w-md w-full overflow-hidden` : `bg-slate-900 border ${config.border} rounded-2xl shadow-2xl max-w-md w-full overflow-hidden`}
+        // ★ 2026-12-16 C191(Codex 구현 2R #2) 화면 높이 상한 · 본문만 스크롤 · 머리 · 단추 줄은 늘 보인다(화면 안에 들어가는 창 = 종전 그대로)
+        className={light ? `bg-white border ${config.border} rounded-2xl shadow-2xl max-w-md w-full overflow-hidden max-h-[calc(100dvh-2rem)] flex flex-col` : `bg-slate-900 border ${config.border} rounded-2xl shadow-2xl max-w-md w-full overflow-hidden max-h-[calc(100dvh-2rem)] flex flex-col`}
         ref={panelRef}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
         {/* 헤더 */}
-        <div className={light ? "flex items-center justify-between p-5 border-b border-slate-200" : "flex items-center justify-between p-5 border-b border-white/10"}>
+        <div className={light ? "shrink-0 flex items-center justify-between p-5 border-b border-slate-200" : "shrink-0 flex items-center justify-between p-5 border-b border-white/10"}>
           <div className="flex items-center gap-3">
             <div className={`w-10 h-10 rounded-xl ${config.iconBg} flex items-center justify-center`}>
               <Icon className={`w-5 h-5 ${config.iconText}`} />
@@ -173,7 +174,7 @@ export default function ConfirmModal({ state, onClose }: Props) {
 
         {/* 본문 */}
         {state.description && (
-          <div className="px-5 py-4">
+          <div className="px-5 py-4 min-h-0 overflow-y-auto">
             <div className={light ? "text-sm text-slate-600 leading-relaxed whitespace-pre-wrap break-words" : "text-sm text-white/75 leading-relaxed whitespace-pre-wrap break-words"}>
               {state.description}
             </div>
@@ -181,7 +182,7 @@ export default function ConfirmModal({ state, onClose }: Props) {
         )}
 
         {/* 액션 */}
-        <div className={light ? "flex items-center gap-2 p-5 border-t border-slate-200 bg-slate-50" : "flex items-center gap-2 p-5 border-t border-white/10 bg-slate-950/50"}>
+        <div className={light ? "shrink-0 flex items-center gap-2 p-5 border-t border-slate-200 bg-slate-50" : "shrink-0 flex items-center gap-2 p-5 border-t border-white/10 bg-slate-950/50"}>
           <button
             onClick={onClose}
             disabled={running}

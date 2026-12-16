@@ -170,7 +170,7 @@ export async function writeLineRichCopy(comp: LineComposition, g: LineCtGround, 
   ].filter(Boolean).join('\n');
   // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-3 — 한줄 CT 문구 = 쓰기 · 말투 · 호칭 · 맺음(목소리 회사 = 다른 브랜드 예시 0)
   const { system: voiceSystem } = await composeVoicePrompt({
-    companyId: ctx.companyId, producer: 'one-line-rich-copy', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: COPY_SYSTEM,
+    companyId: ctx.companyId, brandUserId: ctx.userId || null, producer: 'one-line-rich-copy', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: COPY_SYSTEM,
   });
   const text = await callAIWithFallback({ system: voiceSystem, userMessage: user, maxTokens: 1200, temperature: 0.6, companyId: ctx.companyId, userId: ctx.userId, source: ctx.source, noCache: true });
   const parsed = extractJsonFromAiText<Record<string, unknown>>(text);

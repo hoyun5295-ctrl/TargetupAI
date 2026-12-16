@@ -3,6 +3,7 @@
  * ★ 2026-10-18 routes/ai.ts `/operator/propose` 에서 원형 이동(본문 무변경 · 요청 사용자 = viewer).
  */
 import { query } from '../config/database';
+import { withScopedBrandName } from './brand-scope';
 import { getOpt080Number } from './messageUtils';
 import { viewerConsentJoin } from './mall-consent';
 
@@ -13,12 +14,13 @@ export async function loadHubCompanyContext(
 ): Promise<{ companyInfo: any; customerStats: any }> {
   const companyResult = await query(
     `SELECT company_name, business_type, COALESCE(reject_number, opt_out_080_number) as reject_number,
-            brand_name, brand_slogan, brand_description, brand_tone, customer_schema,
+            brand_slogan, brand_description, brand_tone, customer_schema,
             cost_per_sms, cost_per_lms, cost_per_mms, cost_per_kakao, unit_price_basis
      FROM companies WHERE id = $1::uuid`,
     [companyId]
   );
-  const companyInfo: any = companyResult.rows[0] || {};
+  // ★ 2026-12-16 C190 브랜드명 = 요청 계정(userId) 범위
+  const companyInfo: any = await withScopedBrandName(companyResult.rows[0], { companyId, userId: userId || null });
   companyInfo.name = companyInfo.company_name;
 
   // ★ D102: getOpt080Number 컨트롤타워 사용

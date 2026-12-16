@@ -10,7 +10,7 @@
  *   문자용 기호(한글·영문·숫자·공백·ASCII 문장부호 밖의 글자 전부 · 목록을 따로 두지 않는다) · 금액·혜택 · 회사명·브랜드명.
  */
 
-import { query } from '../config/database';
+import { brandProtectedWordsOf, type BrandScope } from './brand-scope';
 import { eucKrByteLength } from './message-byte';
 import { findBenefitSpans } from './copy-benefit-detector';
 import { findSnsLinkSpans } from './sns-caption-rules';
@@ -82,10 +82,10 @@ export function markSmsByteBlocked(
   });
 }
 
-/** 회사 보호 낱말(회사명·브랜드명). SNS 검사와 같은 두 칸(`routes/sns.ts` /typo-check)을 읽는다. */
-export async function loadSmsSpellProtectedWords(companyId: string): Promise<string[]> {
-  const c = await query(`SELECT company_name, brand_name FROM companies WHERE id = $1::uuid`, [companyId]);
-  return [c.rows[0]?.company_name, c.rows[0]?.brand_name].filter(Boolean).map(String);
+/** 회사 보호 낱말(회사명·브랜드명). SNS 검사와 같은 두 칸(`routes/sns.ts` /typo-check)을 읽는다.
+ *  ★ 2026-12-16 C190 = 브랜드 범위 CT 한 벌(회사 상호 · 회사 브랜드명 그대로 + 검사를 요청한 계정의 사용자 브랜드명) */
+export async function loadSmsSpellProtectedWords(scope: BrandScope): Promise<string[]> {
+  return brandProtectedWordsOf(scope);
 }
 
 const SYSTEM = [

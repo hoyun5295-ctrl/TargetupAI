@@ -23,7 +23,7 @@ import {
   voiceFormSlotsOf, pickableSkeletons, companyFormValuesOf, voiceFormAsksOf, resolveFormLink, voiceFormPromptSection, currentVoiceForm, onceLinkPromptSection,
   type VoiceFormDecision, type VoiceFormSlot, type CompanyFormValues,
 } from './voice-form-slots';
-import { getCompanyBrandKitRaw } from './dm/dm-brand-kit';
+import { brandKitRawOf, type BrandScope } from './brand-scope';   // ★ 2026-12-16 C190
 
 // ════════════════════════════════════════════════════════════════════
 // 타입
@@ -451,6 +451,8 @@ export const VOICE_KIND_BY_STEP = 'by_step' as const;
 
 export interface ComposeVoiceInput {
   companyId: string | undefined;
+  /** ★ 2026-12-16 C190 브랜드 주인(꼴 칸 대표전화 = 그 계정 범위 킷 연락처 · 부르는 곳이 그 일의 주인을 넘긴다 · 모르면 null = 회사 값) */
+  brandUserId: string | null;
   /** 생산자 이름(R24 · 로그) */
   producer: string;
   mode: VoiceProducerMode;
@@ -499,8 +501,9 @@ export function voiceFormSlotsForData(
   return voiceFormSlotsOf({ skeletons, phrases });
 }
 
-async function companyFormValues(companyId: string, links: readonly BrandLink[]): Promise<CompanyFormValues> {
-  const kit = await getCompanyBrandKitRaw(companyId).catch(() => null);
+/** ★ 2026-12-16 C190 연락처 = 브랜드 범위 CT(그 일의 주인 · 목소리 · 링크 = 회사 공통) */
+async function companyFormValues(scope: BrandScope, links: readonly BrandLink[]): Promise<CompanyFormValues> {
+  const kit = await brandKitRawOf(scope);
   return companyFormValuesOf(links, (kit as any)?.contact);
 }
 
@@ -509,7 +512,7 @@ async function companyFormValues(companyId: string, links: readonly BrandLink[])
  * kinds = 그 입구가 만들 수 있는 성격(모르면 둘 다) · scope = 그 생산자의 목소리 범위.
  */
 export async function voiceFormAsksFor(
-  companyId: string | undefined, opts: { kinds: readonly BrandVoiceKind[]; scope?: 'text' | 'tone'; decision?: VoiceFormDecision | null },
+  companyId: string | undefined, opts: { kinds: readonly BrandVoiceKind[]; scope?: 'text' | 'tone'; decision?: VoiceFormDecision | null; /** ★ 1216 C190 브랜드 주인 */ brandUserId: string | null },
 ): Promise<{ slots: VoiceFormSlot[]; values: CompanyFormValues; asks: VoiceFormSlot[] }> {
   const empty = { slots: [], values: { link: false, phone: null }, asks: [] };
   if (!companyId) return empty;
@@ -519,7 +522,7 @@ export async function voiceFormAsksFor(
   for (const k of opts.kinds) for (const s of voiceFormSlotsForData(data, k, opts.scope || 'text')) set.add(s);
   const slots = (['link', 'store', 'phone'] as const).filter((s) => set.has(s));
   if (slots.length === 0) return { ...empty };
-  const values = await companyFormValues(companyId, data.links);
+  const values = await companyFormValues({ companyId, userId: opts.brandUserId }, data.links);
   return { slots, values, asks: voiceFormAsksOf(slots, values, opts.decision) };
 }
 
@@ -648,7 +651,7 @@ ${sections.map((x) => x.s.text).join('\n')}`
   for (const x of sections) for (const sl of voiceFormSlotsForData(data, x.k, input.scope || 'text')) slotSet.add(sl);
   const formSlots = (['link', 'store', 'phone'] as const).filter((sl) => slotSet.has(sl));
   const formSection = formSlots.length > 0
-    ? voiceFormPromptSection({ slots: formSlots, values: await companyFormValues(input.companyId, data.links), decision: formDecision, useLinkTokens: !!input.brandLinks })
+    ? voiceFormPromptSection({ slots: formSlots, values: await companyFormValues({ companyId: input.companyId, userId: input.brandUserId }, data.links), decision: formDecision, useLinkTokens: !!input.brandLinks })
     : '';
   const honorific = input.mode === 'write'
     ? '\n## 호칭\n- 고객 호칭(이름 · 등급 · 「고객님」)은 문안에서 한 번만 부른다. 이어지는 줄에서 「고객님」을 다시 부르지 않는다.\n'

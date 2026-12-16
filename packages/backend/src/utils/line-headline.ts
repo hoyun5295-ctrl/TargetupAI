@@ -145,7 +145,7 @@ export async function pickLineHeadlines(input: LineHeadlineInput): Promise<LineH
     const system = `${p.system}\n추가: JSON 에 "title" 도 넣는다 = 포스터에 크게 들어갈 한국어 헤드라인 한 줄(${LINE_HEADLINE_TITLE_MAX}자 이내 · 숫자 · 할인율 · 금액 · 할인 · 쿠폰 · 무료 같은 혜택 말 금지(값은 그림 밖에 따로 들어간다) · 이 행사의 분위기 · 상품의 매력을 한 줄로 · 효능 · 효과 · 몸이나 피부가 달라진다는 말(~해져요 등) 금지 · 가입 · 구매를 효과로 엮지 않는다 · 이모지 금지).${input.hasPhoto ? '' : ' 제품 사진이 없으므로 product 는 빈 배열로 둔다.'}`;
     // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-2 — 헤드라인 = 쓰기 · 그림 위 한 줄이라 말투 · 호칭만
     const { system: voiceSystem } = await composeVoicePrompt({
-      companyId: input.companyId, producer: 'line-headline', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: system,
+      companyId: input.companyId, brandUserId: input.userId || null, producer: 'line-headline', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: system,
     });
     const raw = await runInCreditBundle(() => callAIWithFallback({
       system: voiceSystem, userMessage: p.user, maxTokens: 300, temperature: 0,

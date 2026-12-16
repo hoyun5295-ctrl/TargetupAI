@@ -80,7 +80,7 @@ export async function fillLineTemplateCopy(t: LineTemplate, g: LineCopyGround, c
   ].filter(Boolean).join('\n');
   // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-3 — 한 줄 제작 문구 = 쓰기 · 목소리 회사 = 다른 브랜드 예시 대신 자기 대표 문안 뼈대(예시는 lineCopyExemplars 가 뺀다)
   const { system: voiceSystem } = await composeVoicePrompt({
-    companyId: ctx.companyId, producer: 'line-template-copy', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: SYSTEM,
+    companyId: ctx.companyId, brandUserId: ctx.userId || null, producer: 'line-template-copy', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: SYSTEM,
   });
   const text = await callAIWithFallback({
     system: voiceSystem,

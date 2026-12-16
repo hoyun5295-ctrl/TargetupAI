@@ -34,10 +34,10 @@ export function renderTpl(props: unknown): Promise<TplRender> {
 // ── 갤러리 · 마법사(GET /dm/templates · 등록부 = 서버 한 곳) ──
 /** ★ §26-5 같은 등록부의 DM 판 · 메일 판(메일 = /email/templates · 문 = 메일 문) */
 export type TplChannel = 'dm' | 'email';
-/** 채널마다 문 주소 표(DM = /api/dm 문 · 메일 = /api/email 문) */
+/** 채널마다 문 주소 표(DM = /api/dm 문 · 메일 = /api/email 문) · ★ 2026-12-16 C190 머리 · 꼬리 = 범위 주소(/v2 · 요청 계정의 브랜드) */
 export const TPL_DOORS: Record<TplChannel, { list: string; preview: string; quote: string; build: string; capture: string; frame: string }> = {
-  dm: { list: '/api/dm/templates', preview: '/api/dm/templates/preview', quote: '/api/dm/templates/quote', build: '/api/dm/templates/build', capture: '/api/dm/templates/capture', frame: '/api/dm/brand-frame' },
-  email: { list: '/api/email/templates', preview: '/api/email/templates/preview', quote: '/api/email/templates/quote', build: '/api/email/templates/build', capture: '/api/email/templates/capture', frame: '/api/email/brand-frame' },
+  dm: { list: '/api/dm/templates', preview: '/api/dm/templates/preview', quote: '/api/dm/templates/quote', build: '/api/dm/templates/build', capture: '/api/dm/templates/capture', frame: '/api/dm/brand-frame/v2' },
+  email: { list: '/api/email/templates', preview: '/api/email/templates/preview', quote: '/api/email/templates/quote', build: '/api/email/templates/build', capture: '/api/email/templates/capture', frame: '/api/email/brand-frame/v2' },
 };
 export type TplWizardField = {
   id: string; label: string; step: 'material' | 'human';

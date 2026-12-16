@@ -21,24 +21,24 @@ export type EmailCompleteCoreResult =
  */
 export async function emailCompleteBlockOf(
   companyId: string,
-  campaign: { id: string; subject?: string | null; htmlBody?: string | null; textBody?: string | null; sections: unknown },
+  campaign: { id: string; subject?: string | null; htmlBody?: string | null; textBody?: string | null; sections: unknown; createdBy?: string | null },
 ): Promise<{ status: number; code: string; error: string } | null> {
   if (await isEmailCampaignCompleted(companyId, campaign.id)) return null;
-  const b = (await emailSmtpBlocker(companyId)) || (await emailReleaseBlocker(companyId, campaign));   // ★ 1206 §26-5 D-2 관문 하나
+  const b = (await emailSmtpBlocker(companyId)) || (await emailReleaseBlocker({ companyId, userId: campaign.createdBy ?? null }, campaign));   // ★ 1216 C190 범위 = 캠페인 작성자   // ★ 1206 §26-5 D-2 관문 하나
   return b ? { status: b.status, code: b.code, error: b.error } : null;
 }
 
 export async function completeEmailCampaignCore(input: {
   companyId: string;
   userId: string | null;
-  campaign: { id: string; subject?: string | null; htmlBody?: string | null; textBody?: string | null; sections: unknown };
+  campaign: { id: string; subject?: string | null; htmlBody?: string | null; textBody?: string | null; sections: unknown; createdBy?: string | null };
 }): Promise<EmailCompleteCoreResult> {
   const { companyId, campaign } = input;
   if (await isEmailCampaignCompleted(companyId, campaign.id)) {
     return { ok: true, alreadyCompleted: true, cost: 0 };
   }
   // ★ 2026-09-27 만들기 개편 S4 — 50 을 내기 **전에** 막는다(옛: 완성은 통과하고 발송에서야 막혀 돈만 나갔다).
-  const completeBlock = (await emailSmtpBlocker(companyId)) || (await emailReleaseBlocker(companyId, campaign));   // ★ 1206 §26-5 D-2
+  const completeBlock = (await emailSmtpBlocker(companyId)) || (await emailReleaseBlocker({ companyId, userId: campaign.createdBy ?? null }, campaign));   // ★ 1206 §26-5 D-2
   if (completeBlock) return { ok: false, status: completeBlock.status, code: completeBlock.code, error: completeBlock.error };
 
   const cost = getCreditCost('email-campaign-complete'); // 50

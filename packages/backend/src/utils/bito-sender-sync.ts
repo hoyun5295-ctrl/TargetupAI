@@ -5,8 +5,10 @@
  * 번호마다 결과를 돌려준다. 이 파일 = V 판정 · 목록 · 입구 인증 · 결과 저장 · 화면 상태 판정 한 곳(라우트는 부르기만).
  * ⛔ 번호 집합은 다시 만들지 않는다 = 한줄로 회사 단위 판정 getRegisteredCallbackSet(companyId) 그대로(원장 ∪ 발신번호 표 · 저장 원문 규격).
  */
-import pool, { query } from '../config/database';
+import pool, { query, withTransaction, type TxRun } from '../config/database';
 import { getRegisteredCallbackSet, registeredDigits } from './callback-filter';
+import { parseAgentLedgerFields } from './pay-stats';
+import { recordAuditLogStrict } from './audit-log';
 import { parseIpAllowlist, isIpAllowed } from './ip-allowlist';
 import { timingSafeEqualUtf8 } from './secret-hash';
 
@@ -201,4 +203,152 @@ export async function loadBitoSyncViews(rows: Array<{ id: string; company_id: st
 export async function isBitoCompany(companyId: string | null | undefined): Promise<boolean> {
   if (!companyId) return false;
   return (await loadBitoAgentIds([companyId])).size > 0;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ★ 2026-12-14 C188 같은 게이트웨이 고객사 V 자동 묶음(서수란 「매핑 ID 자동 증가」 재오픈 ·
+//   설계서 docs/2026-12-14-bito-console-reopen-design.md §2 B3 · B4).
+//   게이트웨이 발신번호 거울 일꾼이 회차 끝에 「V 가 둘 이상인 고객사마다 V 목록」을 보낸다.
+//   묶을지 정하는 곳 = planBitoAutoBind 하나 · 쓰기 = autoBindBitoAgentGroups 하나 · 손 해제 = unbindCompanyAgentId(기록이 결정 원장).
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface BitoAgentGroup { customer: string; agentSendIds: string[] }
+
+/** (순수) 묶음 POST 몸통 · 틀린 꼴 = null(400) · 고객사 코드 1 ~ 32자 · V 2 ~ 1000개(그룹 안 중복 0 · 두 그룹에 같은 V 0) */
+export function parseBitoAgentGroups(body: any): BitoAgentGroup[] | null {
+  if (!Array.isArray(body?.groups) || body.groups.length > 10_000) return null;
+  const seen = new Set<string>();
+  const out: BitoAgentGroup[] = [];
+  for (const g of body.groups) {
+    const customer = g?.customer;
+    if (typeof customer !== 'string' || customer.length < 1 || customer.length > 32 || /[\u0000-\u001f\u007f]/.test(customer)) return null;
+    const vs = g?.agentSendIds;
+    if (!Array.isArray(vs) || vs.length < 2 || vs.length > 1000) return null;
+    for (const v of vs) {
+      if (!isBitoAgentSendId(v) || seen.has(v)) return null;
+      seen.add(v);
+    }
+    out.push({ customer, agentSendIds: [...vs] });
+  }
+  return out;
+}
+
+export type BitoAutoBindPlan =
+  | { action: 'none' }
+  | { action: 'skip'; reason: 'unbound_by_staff' | 'first_v_manual' | 'companies_differ'; candidates: string[] }
+  | { action: 'bind'; companyId: string; candidates: string[] };
+
+/**
+ * (순수) 한 고객사 그룹에서 묶을지 정하는 곳 하나.
+ *   후보 = 안 묶인 V 전부 · 후보 0 = 할 일 0
+ *   후보에 사람이 푼 V 가 하나라도 있으면 그 그룹은 사람이 다룬다 = unbound_by_staff(그룹 전체 · 손으로 푼 V 는 다시 자동으로 묶지 않는다).
+ *     그 V 만 빼고 묶으면 사람이 그 V 를 다른 회사에 다시 넣는 순간을 자동 트랜잭션이 못 본다(★Codex 구현 1R #1) —
+ *     자동 넣기는 그룹의 묶인 V(FOR UPDATE) · 안 묶인 V(전부 넣기 · 유일 키) 를 다 쥘 때만 한다.
+ *   묶인 V 의 회사 0 = first_v_manual(첫 V 는 사람이 고른다) · 둘 이상 = companies_differ · 하나 = 후보 전부 그 회사에.
+ */
+export function planBitoAutoBind(groupVs: string[], boundRows: Array<{ agent_send_id: string; company_id: string }>, unboundByStaff: Set<string>): BitoAutoBindPlan {
+  const bound = new Set(boundRows.map((r) => String(r.agent_send_id)));
+  const candidates = groupVs.filter((v) => !bound.has(v));
+  if (candidates.length === 0) return { action: 'none' };
+  if (candidates.some((v) => unboundByStaff.has(v))) return { action: 'skip', reason: 'unbound_by_staff', candidates };
+  const companies = [...new Set(boundRows.map((r) => String(r.company_id)))];
+  if (companies.length === 0) return { action: 'skip', reason: 'first_v_manual', candidates };
+  if (companies.length > 1) return { action: 'skip', reason: 'companies_differ', candidates };
+  return { action: 'bind', companyId: companies[0], candidates };
+}
+
+/** 자동 묶음 메모(손 「추가」에서 아무것도 안 고른 것과 같은 돈 칸 · 사람이 정할 것을 메모로 남긴다) */
+export function bitoAutoBindMemo(customer: string): string {
+  return `비토엔진 자동 묶음(같은 고객사 ${customer}) · 선불/후불 · 단가 확인 필요`;
+}
+
+export const AGENT_ID_UNBIND_ACTION = 'agent_id_unbind';
+
+// 손 해제 기록은 지우지 않으므로 한 번 찾은 V 는 영원히 「사람이 푼 V」다 → 찾은 것만 담아 둔다(회차마다 감사 표를 다시 훑지 않게).
+// ponytail: 프로세스 메모리 · 재기동 뒤 첫 회차에 한 번 다시 읽는다.
+const knownStaffUnbound = new Set<string>();
+
+async function readStaffUnbinds(run: TxRun, vs: string[], useCache: boolean): Promise<Set<string>> {
+  const ask = useCache ? vs.filter((v) => !knownStaffUnbound.has(v)) : vs;
+  const out = new Set(useCache ? vs.filter((v) => knownStaffUnbound.has(v)) : []);
+  if (ask.length === 0) return out;
+  const r = await run(
+    `SELECT DISTINCT details->>'agentSendId' AS v FROM audit_logs
+      WHERE action = $1 AND target_type = 'company' AND details->>'agentSendId' = ANY($2::text[])`,
+    [AGENT_ID_UNBIND_ACTION, ask],
+  );
+  for (const row of r.rows as any[]) { out.add(String(row.v)); knownStaffUnbound.add(String(row.v)); }
+  return out;
+}
+
+export type BitoAutoBindOutcome = 'bound' | 'already_bound' | 'unbound_by_staff' | 'first_v_manual' | 'companies_differ' | 'retry_next_round' | 'error';
+export interface BitoAutoBindResult { customer: string; agentSendId: string; outcome: BitoAutoBindOutcome; companyId?: string }
+
+class GroupRolledBack extends Error {}
+
+/**
+ * 그룹마다 트랜잭션 하나. 묶인 행 FOR UPDATE → 손 해제 기록 → plan → 넣기(안 묶인 V 전부 · ON CONFLICT DO NOTHING) =
+ * 그룹 V 를 전부 쥔다(사람의 추가 · 해제 · 회사 바꾸기는 묶인 행 잠금 또는 유일 키에서 이 트랜잭션과 만난다) →
+ * 하나라도 못 넣었으면(그 사이 사람이 묶음) 그 그룹 전부 되돌림 → 넣은 V 의 해제 기록을 새 문장으로 다시 읽어 하나라도 있으면 전부 되돌림 → COMMIT.
+ * 그룹 V 가 전부 묶였으면 트랜잭션 없이 끝(회차마다 잠금 0).
+ */
+export async function autoBindBitoAgentGroups(groups: BitoAgentGroup[]): Promise<BitoAutoBindResult[]> {
+  const results: BitoAutoBindResult[] = [];
+  const ledger = parseAgentLedgerFields({});
+  if ('error' in ledger) throw new Error(ledger.error);
+  for (const g of groups) {
+    const each = (vs: string[], outcome: BitoAutoBindOutcome, companyId?: string) =>
+      vs.forEach((v) => results.push({ customer: g.customer, agentSendId: v, outcome, ...(companyId ? { companyId } : {}) }));
+    try {
+      const pre = await query(`SELECT agent_send_id FROM company_agent_ids WHERE agent_send_id = ANY($1::text[])`, [g.agentSendIds]);
+      if (pre.rows.length === g.agentSendIds.length) { each(g.agentSendIds, 'already_bound'); continue; }
+      const decided = await withTransaction(async (run) => {
+        await run(`SET LOCAL lock_timeout = '2s'`);
+        const bound = (await run(
+          `SELECT agent_send_id, company_id FROM company_agent_ids WHERE agent_send_id = ANY($1::text[]) ORDER BY agent_send_id FOR UPDATE`,
+          [g.agentSendIds],
+        )).rows as Array<{ agent_send_id: string; company_id: string }>;
+        const boundVs = new Set(bound.map((r) => String(r.agent_send_id)));
+        const staff = await readStaffUnbinds(run, g.agentSendIds.filter((v) => !boundVs.has(v)), true);
+        const plan = planBitoAutoBind(g.agentSendIds, bound, staff);
+        if (plan.action !== 'bind') return { plan, boundVs };
+        const ins = await run(
+          `INSERT INTO company_agent_ids (company_id, agent_send_id, memo, billing_type, cost_per_sms, cost_per_lms, cost_per_mms, cost_per_kakao, cost_per_brand, cost_per_brand_nonfriend)
+           SELECT $1, v, $2, $3, $4, $5, $6, $7, $8, $9 FROM unnest($10::text[]) AS v
+           ON CONFLICT (agent_send_id) DO NOTHING RETURNING agent_send_id`,
+          [plan.companyId, bitoAutoBindMemo(g.customer), ledger.billingType, ledger.costPerSms, ledger.costPerLms, ledger.costPerMms,
+            ledger.costPerKakao, ledger.costPerBrand, ledger.costPerBrandNonfriend, plan.candidates],
+        );
+        if (ins.rows.length !== plan.candidates.length) throw new GroupRolledBack('그 사이 사람이 묶음');
+        if ((await readStaffUnbinds(run, plan.candidates, false)).size > 0) throw new GroupRolledBack('그 사이 사람이 묶고 풂');
+        return { plan, boundVs };
+      });
+      const { plan, boundVs } = decided;
+      each(g.agentSendIds.filter((v) => boundVs.has(v)), 'already_bound');
+      if (plan.action === 'bind') each(plan.candidates, 'bound', plan.companyId);
+      if (plan.action === 'skip') each(plan.candidates, plan.reason);
+    } catch (err: any) {
+      if (err instanceof GroupRolledBack || err?.code === '55P03') { each(g.agentSendIds, 'retry_next_round'); continue; }
+      console.error(`[bito-sync] 자동 묶음 실패 고객사=${g.customer}:`, err?.message || err);
+      each(g.agentSendIds, 'error');
+    }
+  }
+  return results;
+}
+
+/**
+ * 손 해제 = 지우기 + 해제 기록(결정 원장)을 한 트랜잭션에 · 둘 다 되거나 둘 다 안 된다.
+ * 돌려줌 = 지운 발송ID · 없으면 null(404).
+ */
+export async function unbindCompanyAgentId(companyId: string, rowId: string, req: any): Promise<string | null> {
+  return withTransaction(async (run) => {
+    const del = await run(`DELETE FROM company_agent_ids WHERE id = $1 AND company_id = $2 RETURNING agent_send_id`, [rowId, companyId]);
+    if (del.rows.length === 0) return null;
+    const agentSendId = String((del.rows[0] as any).agent_send_id);
+    await recordAuditLogStrict({
+      actorUserId: req?.user?.userId, action: AGENT_ID_UNBIND_ACTION, targetType: 'company', targetId: companyId,
+      details: { agentSendId }, req,
+    }, run);
+    return agentSendId;
+  });
 }

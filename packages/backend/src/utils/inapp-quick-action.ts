@@ -125,7 +125,7 @@ ${EFFICACY_REWRITE_RULE}
 ${parent.body || ''}`;
   // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-2 — 인앱 빠른 고치기 = 고치기(예시 0 · 원문 꼴 유지) · 화면 글이라 말투 · 호칭 · 맺음만
   const { system: voiceSystem } = await composeVoicePrompt({
-    companyId, producer: 'inapp-quick-action', mode: 'rewrite', scope: 'tone', kind: resolveCopyIntent({ isAd: parent.is_ad === true }).kind, basePrompt: system,
+    companyId, brandUserId: createdBy || null, producer: 'inapp-quick-action', mode: 'rewrite', scope: 'tone', kind: resolveCopyIntent({ isAd: parent.is_ad === true }).kind, basePrompt: system,
   });
   const chargeKey = `inapp-quick-action:${messageId}:${randomUUID()}`;
   const { result: judged, charged } = await runChargedAi({

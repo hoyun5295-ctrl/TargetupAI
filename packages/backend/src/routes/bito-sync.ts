@@ -7,7 +7,7 @@
 // ============================================================
 
 import { Router, Request, Response } from 'express';
-import { checkBitoSyncCaller, listBitoSenderCompanies, parseBitoSyncResults, saveBitoSyncResults } from '../utils/bito-sender-sync';
+import { autoBindBitoAgentGroups, checkBitoSyncCaller, listBitoSenderCompanies, parseBitoAgentGroups, parseBitoSyncResults, saveBitoSyncResults } from '../utils/bito-sender-sync';
 import { listBitoTemplateCompanies, parseBitoTemplateResults, reportBitoTemplateResults } from '../utils/bito-template-sync';
 
 const router = Router();
@@ -47,6 +47,19 @@ router.post('/sender-numbers/results', async (req: Request, res: Response) => {
     }
     console.error('[bito-sync] 결과 저장 실패:', msg);
     res.status(500).json({ error: 'save failed' });
+  }
+});
+
+// POST /api/bito-sync/agent-groups — 같은 게이트웨이 고객사 V 묶음 → 안 묶인 V 자동 묶음(★2026-12-14 C188 · 설계서 docs/2026-12-14-bito-console-reopen-design.md §2 B3)
+router.post('/agent-groups', async (req: Request, res: Response) => {
+  if (denied(req, res)) return;
+  const groups = parseBitoAgentGroups(req.body);
+  if (!groups) return res.status(400).json({ error: 'bad body' });
+  try {
+    res.json({ results: await autoBindBitoAgentGroups(groups) });
+  } catch (err: any) {
+    console.error('[bito-sync] 자동 묶음 실패:', err?.message || err);
+    res.status(500).json({ error: 'auto bind failed' });
   }
 });
 

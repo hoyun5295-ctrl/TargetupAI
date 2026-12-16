@@ -8,7 +8,8 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
 vi.mock('../../services/ai', () => ({ callAIWithFallback: vi.fn() }));
-vi.mock('../brand-basic-info', () => ({ getBrandBasicInfo: vi.fn(async () => ({ brand_name: '한줄 뷰티', company_name: '한줄', industry_code: 'fashion' })) }));
+// ★ 2026-12-16 C190 한 줄 판단의 브랜드 · 업종 = 브랜드 범위 CT(brandIdentityOf) 한 곳
+vi.mock('../brand-scope', async (orig) => ({ ...(await orig<typeof import('../brand-scope')>()), brandIdentityOf: vi.fn(async () => ({ brand_name: '한줄 뷰티', company_name: '한줄', industry_code: 'fashion', display_name: '한줄 뷰티', scope: 'company' })) }));
 vi.mock('../ai-credit', () => ({
   checkCredit: vi.fn(async () => undefined),
   deductCreditOutcome: vi.fn(async () => 'deducted'),
@@ -99,7 +100,7 @@ describe('① 듣기 한 곳 — 상대 마감 · 지나가는 날짜 말 · 같
     const r = await runLineJudge({ companyId: C, line, lineFp: 'fpRank', productNames: [] });
     expect(r.source).toBe('rule');
     expect(r.pick).toBe(heard.rank[0].id);
-    expect(read('../../routes/ai.ts')).toContain("const industry = compositionMenu ? (String((await getBrandBasicInfo(companyId!).catch(() => null))?.industry_code || '') || null) : null;");
+    expect(read('../../routes/ai.ts')).toContain('const industry = compositionMenu ? await brandIndustryOf(requestBrandScope(req, companyId)) : null;');
   });
 });
 

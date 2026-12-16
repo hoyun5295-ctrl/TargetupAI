@@ -74,7 +74,7 @@ import { efficacyNote } from '../utils/copy-benefit-detector';
 import { getInAppDisplayEligibility } from '../utils/inapp-display-eligibility';
 import { countSegment, describeSegment } from '../utils/inapp-segment-matcher';
 import { buildEditorPreviewCustomers, listAvailableVariables, extractUsedInAppVariables, getInAppCustomerForBrowser, renderTextForCustomer, renderBlocksForCustomer } from '../utils/inapp-personalization';
-import { getCompanyBrandKitRaw } from '../utils/dm/dm-brand-kit';
+import { brandIndustryOf, brandKitRawOf, requestBrandScope, withScopedBrandName } from '../utils/brand-scope';   // ★ 2026-12-16 C190 브랜드 범위 CT
 import { createVariant, listVariantsWithStats, declareWinnerIfReady, setVariantStatus , VariantOfVariantError } from '../utils/inapp-variant-optimizer';
 import { explainInAppMessage } from '../utils/inapp-explainer';
 import {
@@ -121,7 +121,6 @@ import { findInAppExample, findInAppExampleImage, listInAppExamplesForGallery } 
 import { parseInAppClientCaps } from '../utils/inapp-message';
 import { buildInAppWebviewPage } from '../utils/inapp-webview-page';
 import { randomUUID } from 'crypto';
-import { resolveCompanyIndustry } from '../utils/copy-prompt-composer';
 
 import { publicErrorText, respondUserError, UserFacingError, uploadErrorText } from '../utils/http-error';
 import { parsePageParams, parseQueryInt } from '../utils/normalize';   // ★ C105 H4(R59) 주소 · SQL 숫자 값 CT
@@ -1320,7 +1319,7 @@ router.get('/inapp/examples', async (req: Request, res: Response) => {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ success: false, error: '회사 권한이 필요합니다.' });
     if (resolveOwnerScope(req)) return res.status(403).json({ success: false, error: '인앱 메시지는 회사 관리자만 이용할 수 있습니다.' });
-    const out = listInAppExamplesForGallery(await resolveCompanyIndustry(companyId));
+    const out = listInAppExamplesForGallery(await brandIndustryOf(requestBrandScope(req, companyId)));   // ★ 1216 C190 업종 = 요청 계정 범위
     return res.json({ success: true, ...out });
   } catch (err: any) {
     console.error('[CDP /inapp/examples] 오류:', err);
@@ -1698,8 +1697,9 @@ router.post('/inapp/ai-generate', singleFlight('inapp-generate', async (req: Req
       if (tplSel && !compDef) return res.status(400).json({ success: false, error: '고른 모양을 지금은 쓸 수 없어요. 화면을 새로 고친 뒤 구성을 다시 골라 주세요.', code: 'LINE_TEMPLATE_RETIRED' });
       // ★ 2026-10-23 돈 순서 = 한줄 CT 요리 주문 하나(설계서 docs/2026-10-23-oneline-ct-complete-design.md A2) · 여기는 만들기 · 응답만
       const actor = await resolveIntegrationActor(req.user);
-      const kitRaw = compDef ? (await getCompanyBrandKitRaw(auth.companyId).catch(() => null)) as Record<string, unknown> | null : null;
-      const brand = compDef ? await lineTemplateBrand(auth.companyId, kitRaw) : null;
+      const brandScope = { companyId: auth.companyId, userId: auth.userId ?? null };   // ★ 1216 C190 요청 계정 범위
+      const kitRaw = compDef ? (await brandKitRawOf(brandScope)) as Record<string, unknown> | null : null;
+      const brand = compDef ? await lineTemplateBrand(brandScope, kitRaw) : null;
       let heroPlaced = false;
       const order = await runLineCookOrder({
         companyId: auth.companyId, userId: auth.userId, channel: 'inapp', steps, payload: stepsPayload,
@@ -1708,7 +1708,7 @@ router.post('/inapp/ai-generate', singleFlight('inapp-generate', async (req: Req
         voiceFormRaw: req.body?.voice_form,   // ★ 2026-10-29 목소리 꼴 칸 답(판정 = 주문 한 곳)
         cook: async ({ cards, page }) => {
           const allCards: LineMallCard[] = [...cards, ...steps.manualCards];
-          const delivery = await resolveLineStepsDelivery(auth.companyId, actor, steps, { channel: 'inapp', line: rawLine, cards: allCards });
+          const delivery = await resolveLineStepsDelivery(brandScope, actor, steps, { channel: 'inapp', line: rawLine, cards: allCards });
           heroPlaced = !!delivery.hero;
           if (compDef) {
             // ★ 구성 요청 = 문구 AI 1회(묶음 · 안쪽 차감 0) + center_modal 한 장 조립(상품 · 사진 · 주소 = 구성이 놓는다 · 1017 끼우기 안 함)
@@ -1938,7 +1938,7 @@ router.post('/inapp/preview-customers', async (req: Request, res: Response) => {
     const raw = req.body?.segment_conditions;
     const segment = raw && typeof raw === 'object' ? raw : undefined;
     const customers = await buildEditorPreviewCustomers(auth.companyId, segment);
-    const brandKit = await getCompanyBrandKitRaw(auth.companyId).catch(() => null);
+    const brandKit = await brandKitRawOf({ companyId: auth.companyId, userId: null });   // ★ 1216 C190 강조색 = 회사 공통 시각 칸
     const brandAccent = typeof brandKit?.accent_color === 'string' && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(brandKit.accent_color.trim())
       ? brandKit.accent_color.trim()
       : null;
@@ -2417,10 +2417,10 @@ router.post('/explain', async (req: Request, res: Response) => {
     }
     if (await aiZonePlanBlocked(req, res)) return;   // ★ 2026-10-25 R2 — AI 진단(크레딧) = AI 존 서버 문 · 옛: 문 없음
     const companyResult = await query(
-      `SELECT company_name, business_type, brand_name FROM companies WHERE id = $1::uuid`,
+      `SELECT company_name, business_type FROM companies WHERE id = $1::uuid`,
       [companyId]
     );
-    const companyInfo = companyResult.rows[0] || {};
+    const companyInfo = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
     const diagnostics = await buildCdpDiagnostics(companyId);
     const explanation = await explainCdpDiagnostics(companyId, diagnostics, companyInfo);
     return res.json({ success: true, explanation });

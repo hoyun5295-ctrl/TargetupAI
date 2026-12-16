@@ -93,7 +93,7 @@ ${EFFICACY_PROMPT_RULES}
   // ★ 2026-10-28 AI 메모리 설계 K11-1 — DM 알림 문자 = 쓰기(문자 · 뼈대 예시) · DM 알림은 행사 페이지를 알리는 광고 문자(성격 = 광고 여부)
   //   출력 형식 = 이 생산자 줄(본문 글만) · 옛 껍데기의 「JSON 재확인」 줄은 이 생산자 출력과 어긋났다
   const { system } = await composeVoicePrompt({
-    companyId, producer: 'dm-alert-copy', mode: 'write', kind: resolveCopyIntent({ isAd: true }).kind, isAd: true,
+    companyId, brandUserId: userId ?? null, producer: 'dm-alert-copy', mode: 'write', kind: resolveCopyIntent({ isAd: true }).kind, isAd: true,
     channel: lengthMode === 'sms' ? 'SMS' : 'LMS', basePrompt: baseSystem,
     outputFormat: '[출력 형식: 다시 확인] 문자 본문 텍스트만 출력. 뼈대 예시처럼 칸을 남기지 않는다.',
   });

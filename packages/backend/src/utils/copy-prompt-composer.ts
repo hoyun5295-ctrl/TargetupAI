@@ -8,7 +8,7 @@
  * 자사 시그니처(signature_locked)는 명시적으로 조합하라고 지시(타사 자리를 자사로 채움).
  */
 
-import pool from '../config/database';
+import { brandIndustryOf } from './brand-scope';
 import type { CopyExample, IndustryFeatureSummary } from './copy-rag-retriever';
 import { retrieveCopyExamples } from './copy-rag-retriever';
 import { buildTemporalContext, buildIndustryEvents, renderContextForPrompt } from './copy-context';
@@ -28,23 +28,13 @@ export interface BrandKit {
 
 export interface ComposeInput {
   companyId: string;
+  /** ★ 2026-12-16 C190 브랜드 주인(업종 = 그 계정 범위 · 부르는 곳이 그 일의 주인을 넘긴다) */
+  userId: string | null;
   channels: string[]; // 우선 채널 (예: ['EMAIL'] 또는 ['SMS','LMS','MMS'])
   isAd: boolean;
   now?: Date;
 }
 
-/** 회사 업종 코드 조회 (companies.industry_code — 미설정 시 null, 실패해도 null)
- *  ★ 2026-10-16 export — 이미지 스튜디오 /templates 업종 먼저(같은 SELECT 를 또 쓰지 않는다 · 설계서 2026-10-16-image-studio-picker-channel §2-3) */
-export async function resolveCompanyIndustry(companyId: string): Promise<string | null> {
-  try {
-    const r = await pool.query('SELECT industry_code FROM companies WHERE id = $1', [companyId]);
-    const code = r.rows[0]?.industry_code;
-    return code && String(code).trim() ? String(code).trim() : null;
-  } catch (err) {
-    console.warn('[copy-brain] 업종 조회 실패 — null로 진행:', (err as Error)?.message);
-    return null;
-  }
-}
 
 export interface ComposeResult {
   promptSuffix: string;
@@ -132,7 +122,8 @@ export function buildCopyBrainPrompt(opts: {
 /** DB 조합 — 검색기 + 컨텍스트 + 브랜드 키트 → suffix. 실패해도 빈 suffix로 안전 degrade. */
 export async function composeCopyBrain(input: ComposeInput): Promise<ComposeResult> {
   const now = input.now || new Date();
-  const industryCode = await resolveCompanyIndustry(input.companyId);
+  // ★ 2026-12-16 C190 업종 = 브랜드 범위 CT(옛 resolveCompanyIndustry 회사 칸 · 실패 = null 같음)
+  const industryCode = await brandIndustryOf({ companyId: input.companyId, userId: input.userId });
 
   // ★ A6: 브랜드 키트 + 등록 여부 먼저 (등록 회사면 업종 폴백 OFF — 자기것만)
   let kit: BrandKit = {};

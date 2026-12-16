@@ -26,6 +26,7 @@
  * 실패 정책: 스킵 + failed 기록 → next_run_at 다음 스케줄로 갱신 (중복 발송 방지)
  */
 
+import { withScopedBrandName } from './brand-scope';
 import { isDemoCompany } from './demo-company';   // ★ 2026-10-09 시연 회사 = 옛 자동발송 0
 import { runWithRegenBudget, generationSlotsLeft } from './copy-exit-guards';
 import { storeMembershipClause } from './store-scope';
@@ -207,12 +208,13 @@ async function generateMessageForAutoCampaign(ac: any): Promise<void> {
 
     // 회사 정보 조회 (AI 생성에 필요)
     const companyResult = await query(
-      `SELECT company_name, brand_name, brand_tone, brand_description, brand_slogan,
+      `SELECT company_name, brand_tone, brand_description, brand_slogan,
               COALESCE(reject_number, opt_out_080_number) as reject_number, customer_schema
        FROM companies WHERE id = $1`,
       [ac.company_id]
     );
-    const companyInfo = companyResult.rows[0] || {};
+    // ★ 2026-12-16 C190 브랜드명 = 자동발송 주인(auto_campaigns.user_id) 범위
+    const companyInfo: any = await withScopedBrandName(companyResult.rows[0], { companyId: ac.company_id, userId: ac.user_id ?? null });
 
     // 사용자별 080번호 우선
     if (ac.user_id) {
@@ -283,6 +285,7 @@ async function generateMessageForAutoCampaign(ac: any): Promise<void> {
       personalizationVars,
       // ★ D225+ Brand Voice Learning — 회사별 가이드라인 자동 주입
       companyId: ac.company_id,
+      brandUserId: ac.user_id ?? null,   // ★ 1216 C190 자동발송 주인
       // ★ 2026-10-23 혜택 근거 = 담당자가 적은 컨셉 글만(설계서 docs/2026-10-23-oneline-ct-complete-design.md C2 · 1005 한 줄 입구와 같은 원칙).
       //   브랜드 소개 · 슬로건의 옛 행사 혜택은 근거가 아니다 → 컨셉에 없는 혜택은 자리표시가 되고 발송 길목이 그 회차를 멈춘다.
       licenseText: ac.ai_prompt || ac.campaign_name,
@@ -1464,12 +1467,12 @@ async function executePreSendSpamTest(ac: any): Promise<void> {
           console.log(`${logPrefix} 스팸 차단 — 새 문안 재생성 (variant ${blockedVariantId})`);
           // 1단계와 동일 패턴: 회사 정보 조회 + extraContext 구성 + generateMessages 호출
           const companyResult = await query(
-            `SELECT company_name, brand_name, brand_tone, brand_description, brand_slogan,
+            `SELECT company_name, brand_tone, brand_description, brand_slogan,
                     COALESCE(reject_number, opt_out_080_number) as reject_number, customer_schema
              FROM companies WHERE id = $1`,
             [ac.company_id]
           );
-          const companyInfo = companyResult.rows[0] || {};
+          const companyInfo: any = await withScopedBrandName(companyResult.rows[0], { companyId: ac.company_id, userId: ac.user_id ?? null });   // ★ 1216 C190 주인 범위
           if (ac.user_id) {
             const userOptResult = await query('SELECT opt_out_080_number FROM users WHERE id = $1', [ac.user_id]);
             const userOpt080 = userOptResult.rows[0]?.opt_out_080_number;
@@ -1496,6 +1499,7 @@ async function executePreSendSpamTest(ac: any): Promise<void> {
             (ac.ai_prompt || ac.campaign_name) + '\n(이전 문안이 스팸필터에 차단되었습니다. 다른 표현으로 작성해주세요.)',
             { total_count: 0, avg_purchase_count: 0, avg_total_spent: 0 },
             {
+              brandUserId: ac.user_id ?? null,   // ★ 1216 C190 자동발송 주인
               brandName: companyInfo.brand_name || companyInfo.company_name || '브랜드',
               brandTone: companyInfo.brand_tone,
               brandDescription: companyInfo.brand_description,

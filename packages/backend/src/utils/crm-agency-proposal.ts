@@ -7,6 +7,7 @@
 // ★ 무과금 (Harold 확정): 전 AI 호출을 runInCreditBundle로 감싸 고객사 크레딧 차감 0.
 //   (호출마다 내부 사실(charge internal)도 함께 적는다 — 묶음 밖으로 옮겨도 걷지 않는다)
 // 타겟 실측 = 기존 검증 경로 재사용: recommendTarget(자연어→필터) + countFilteredCustomers(공통 안전필터 COUNT).
+import { withScopedBrandName, type BrandScope } from './brand-scope';
 import { query } from '../config/database';
 import { resolveConsentScope, consentJoinSql } from './mall-consent';
 import { callAIWithFallback, recommendTarget, countFilteredCustomers } from '../services/ai';
@@ -32,18 +33,20 @@ interface AgencyContext {
 }
 
 /** 회사 스코프 실데이터 수집 — 축별 best-effort(실패 축은 notes에 정직 기록, 전체 실패 아님) */
-async function collectContext(companyId: string): Promise<AgencyContext> {
+/** ★ 2026-12-16 C190 scope = 대행 접수 작성자(campaign_agency_requests.created_by · 슈퍼관리자 직접 등록 = null → 회사 값) */
+async function collectContext(scope: BrandScope): Promise<AgencyContext> {
+  const { companyId } = scope;
   const notes: string[] = [];
 
   // 회사 기본 + 단가 (컬럼 전부 기존 운영 코드 SELECT 실증분 — continuous-operator ctx·report-pdf)
   const companyRes = await query(
-    `SELECT company_name, business_type, brand_name, brand_tone, customer_schema,
+    `SELECT company_name, business_type, brand_tone, customer_schema,
             cost_per_sms, cost_per_lms, cost_per_mms, cost_per_kakao, unit_price_basis
        FROM companies WHERE id = $1::uuid`,
     [companyId],
   );
-  const companyRow = companyRes.rows[0];
-  if (!companyRow) throw new Error('회사를 찾을 수 없습니다.');
+  if (!companyRes.rows[0]) throw new Error('회사를 찾을 수 없습니다.');
+  const companyRow: any = await withScopedBrandName(companyRes.rows[0], scope);
 
   // 고객 통계 (continuous-operator generateProposal 동일 산식 — 운영 실증)
   const statsConsent = consentJoinSql(await resolveConsentScope(companyId, null), '', 'customers.id');   // ★ 2026-10-02 수신동의 읽기 = CT
@@ -176,10 +179,11 @@ export async function analyzeAgencyIntakeImages(
  * @param images 고객사가 접수 시 올린 행사 이미지(base64) — 있으면 vision 전사 축 추가 (번들 안 = 무과금)
  */
 export async function generateAgencyProposal(
-  companyId: string, request: AgencyRequestParsed, images?: EventImageInput[],
+  scope: BrandScope, request: AgencyRequestParsed, images?: EventImageInput[],
 ): Promise<AgencyProposalResult> {
+  const { companyId } = scope;
   return runInCreditBundle(async () => {
-    const ctx = await collectContext(companyId);
+    const ctx = await collectContext(scope);
 
     // 축 4 — 행사 이미지 판독(전사). 실패는 정직 기록 후 계속(기존 축과 동일한 best-effort).
     let imageTranscript = '';

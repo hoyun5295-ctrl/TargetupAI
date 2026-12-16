@@ -40,7 +40,7 @@ describe('K9 답의 몸통 한 곳 · 한 번만 걷는다', () => {
 
   it('회사 전체 값 판정이 몸통의 첫 줄 · 잔액 확인 → AI → 호출 기록 → 차감 확정 차례 · 이미 낸 답은 잔액 확인 · 차감을 건너뛴다', () => {
     const body = svc.slice(svc.indexOf('export async function runCompanyExplain'), svc.indexOf('// ── 답에 붙는 표 ──'));
-    expect(ascending(order(body, 'await assertCompanyWide(i.user);', 'buildCompanyDocuments(companyId)', 'await checkCredit(companyId, cost)', 'callAIWithCitations(', 'await recordAiCall(', 'await settleCreditAfterSuccess('))).toBe(true);
+    expect(ascending(order(body, 'await assertCompanyWide(i.user);', 'buildCompanyDocuments({ companyId, userId:', 'await checkCredit(companyId, cost)', 'callAIWithCitations(', 'await recordAiCall(', 'await settleCreditAfterSuccess('))).toBe(true);
     expect(body).toContain('if (!i.alreadyPaid) await checkCredit(companyId, cost);');
     expect(body).toContain('if (!i.alreadyPaid) await settleCreditAfterSuccess(');
     expect(svc).toMatch(/async function assertCompanyWide[\s\S]{0,200}companyWideViewer\(user\)[\s\S]{0,80}new UserFacingError\(403, 'ASK_ANSWER_SCOPED'/);

@@ -87,15 +87,16 @@ export interface InterviewPrepared {
 }
 
 /** ★ 2026-10-29 여정 = 마케팅 · 안부 단계를 함께 만든다(VOICE_KIND_BY_STEP) → 두 성격의 꼴 칸 중 회사 값 · 결정이 없는 칸 */
-async function journeyVoiceAsks(companyId: string): Promise<VoiceFormSlot[]> {
-  return (await voiceFormAsksFor(companyId, { kinds: ['marketing', 'notice'] })).asks;
+/** ★ 2026-12-16 C190 brandUserId = 여정을 만드는 계정(목소리 꼴 칸 대표전화 = 그 계정 범위) */
+async function journeyVoiceAsks(companyId: string, brandUserId: string | null): Promise<VoiceFormSlot[]> {
+  return (await voiceFormAsksFor(companyId, { kinds: ['marketing', 'notice'], brandUserId })).asks;
 }
 
 /**
  * ★ 2026-10-23 한 줄 여정 한 길 — 문장 → 계획(AI 해석 · 차감 0) + 듣기(listenLine · AI 0)로 혜택 · 마감일을 칸에 채워 둔다.
  *   한 줄 입구 · 지도 한 줄 · 문장으로 만들기가 모두 이 함수 하나다(옛: 한 줄은 패키지를 화면에 돌려주는 다른 길 · 돌려보기마다 차감).
  */
-export async function prepareInterview(companyId: string, sentence: string): Promise<InterviewPrepared> {
+export async function prepareInterview(companyId: string, sentence: string, brandUserId: string | null): Promise<InterviewPrepared> {
   const [plans, availability, numbers] = await Promise.all([
     parseJourneyIntent(companyId, sentence),
     loadInterviewAvailability(companyId),
@@ -103,7 +104,7 @@ export async function prepareInterview(companyId: string, sentence: string): Pro
   ]);
   const intent = listenLine(sentence);
   const said = String(sentence || '').trim().slice(0, MAX_INTERVIEW_SENTENCE);
-  const voiceAsks = (await journeyVoiceAsks(companyId));
+  const voiceAsks = (await journeyVoiceAsks(companyId, brandUserId));
   return {
     plans: plans.map((p) => ({ ...p, sentence: said })),   // 대상 조건은 해석 AI 가 옮긴 목표문이 아니라 이 한 줄에서 읽는다(Codex 1R)
     questions: [
@@ -121,7 +122,7 @@ export async function prepareInterview(companyId: string, sentence: string): Pro
  *   AI 0 · 차감 0 · 설계 · 저장은 문장과 같은 designJourneyFromInterview(초안마다 차감 · 멱등).
  *   상품 재구매는 상품 고르기 창 전용(상품 없이 만들면 영영 0건).
  */
-export async function prepareInterviewPreset(companyId: string, input: { triggerEvent?: string | null; templateCode?: string | null; objective?: string | null }): Promise<InterviewPrepared> {
+export async function prepareInterviewPreset(companyId: string, input: { triggerEvent?: string | null; templateCode?: string | null; objective?: string | null }, brandUserId: string | null): Promise<InterviewPrepared> {
   const fromTemplate = input.templateCode ? JOURNEY_TEMPLATES[input.templateCode as JourneyTemplateCode]?.triggerEvent : undefined;
   const trigger = String(input.triggerEvent || fromTemplate || '').trim();
   if (!trigger || !isCreatableTriggerEvent(trigger)) throw new JourneyInputError('지원하지 않는 시작 사건이에요. 다시 골라 주세요.');
@@ -131,7 +132,7 @@ export async function prepareInterviewPreset(companyId: string, input: { trigger
   if (!plan) throw new JourneyInputError('만들 수 없는 시작 사건이에요. 다시 골라 주세요.');
   const [availability, numbers] = await Promise.all([loadInterviewAvailability(companyId), listJourneyCallbackNumbers(companyId)]);
   const intent = objective ? listenLine(objective) : null;
-  const voiceAsks = await journeyVoiceAsks(companyId);
+  const voiceAsks = await journeyVoiceAsks(companyId, brandUserId);
   return {
     plans: [plan],
     questions: [
@@ -178,7 +179,7 @@ export async function designJourneyFromInterview(input: {
   timing?: { daysFromStart: number[]; dormantDays?: number | null };
 }): Promise<InterviewDesignResult> {
   // ★ 2026-10-29 Codex 구현 1R — 꼴 칸 답 정정 = 다른 설계(지문 = 결정 · 결정이 없으면 옛 키 그대로)
-  const voiceAsksAtKey = await journeyVoiceAsks(input.companyId);
+  const voiceAsksAtKey = await journeyVoiceAsks(input.companyId, input.userId || null);
   const voicePre = decideJourneyVoiceForm(input.plan.key, voiceAsksAtKey, input.answers || {});
   // ★ Codex 구현 3R — 꼴 틀린 답은 캐시 · 진행 중 조회 전에 거절(빈 지문으로 앞선 성공 결과를 돌려주지 않게)
   if (!voicePre.ok) throw new JourneyInputError(`${input.plan.title || '여정'}: ${voicePre.error}`);

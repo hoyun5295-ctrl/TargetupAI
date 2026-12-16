@@ -288,12 +288,14 @@ describe('#1 · #2 · #6 · #7 · #9 자리', () => {
   });
   it('#7 설정 저장 = 요금제 조건을 단 문장(0 행 = 403) · 다른 칸 저장보다 먼저 · 따로 읽는 요금제 확인 0', () => {
     const c = code('routes/companies.ts');
-    const put = c.slice(c.indexOf("router.put('/settings'"));
+    // ★ 1216 C190 — 저장 본문 = PUT /settings/v2(옛 주소 = 409) · 브랜드명은 CT 저장으로 빠져 다른 칸 UPDATE 의 첫 칸 = reject_number
+    const put = c.slice(c.indexOf("router.put('/settings/v2'"));
+    const other = put.indexOf('reject_number = COALESCE($1, reject_number)');
     const save = put.indexOf('saved = await saveAdGateSettings(companyId,');
     expect(save).toBeGreaterThan(0);
-    expect(save).toBeLessThan(put.indexOf('brand_name = COALESCE($1, brand_name)'));
-    expect(put.slice(0, put.indexOf('brand_name = COALESCE($1, brand_name)'))).not.toContain('loadAdGatePolicy(');
-    expect(put).toContain("if (saved === 'unpaid') {");
+    expect(save).toBeLessThan(other);
+    expect(put.slice(0, other)).not.toContain('loadAdGatePolicy(');
+    expect(put).toContain("if (saved === 'unpaid') throw new UserFacingError(403, 'AD_GATE_PLAN_REQUIRED',");   // ★ 1216 C190 구현 1R #3 = 한 트랜잭션 안에서 던져 나머지 칸도 되돌린다(답 = respondUserError 403 · code 그대로)
     expect(c).not.toContain('buildAdGateSettingsUpdate(');
     expect(code('utils/ad-send-gate.ts')).toContain("buildAdGateSettingsUpdate(companyId, body, `COALESCE((SELECT ${ACTIVE_PAID_PLAN_WHERE} FROM plans p WHERE p.id = c.plan_id), false)`)");
   });

@@ -39,6 +39,7 @@ import { cancelAgencyRequestTx } from '../utils/agency-send-cancel';
 import { logEvent } from '../utils/agency-send-intake';
 import { recordAuditLog } from '../utils/audit-log';
 import { readAgencySpell } from '../utils/agency-send-spell';
+import { findAgencyOverlaps, type AgencyOverlapView } from '../utils/agency-send-overlap';   // ★ 2026-12-16 C191
 
 const router = Router();
 
@@ -98,7 +99,7 @@ function toApprovalView(row: any) {
  * 실패해도 승인 화면·승인 결과를 막지 않는다(0 = 표시 안 함).
  * ★2026-09-13(3) 규칙·조회는 CT(`loadAgencyCallbackKinds`)로 올렸다(목록·상세·운영 화면과 한 벌 · 빈 번호 = 대표 번호 규칙 그대로).
  */
-async function loadLinkExtras(row: any): Promise<{ callbackKinds: number; callbackSole: string | null; spamOverridden: boolean | null; emptyVarRows: Array<{ name: string; count: number }> }> {
+async function loadLinkExtras(row: any, phone: string): Promise<{ callbackKinds: number; callbackSole: string | null; spamOverridden: boolean | null; emptyVarRows: Array<{ name: string; count: number }>; overlaps: AgencyOverlapView | null }> {
   const kinds = (await loadAgencyCallbackKinds([row])).get(row.id) ?? { callbackKinds: 0, callbackSole: null };
   // ★ 2026-11-24 지금 문안 버전 = 담당자가 스팸 검사 결과와 관계없이 그대로 보내기를 고른 글(승인하는 사람이 통과로 읽지 않게 · Codex 구현 1R #4)
   //   커밋 뒤 응답(승인 · 취소 · 시각)에도 실린다 = 조회 실패는 null(확인 못 함)로 · 조작 결과를 실패로 돌리지 않는다(Codex 구현 2R #4)
@@ -107,6 +108,8 @@ async function loadLinkExtras(row: any): Promise<{ callbackKinds: number; callba
     spamOverridden: await isSpamOverriddenVersion(String(row.id), Number(row.content_version)).catch(() => null),
     // ★ 2026-11-25 문안 항목 값이 빈 수신자 수(읽을 때 셈 · 실패 = 줄 안 그림 · 설계서 §5-3)
     emptyVarRows: await loadAgencyEmptyVarRows(row).catch(() => []),
+    // ★ 2026-12-16 C191 같은 날 겹치는 접수(같은 계정 범위 · 이름은 이 번호가 그 접수 담당자일 때만 · 실패 = null = 상자 안 그림 · 관문은 승인 CT 가 다시 본다)
+    overlaps: await findAgencyOverlaps(row, { via: 'link', phone }).catch(() => null),
   };
 }
 
@@ -119,7 +122,7 @@ router.get('/info', async (req: Request, res: Response) => {
     const actions = agencyActions('link', row);
     return res.json({
       success: true,
-      request: { ...toApprovalView(row), ...(await loadLinkExtras(row)) },
+      request: { ...toApprovalView(row), ...(await loadLinkExtras(row, resolved.phone)) },
       approvable: actions.approve.ok,
       blockReason: actions.approve.ok ? null : actions.approve.reason,
     });
@@ -145,6 +148,7 @@ router.post('/approve', async (req: Request, res: Response) => {
       req: { ip: req.ip, headers: req.headers },
       // ★ 2026-11-25 「채우지 않은 자리 그대로 승인」 확인(설계서 §5)
       blankAck: req.body?.blankAck === true,
+      overlapAck: req.body?.overlapAck,   // ★ 2026-12-16 C191 겹침 확인값
       link: {
         phone: resolved.phone,
         contentVersion: resolved.contentVersion,
@@ -180,7 +184,7 @@ router.post('/approve', async (req: Request, res: Response) => {
       req,
     });
 
-    return res.json({ success: true, request: { ...toApprovalView(outcome.row), ...(await loadLinkExtras(outcome.row)) } });
+    return res.json({ success: true, request: { ...toApprovalView(outcome.row), ...(await loadLinkExtras(outcome.row, resolved.phone)) } });
   } catch (err: any) {
     if (isMissingRelation(err)) return res.status(503).json({ success: false, error: '잠시 후 다시 시도해 주세요.' });
     console.error('[agency-approve] 승인 실패:', err);
@@ -198,16 +202,16 @@ router.post('/spam-override', async (req: Request, res: Response) => {
     if (req.body?.approve !== true) return res.status(409).json({ success: false, error: '화면을 새로 고친 뒤 다시 골라 주세요.', code: 'REFRESH_REQUIRED' });
     const allowed = agencyActions('link', resolved.row).spamOverride;
     if (!allowed.ok) {
-      return res.status(409).json({ success: false, error: allowed.reason, code: 'SPAM_OVERRIDE_UNAVAILABLE', request: { ...toApprovalView(resolved.row), ...(await loadLinkExtras(resolved.row)) } });
+      return res.status(409).json({ success: false, error: allowed.reason, code: 'SPAM_OVERRIDE_UNAVAILABLE', request: { ...toApprovalView(resolved.row), ...(await loadLinkExtras(resolved.row, resolved.phone)) } });
     }
     const shownLabel = spamOverrideOf(resolved.row).shown?.label || '처음 접수한 문안';   // 승인 완료 문자의 「무엇으로」(판정과 같은 이름)
     const out = await overrideSpamBlockTx({
-      requestId: String(resolved.row.id), companyId: null, revision: req.body?.revision, blankAck: req.body?.blankAck === true,
+      requestId: String(resolved.row.id), companyId: null, revision: req.body?.revision, blankAck: req.body?.blankAck === true, overlapAck: req.body?.overlapAck,
       actor: { via: 'link', phone: resolved.phone, contentVersion: resolved.contentVersion, ip: String(req.ip || ''), ua: String(req.headers['user-agent'] || '') },
       req: { ip: req.ip, headers: req.headers },
     });
     if (!out.ok) {
-      const current = 'current' in out && out.current ? { request: { ...toApprovalView(out.current), ...(await loadLinkExtras(out.current)) } } : {};
+      const current = 'current' in out && out.current ? { request: { ...toApprovalView(out.current), ...(await loadLinkExtras(out.current, resolved.phone)) } } : {};
       return res.status(out.status).json({ success: false, error: out.error, ...(out.code ? { code: out.code } : {}), ...current });
     }
     console.log(`[agency-approve] 링크 처음 문안 그대로 승인 request=${resolved.row.id} phone=${resolved.phone}`);
@@ -237,7 +241,7 @@ router.post('/spam-override', async (req: Request, res: Response) => {
       details: { phone: resolved.phone, label: String(approved.file_name || '').slice(0, 40), contentVersion: resolved.contentVersion },
       req,
     });
-    return res.json({ success: true, request: { ...toApprovalView(approved), ...(await loadLinkExtras(approved)) } });
+    return res.json({ success: true, request: { ...toApprovalView(approved), ...(await loadLinkExtras(approved, resolved.phone)) } });
   } catch (err: any) {
     if (isMissingRelation(err)) return res.status(503).json({ success: false, error: '잠시 후 다시 시도해 주세요.' });
     console.error('[agency-approve] 처음 문안 그대로 승인 실패:', err);
@@ -285,13 +289,13 @@ router.post('/cancel', async (req: Request, res: Response) => {
     if (!out.ok) {
       return res.status(out.status).json({
         success: false, error: out.error, ...(out.code ? { code: out.code } : {}), ...(out.tooLate ? { tooLate: true } : {}),
-        ...(out.current ? { request: { ...toApprovalView(out.current), ...(await loadLinkExtras(out.current)) } } : {}),
+        ...(out.current ? { request: { ...toApprovalView(out.current), ...(await loadLinkExtras(out.current, resolved.phone)) } } : {}),
       });
     }
     afterLinkAction(req, resolved, 'cancel', out.row, { pending: out.pending, ...(out.finalizedElsewhere ? { finalizedElsewhere: true } : {}) });
     // 워커가 먼저 확정했으면 화면도 「결과를 문자로 알려 드립니다」 쪽(이 요청이 문자를 보내지 않았다)
     const pending = out.pending || !!out.finalizedElsewhere;
-    return res.status(pending ? 202 : 200).json({ success: true, pending, request: { ...toApprovalView(out.row), ...(await loadLinkExtras(out.row)) } });
+    return res.status(pending ? 202 : 200).json({ success: true, pending, request: { ...toApprovalView(out.row), ...(await loadLinkExtras(out.row, resolved.phone)) } });
   } catch (err: any) {
     if (isMissingRelation(err)) return res.status(503).json({ success: false, error: '잠시 후 다시 시도해 주세요.' });
     console.error('[agency-approve] 링크 취소 실패:', err?.message || err);
@@ -312,12 +316,12 @@ router.post('/reschedule', async (req: Request, res: Response) => {
     if (!out.ok) {
       return res.status(out.status).json({
         success: false, error: out.error, ...(out.code ? { code: out.code } : {}),
-        ...(out.current ? { request: { ...toApprovalView(out.current), ...(await loadLinkExtras(out.current)) } } : {}),
+        ...(out.current ? { request: { ...toApprovalView(out.current), ...(await loadLinkExtras(out.current, resolved.phone)) } } : {}),
       });
     }
     afterLinkAction(req, resolved, 'reschedule', out.row, { status: out.backTo, timeShifted: !!out.timeShifted });
     if (out.backTo === 'awaiting_approval') void sendAgencyApprovalRequest(String(out.row.id));
-    return res.json({ success: true, request: { ...toApprovalView(out.row), ...(await loadLinkExtras(out.row)) }, ...(out.timeShifted ? { timeShifted: true } : {}) });
+    return res.json({ success: true, request: { ...toApprovalView(out.row), ...(await loadLinkExtras(out.row, resolved.phone)) }, ...(out.timeShifted ? { timeShifted: true } : {}) });
   } catch (err: any) {
     if (isMissingRelation(err)) return res.status(503).json({ success: false, error: '잠시 후 다시 시도해 주세요.' });
     console.error('[agency-approve] 링크 시각 변경 실패:', err?.message || err);
@@ -339,7 +343,7 @@ router.post('/spell-fix', async (req: Request, res: Response) => {
     if (!out.ok) {
       return res.status(out.status).json({
         success: false, error: out.error, ...(out.code ? { code: out.code } : {}),
-        ...(out.current ? { request: { ...toApprovalView(out.current), ...(await loadLinkExtras(out.current)) } } : {}),
+        ...(out.current ? { request: { ...toApprovalView(out.current), ...(await loadLinkExtras(out.current, resolved.phone)) } } : {}),
       });
     }
     afterLinkAction(req, resolved, 'spell', out.row, { spellCount: ids.length });

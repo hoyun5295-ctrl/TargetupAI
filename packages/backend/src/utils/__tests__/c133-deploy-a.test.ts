@@ -305,7 +305,7 @@ describe('「켜기 전 점검」 창 — 갇히지 않는다(설계서 §3-1 8�
 
   it('검증 구간의 요청은 시간 제한 + 끊을 수 있다 · 켜기 요청은 끊는 신호를 싣지 않는다', () => {
     expect(c).toContain("sendJson(`/api/ai/operator/journeys/${id}/pretest-validate`, { method: 'POST', signal: abortRef.current?.signal }, VALIDATE_TIMEOUT_MS)");
-    const act = run.slice(run.indexOf("sendJson('/api/ai/operator/journeys-activate-batch'"), run.indexOf('const d = res.body || {};', run.indexOf("sendJson('/api/ai/operator/journeys-activate-batch'")));
+    const act = run.slice(run.indexOf("sendJson('/api/ai/operator/journeys-activate-batch/v2'"), run.indexOf('const d = res.body || {};', run.indexOf("sendJson('/api/ai/operator/journeys-activate-batch/v2'")));   // ★ 1216 C189 구현 1R #5 = /v2 주소
     expect(act).toContain('ACTIVATE_TIMEOUT_MS');
     expect(act).not.toContain('signal');
     expect(run).not.toMatch(/\bfetch\(/);   // 시간 제한 없는 요청 0(검증 · 켜기)
@@ -313,7 +313,7 @@ describe('「켜기 전 점검」 창 — 갇히지 않는다(설계서 §3-1 8�
 
   it('닫아서 취소한 뒤에는 켜기 요청을 보내지 않는다 · 켜기 접수 표시는 요청 직전에', () => {
     expect(run).toMatch(/if \(rid !== runId\.current\) return;\s*setPhase\('activating'\);/);   // 켜기 접수 바로 앞에서 세대를 다시 본다
-    expect(run.indexOf("setPhase('activating');")).toBeLessThan(run.indexOf("sendJson('/api/ai/operator/journeys-activate-batch'"));
+    expect(run.indexOf("setPhase('activating');")).toBeLessThan(run.indexOf("sendJson('/api/ai/operator/journeys-activate-batch/v2'"));
     expect(run).toContain("if (v === 'stale') return;");
     expect(run).toContain("if (rid === runId.current) { setPhase('idle'); setProgress(null); }");
   });
@@ -364,14 +364,14 @@ describe('「켜기 전 점검」 창 — 갇히지 않는다(설계서 §3-1 8�
     // 2R 의 대조 장치는 걷었다(덧댄 장치가 구조 수정과 함께 사라진다)
     expect(jb).not.toMatch(/expectedCap|sameJourneyCap|JOURNEY_CAP_CHANGED_REASON/);
     const ja = code(back('utils/journey-activation.ts'));
-    expect(ja).toContain('activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap, ...fp })');   // ★ 1206 §26-3 여정 지문(expectFingerprint)이 같은 opts 로 더해졌다(안 주면 빈 펼침 = 종전 그대로)
+    expect(ja).toContain('activateJourney(companyId, journeyId, userId, { requireActiveSource: opts.requireActiveSource, setCap: opts.setCap, ...fp, ...rt })');   // ★ 1216 C189 보낼 때(rt · 안 주면 빈 펼침)   // ★ 1206 §26-3 여정 지문(expectFingerprint)이 같은 opts 로 더해졌다(안 주면 빈 펼침 = 종전 그대로)
     expect(ja).toContain('...(opts.caps?.has(j.id) ? { setCap: opts.caps.get(j.id) as number | null } : {}),');
     expect(ja).not.toContain('expectedCap');
     const r = back('routes/ai.ts');
-    const route = code(r.slice(r.indexOf("router.post('/operator/journeys-activate-batch'"), r.indexOf("router.post('/operator/journeys-activate-batch'") + 2600));
+    const route = code(r.slice(r.indexOf('const journeysActivateBatchWith = '), r.indexOf("router.post('/operator/journeys-activate-batch'")));   // ★ 1216 C189 구현 1R #5 몸 = 주소 둘이 함께 쓰는 처리 함수
     expect(route).toContain('const caps = parseActivationCaps(rawCaps);');
     expect(route).toContain('if (!caps) return res.status(400)');
-    expect(route).toMatch(/activateJourneysInOrder\(companyId, userId, ids, \{[\s\S]*?\n\s*caps,\n\s*\}\);/);   // 읽은 값을 켜기로 넘긴다
+    expect(route).toMatch(/activateJourneysInOrder\(companyId, userId, ids, \{[\s\S]*?\n\s*caps,\n\s*resumeTiming: timingOf\(req\),[^\n]*\n\s*\}\);/);   // 읽은 값을 켜기로 넘긴다(★ 1216 C189 보낼 때가 뒤에 붙음 · 구현 1R #5 = 주소가 정한 timingOf)
     expect(route.indexOf('accessibleJourneyIds(gate)')).toBeLessThan(route.indexOf('activateJourneysInOrder('));   // 주인 확인이 켜기(값 쓰기)보다 앞
     // 하나씩 켜기 · 새 모양 켜기 호출은 값을 싣지 않는다 = 종전 그대로
     expect(code(back('utils/journey-reshape.ts'))).not.toContain('setCap');

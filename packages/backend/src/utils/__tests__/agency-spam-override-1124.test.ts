@@ -183,7 +183,7 @@ describe('배선(소스 계약)', () => {
     const fn = worker.slice(worker.indexOf('export async function sendAgencyApprovalRequest('));
     expect(fn).toContain('const overridden = await isSpamOverriddenVersion(String(row.id), Number(row.content_version));');
     // ★ 2026-11-25 승인 요청 두 문장에 빈 자리 줄(blankLine)이 붙는다(설계서 docs/2026-11-25-agency-intake-slip-multisheet-design.md §5-4)
-    expect((fn.match(/overridden(?:, blankLine)?(?:, rewrite)?(?:, balanceLine)? \}\)/g) || []).length).toBe(3);   // 촉박 · 승인 요청 본문 · 담당자별 링크 문장(★ C167 rewrite 칸 · ★ C187 balanceLine 칸)
+    expect((fn.match(/overridden(?:, blankLine)?(?:, rewrite)?(?:, balanceLine)?(?:, overlapLine)? \}\)/g) || []).length).toBe(3);   // 촉박 · 승인 요청 본문 · 담당자별 링크 문장(★ C167 rewrite 칸 · ★ C187 balanceLine 칸 · ★ C191 overlapLine 칸)
     expect(worker).toContain('const overridden = await isSpamOverriddenVersion(target.id, Number(target.content_version));');
     const route = be('routes/agency-send.ts');
     expect(route).toContain('const spamOverridden = await isSpamOverriddenVersion(String(row.id), Number(row.content_version)).catch(() => null);');
@@ -194,7 +194,7 @@ describe('배선(소스 계약)', () => {
     expect(detail).toContain('{req.spamOverridden === true');
     expect(detail).toContain("(req.spamOverridden === false ? ' 검사는 이미 통과했으니");   // null = 확인 못 함 = 통과 문구 0
     expect(detail).toContain('{req.finalTestRequired && req.spamOverridden === false ?');
-    expect(detail).toContain('if (senderAuth.handleResponse(e?.data, () => { void doSpamOverride(blankAck); })) return;');
+    expect(detail).toContain('if (senderAuth.handleResponse(e?.data, () => { void doSpamOverride(blankAck, overlapAck); })) return;');   // ★ C191 인증 뒤 다시 보내는 요청도 같은 겹침 확인값
     const page = read(join(FE, 'pages/AgencyApprovePage.tsx'));
     expect(page).toContain('...(r.spamOverridden === true ? [{ tone: ');
     expect(page).toContain('overridden: r.spamOverridden === true, finalTested: r.finalTested === true });');

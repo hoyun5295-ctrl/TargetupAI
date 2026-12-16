@@ -82,9 +82,9 @@ import { getOwnerCustomerScopeSql } from '../utils/store-scope';
 import { ownerConsentSql, consentWithUnsub } from '../utils/mall-consent';
 import { getAvailableVariables } from '../utils/dm/dm-variable-resolver';
 import { validateDm } from '../utils/dm/dm-validate';
-import { getCompanyBrandKit, getCompanyBrandKitRaw, updateCompanyBrandKit, DEFAULT_BRAND_KIT } from '../utils/dm/dm-brand-kit';
+import { DEFAULT_BRAND_KIT } from '../utils/dm/dm-brand-kit';
+import { brandBasicOf, brandFormReload, brandKitOf, brandKitRawOf, brandViewOf, requestBrandActor, requestBrandScope, saveBrand, saveCompanyKitVisual } from '../utils/brand-scope';   // ★ 2026-12-16 C190 브랜드 범위 CT
 // ★ 2026-07-21 브랜드 학습 통합 — 회사 기본정보(브랜드명·사업자·업종) CRUD (companies 컬럼, Phase 0 실측)
-import { getBrandBasicInfo, updateBrandBasicInfo, findLegalFieldChanges, pickBasicInfoFields } from '../utils/brand-basic-info';
 import { INDUSTRY_CODES, INDUSTRY_LABELS } from '../utils/industry-codes';
 import { buildEventPromptBlock, normalizeEventText } from '../utils/event-brief';
 // ★ 2026-07-16 M3 — 상품 이미지 후보(네이버 쇼핑 검색 — 원탭 확정 전용) + 행사 URL 본문 수집
@@ -1045,9 +1045,10 @@ dmRouter.post('/ai/one-shot-generate', singleFlight('dm-generate', dmHandlers.on
       if (tplSel && !compDef) return res.status(400).json({ success: false, error: '고른 모양을 지금은 쓸 수 없어요. 화면을 새로 고친 뒤 구성을 다시 골라 주세요.', code: 'LINE_TEMPLATE_RETIRED' });
       const lineActor = await resolveIntegrationActor(req.user);
       // ★ 2026-10-10 회사가 저장한 주색(읽히게 보정한 값만)을 생성기 팔레트에 고정하고, 결과 킷 = 회사 킷 + AI 아트디렉션(회사 저장값이 이긴다).
-      const companyKitRaw = (await getCompanyBrandKitRaw(companyId).catch(() => null)) as Record<string, unknown> | null;
+      const brandScope = requestBrandScope(req, companyId);   // ★ 2026-12-16 C190 연락처 · 브랜드명 = 요청 계정 범위
+      const companyKitRaw = (await brandKitRawOf(brandScope)) as Record<string, unknown> | null;
       const pinPrimary = linePinnedPrimary(companyKitRaw);
-      const tplBrand = compDef ? await lineTemplateBrand(companyId, companyKitRaw) : null;
+      const tplBrand = compDef ? await lineTemplateBrand(brandScope, companyKitRaw) : null;
       // 구성 직접 상품 = 사진 있는 것만 카드 + 넣은 순서의 종류
       const compManual = compDef ? lineCookManual(steps.body.manual, steps.body.rich.categories) : null;
       const order = await runLineCookOrder({
@@ -1058,7 +1059,7 @@ dmRouter.post('/ai/one-shot-generate', singleFlight('dm-generate', dmHandlers.on
         cook: async ({ cards, page }) => {
           // ★ 2026-10-17 확정 카드 = 몰 상품(재조회 ok) + 직접 넣은 상품(사진 + 가격) · 대표 사진 · 버튼 주소는 서버가 정해 생성기가 놓는다
           const allCards: LineMallCard[] = [...cards, ...steps.manualCards];
-          const delivery = await resolveLineStepsDelivery(companyId, lineActor, steps, { channel: 'dm', line: typedLine, cards: allCards, companyKitRaw });
+          const delivery = await resolveLineStepsDelivery(brandScope, lineActor, steps, { channel: 'dm', line: typedLine, cards: allCards, companyKitRaw });
           if (compDef) {
             const cook = await draftLineCook({
               composition: compDef, channel: 'dm', companyId, line: typedLine, ...tplBrand!, brandName: tplBrand!.brandName || brandName || '',
@@ -1077,7 +1078,7 @@ dmRouter.post('/ai/one-shot-generate', singleFlight('dm-generate', dmHandlers.on
             } as unknown as Awaited<ReturnType<typeof oneShotGenerate>> & { layout: 'slides' | 'page' | null };
           }
           const r = await oneShotGenerate({
-            prompt: effectivePrompt, scenario, brandName, companyId, eventText,
+            prompt: effectivePrompt, scenario, brandName, companyId, userId: brandScope.userId, eventText,
             ...(allCards.length > 0 ? { confirmedCards: allCards } : {}),
             ...(pinPrimary ? { pinPrimary } : {}),
             lineMaterials: { heroImageUrl: delivery.hero, linkUrl: delivery.link },
@@ -1143,7 +1144,7 @@ dmRouter.post('/ai/one-shot-generate', singleFlight('dm-generate', dmHandlers.on
     await checkCredit(companyId, genCost);
     const result = await runInCreditBundle(async () => {
       // ★ 2026-10-24 ② 효능 근거 = 감싸기 전 사람 글(행사 원문 + 요청) · effectivePrompt 는 우리 규칙 문장으로 감싼 글이라 근거가 아니다
-      const r = await oneShotGenerate({ prompt: effectivePrompt, scenario, brandName, companyId, eventText, groundText: [eventText, prompt].filter(Boolean).join('\n') });
+      const r = await oneShotGenerate({ prompt: effectivePrompt, scenario, brandName, companyId, userId: req.user?.userId ? String(req.user.userId) : null, eventText, groundText: [eventText, prompt].filter(Boolean).join('\n') });   // ★ 1216 C190 요청 계정
       // ★ 2026-10-25 성공 뒤 차감 한 규칙(D1 A) — 동시 소진 402 · 원장 쓰기 실패 503 · 결과 안 줌
       await settleCreditAfterSuccess({ companyId, cost: genCost, source: genSource, createdBy: req.user?.userId, idempotencyKey: `${genSource}:${randomUUID()}` });
       return r;
@@ -2147,35 +2148,50 @@ dmRouter.post('/:id/versions/:vid/restore', async (req: any, res: any) => {
 //  브랜드 킷 + 템플릿 (D125 §12)
 // ============================================================
 
-// GET /api/dm/brand-kit — 회사 브랜드 킷 조회
+// ★ 2026-12-16 C190 브랜드 범위(설계서 docs/2026-12-16-brand-basic-info-per-user-design.md §5-4) — 읽기 · 쓰기 = CT utils/brand-scope.ts
+//   옛 주소 = 옛 계약 그대로(읽기 = 회사 값 · 뜻이 바뀐 칸의 저장 = 409 BRAND_FORM_RELOAD · 쓰기 0) · 새 주소 /v2 = 범위(요청 계정) 값
+const brandRouteFail = (res: any, err: any, label: string) => {
+  console.error(`[DM ${label}] 오류:`, err?.message);
+  if (respondUserError(res, err)) return;   // ★ 2026-10-25 R10 — 사용자 조건 오류 = 그 상태 · 문장 그대로(409 BRAND_FORM_RELOAD · 503 DB_MIGRATION_PENDING 포함)
+  return res.status(500).json({ error: publicErrorText(err) });
+};
+
+// GET /api/dm/brand-kit — 회사 브랜드 킷(옛 주소 = 회사 킷 그대로 · BrandKitTab · QuickCampaignPage)
 dmRouter.get('/brand-kit', async (req: any, res: any) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
-    const kit = await getCompanyBrandKit(companyId);
+    const kit = await brandKitOf({ companyId, userId: null });
     return res.json({ brand_kit: kit, default: DEFAULT_BRAND_KIT });
   } catch (err: any) {
-    console.error('[DM BrandKit GET] 오류:', err.message);
-    if (respondUserError(res, err)) return;   // ★ 2026-10-25 R10 — 사용자 조건 오류 = 그 상태 · 문장 그대로
-    return res.status(500).json({ error: publicErrorText(err) });
+    return brandRouteFail(res, err, 'BrandKit GET');
   }
 });
 
-// PUT /api/dm/brand-kit — 회사 브랜드 킷 수정
+// GET /api/dm/brand-kit/v2 — 범위 킷(연락처 · SNS = 요청 계정 값 · 나머지 = 회사 공통)
+dmRouter.get('/brand-kit/v2', async (req: any, res: any) => {
+  try {
+    if (!req.user?.companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
+    const kit = await brandKitOf(requestBrandScope(req));
+    return res.json({ brand_kit: kit, default: DEFAULT_BRAND_KIT });
+  } catch (err: any) {
+    return brandRouteFail(res, err, 'BrandKit v2 GET');
+  }
+});
+
+// PUT /api/dm/brand-kit — 회사 공통 시각 칸(로고 · 색 · 서체 · 말투 등)만 · 연락처 · SNS 가 몸에 있으면 쓰기 0 · 409(그 칸 = brand-basic-info/v2)
 dmRouter.put('/brand-kit', async (req: any, res: any) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
-    const patch = req.body || {};
-    const kit = await updateCompanyBrandKit(companyId, patch);
+    const patch = req.body && typeof req.body === 'object' ? req.body : {};
+    if ('contact' in patch || 'sns' in patch) throw brandFormReload();
+    const kit = await saveCompanyKitVisual(companyId, patch);
     return res.json({ brand_kit: kit });
   } catch (err: any) {
-    console.error('[DM BrandKit PUT] 오류:', err.message);
-    if (respondUserError(res, err)) return;   // ★ 2026-10-25 R10 — 사용자 조건 오류 = 그 상태 · 문장 그대로
-    return res.status(500).json({ error: publicErrorText(err) });
+    return brandRouteFail(res, err, 'BrandKit PUT');
   }
 });
-
 // GET /api/dm/industry-codes — 문안 참조 업종 목록 (회사 접근 가능·기본정보 탭 셀렉트용, SSOT=industry-codes.ts)
 dmRouter.get('/industry-codes', async (req: any, res: any) => {
   try {
@@ -2187,44 +2203,46 @@ dmRouter.get('/industry-codes', async (req: any, res: any) => {
   }
 });
 
-// GET /api/dm/brand-basic-info — 회사 기본정보 조회 (브랜드 학습 ①기본정보 탭)
+// GET /api/dm/brand-basic-info — 옛 주소 = 회사 값 그대로(사용자 없이 CT)
 dmRouter.get('/brand-basic-info', async (req: any, res: any) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
-    const info = await getBrandBasicInfo(companyId);
+    const info = await brandBasicOf({ companyId, userId: null });
     return res.json({ basic_info: info });
   } catch (err: any) {
-    console.error('[DM BrandBasicInfo GET] 오류:', err.message);
-    if (respondUserError(res, err)) return;   // ★ 2026-10-25 R10 — 사용자 조건 오류 = 그 상태 · 문장 그대로
-    return res.status(500).json({ error: publicErrorText(err) });
+    return brandRouteFail(res, err, 'BrandBasicInfo GET');
   }
 });
 
-// PUT /api/dm/brand-basic-info — 회사 기본정보 수정 (화이트리스트 컬럼만 부분 업데이트)
-dmRouter.put('/brand-basic-info', async (req: any, res: any) => {
+// PUT /api/dm/brand-basic-info — 옛 주소 = 쓰기 0 · 409(옛 화면은 불러온 값을 통째로 되돌려 보낸다)
+dmRouter.put('/brand-basic-info', async (_req: any, res: any) => {
+  return brandRouteFail(res, brandFormReload(), 'BrandBasicInfo PUT');
+});
+
+// GET /api/dm/brand-basic-info/v2 — 범위 값 + 바꿀 수 있는 칸 + 사업자 출처 + 범위(브랜드 학습 ①기본정보 탭)
+dmRouter.get('/brand-basic-info/v2', async (req: any, res: any) => {
   try {
-    const companyId = req.user?.companyId;
-    if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
-    // ★ 2026-09-27 한줄로 V2 R170 — 상호·사업자등록번호·업태·종목 = 세금계산서 공급받는자 정보 → 관리자만 바꾼다.
-    //   화면은 저장 때 전체를 보내므로 **실제로 바뀐 칸**만 막는다(담당자의 브랜드명·업종 저장은 그대로).
-    const isAdmin = req.user?.userType === 'company_admin' || req.user?.userType === 'super_admin';
-    if (!isAdmin) {
-      const changed = findLegalFieldChanges(await getBrandBasicInfo(companyId), pickBasicInfoFields(req.body || {}));
-      if (changed.length > 0) {
-        return res.status(403).json({ error: '상호·사업자등록번호·업태·종목·대표자·주소는 관리자만 바꿀 수 있어요.', code: 'LEGAL_FIELDS_ADMIN_ONLY' });
-      }
-    }
-    const info = await updateBrandBasicInfo(companyId, req.body || {});
-    return res.json({ basic_info: info });
+    if (!req.user?.companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
+    return res.json(await brandViewOf(requestBrandScope(req), requestBrandActor(req)));
   } catch (err: any) {
-    // 사업자등록번호 형식(normalizeBizNumber CT) = 입력 오류 = UserFacingError(400 BIZ_NO_INVALID) → 아래 공용 응답(★ 1025 문장 글자 판정 0)
-    console.error('[DM BrandBasicInfo PUT] 오류:', err.message);
-    if (respondUserError(res, err)) return;   // ★ 2026-10-25 R10 — 사용자 조건 오류 = 그 상태 · 문장 그대로
-    return res.status(500).json({ error: publicErrorText(err) });
+    return brandRouteFail(res, err, 'BrandBasicInfo v2 GET');
   }
 });
 
+// PUT /api/dm/brand-basic-info/v2 — 몸 { changes: 바꾼 칸 · 키만(기본 칸 + contact · sns) } → CT 저장 한 번(한 트랜잭션) · 못 바꾸는 칸 = skipped(요청 전체 거절 0)
+dmRouter.put('/brand-basic-info/v2', async (req: any, res: any) => {
+  try {
+    if (!req.user?.companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
+    const changes = req.body?.changes && typeof req.body.changes === 'object' ? req.body.changes : {};
+    const r = await saveBrand(requestBrandScope(req), requestBrandActor(req), { basic: changes, contact: changes.contact, sns: changes.sns });
+    // ★ 1216 C190 구현 3R — 답 = 불러오기(GET /v2)와 같은 보기(바꿀 수 있는 칸 · 사업자 출처 · 범위 포함) + 연락처 · SNS + skipped
+    return res.json({ basic_info: r.basic_info, editable: r.editable, legal_source: r.legal_source, scope: r.scope, contact: r.contact, sns: r.sns, skipped: r.skipped });
+  } catch (err: any) {
+    // 사업자등록번호 형식(normalizeBizNumber CT) = 400 BIZ_NO_INVALID · 새 표 없음 = 503 DB_MIGRATION_PENDING(UserFacingError)
+    return brandRouteFail(res, err, 'BrandBasicInfo v2 PUT');
+  }
+});
 // ============================================================
 //  검수 엔진 (D125 §10)
 // ============================================================
@@ -2284,7 +2302,7 @@ dmRouter.post('/ai/improve', async (req: any, res: any) => {
     if (!tryAcquireInflight(improveLock)) return res.status(409).json({ error: '다른 다듬기가 진행 중이에요. 잠시 뒤 다시 눌러 주세요.', code: 'IN_FLIGHT' });
     let improved: Awaited<ReturnType<typeof improveMessage>>;
     try {
-      improved = await improveMessage(sections, brandKit, companyId);
+      improved = await improveMessage(sections, brandKit, companyId, req.user?.userId ? String(req.user.userId) : null);   // ★ 1216 C190 요청 계정
     } finally {
       releaseInflight(improveLock);
     }
@@ -2866,7 +2884,7 @@ dmRouter.get('/templates', dmHandlers.templates = async (req: any, res: any) => 
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
     // ★ 1206 §26-5 갤러리 한 판 = CT(메일 갤러리 · Team 다리 문이 같은 함수)
-    return res.json({ success: true, ...(await templateGalleryOf(companyId, 'dm')) });
+    return res.json({ success: true, ...(await templateGalleryOf(requestBrandScope(req, companyId), 'dm')) });
   } catch (err: any) {
     return templateFail(res, err, '템플릿 목록 불러오기');
   }
@@ -2929,27 +2947,36 @@ dmRouter.post('/templates/capture', singleFlight('dm-template-capture', dmHandle
   }
 }));
 
-// GET · PUT /api/dm/brand-frame — 머리 · 꼬리 회사 정보(J · 저장 = 빈 칸 채우기만 · 관리자 칸 = 관리자만)
-dmRouter.get('/brand-frame', dmHandlers.brandFrameGet = async (req: any, res: any) => {
+// GET · PUT /api/dm/brand-frame — 머리 · 꼬리 회사 정보(J · 저장 = 빈 칸 채우기만)
+//   ★ 2026-12-16 C190 옛 주소 = 회사 값 · 저장 409 · 새 주소 /v2 = 범위(요청 계정 · Team 다리 = 처리 함수를 바로 부르고 범위 = Team 이 넘기는 사용자)
+dmRouter.get('/brand-frame', async (req: any, res: any) => {
   try {
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
-    const { frame, missing } = await brandFrameOf(companyId);
-    const isAdmin = req.user?.userType === 'company_admin' || req.user?.userType === 'super_admin';
-    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: isAdmin });
+    const { frame, missing } = await brandFrameOf({ companyId, userId: null });
+    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: requestBrandActor(req).isAdmin });
   } catch (err: any) {
     return templateFail(res, err, '회사 정보 불러오기');
   }
 });
-dmRouter.put('/brand-frame', dmHandlers.brandFramePut = async (req: any, res: any) => {
+dmRouter.put('/brand-frame', async (_req: any, res: any) => templateFail(res, brandFormReload(), '회사 정보 저장'));
+dmRouter.get('/brand-frame/v2', dmHandlers.brandFrameGet = async (req: any, res: any) => {
   try {
-    const companyId = req.user?.companyId;
-    if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
-    const isAdmin = req.user?.userType === 'company_admin' || req.user?.userType === 'super_admin';
-    const r = await saveBrandFrame(companyId, { isAdmin }, req.body);
+    if (!req.user?.companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
+    const scope = requestBrandScope(req);
+    const [{ frame, missing }, view] = await Promise.all([brandFrameOf(scope), brandViewOf(scope, requestBrandActor(req))]);
+    // is_admin = 이 범위에서 관리자 칸을 넣을 수 있는가(마법사 = is_admin · 칸 admin 으로 잠금 · 계정 사업자 · 일반 사용자 = 잠김)
+    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: view.editable.includes('business_number') });
+  } catch (err: any) {
+    return templateFail(res, err, '회사 정보 불러오기');
+  }
+});
+dmRouter.put('/brand-frame/v2', dmHandlers.brandFramePut = async (req: any, res: any) => {
+  try {
+    if (!req.user?.companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
+    const r = await saveBrandFrame(requestBrandScope(req), requestBrandActor(req), req.body);
     return res.json({ success: true, ...r });
   } catch (err: any) {
     return templateFail(res, err, '회사 정보 저장');
   }
 });
-

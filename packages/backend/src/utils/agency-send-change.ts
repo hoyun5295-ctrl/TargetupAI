@@ -28,6 +28,7 @@ import { closeDiagnosis } from './spam-diag';   // ★ 2026-11-24 문안 수정 
 import { agencySenderAuthGate } from './agency-send-approve';   // ★ 2026-11-24 그대로 보내기 = 승인과 같은 발신 인증 관문
 import { agencyManagerPhones } from './agency-send-link';   // ★ 2026-11-27 C167-C 링크 주체 = 번호가 지금도 담당자
 import { findAgencyBlanks, agencyBlankAckError } from './agency-send-blanks';   // ★ 2026-11-27 C167-C 승인과 같은 빈 자리 확인
+import { agencyOverlapGate, agencyOverlapEventOf, agencyOverlapHoldTx, settleAgencyOverlapCancel, type AgencyOverlapActor } from './agency-send-overlap';   // ★ 2026-12-16 C191 승인과 같은 겹침 관문
 import { SENDER_AUTH_NOTICE, type SenderAuthGate } from './sender-auth';
 
 export type AgencyChangeResult =
@@ -376,6 +377,9 @@ export async function overrideSpamBlockTx(input: {
   blankAck?: boolean;
   req?: { ip?: string; headers?: any };
   now?: Date;
+  /** ★ 2026-12-16 C191 겹침 확인값 · 로그인 사용자 종류(앞 접수 취소의 취소자 종류) */
+  overlapAck?: unknown;
+  userType?: string;
 }): Promise<AgencyChangeResult | { ok: false; status: 403; error: string; code: 'SENDER_AUTH_REQUIRED'; senderAuth: Extract<SenderAuthGate, { ok: false }> }> {
   const actor = input.actor;
   const scope = input.companyId ? ' AND company_id = $2::uuid' : '';
@@ -401,6 +405,12 @@ export async function overrideSpamBlockTx(input: {
   // ★ 2026-11-27 C167-C — 승인과 같은 빈 자리 확인(표식 글 기준 · 인증번호 앞 · 상태 변경 0)
   const preBlanks = findAgencyBlanks(pre.text);
   if (preBlanks.length > 0 && input.blankAck !== true) return fail(409, agencyBlankAckError(preBlanks), 'BLANK_ACK_REQUIRED');
+  // ★ 2026-12-16 C191 관문 1 = 승인과 같은 겹침 관문(발신 인증 문자 앞 · 상태 변경 0)
+  const overlapActor: AgencyOverlapActor = actor.via === 'screen'
+    ? { via: 'screen', userId: actor.userId, ownerUserId: actor.ownerUserId, userType: input.userType }
+    : { via: 'link', phone: actor.phone };
+  const overlap = await agencyOverlapGate(row, overlapActor, input.overlapAck, input.now ?? new Date());
+  if (!overlap.ok) return fail(overlap.status, overlap.error, overlap.code);
   // 발신 인증(3.5) — 로그인만(링크 = 담당자 휴대폰 소지가 근거 · 링크 승인과 같다) · 판정을 지난 건에만 인증번호 · 잠금 앞(외부 호출)
   if (actor.via === 'screen') {
     const gate = await agencySenderAuthGate(row, actor.userId, input.req);
@@ -414,6 +424,9 @@ export async function overrideSpamBlockTx(input: {
   let saved: any = null;
   let committed = false;
   let stale = false;
+  // 앞 접수 정리를 불렀는가 = 이 뒤 실패는 ROLLBACK 이 아니라 남기기 + COMMIT(승인 CT 와 같은 규칙 · 설계서 §5-2)
+  let settled = false;
+  let cancelled: string[] = [];
   try {
     await client.query('BEGIN');
     const lockedRow = (await q(`SELECT * FROM agency_send_requests WHERE id = $1::uuid${scope} FOR UPDATE`, input.companyId ? [input.requestId, input.companyId] : [input.requestId])).rows[0];
@@ -432,6 +445,13 @@ export async function overrideSpamBlockTx(input: {
     }
     const blocked = alreadyDispatched(await attemptBlocksChange(lockedRow.company_id, input.requestId, lockedRow.dispatch_key, q));
     if (blocked) { await client.query('ROLLBACK'); committed = true; return blocked; }
+    // ★ 2026-12-16 C191 앞 접수 정리 = 이 건 잠금 · 재판정 뒤 · UPDATE 앞(승인 CT 와 같은 자리)
+    if (overlap.choice === 'cancel_others' && overlapActor.via === 'screen') {
+      settled = true;
+      const s = await settleAgencyOverlapCancel(client, lockedRow, overlapActor, input.overlapAck, overlap.toCancel);
+      if (!s.ok) { await client.query('COMMIT'); committed = true; settled = false; return fail(s.status, s.error, s.code); }
+      cancelled = s.cancelled;
+    }
     // 승인 요청 시각 = test_failed 면 지금(이 단추가 곧 승인 요청 · 승인) · 승인 대기 · 재승인 = 그대로(24시간 마감 유지 · 판정과 같은 값 · C167 설계 1R #1)
     const askSet = askCol && String(lockedRow.status) === 'test_failed' ? 'approval_requested_at = NOW(), ' : '';
     const approver = actor.via === 'screen' ? actor.userId : null;
@@ -459,10 +479,16 @@ export async function overrideSpamBlockTx(input: {
         version: Number(saved.content_version), fromVersion: Number(lockedRow.content_version), fromStatus: String(lockedRow.status),
         via: actor.via, ...who, sameDay: !!offer.finalTestedAt,
       });
-      await logEventTx(client, input.requestId, 'approved', { revision: observedRevision, via: actor.via, ...who, submitted: true });
+      await logEventTx(client, input.requestId, 'approved', { revision: observedRevision, via: actor.via, ...who, submitted: true, ...agencyOverlapEventOf(overlap, cancelled) });
     }
-    await client.query(stale ? 'ROLLBACK' : 'COMMIT'); committed = true;
+    if (stale && settled) await agencyOverlapHoldTx(client, input.requestId);
+    await client.query(stale && !settled ? 'ROLLBACK' : 'COMMIT'); committed = true;
   } finally {
+    if (!committed && settled) {
+      // 정리 뒤 예외 = 앞 접수는 이미 취소됐을 수 있다 → 이 건을 바뀐 채로 남긴다(못 하면 ROLLBACK · DB 장애)
+      try { await agencyOverlapHoldTx(client, input.requestId); await client.query('COMMIT'); committed = true; }
+      catch { /* 아래 ROLLBACK */ }
+    }
     if (!committed) await client.query('ROLLBACK').catch(() => { /* 원 오류 우선 */ });
     client.release();
   }

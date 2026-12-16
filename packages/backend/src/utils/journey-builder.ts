@@ -15,6 +15,7 @@
  *   - ai_operator_user_gating: AI_OPERATOR_ALLOWED_USERS 게이팅 (routes/ai.ts 영역)
  */
 
+import { withScopedBrandName, type BrandScope } from './brand-scope';
 import { UserFacingError } from './http-error';
 import { composeVoicePrompt, VOICE_KIND_BY_STEP } from './brand-voice-prompt';
 import { extractJsonFromAiText, aiStr } from './ai-json';
@@ -41,10 +42,10 @@ import { normalizeProductFilters } from './journey-product';
 import { buildJourneyGraph } from './journey-graph';
 // ★ 2026-09-30 여정 V2 5차 — 새 판을 켜면 같은 트랜잭션에서 같은 계보의 옛 판 진입을 닫는다(진행 중 고객만 마무리).
 import { EVENT_CURSOR_TRIGGERS } from './journey-cdp-cursor';
-import { lineageColumnsReady, lockLineageEntry, CLOSE_OTHER_VERSIONS_ENTRY_SQL, INHERIT_ENTRY_CURSORS_SQL, pauseJourneyLineage, endJourneyLineage, entryEndsColumnReady, oneShotColumnsReady } from './journey-lineage';
+import { lineageColumnsReady, lockLineageEntry, CLOSE_OTHER_VERSIONS_ENTRY_SQL, INHERIT_ENTRY_CURSORS_SQL, pauseJourneyLineage, endJourneyLineage, entryEndsColumnReady, oneShotColumnsReady, pausedClosedSiblings } from './journey-lineage';
 import { activationCostOf } from './journey-activation-cost';
 import { pauseReasonView } from './journey-pause-reason';
-import { applyResumeAdjustments } from './journey-resume';
+import { applyResumeAdjustments, RESUME_TIMING_REQUIRED_MESSAGE, type ResumeTiming, type ResumeStats, type ResumeOutcome } from './journey-resume';
 import { openExecutionSql } from './journey-safety-filter';   // ★ 2026-11-11 C129 D6 — 미완료 실행(진행 중 + 멈춤) 조각
 // ★ 2026-09-29 V2 (회의론자 0차 검증 2-나) — 생성 경로의 타이밍 필터도 옵션 PATCH 와 같은 정규화를 지난다(AI 가 지은 값 clamp).
 import { normalizeJourneyOptions } from './journey-options-validator';
@@ -322,7 +323,7 @@ export async function createJourneyFromTemplate(input: CreateJourneyInput): Prom
   // ★ 2026-11-05 C103 F3 · SC-1 — 여정 행을 만드는 함수 안에서 등록 번호 판정(만들기 길 전부 · 옛 검토 화면 저장은 있는지만 봤다) · 숫자만으로 저장
   input = { ...input, callbackNumber: (await assertJourneyCallbackRegistered(input.companyId, input.callbackNumber))! };
 
-  const ctx = await loadCompanyContext(input.companyId);
+  const ctx = await loadCompanyContext({ companyId: input.companyId, userId: input.createdBy || null });   // ★ 1216 C190 만드는 계정 = 작성자
 
   let steps: JourneyStepDefinition[];
   if (input.steps && input.steps.length > 0) {
@@ -364,7 +365,7 @@ export async function createJourneyFromTemplate(input: CreateJourneyInput): Prom
       };
     });
   } else if (input.templateCode === 'custom' && input.customObjective) {
-    steps = await generateCustomStepsWithAI(input.companyId, input.customObjective, ctx);
+    steps = await generateCustomStepsWithAI(input.companyId, input.customObjective, ctx, input.createdBy || null);
   } else {
     steps = tmpl.steps.map((s) => ({
       ...s,
@@ -528,19 +529,18 @@ export async function createJourneyFromTemplate(input: CreateJourneyInput): Prom
   return { journeyId };
 }
 
-async function loadCompanyContext(companyId: string): Promise<CompanyContext> {
+async function loadCompanyContext(scope: BrandScope): Promise<CompanyContext> {
   const r = await query(
     `SELECT
        c.company_name,
-       c.brand_name,
        c.brand_tone,
        c.business_type,
        COALESCE(c.reject_number, c.opt_out_080_number) AS reject_number
      FROM companies c
      WHERE c.id = $1::uuid`,
-    [companyId]
+    [scope.companyId]
   );
-  const row = r.rows[0] || {};
+  const row: any = await withScopedBrandName(r.rows[0], scope);
   return {
     companyName: row.company_name || '',
     brandName: row.brand_name || null,
@@ -590,7 +590,9 @@ async function generateCustomStepsWithAI(...args: Parameters<typeof generateCust
 async function generateCustomStepsUncharged(
   companyId: string,
   objective: string,
-  ctx: CompanyContext
+  ctx: CompanyContext,
+  /** ★ 2026-12-16 C190 브랜드 주인 = 여정 작성자(목소리 꼴 칸 대표전화 = 그 계정 범위) */
+  brandUserId: string | null,
 ): Promise<JourneyStepDefinition[]> {
   // ★ 2026-11-02 설계서 3-13 — 변수 목록 = 회사 실측(여정 AI 생성 journey-ai-generator 와 같은 함수 · 매핑에 없는 변수를 시키지 않는다)
   const dataProfile = await getCompanyDataProfile(companyId).catch(() => null);
@@ -649,7 +651,7 @@ JSON 형식만 응답:
   //   Phase D 통합: companyId + source 전달 → 회사별 월 한도 + cache + 통계 자동 활성.
   // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-4 · K11-5 — 여정 맞춤 생성 = 쓰기 · 성격별 블록 둘 · 목소리 회사 = 톤 칸 줄 대신 가이드라인 톤
   const voice = await composeVoicePrompt({
-    companyId, producer: 'journey-custom-steps', mode: 'write', kind: VOICE_KIND_BY_STEP, channel: 'LMS', isAd: true, basePrompt: system,
+    companyId, brandUserId, producer: 'journey-custom-steps', mode: 'write', kind: VOICE_KIND_BY_STEP, channel: 'LMS', isAd: true, basePrompt: system,
   });
   const voiceSystem = voice.voiceLearned ? voice.system.replace(/- 톤앤매너: [^\n]*\n/, '') : voice.system;
   const text = await callAIWithFallback({
@@ -1180,11 +1182,19 @@ export async function activateJourney(
    *   주면 **켜는 그 UPDATE 문장에서** 값을 함께 쓴다 = 켜지는 값이 곧 화면의 값(따로 저장하는 요청이 없다 → 끊은 저장 · 잃은 응답 · 늦게 닿은 저장이 없다).
    *   안 주면 최대 인원을 건드리지 않는다(하나씩 켜기 · 새 모양 켜기 = 종전 그대로).
    */
-  opts: { requireActiveSource?: string; setCap?: number | null; expectFingerprint?: string } = {},
+  /**
+   * resumeTiming ★ 2026-12-16 C189 — 다시 켤 때 때가 지난 실행을 언제 보낼지(journey-resume ResumeTiming · 안 주면 now = 종전).
+   *   ask = 켜는 이 트랜잭션 · 이 시각에 다시 세어 고를 것이 있으면 켜지 않고 되돌린다(resumeChoice).
+   */
+  opts: { requireActiveSource?: string; setCap?: number | null; expectFingerprint?: string; resumeTiming?: ResumeTiming } = {},
   /** ★ 2026-11-15 C134 S3 — 참 = 초안일 때만 켠다(멈춘 여정을 다시 켜지 않는다 · 합성 회사 여정 세트 워커만 준다 · 안 주면 종전 그대로). */
   draftOnly: boolean = false,
 ): Promise<{
   ok: boolean; reason?: string;
+  /** ★ C189 — ask 로 켰는데 그 시각에 때가 지난 실행이 있음 = 켜지 않음(상태 · 실행 · 기준선 · 커서 되돌림) · 고를 셈 */
+  resumeChoice?: ResumeStats;
+  /** ★ C189 — 다시 켜기 보정 결과(원값 · 날짜는 라우트 resumeAnswer) */
+  resume?: ResumeOutcome;
   /** ★ 2026-12-06 Team 다리 §26-3 C-6 — 기대 지문(expectFingerprint)과 잠근 행의 지문이 다름 = 상태 · 차감 0 */
   changed?: true;
   /** ★ 2026-11-02 E1-2 — 이 켜기가 찍은 approved_at(글자 · 마이크로초) = 이번 시도 토큰(한 번 보내기 되돌리기가 이 시도만 건드린다) */
@@ -1217,6 +1227,7 @@ export async function activateJourney(
   let r: { rows: any[] };
   let inheritConflict = false;
   let sourceStopped = false;
+  let resumeOutcome: ResumeOutcome | undefined;
   try {
     await actClient.query('BEGIN');
     // ★ 0930 Codex 3R — 진입 워커 · 재진입 워커와 같은 진입 잠금을 켜기 전에 잡는다(켜기 · 옛 판 닫기와 진입이 엇갈리지 않게 · ★V.3 사람 멈춤도 같은 잠금).
@@ -1287,13 +1298,23 @@ export async function activateJourney(
     );
     // ★ V.3 §6-1 ~ §6-3 — 멈춤 → 다시 켜기 보정(밀린 문자 일 단위 밀기 · 멈춘 동안 사건 안 받기 · 굳은 고객 되살리기). 첫 켜기는 손대지 않는다.
     //   실패 = 트랜잭션 되돌림(안 켜지는 방향 · 계보 컬럼 유무와 무관).
+    // ★ 2026-12-16 C189 — 보낼 때 선택 · 기준 시각 = 이 UPDATE 의 실제 시각(activated_clock · 잠금 뒤 · approved_at 은 트랜잭션 시작이라 잠금 대기 중 지난 실행을 앞날로 둔다)
+    //   ask 이고 고를 것이 있으면 이 트랜잭션을 되돌린다(켜짐 · 기준선 · 보정 0 · 차감은 이 함수 성공 뒤라 0).
     if (r.rows.length > 0 && prev) {
+      const siblingIds = opts.resumeTiming === 'ask' && String(prev.status) === 'paused' ? await pausedClosedSiblings(companyId, journeyId) : [];
       const adj = await applyResumeAdjustments(
         actClient, journeyId,
         { status: String(prev.status || ''), pausedRaw: prev.paused_raw ?? null, startKind: prev.start_kind ?? null, pauseReason: prev.pause_reason ?? null },
         r.rows[0].approved_at,
+        { timing: opts.resumeTiming ?? 'now', activatedClock: r.rows[0].activated_clock, siblingIds },
       );
-      if (prev.status === 'paused') console.log(`[activateJourney] 다시 켜기 보정 journey=${journeyId} 되살림=${adj.revived} 지난 날 끝냄=${adj.staleEnded} 커서 옮김=${adj.cursorReset}`);
+      if (adj.needsChoice) {
+        await actClient.query('ROLLBACK');
+        console.log(`[activateJourney] 다시 켜기 보낼 때 고르기 필요 — 되돌림 journey=${journeyId} 지난 실행=${adj.needsChoice.overdue}`);
+        return { ok: false, reason: RESUME_TIMING_REQUIRED_MESSAGE, resumeChoice: adj.needsChoice };
+      }
+      resumeOutcome = adj.outcome;
+      if (prev.status === 'paused') console.log(`[activateJourney] 다시 켜기 보정 journey=${journeyId} 되살림=${adj.revived} 지난 날 끝냄=${adj.staleEnded} 커서 옮김=${adj.cursorReset} 보낼 때=${adj.outcome?.timing} 정한 시각 지킴=${adj.outcome?.kept}`);
     }
     if (r.rows.length > 0 && closeOthers) {
       // ★ 0930 Codex 3R · 4R — 닫기 전에 켜진 옛 판 커서 이어받기. 이어받을 판이 둘 이상(비정상)이면 켜지 않는다(누락 · 재처리 0).
@@ -1375,7 +1396,7 @@ export async function activateJourney(
   }
 
   const st = r.rows[0]?.one_shot_state;
-  return { ok: r.rows.length > 0,
+  return { ok: r.rows.length > 0, resume: resumeOutcome,
     attemptToken: r.rows[0]?.approved_token ? String(r.rows[0].approved_token) : undefined,
     oneShot: !oneShotCols ? 'untracked' : st === 'pending' ? 'pending' : st === 'dispatched' ? 'dispatched' : undefined,
   };

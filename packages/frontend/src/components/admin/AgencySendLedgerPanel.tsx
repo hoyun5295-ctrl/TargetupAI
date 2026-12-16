@@ -61,6 +61,8 @@ interface AdminAgencyRow {
   company_name: string | null;
   user_name: string | null;
   user_login: string | null;
+  /** ★ 2026-12-16 C191 같은 날 받는 분이 절반 이상 겹치는 다른 접수 수(안 나간 줄만 · 서버 CT) */
+  overlap_count?: number;
 }
 
 interface Summary { status: string; c: number }
@@ -312,6 +314,7 @@ export default function AgencySendLedgerPanel() {
                         {r.company_name || '(회사 없음)'}
                       </p>
                       <span className={`${CUI_PILL_BASE} ${CUI_PILL_TONE[STATUS_TONE[r.status]]} shrink-0`}>{STATUS_LABEL[r.status]}</span>
+                      {(r.overlap_count || 0) > 0 && <span className={`${CUI_PILL_BASE} ${CUI_PILL_TONE.amber} shrink-0`}>같은 날 겹침 {r.overlap_count}건</span>}
                     </div>
                     <p className="text-[12px] text-gray-500 mt-0.5 truncate">
                       <span className="font-semibold text-indigo-700">{r.user_name || r.user_login || '(신청자 없음)'}</span>

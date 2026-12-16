@@ -82,7 +82,7 @@ describe('여정 발송 표식 순서', () => {
     expect(claimStmt).toContain("SELECT gen_random_uuid(), att.id, $2::uuid, $3::uuid, NOW(), 'sending', $4 FROM att");
     // 다음 칸으로 넘어가면 시도 기록 지움(쌓임 0)
     const adv = src.slice(src.indexOf('async function advanceExecutions('), src.indexOf('async function finishExecutions('));
-    expect(adv).toContain("WHERE el.v->>'reason' IS DISTINCT FROM 'load_attempt')");
+    expect(adv).toContain("error_log = ${dropErrorLogReasonsSql('e', ['load_attempt', PLANNED_RUN_REASON])}");   // ★ 1216 C189 구현 1R #4 = 같은 지움 + 보관한 계획(CT 식)
     // ★ 2026-11-11 C129 D2 — 여정 멈춤이 먼저 성공해야 실패 기록 · 전진을 한다(옛: 실패 기록 · 전진 → 멈춤 = 여정 멈춤이 실패하면 실행 하나만 멈춘 채 남았다)
     expect(units.indexOf('await pauseJourney(', spentAt)).toBeLessThan(units.indexOf("await logStepMany(gave.map((e) => e.execution_id), step.id, 'failed', 'queue_insert_failed');", spentAt));
     expect(units.indexOf('await pauseJourney(', spentAt)).toBeLessThan(units.indexOf('await advanceExecutions(head, step, gave.map((exec) => ({ exec, addedCost: 0 })));', spentAt));

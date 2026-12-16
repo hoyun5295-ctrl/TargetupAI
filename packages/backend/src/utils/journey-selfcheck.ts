@@ -61,6 +61,7 @@ const CAMP_BASE = `COALESCE(c.scheduled_at, c.sent_at, c.created_at)`;
  * 실행 e 의 오류 기록에 그날($2)의 **오류** 항목이 있는가. 항목 = 실행기가 쓰는 { at: ISO 시각, reason, … }.
  *   error_log 에는 오류가 아닌 항목이 하나 있다 = 적재 시도 기록(reason 'load_attempt' · 정상 발송 앞에도 남고 마지막 칸에서는 지워지지 않는다
  *   · 실행기 loadAttemptsSql 이 같은 값으로 가른다) → 뺀다(안 빼면 정상 발송일이 오류일로 굳는다 · Codex 구현 2R).
+ *   ★ 2026-12-16 C189 — 보관한 계획(reason 'planned_run' · journey-resume keepPlannedRunSql)도 오류가 아니다 · 시각 칸이 at 이 아니라 run_at 이라 아래 at 조건에 들지 않는다.
  *   그 밖의 항목(처리 예외 · 적재 실패 · 적재 응답 모름 · 조건 판정 DB 오류)은 전부 시스템 탓이다. 새 항목 종류가 생기면 오류로 센다(놓치는 쪽이 아니라 울리는 쪽).
  *   배열이 아닌 값 · at 이 시각 꼴이 아닌 항목은 세지 않는다(형 변환 오류로 판정 전체가 죽지 않게 — CASE 가 변환을 가린다).
  */

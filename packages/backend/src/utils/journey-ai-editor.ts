@@ -21,6 +21,7 @@ import { sanitizeForSms } from './message-sanitizer';
 import { journeyRevisedCopy, journeyRevisedKept, copyPinned } from './journey-ai-copy';   // ★ 2026-11-11 C126 여정 AI 글의 변수 꼴 CT(고치기)
 import { stripAdParts, ensureSenderName } from './messageUtils';
 import { query } from '../config/database';
+import { withScopedBrandName } from './brand-scope';
 import { resolveJourneyAdFlag } from './journey-ad-policy';
 // ★ 2026-08-08 이어달리기 — 고정된 트리거는 편집으로 풀리지 않는다(설계서 §6).
 import { isImplementedTriggerEvent, isCreatableTriggerEvent, triggerTemplateCode, contractReentryPolicy, defaultGoalExitFor, storageTemplateCodeFor } from './journey-trigger-capability';
@@ -37,6 +38,8 @@ type ChannelType = 'sms' | 'lms' | 'mms' | 'kakao';
 
 export interface EditJourneyInput {
   companyId: string;
+  /** ★ 2026-12-16 C190 저장 전 패키지 = 요청 계정(전송자 명칭 = 그 계정 범위 브랜드명) */
+  userId: string | null;
   /** 프론트 AIJourneyPackage(풍부 step) — 초안 상태 */
   currentPackage: any;
   instruction: string;
@@ -220,7 +223,7 @@ triggerEvent·templateCode·triggerFilters는 받은 값을 그대로 돌려주�
 
   // ★ 2026-10-28 AI 메모리 설계 K11-1 · K11-4 — 여정 편집 = 고치기(예시 0 · 원문 꼴 유지) · 패키지라 성격별 블록 둘
   const { system: voiceSystem } = await composeVoicePrompt({
-    companyId: input.companyId, producer: 'journey-edit', mode: 'rewrite', kind: VOICE_KIND_BY_STEP, channel: 'LMS', isAd: true, basePrompt: system,
+    companyId: input.companyId, brandUserId: input.userId, producer: 'journey-edit', mode: 'rewrite', kind: VOICE_KIND_BY_STEP, channel: 'LMS', isAd: true, basePrompt: system,
   });
   const text = await callAIWithFallback({
     system: voiceSystem,
@@ -321,8 +324,8 @@ triggerEvent·templateCode·triggerFilters는 받은 값을 그대로 돌려주�
   const curBodies = new Set(curSteps.map((c) => String(c?.messageTemplate || '')));
   const toName = steps.filter((s) => s.stepType === 'message' && ['sms', 'lms', 'mms'].includes(s.channel) && !curBodies.has(String(s.messageTemplate || '')));
   if (toName.length > 0) {
-    const nr = await query(`SELECT brand_name, company_name FROM companies WHERE id = $1::uuid`, [input.companyId]);
-    const names = [nr.rows[0]?.brand_name, nr.rows[0]?.company_name];
+    const nr = await withScopedBrandName((await query(`SELECT company_name FROM companies WHERE id = $1::uuid`, [input.companyId])).rows[0], { companyId: input.companyId, userId: input.userId });
+    const names = [nr.brand_name, (nr as any).company_name];
     for (const s of toName) {
       s.messageTemplate = ensureSenderName(String(s.messageTemplate || ''), { isAd: resolveJourneyAdFlag(s.channel, s.isAd), channel: s.channel, subject: s.subject, names }).text;
     }

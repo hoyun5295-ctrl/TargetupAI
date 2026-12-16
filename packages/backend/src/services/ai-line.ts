@@ -441,7 +441,7 @@ export async function runLineIntake(v: AiLineViewer, line: string, now: Date = n
   const { top, sampleCustomer, columns } = await audienceDetail(v.companyId, audience, count, recommendedVars);
   // ★ 2026-10-20 묻는 목록 = AI 가 한 줄을 읽고 판단한 질문 + 규칙 안전망(한 자리 · 설계서 §17)
   // ★ 2026-10-29 목소리 꼴 칸(링크 · 매장 · 연락처) 중 회사 값이 없는 칸 = 규칙 질문(설계서 docs/2026-10-29-voice-form-slots-ask-design.md · 성격 = 아직 모름 → 둘 다)
-  const voiceForm = await voiceFormAsksFor(v.companyId, { kinds: ['marketing', 'notice'] });
+  const voiceForm = await voiceFormAsksFor(v.companyId, { kinds: ['marketing', 'notice'], brandUserId: v.userId || null });   // ★ 1216 C190 요청 계정
   // ★ 2026-10-31 링크 질문 한 자리(설계서 docs/2026-10-31-ai-line-answer-link-design.md P1) · 한 줄 속 주소 = 그 질문의 미리 채움(다시 입력 0 · 지우면 그 뜻)
   const asks = mergeLineAsks(line, sanitizeAiAsks(target.copy_questions, line), voiceLineAsks(voiceForm.asks), readLinkText(line)?.url ?? null);
   const voice = await lineVoiceFit(v.companyId);
@@ -643,7 +643,7 @@ export async function runLineCompose(v: AiLineViewer, input: LineComposeInput, n
   // ★ 2026-10-20 AI 가 물은 그 밖 질문의 답 = 근거 글의 「확인한 사실」(사람이 적은 답만 · 묻고 답하지 않은 것은 쓰지 않는다)
   //   ★ Codex R1 high — 질문 글(AI 가 씀)은 근거 글에 넣지 않고 참고 글로만(질문 속 혜택이 근거가 되지 않게)
   // ★ 2026-10-29 꼴 칸 답 = 결정(값 · 비움 = 명시 생략 · 서버가 다시 계산한 질문만) · 그 밖 답만 근거 · 참고 글(주소를 AI 가 옮겨 쓰지 않게)
-  const voiceAsk = await voiceFormAsksFor(v.companyId, { kinds: ['marketing', 'notice'] });
+  const voiceAsk = await voiceFormAsksFor(v.companyId, { kinds: ['marketing', 'notice'], brandUserId: v.userId || null });   // ★ 1216 C190 요청 계정
   // 사람이 답한 칸(값 · 빈 답 = 생략) + 지금 물을 칸(답이 없으면 생략) = 결정 · 회사 값이 나중에 생겨도 사람이 정한 것이 앞선다
   const decideSlots = [...new Set([...voiceAsk.asks, ...(Object.keys(split.voice) as Array<keyof typeof split.voice>)])];
   const voiceDecided = decideVoiceForm(decideSlots, split.voice);
@@ -672,6 +672,7 @@ export async function runLineCompose(v: AiLineViewer, input: LineComposeInput, n
         avg_total_spent: parseFloat(customerStats?.avg_total_spent) || 0,
       } as any,
       {
+        brandUserId: v.userId || null,   // ★ 1216 C190 요청 계정
         brandName: companyInfo.brand_name || companyInfo.company_name,
         brandSlogan: companyInfo.brand_slogan,
         brandDescription: companyInfo.brand_description,

@@ -84,7 +84,7 @@ router.post('/spell', authenticate, async (req: Request, res: Response) => {
     }
     useId = reserved.useId;
 
-    const words = await loadSmsSpellProtectedWords(companyId);
+    const words = await loadSmsSpellProtectedWords({ companyId, userId: userId || null });   // ★ 1216 C190 요청 계정
     const r = await checkSmsSpelling({
       companyId, userId, text, protectedWords: words, source: DIRECT_SPELL_SOURCE,
       // 단문 90바이트 잠금은 화면이 한다 — 발송 바이트는 명단 값·(광고)·수신거부 줄까지 더해 화면만 정확히 안다.

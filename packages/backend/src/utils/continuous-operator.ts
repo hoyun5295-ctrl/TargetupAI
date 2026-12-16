@@ -26,6 +26,7 @@
  */
 
 // ★ 2026-09-27 한줄로 V2 R197 — 운영자 일·월 예산 창 = KST(옛 CURRENT_DATE·date_trunc는 UTC 세션 기준)
+import { withScopedBrandName, type BrandScope } from './brand-scope';
 import { roundKeyOf, roundKeySql, roundState, withRoundLock, replaceRoundCas } from './operator-round';   // ★ 2026-11-02 회차 정체 CT(설계서 3-0 CT-O1)
 import { readVoiceFormDecision, type VoiceFormDecision } from './voice-form-slots';
 import { UserFacingError } from './http-error';
@@ -1082,10 +1083,12 @@ export interface OperatorCompanyContext {
   customerStats: any;
 }
 
-export async function loadOperatorCompanyContext(companyId: string): Promise<OperatorCompanyContext | null> {
+/** ★ 2026-12-16 C190 scope = 자동 마케팅 주인(continuous_operators.created_by · 미리보기 = 만드는 계정) · 브랜드명 = 그 계정 범위 */
+export async function loadOperatorCompanyContext(scope: BrandScope): Promise<OperatorCompanyContext | null> {
+  const { companyId } = scope;
   // 2. 회사 컨텍스트 + 자동 실행 옵션 조회
   const ctxRes = await query(
-    `SELECT c.company_name, c.business_type, c.brand_name, c.brand_slogan,
+    `SELECT c.company_name, c.business_type, c.brand_slogan,
             c.brand_description, c.brand_tone, c.customer_schema,
             COALESCE(c.reject_number, c.opt_out_080_number) AS reject_number,
             c.cost_per_sms, c.cost_per_lms, c.cost_per_mms, c.cost_per_kakao, c.unit_price_basis,
@@ -1106,7 +1109,7 @@ export async function loadOperatorCompanyContext(companyId: string): Promise<Ope
     [companyId]
   );
   if (ctxRes.rows.length === 0) return null;
-  const ctx = ctxRes.rows[0] as CompanyContextRow;
+  const ctx = (await withScopedBrandName(ctxRes.rows[0], scope)) as CompanyContextRow;
 
   // 3. 고객 통계 조회
   const statsConsent = consentJoinSql(await resolveConsentScope(companyId, null), '', 'customers.id');   // ★ 2026-10-02 수신동의 읽기 = CT
@@ -1493,7 +1496,7 @@ async function generateProposalForOperatorRound(operatorId: string, opts?: { pre
   }
 
   // 2~3. 회사 컨텍스트 + 자동 실행 옵션 + 고객 통계 — ★ 2026-10-05 미리보기와 같은 함수(loadOperatorCompanyContext)
-  const loaded = await loadOperatorCompanyContext(operator.companyId);
+  const loaded = await loadOperatorCompanyContext({ companyId: operator.companyId, userId: operator.createdBy ?? null });
   if (!loaded) {
     // ★ 2026-10-25 원장 #26 — 회사 문맥을 못 읽었다 = 다음 시각을 밀고 알리고 기록한다(옛: 그대로 끝 → 워커가 1분마다 다시 집었다 · 사람 0)
     const ctxReason = '회사 정보를 읽지 못했어요';
@@ -1816,7 +1819,7 @@ async function generateProposalForOperatorRound(operatorId: string, opts?: { pre
             const regen = await runInCreditBundle(() => generateMessages(
               buildSpamRegeneratePrompt(operator.objective, buildCopyStylePromptBlock(operator.copyStyle)),
               { total_count: recipientCount },
-              { channel: channelForSpam, isAd: !!isAd, rejectNumber: adOpt080 || ctx.reject_number || undefined, model: 'opus', companyId: operator.companyId, voiceForm: operator.voiceForm, purpose: { operatorTargetHint: operator.targetHint } },
+              { brandUserId: operator.createdBy ?? null, channel: channelForSpam, isAd: !!isAd, rejectNumber: adOpt080 || ctx.reject_number || undefined, model: 'opus', companyId: operator.companyId, voiceForm: operator.voiceForm, purpose: { operatorTargetHint: operator.targetHint } },
             ));
             const nv = regen.variants?.[0] as any;
             if (!nv) return null;

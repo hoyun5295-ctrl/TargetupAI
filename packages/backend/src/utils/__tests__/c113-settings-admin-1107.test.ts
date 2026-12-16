@@ -80,10 +80,10 @@ describe('D1 요금제 = 새 기능 셋 · D4 효과 카드', () => {
   it('설정 GET = ad_gate_allowed(정책 읽기 한 곳) · 저장 = 요금제 아님이면 403 AD_GATE_PLAN_REQUIRED · 화면 = 참일 때만 칸 · 보낼 때만 그 묶음', () => {
     const c = read(BACK, 'routes/companies.ts');
     expect(c).toContain('row.ad_gate_allowed = row.ad_gate_ready ? (await loadAdGatePolicy(companyId)).ready : false;');
-    expect(c).toContain("code: 'AD_GATE_PLAN_REQUIRED'");
+    expect(c).toContain("throw new UserFacingError(403, 'AD_GATE_PLAN_REQUIRED',");   // ★ 1216 C190 구현 1R #3 = 트랜잭션 안에서 던짐 · 답 몸 code 는 respondUserError 가 같은 값으로
     const f = read(FRONT, 'pages/Settings.tsx');
     expect(f).toContain('{settings.ad_gate_ready && settings.ad_gate_allowed && (');
-    expect(f).toContain('return ad_gate_ready && ad_gate_allowed ? { ...rest, global_holdout_pct, campaign_holdout_pct, send_priority_order } : rest;');
+    expect(f).toContain('const body: Record<string, unknown> = ad_gate_ready && ad_gate_allowed ? { ...rest, global_holdout_pct, campaign_holdout_pct, send_priority_order } : { ...rest };');   // ★ 1216 C190 몸에 brand_changes 를 더하려고 변수로
   });
   it('효과 증명 = 요금제 안 씀이면 ready 거짓 · 빈 카드 단추 = 회사 관리자만 · 꼬리 = 문자와 카카오 기준', () => {
     expect(read(BACK, 'routes/ai.ts')).toContain('const ready = (await loadAdGatePolicy(companyId)).ready;');
