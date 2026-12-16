@@ -131,10 +131,10 @@
 | C185 | 0b9ff1de |
 | C186 | 0aa1f2b0 |
 | C187 | 0aa1f2b0 |
-| C188 | 미커밋 |
-| C189 | 미커밋 |
-| C190 | 미커밋 |
-| C191 | 미커밋 |
+| C188 | 3c024aee |
+| C189 | 3c024aee |
+| C190 | 3c024aee |
+| C191 | 3c024aee |
 | C192 | 21a39509 |
 
 ## §1 대기
@@ -4338,6 +4338,7 @@ ALTER TABLE billings ADD COLUMN IF NOT EXISTS line_floor_unit smallint NOT NULL 
 - 단계: 한줄로 배포(설계서 §6 의 0 · 게이트웨이보다 먼저)
 - 선행: Codex 설계 4R approve · 구현 한줄로 2R approve · tsc 0 · 단위 전체 · 실 PG 전체(1216 · 142파일 1320건 · bito-agent-autobind-1214.pg 포함) · 커밋(Harold · 경로 지정) · 배포 전 확인 셋(information_schema company_agent_ids · audit_logs 칸 · audit_logs 색인)
 - 묶음: ★1216 Harold 「C190 끝나고 같이」 = C190 과 한 판(routes/companies.ts 에 C188 세 곳 · C190 여러 곳이 한 파일에 섞임 · STATUS-FEED · DEPLOY-LEDGER 도) · 순서 = C190-DDL-1 → 한 커밋(C188 한줄로 파일 전부 + C190 파일 전부) → push 관문 → 서버 배포 → 그 뒤 C188-S0(Q7) 부터 게이트웨이 · C188 한줄로 파일 = routes/bito-sync.ts · routes/companies.ts · utils/bito-sender-sync.ts · utils/audit-log.ts · utils/__tests__/bito-agent-autobind-1214.test.ts · bito-agent-autobind-1214.pg.test.ts · docs/2026-12-14-bito-console-reopen-design.md · -flow-ledger.md · docs/ROOT-LEDGER.md(R126 ~ R128) · companies.ts 만 따로 실으면 unbindCompanyAgentId 가 커밋에 없어 빌드가 깨진다
+- 선행 결과: 2026-12-16 18:50 Harold 출력 · 배포 전 확인 셋 = company_agent_ids 칸 12개(id · company_id · agent_send_id · memo · created_at · billing_type · cost_per_sms · lms · mms · kakao · brand · brand_nonfriend) · audit_logs 칸 9개(action · target_type · target_id · details 있음) · 색인 = company_agent_ids_agent_send_id_key UNIQUE(agent_send_id) 있음(ON CONFLICT 대상) · audit_logs = pkey · idx_audit_logs_target(target_type, target_id) · idx_audit_logs_user
 - 의미 바꿈: 예(게이트웨이가 보낸 같은 고객사 V 묶음에서 안 묶인 V 를 이미 묶인 회사 하나에 넣음 · 돈 칸 = 손 「추가」 빈 입력과 같음 · 회사 화면 발송ID 해제 때 감사 한 줄 · 응답 그대로 · 게이트웨이가 아직 안 보내면 동작 변화 0 · 미가입 · 직접발송 회사 변화 0)
 - 기대: OPS §2-2 = pull → 백엔드 build:safe → 적재 0 한 줄 reload
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'autoBindBitoAgentGroups'(utils/bito-sender-sync.js 1 이상 · routes/bito-sync.js 1 이상) · 'unbindCompanyAgentId'(routes/companies.js 1 이상) · 에러 로그 재시작 뒤 새 줄
@@ -4380,6 +4381,7 @@ ALTER TABLE billings ADD COLUMN IF NOT EXISTS line_floor_unit smallint NOT NULL 
 - 의미 바꿈: 아니오(빈 표 · 새 코드 읽기 = 사용자 값 없음 → 회사 값 = 지금 값과 같음 · 표가 없을 때 새 코드 읽기 = 회사 값 · 사용자 값 저장 = 503 DB_MIGRATION_PENDING)
 - 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type, character_maximum_length, is_nullable FROM information_schema.columns WHERE table_name = 'user_brand_profiles' ORDER BY ordinal_position;
 - 확인: 칸 7줄(user_id uuid NO · company_id uuid NO · brand_name varchar 100 · industry_code varchar 30 · contact jsonb · sns jsonb · updated_at timestamptz NO)
+- 결과: 2026-12-16 18:51 Harold 출력 · 표가 이미 있었음(NOTICE already exists, skipping · 먼저 만든 시각 · 주체 미확인) · 칸 7줄 = 기대와 같음 · 행 0 · 18:52 제약 대조 = PRIMARY KEY (user_id, company_id) · FK company_id → companies(id) ON DELETE CASCADE · FK user_id → users(id) ON DELETE CASCADE · updated_at 기본 now() = DDL 블록과 같음
 
 > C190-DDL-1 · 코드 배포 전 · 새 표 하나 · 되돌리기 = 남겨도 무해(옛 코드가 읽지 않음) · 지우려면 DROP TABLE user_brand_profiles(사용자가 넣은 값이 사라짐)
 
@@ -4429,6 +4431,14 @@ CREATE TABLE IF NOT EXISTS user_brand_profiles (
 - 기대: 로컬 scratch/team-pitch/team-pitch.html(18.5MB · 1216 14:42 빌드 · SHA256 7786f39c2e6ec8805abf86907d7cceaa187e54cde8c2ac9a633070d0fe20e32e) = 서버 파일 해시 같음 · 권한 = administrator · 켠 업체 0 인 동안은 아무도 못 연다(메뉴 0)
 - 확인: 서버 sha256sum · ls -l · 슈퍼관리자에서 시험 업체 하나 켜고 그 계정으로 메뉴 → 새 창 열림 · 감시 기록 맨 위 열람 한 줄 · 다시 끔
 - 결과: 2026-12-16 17:08 올림 · Harold 출력 = scp 100% 18MB · 서버 sha256 7786f39c2e6ec8805abf86907d7cceaa187e54cde8c2ac9a633070d0fe20e32e(로컬과 같음) · 19365057 bytes · administrator · 화면 확인 = 대기
+
+### C192-H2 · 한줄로 배포(Team 제안 페이지 감시 셋 · 막힌 시도 기록 · 문자 · 페이지 저장 · 인쇄 · 복사 막기 · 시도 기록 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C192
+- 단계: 한줄로 배포(1216 Harold 「감시는 완벽해야한다」 → 「셋 다 만들어」 · 페이지 파일 다시 올리기 0 = 서버가 내줄 때 끼움)
+- 선행: C192-H1 · ★1216 Harold 「네, 같이 올려」 = C188 ~ C191 묶음(3c024aee · C190-DDL-1 끝)과 한 push · 한 배포(C188-H1 · C190-H1 과 같은 pull · 같은 재시작) · Codex 4R approve 1216(gpt-6.3-astra · high · 하위 0 · 로그 대조 = 네 스레드 high · 하위 스레드 0) · tsc 0 · 0 · team-pitch-1216 26건 · 실 PG 전체 통과(도장 1216 18시대) · root-ledger 497 · audit-action-labels · team-proxy · pg-test-stamp 통과 · 실제 페이지에 보호 끼워 크롬 확인(head 첫 자식 = 보호 글자 · 스크립트 · body 첫 자식 = 덮개 · 우클릭 · 복사 · Ctrl+S · Ctrl+P · Ctrl+U · F12 막힘 + 신호 = 서버가 넣은 신호 주소 · 보통 키 그대로 · 사진 틀 워터마크 · 인쇄 = 안내 한 줄 · 콘솔 오류 0) · 단위 전체(push 관문) · 커밋(Harold · 경로 지정)
+- 의미 바꿈: 예(주소 = 서명 값(JWT · JWT_SECRET 파생 키 · 누구 · 받은 IP · 1분) · 배포 전에 받은 32자 주소는 배포 뒤 안 열림(1분짜리 · 메뉴 다시 누르면 됨) · 막힌 시도 = audit_logs team_pitch_blocked(다른 IP 에서 주소 사용 · 이미 쓴 주소 · 시간 지난 주소 · 사무실 밖 · 꺼진 업체) · 페이지 안 시도 = team_pitch_signal(POST /api/team-pitch/view/주소/signal/종류 · 연 사람에게 · 204) · 문자 = 제한 계정만(다른 IP 주소 사용 · 사무실 밖 시도 · 시도 10분 3번) · 다른 업체 = 기록만 · 내주는 페이지에 워터마크 두 겹 · 인쇄 = 안내만 · 글 선택 · 우클릭 · 저장 · 소스 보기 · 복사 막기(head 맨 앞) · 감시 기록 표 「무엇」 칸 · 「문자 대상」 표시 · 정상 열람 흐름 그대로 · 켠 업체 0 = 지금 화면 그대로)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 reload(원장 계산대로 · ENV 0)
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'recordTeamPitchBlocked'(utils/team-pitch.js 1 이상 · routes/team-pitch.js 1 이상) · 'guardTeamPitchPage' · 'readTeamPitchTicket'(utils/team-pitch.js 1 이상) · POST /api/team-pitch/view/a.b.c/signal/save = 404 · 에러 로그 재시작 뒤 새 줄 · C192-G1 화면 확인 때 감시 기록 표 「무엇」 칸 · 우클릭 한 번 = 「시도 · 우클릭」 한 줄
 ## §2 덤프 뒤 적용분
 
 > 다음 재덤프 때 각 설계서(2026-10-27-mall-integration-hardening-design.md §3 · §11)로 옮기고 비운다.

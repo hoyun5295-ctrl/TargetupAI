@@ -32,10 +32,13 @@ vi.mock('../../middlewares/auth', async (orig) => ({
 }));
 
 import express from 'express';
+import jwt from 'jsonwebtoken';
 import {
-  teamPitchAccess, issueTeamPitchTicket, takeTeamPitchTicket, watermarkTeamPitch, readTeamPitchSettings, setTeamPitchCompany, setTeamPitchExternal,
-  isTeamPitchRestricted, TEAM_PITCH_TICKET_MS, TEAM_PITCH_FILE, TEAM_PITCH_OPEN_ACTION,
+  teamPitchAccess, issueTeamPitchTicket, issueTeamPitchSignalToken, takeTeamPitchTicket, readTeamPitchTicket, guardTeamPitchPage, readTeamPitchSettings, setTeamPitchCompany, setTeamPitchExternal,
+  isTeamPitchRestricted, TEAM_PITCH_TICKET_MS, TEAM_PITCH_FILE, TEAM_PITCH_OPEN_ACTION, TEAM_PITCH_BLOCKED_ACTION, TEAM_PITCH_SIGNAL_ACTION,
+  TEAM_PITCH_SIGNAL_KINDS,
 } from '../team-pitch';
+import { query } from '../../config/database';
 import { teamPitchViewRoutes, teamPitchUserRoutes, teamPitchAdminRoutes } from '../../routes/team-pitch';
 
 const CO = '11111111-2222-4333-8444-555555555555';
@@ -127,28 +130,84 @@ describe('판정 한 곳 — 켠 업체 · 제한 계정은 사무실 또는 외
 
 describe('한 번 쓰는 주소', () => {
   const t = { userId: 'u1', companyId: CO, loginId: 'kim' };
-  it('받은 IP 에서 한 번만 · 다른 IP 의 시도는 주소를 지우지 않는다', () => {
+  it('받은 IP 에서 한 번만 · 다른 IP 의 시도 = 누구 주소인지 알고 막음(주소는 그대로 · 본인은 열 수 있다) · 두 번째 = 이미 쓴 주소', () => {
     const tok = issueTeamPitchTicket({ ...t, ip: `::ffff:${OUTSIDE}` });
-    expect(tok).toMatch(/^[a-f0-9]{32}$/);
-    expect(takeTeamPitchTicket(tok, OFFICE)).toBeNull();
-    expect(takeTeamPitchTicket(tok, OUTSIDE)).toMatchObject({ loginId: 'kim', ip: OUTSIDE });
-    expect(takeTeamPitchTicket(tok, OUTSIDE)).toBeNull();
+    expect(tok).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
+    expect(takeTeamPitchTicket(tok, OFFICE)).toMatchObject({ ok: false, why: 'other_ip', ticket: { loginId: 'kim', ip: OUTSIDE } });
+    expect(takeTeamPitchTicket(tok, OUTSIDE)).toMatchObject({ ok: true, ticket: { loginId: 'kim', ip: OUTSIDE } });
+    expect(takeTeamPitchTicket(tok, OUTSIDE)).toMatchObject({ ok: false, why: 'reused' });
+    expect(takeTeamPitchTicket(tok, OFFICE)).toMatchObject({ ok: false, why: 'other_ip' }); // 쓴 뒤에 넘겨받은 주소 = 다른 IP
   });
-  it('1분이 지나면 안 열린다 · 꼴이 다른 주소는 안 열린다', () => {
+  it('1분이 지나면 시간 지난 주소 · 며칠 뒤 · 1,000개 넘게 발급한 뒤에도 누구 주소인지 안다(Codex 1R #3)', () => {
     const now = Date.now();
     const tok = issueTeamPitchTicket({ ...t, ip: OUTSIDE }, now);
-    expect(takeTeamPitchTicket(tok, OUTSIDE, now + TEAM_PITCH_TICKET_MS)).toBeNull();
-    for (const bad of ['', 'x', tok.toUpperCase(), `${tok}0`, null, undefined, 1]) expect(takeTeamPitchTicket(bad as any, OUTSIDE)).toBeNull();
+    for (let i = 0; i < 1200; i++) issueTeamPitchTicket({ ...t, loginId: `x${i}`, ip: OUTSIDE }, now);
+    expect(takeTeamPitchTicket(tok, OUTSIDE, now + TEAM_PITCH_TICKET_MS)).toMatchObject({ ok: false, why: 'expired', ticket: { loginId: 'kim' } });
+    expect(takeTeamPitchTicket(tok, OFFICE, now + 3 * 24 * 3600 * 1000)).toMatchObject({ ok: false, why: 'other_ip', ticket: { loginId: 'kim' } });
+  });
+  it('재시작 전에 받은 주소 = 재시작 뒤 같은 IP 라도 「시간 지난 주소」(한 번 쓰는 계약 · Codex 2R #2) · 누구 주소인지는 그대로', async () => {
+    const tok = issueTeamPitchTicket({ ...t, ip: OUTSIDE });
+    vi.resetModules();
+    const fresh = await import('../team-pitch');
+    expect(fresh.takeTeamPitchTicket(tok, OUTSIDE)).toMatchObject({ ok: false, why: 'expired', ticket: { loginId: 'kim' } });
+    expect(takeTeamPitchTicket(tok, OUTSIDE)).toMatchObject({ ok: true }); // 같은 프로세스 = 열림
+  });
+  it('열람 주소와 신호 신분은 서로 대신 못 쓴다', () => {
+    const tok = issueTeamPitchTicket({ ...t, ip: OUTSIDE });
+    const view = readTeamPitchTicket(tok)!;
+    const sig = issueTeamPitchSignalToken(view);
+    expect(readTeamPitchTicket(sig)).toBeNull();
+    expect(takeTeamPitchTicket(sig, OUTSIDE)).toBeNull();
+    expect(readTeamPitchTicket(tok, 'signal')).toBeNull();
+    expect(readTeamPitchTicket(sig, 'signal')).toMatchObject({ loginId: 'kim', ip: OUTSIDE, jti: view.jti });
+  });
+  it('꼴이 다른 주소 · 서명이 틀린 주소 · 다른 용도 키로 서명한 주소 = 모르는 주소(null)', () => {
+    const tok = issueTeamPitchTicket({ ...t, ip: OUTSIDE });
+    const [h0, p0] = tok.split('.');
+    const forged = jwt.sign({ scope: 'team_pitch_view', u: 'u1', c: CO, l: 'kim', ip: OUTSIDE, e: Date.now() + 60_000, jti: 'a' }, process.env.JWT_SECRET!, { algorithm: 'HS256' });
+    for (const bad of ['', 'x', `${h0}.${p0}.sig`, `${tok}0`, forged, null, undefined, 1]) {
+      expect(takeTeamPitchTicket(bad as any, OUTSIDE)).toBeNull();
+      expect(readTeamPitchTicket(bad)).toBeNull();
+    }
   });
 });
 
-describe('워터마크', () => {
-  it('계정 · 시각 · IP 를 body 끝에 · 글자는 이스케이프', () => {
-    const out = watermarkTeamPitch(PAGE, { loginId: 'a"<b>&\'', ip: `::ffff:${OUTSIDE}`, at: new Date('2026-12-16T06:20:00Z') });
-    expect(out.indexOf('pointer-events:none')).toBeLessThan(out.lastIndexOf('</body>'));
-    const svg = decodeURIComponent(/svg\+xml,([^&]+)&quot;/.exec(out)![1]);
-    expect(svg).toContain(`a&quot;&lt;b&gt;&amp;&apos;   12-16 15:20   ${OUTSIDE}`);
+describe('페이지 보호(guardTeamPitchPage)', () => {
+  const at = new Date('2026-12-16T06:20:00Z');
+  const SIG = '/api/team-pitch/view/s.i.g/signal/';
+  it('워터마크 두 겹(화면 전체 · 사진 틀마다) · 글자는 이스케이프 · 보호는 본문보다 앞(<head> 바로 뒤 · 덮개 = <body> 바로 뒤 · Codex 1R #4)', () => {
+    const out = guardTeamPitchPage(PAGE, { loginId: 'a"<b>&\'', ip: `::ffff:${OUTSIDE}`, at, signalUrl: SIG });
+    expect(out.indexOf('<head><style>')).toBeGreaterThan(-1);
+    expect(out.indexOf('<script>')).toBeLessThan(out.indexOf('<title>'));
+    expect(out.indexOf('<body><div aria-hidden="true"')).toBeGreaterThan(-1);
+    expect(out.indexOf('pointer-events:none')).toBeLessThan(out.indexOf('<p>제안</p>'));
+    const tiles = [...out.matchAll(/svg\+xml,([^"&]+)(?:"|&quot;)/g)].map((m) => decodeURIComponent(m[1]));
+    expect(tiles.length).toBeGreaterThanOrEqual(2);
+    for (const svg of tiles) expect(svg).toContain(`a&quot;&lt;b&gt;&amp;&apos;   12-16 15:20   ${OUTSIDE}`);
+    expect(out).toContain('.scr::after,.vph::after');
     expect(out).not.toContain('<b>&');
+  });
+  it('인쇄 = 내용 숨기고 안내 + 계정 · 시각 · IP · 글 선택 막기 · 막을 동작의 신호 종류 = 서버가 받는 종류', () => {
+    const out = guardTeamPitchPage(PAGE, { loginId: 'kim', ip: OUTSIDE, at, signalUrl: SIG });
+    expect(out).toContain('@media print{body>*{display:none!important}');
+    expect(out).toContain(`이 페이지는 인쇄할 수 없습니다.   kim   12-16 15:20   ${OUTSIDE}`);
+    expect(out).toContain('user-select:none');
+    const script = /<script>([\s\S]*?)<\/script>/.exec(out)![1];
+    const sent = new Set([...script.matchAll(/(?:stop|sig)\('([a-z]+)'\)|k='([a-z]+)'/g)].map((m) => m[1] || m[2]));
+    expect([...sent].sort()).toEqual([...TEAM_PITCH_SIGNAL_KINDS].sort());
+    expect(script).toContain(`U=${JSON.stringify(SIG)};`);
+    expect(script).toContain('fetch(U+k');
+    expect(script).not.toContain('localStorage');
+  });
+  it('<head> · <body> 가 없는 꼴도 내용을 잃지 않는다', () => {
+    const out = guardTeamPitchPage('<p>x</p>', { loginId: 'kim', ip: OUTSIDE, at, signalUrl: SIG });
+    expect(out).toContain('<p>x</p>');
+    expect(out.indexOf('<style>')).toBe(0);
+  });
+  it('인쇄 안내 글자에 계정 꼴이 이상해도 style 을 깨지 않는다', () => {
+    const out = guardTeamPitchPage(PAGE, { loginId: 'x"}</style><script>1</script>', ip: OUTSIDE, at, signalUrl: SIG });
+    expect(out.match(/<\/style>/g)).toHaveLength(1);
+    expect(out.match(/<script>/g)).toHaveLength(1);
   });
 });
 
@@ -165,7 +224,7 @@ describe('라우트 — 메뉴 · 주소 · 페이지', () => {
     await setTeamPitchCompany(CO, true, by);
     expect(await (await fetch(`${base}/api/team-pitch/menu`, { headers: user('kim') })).json()).toEqual({ visible: true });
     const { url } = await (await open('kim')).json();
-    expect(url).toMatch(/^\/api\/team-pitch\/view\/[a-f0-9]{32}$/);
+    expect(url).toMatch(/^\/api\/team-pitch\/view\/[\w-]+\.[\w-]+\.[\w-]+$/);
     expect((await fetch(`${base}${url}`, { method: 'HEAD' })).status).toBe(404); // HEAD 는 주소를 쓰지 않는다
     const r = await fetch(`${base}${url}`);
     expect(r.status).toBe(200);
@@ -191,11 +250,15 @@ describe('라우트 — 메뉴 · 주소 · 페이지', () => {
     expect(h.audits.some((x) => x.action === TEAM_PITCH_OPEN_ACTION)).toBe(false);
     expect(h.sent).toHaveLength(0);
   });
-  it('제한 계정이 밖에서 = 메뉴 false · 주소 403 · 사무실에선 보이고 열리며 문자 0 · 외부 허용으로 밖에서 열면 문자', async () => {
+  it('제한 계정이 밖에서 = 메뉴 false · 주소 403(막힌 시도 기록 · 문자) · 사무실에선 보이고 열리며 문자 0 · 외부 허용으로 밖에서 열면 문자', async () => {
     await setTeamPitchCompany(CO, true, by);
     process.env.WATCH_OFFICE_IPS = OFFICE; // 시험 손님(127.0.0.1) = 밖
     expect(await (await fetch(`${base}/api/team-pitch/menu`, { headers: user('psy5868') })).json()).toEqual({ visible: false });
     expect((await open('psy5868')).status).toBe(403);
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.audits.find((a) => a.action === TEAM_PITCH_BLOCKED_ACTION).details).toMatchObject({ kind: 'outside', loginId: 'psy5868', restricted: true, office: false, alerted: true });
+    expect(h.sent[0].title).toContain('사무실 밖에서 Team 제안 페이지를 열려 했습니다');
+    h.sent = []; h.audits = [];
     process.env.WATCH_OFFICE_IPS = '127.0.0.1'; // 사무실
     const inOffice = await (await open('psy5868')).json();
     expect((await fetch(`${base}${inOffice.url}`)).status).toBe(200);
@@ -208,7 +271,7 @@ describe('라우트 — 메뉴 · 주소 · 페이지', () => {
     await vi.waitFor(() => expect(h.sent).toHaveLength(1));
     expect(h.sent[0]).toMatchObject({ companyId: null, phones: ['01052958517'] });
   });
-  it('주인 조회(느림) 중에 외부 허용을 끄면 그 요청도 안 열린다 · 기록 · 문자 없음(Codex 2R #1)', async () => {
+  it('주인 조회(느림) 중에 외부 허용을 끄면 그 요청도 안 열린다 · 열람 기록 없음 · 막힌 시도(사무실 밖) 기록 + 문자(Codex 2R #1 · ★1216 감시)', async () => {
     await setTeamPitchCompany(CO, true, by);
     await setTeamPitchExternal(true, by);
     process.env.WATCH_OFFICE_IPS = OFFICE; // 시험 손님(127.0.0.1) = 밖
@@ -218,16 +281,85 @@ describe('라우트 — 메뉴 · 주소 · 페이지', () => {
     expect(r.status).toBe(404);
     expect(await r.text()).not.toContain('<p>제안</p>');
     expect(h.audits.some((x) => x.action === TEAM_PITCH_OPEN_ACTION)).toBe(false);
-    expect(h.sent).toHaveLength(0);
+    expect(h.audits.find((x) => x.action === TEAM_PITCH_BLOCKED_ACTION).details).toMatchObject({ kind: 'outside', loginId: 'psy5868', externalAllow: false, alerted: true });
+    expect(h.sent).toHaveLength(1);
   });
-  it('주소를 받은 뒤 업체를 끄면 그 주소로도 안 열린다 · 페이지 파일이 없으면 503', async () => {
+  it('주소를 받은 뒤 업체를 끄면 그 주소로도 안 열린다(막힌 시도 = 꺼진 업체 · 기록만) · 페이지 파일이 없으면 503', async () => {
     await setTeamPitchCompany(CO, true, by);
     const { url } = await (await open('kim')).json();
     await setTeamPitchCompany(CO, false, by);
     expect((await fetch(`${base}${url}`)).status).toBe(404);
+    expect(h.audits.find((x) => x.action === TEAM_PITCH_BLOCKED_ACTION).details).toMatchObject({ kind: 'closed', loginId: 'kim', alerted: false });
+    expect(h.sent).toHaveLength(0);
     await setTeamPitchCompany(CO, true, by);
     fs.rmSync(path.join(dir, TEAM_PITCH_FILE));
     expect((await open('kim')).status).toBe(503);
+  });
+  it('★1216 받은 주소를 다른 IP 에서 쓰면 = 404 · 막힌 시도(받은 IP · 연 IP) 기록 · 제한 계정이면 문자 · 본인은 그 주소로 연다', async () => {
+    await setTeamPitchCompany(CO, true, by);
+    await setTeamPitchExternal(true, by);
+    process.env.WATCH_OFFICE_IPS = OFFICE;
+    const { url } = await (await open('psy5868')).json();
+    const r = await fetch(`${base}${url}`, { headers: { 'x-forwarded-for': '198.51.100.4' } });
+    expect(r.status).toBe(404);
+    expect(await r.text()).not.toContain('<p>제안</p>');
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.audits.find((a) => a.action === TEAM_PITCH_BLOCKED_ACTION).details).toMatchObject({ kind: 'other_ip', loginId: 'psy5868', ip: '198.51.100.4', issuedIp: '127.0.0.1', alerted: true });
+    expect(h.sent[0]).toMatchObject({ companyId: null, phones: ['01052958517'] });
+    expect(h.sent[0].details).toContain('받은 IP: 127.0.0.1');
+    expect((await fetch(`${base}${url}`)).status).toBe(200);
+  });
+  it('★1216 다른 계정의 주소가 다른 IP 에서 쓰여도 = 기록만(문자 0)', async () => {
+    await setTeamPitchCompany(CO, true, by);
+    const { url } = await (await open('kim')).json();
+    expect((await fetch(`${base}${url}`, { headers: { 'x-forwarded-for': '198.51.100.4' } })).status).toBe(404);
+    await vi.waitFor(() => expect(h.audits.some((a) => a.action === TEAM_PITCH_BLOCKED_ACTION)).toBe(true));
+    expect(h.audits.find((a) => a.action === TEAM_PITCH_BLOCKED_ACTION).details).toMatchObject({ kind: 'other_ip', loginId: 'kim', alerted: false });
+    expect(h.sent).toHaveLength(0);
+  });
+  it('★1216 시도 신호 = 내준 페이지 안의 신호 신분으로만(열람 주소 · 열지 못한 주소 404 · Codex 2R #1) · 연 사람에게(로그인 없이 · 다른 계정과 무관 · 1R #2) · 정한 종류만 · 제한 계정이 10분에 3번이면 문자 한 번', async () => {
+    await setTeamPitchCompany(CO, true, by);
+    // 열지 못한 주소(다른 IP) = 신호 신분이 없다 · 그 열람 주소로 신호 = 404 · 기록 0
+    const refused = (await (await open('kim')).json()).url;
+    const r404 = await fetch(`${base}${refused}`, { headers: { 'x-forwarded-for': '198.51.100.4' } });
+    expect(r404.status).toBe(404);
+    expect(await r404.text()).not.toContain('/signal/');
+    expect((await fetch(`${base}${refused}/signal/save`, { method: 'POST' })).status).toBe(404);
+    expect(h.audits.some((a) => a.action === TEAM_PITCH_SIGNAL_ACTION)).toBe(false);
+    const openPage = async (url: string) => {
+      const html = await (await fetch(`${base}${url}`)).text();
+      return JSON.parse(/U=("[^"]+");/.exec(html)![1]) as string;
+    };
+    const kim = await openPage((await (await open('kim')).json()).url);
+    expect(kim).toMatch(/^\/api\/team-pitch\/view\/[\w-]+\.[\w-]+\.[\w-]+\/signal\/$/);
+    const signal = (u: string, kind: string, headers: Record<string, string> = {}) => fetch(`${base}${u}${kind}`, { method: 'POST', headers });
+    expect((await signal(kim, 'hack')).status).toBe(404);
+    expect((await signal('/api/team-pitch/view/a.b.c/signal/', 'save')).status).toBe(404);
+    expect((await signal(kim, 'save', user('psy5868'))).status).toBe(204); // 다른 계정으로 로그인한 탭에서 보내도 = 연 사람(kim)
+    expect(h.audits.find((a) => a.action === TEAM_PITCH_SIGNAL_ACTION).details).toMatchObject({ kind: 'save', loginId: 'kim', company: '결온', issuedIp: '127.0.0.1', alerted: false });
+    for (const k of ['contextmenu', 'print']) expect((await signal(kim, k)).status).toBe(204);
+    expect(h.audits.filter((a) => a.action === TEAM_PITCH_SIGNAL_ACTION)).toHaveLength(3);
+    expect(h.sent).toHaveLength(0); // 다른 계정 = 기록만
+    h.audits = [];
+    process.env.WATCH_OFFICE_IPS = '127.0.0.1';
+    const psy = await openPage((await (await open('psy5868')).json()).url);
+    for (const k of ['copy', 'save']) expect((await signal(psy, k)).status).toBe(204);
+    expect(h.audits.filter((a) => a.action === TEAM_PITCH_SIGNAL_ACTION)).toHaveLength(2);
+    expect(h.sent).toHaveLength(0);
+    expect((await signal(psy, 'print', { 'x-forwarded-for': '198.51.100.4' })).status).toBe(204); // 로그아웃 · 다른 곳에서도 = 연 사람
+    expect(h.audits.filter((a) => a.action === TEAM_PITCH_SIGNAL_ACTION).at(-1).details).toMatchObject({ loginId: 'psy5868', ip: '198.51.100.4', issuedIp: '127.0.0.1' });
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0].title).toContain('저장, 복사, 인쇄 시도가 되풀이됐습니다');
+  });
+  it('★1216 회사 이름을 못 읽어도 막힌 시도는 빈 이름으로 기록하고 문자도 보낸다(Codex 1R #1)', async () => {
+    await setTeamPitchCompany(CO, true, by);
+    await setTeamPitchExternal(true, by);
+    process.env.WATCH_OFFICE_IPS = OFFICE;
+    const { url } = await (await open('psy5868')).json();
+    vi.mocked(query).mockRejectedValueOnce(new Error('db busy'));
+    expect((await fetch(`${base}${url}`, { headers: { 'x-forwarded-for': '198.51.100.4' } })).status).toBe(404);
+    expect(h.audits.find((a) => a.action === TEAM_PITCH_BLOCKED_ACTION).details).toMatchObject({ kind: 'other_ip', company: '', companyId: CO, loginId: 'psy5868', alerted: true });
+    expect(h.sent).toHaveLength(1);
   });
   it('관리 문 = 감시 기록 권한(ceo)만 · 다른 슈퍼관리자 403 · 고객사 계정 403', async () => {
     const sa = (userId: string, userType = 'super_admin') => ({ 'x-test-user': JSON.stringify({ userId, userType, loginId: userId }) });

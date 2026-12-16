@@ -1175,7 +1175,10 @@
 > 페이지 = docs/mockups/team-pitch/(b.html · final.js · final.css · build.js → scratch/team-pitch/team-pitch.html 한 파일) · 서버 자리 = ~/pitch-pages/team-pitch.html(/api/pitch 공개 읽기는 32자 이름만이라 거기서 안 열림)
 > 구현 = utils/team-pitch.ts(설정 파일 읽기 · 쓰기 · 판정 teamPitchAccess · 한 번 쓰는 주소 · 열기 openTeamPitchView = 회선 주인 조회 → 판정 → 페이지 → 기록 → 워터마크 · 기록 실패 = 503) · routes/team-pitch.ts(view · menu · open · admin settings · companies · external · opens · visits) · 화면 = DashboardHeader 메뉴(포커스 · 화면 돌아옴 · 60초 · 실패 때 다시 판정) · 고객사 관리 단추 · 감시 기록 맨 위 구역
 > 검증 = tsc 0 · 0 · team-pitch-1216 16건 · 실 PG 전체 145파일 1,354건(도장) · 변이(1R · 2R 고침 되돌리면 새 시험만 빨강) · 화면 실측(헤더 · 새 창 · 관리자 두 화면 · 저장 실패 안내)
-> 남은 = 배포(원장 C192-H1) · 페이지 올리기(C192-G1) · 시험 업체 하나 켜 보기 · 추가 과제 = 없음
+> 배포 = C192-H1 21a39509(1216 17:0x) · 페이지 올림 C192-G1(17:08 · 해시 같음)
+> ★1216 감시 셋(Harold 「감시는 완벽해야한다」 → 「셋 다 만들어」) = 막힌 시도 기록(team_pitch_blocked · 다른 IP 주소 사용 · 이미 쓴 주소 · 시간 지난 주소 · 사무실 밖 · 꺼진 업체 · 쓴 주소는 하루 기억) · 문자 = 제한 계정만(다른 IP · 사무실 밖 · 시도 10분 3번) · 페이지 보호 guardTeamPitchPage(워터마크 두 겹 · 인쇄 = 안내만 · 우클릭 · 저장 · 소스 · 복사 · 끌기 · 개발자 도구 · 캡처 키 막기 + 신호) · 시도 기록(POST /signal · team_pitch_signal) · 감시 기록 표 「무엇」 칸 · 못 막는 것 = 화면 캡처 · 휴대폰 촬영 · 브라우저 메뉴 저장(워터마크가 남음)
+> 감시 셋 Codex 4R approve(1R 다섯 = 회사 이름 실패 · 신호 주인 · 주소 기억 상한 · 보호 늦음 · 「문자 대상」 → 주소를 서명 값(JWT · 파생 키)으로 · 신호 신분은 열람 성공 페이지에만 · 재시작 뒤 옛 주소 = 시간 지남 · 3R 신호 끝 시각 = 불수용 근거 4R 확인) · team-pitch-1216 26건 · 실 PG 전체 통과
+> 남은 = 감시 셋 커밋 · 배포(원장 C192-H2 · ★1216 Harold 「네, 같이 올려」 = C188 ~ C191 묶음 3c024aee 와 한 push · 한 배포) · 시험 업체 하나 켜 보기(C192-G1 화면 확인) · 추가 과제 = 없음
 
 <a id="c191"></a>
 

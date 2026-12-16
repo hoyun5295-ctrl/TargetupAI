@@ -48,6 +48,8 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   // ★ 2026-12-16 Team 한줄로 제안 페이지(utils/team-pitch.ts · 열람 = recordTeamPitchOpen · 설정 = 업체 켜기 · 외부 IP 허용)
   team_pitch_open: 'Team 제안 페이지 열람',
   team_pitch_setting: 'Team 제안 페이지 설정',
+  team_pitch_blocked: 'Team 제안 페이지 막힌 시도',   // ★1216 다른 IP 에서 주소 사용 · 이미 쓴 주소 · 시간 지난 주소 · 사무실 밖 · 꺼진 업체
+  team_pitch_signal: 'Team 제안 페이지 저장 · 복사 시도',   // ★1216 페이지 안 우클릭 · 저장 · 인쇄 · 소스 보기 · 복사 · 끌기 · 개발자 도구 · 캡처 키
   // ★ 2026-09-05 AI 영업 아웃리치(ceo 전용 · routes/sales-outreach.ts 성공 분기)
   'sales_outreach.enqueue': 'AI 영업 업체 등록',
   'sales_outreach.enqueue_bulk': 'AI 영업 일괄 등록',

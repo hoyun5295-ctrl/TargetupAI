@@ -17,7 +17,10 @@ vi.mock('../watch-alert', async (orig) => ({ ...(await orig<typeof import('../wa
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { teamPitchCompanyNames, loadTeamPitchOpens, recordTeamPitchOpen, setTeamPitchCompany, TEAM_PITCH_OPEN_ACTION } from '../team-pitch';
+import {
+  teamPitchCompanyNames, loadTeamPitchOpens, recordTeamPitchOpen, recordTeamPitchBlocked, recordTeamPitchSignal, setTeamPitchCompany,
+  TEAM_PITCH_OPEN_ACTION, TEAM_PITCH_BLOCKED_ACTION, TEAM_PITCH_SIGNAL_ACTION,
+} from '../team-pitch';
 
 const CO = randomUUID();
 const CO2 = randomUUID();
@@ -48,7 +51,7 @@ describe('Team 제안 페이지 SQL', () => {
   it('열람 처리 = 회사 이름 읽기 + 감사 기록 · 열린 기록 읽기에 그 줄이 나온다(오늘 · 최근부터)', async () => {
     await recordTeamPitchOpen({
       ticket: { userId: USER, companyId: CO, loginId: 'psy5868', ip: '203.0.113.9', exp: Date.now() + 1000 },
-      access: { ok: true, restricted: true, office: false, externalAllow: true },
+      access: { ok: true, enabled: true, restricted: true, office: false, externalAllow: true },
       ip: '203.0.113.9',
       owner: '시험 회선',
       userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',
@@ -58,8 +61,22 @@ describe('Team 제안 페이지 SQL', () => {
     const { rows, truncated } = await loadTeamPitchOpens(1);
     expect(truncated).toBe(false);
     expect(rows.find((r) => r.loginId === 'psy5868' && r.ip === '203.0.113.9')).toMatchObject({
-      company: '결온 시험', owner: '시험 회선', restricted: true, office: false, externalAllow: true, alerted: true,
+      type: 'open', what: '열람', company: '결온 시험', owner: '시험 회선', restricted: true, office: false, externalAllow: true, alerted: true,
     });
+  });
+  it('★1216 막힌 시도 · 페이지 안 시도 = 감사 기록 · 같은 기록 읽기에 「무엇」 · 받은 IP 와 함께 나온다', async () => {
+    const who = { userId: USER, companyId: CO, loginId: 'psy5868' };
+    await recordTeamPitchBlocked({ kind: 'other_ip', who, ip: '198.51.100.4', issuedIp: '203.0.113.9', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' });
+    await recordTeamPitchSignal({ kind: 'save', who, ip: '203.0.113.9', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' });
+    for (const action of [TEAM_PITCH_BLOCKED_ACTION, TEAM_PITCH_SIGNAL_ACTION]) {
+      const c = await query(`SELECT count(*)::int AS n FROM audit_logs WHERE action = $1 AND user_id = $2`, [action, USER]);
+      expect(c.rows[0].n, action).toBe(1);
+    }
+    const { rows } = await loadTeamPitchOpens(1);
+    expect(rows.find((r) => r.type === 'blocked' && r.ip === '198.51.100.4')).toMatchObject({
+      kind: 'other_ip', what: '막힘 · 다른 IP 에서 주소 사용', issuedIp: '203.0.113.9', company: '결온 시험', loginId: 'psy5868', restricted: true, alerted: true,
+    });
+    expect(rows.find((r) => r.type === 'signal' && r.loginId === 'psy5868')).toMatchObject({ kind: 'save', what: '시도 · 저장', device: expect.stringContaining('윈도우 PC') });
   });
 });
 

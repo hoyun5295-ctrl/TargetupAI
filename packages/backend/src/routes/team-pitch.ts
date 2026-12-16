@@ -1,6 +1,7 @@
 /**
  * ★ 2026-12-16 Team 한줄로 제안 페이지 — 배선만. 판정 · 주소 · 기록 · 설정 = utils/team-pitch.ts
- *   teamPitchViewRoutes  = GET /api/team-pitch/view/:token  (무인증 · 1분짜리 한 번 쓰는 주소 · app.ts 에서 helmet 앞 · 본문 없는 GET 뿐이라 본문 파서 불필요)
+ *   teamPitchViewRoutes  = GET /api/team-pitch/view/:token  (무인증 · 1분짜리 한 번 쓰는 서명 주소 · app.ts 에서 helmet 앞 · 본문 없는 요청뿐이라 본문 파서 불필요)
+ *                          POST /api/team-pitch/view/:token/signal/:kind  (★1216 페이지 안 저장 · 인쇄 · 복사 시도 신호 · 주소 주인에게 기록 · 답 204)
  *   teamPitchUserRoutes  = GET /api/team-pitch/menu · POST /api/team-pitch/open  (로그인한 고객사 사용자 · 헤더 메뉴)
  *   teamPitchAdminRoutes = /api/admin/team-pitch/*  (슈퍼관리자 + 감시 기록 권한 isWatchLogViewer · 기본 ceo)
  */
@@ -13,9 +14,9 @@ import { loadPublicVisits, parseVisitDays, TEAM_PITCH_VISIT_PAGE } from '../util
 import { handleDbMigrationError } from '../utils/db-migration-error';
 import { respondUserError } from '../utils/http-error';
 import {
-  teamPitchAccess, issueTeamPitchTicket, takeTeamPitchTicket, teamPitchPageUpdatedAt,
+  teamPitchAccess, issueTeamPitchTicket, takeTeamPitchTicket, readTeamPitchTicket, teamPitchPageUpdatedAt,
   openTeamPitchView, readTeamPitchSettings, setTeamPitchCompany, setTeamPitchExternal, teamPitchCompanyNames, loadTeamPitchOpens,
-  teamPitchRestrictedIds, TEAM_PITCH_RATE, TEAM_PITCH_SECTION_COUNT,
+  teamPitchRestrictedIds, teamPitchRefusal, recordTeamPitchBlocked, recordTeamPitchSignal, isTeamPitchSignalKind, TEAM_PITCH_RATE, TEAM_PITCH_SECTION_COUNT, TEAM_PITCH_VIEW_PATH,
 } from '../utils/team-pitch';
 
 const CLOSED_PAGE = '<meta charset="utf-8"/>열 수 없는 주소입니다. 한줄로 화면에서 메뉴를 다시 눌러 주세요.';
@@ -28,11 +29,18 @@ teamPitchViewRoutes.get('/:token', rateLimit({ ...PITCH_RATE, standardHeaders: t
   // HEAD 는 열람이 아니다 — 주소를 쓰지 않는다(본문을 내주는 GET 만 한 번 쓴다)
   if (req.method !== 'GET') return res.status(404).type('html').send(CLOSED_PAGE);
   const ip = req.ip || '';
-  const ticket = takeTeamPitchTicket(req.params.token, ip);
-  if (!ticket) return res.status(404).type('html').send(CLOSED_PAGE);
-  // 판정 · 기록 · 순서 = openTeamPitchView 한 곳(주소를 받은 뒤 설정이 바뀌었을 수 있어 내주는 순간 다시 판정)
+  const userAgent = String(req.headers['user-agent'] || '');
+  const take = takeTeamPitchTicket(req.params.token, ip);
+  if (!take) return res.status(404).type('html').send(CLOSED_PAGE);
+  if (!take.ok) {
+    // 누구 주소인지 아는 막힌 시도(다른 IP · 이미 씀 · 시간 지남) — 기록(던지지 않음) 뒤 막는 답
+    await recordTeamPitchBlocked({ kind: take.why, who: take.ticket, ip, issuedIp: take.ticket.ip, userAgent, req });
+    return res.status(404).type('html').send(CLOSED_PAGE);
+  }
+  const ticket = take.ticket;
+  // 판정 · 기록 · 순서 = openTeamPitchView 한 곳(주소를 받은 뒤 설정이 바뀌었을 수 있어 내주는 순간 다시 판정 · 막히면 그 안에서 기록)
   try {
-    const html = await openTeamPitchView({ ticket, ip, userAgent: String(req.headers['user-agent'] || ''), req });
+    const html = await openTeamPitchView({ ticket, ip, userAgent, req });
     if (!html) return res.status(404).type('html').send(CLOSED_PAGE);
     return res.status(200).type('html').end(html);
   } catch (err: any) {
@@ -40,6 +48,20 @@ teamPitchViewRoutes.get('/:token', rateLimit({ ...PITCH_RATE, standardHeaders: t
     console.error('[team-pitch] 열람 기록 실패 — 페이지를 내주지 않음:', err?.message);
     return res.status(503).type('html').send(BUSY_PAGE);
   }
+});
+
+/**
+ * 페이지 안 시도 신호 — :token = 열람이 성공한 페이지에만 넣은 신호 신분(scope signal · 열람 주소로는 안 됨) = 연 사람 ·
+ * 로그인 상태와 무관(Codex 1R #2 · 2R #1) · 시간 · IP 는 보지 않고 그대로 기록(받은 IP · 보낸 IP 를 같이 남김).
+ * 정한 종류 밖 · 서명 틀림 · 다른 scope = 404 · 기록(던지지 않음) 뒤 204.
+ */
+teamPitchViewRoutes.post('/:token/signal/:kind', rateLimit({ ...TEAM_PITCH_RATE, standardHeaders: true, legacyHeaders: false }), async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const t = readTeamPitchTicket(req.params.token, 'signal');
+  const kind = req.params.kind;
+  if (!t || !isTeamPitchSignalKind(kind)) return res.status(404).end();
+  await recordTeamPitchSignal({ kind, who: t, ip: req.ip || '', issuedIp: t.ip, userAgent: String(req.headers['user-agent'] || ''), req });
+  return res.status(204).end();
 });
 
 // ── 헤더 메뉴(로그인한 고객사 사용자) ──
@@ -64,10 +86,14 @@ teamPitchUserRoutes.post('/open', rateLimit({ ...TEAM_PITCH_RATE, standardHeader
   try {
     const u = req.user;
     const a = await teamPitchAccess({ companyId: u?.companyId, loginId: u?.loginId, ip: req.ip || '' });
-    if (!u?.companyId || !a.ok) return res.status(403).json({ error: '지금은 이 페이지를 열 수 없습니다.', code: 'TEAM_PITCH_CLOSED' });
+    if (!u?.companyId || !a.ok) {
+      // 막힌 발급(제한 계정이 사무실 밖 · 꺼진 업체) — 기록(던지지 않음) · 제한 계정이 밖이면 문자 · 그 뒤 막는 답
+      if (u?.loginId) await recordTeamPitchBlocked({ kind: teamPitchRefusal(a), who: { userId: u.userId, companyId: u.companyId ?? null, loginId: u.loginId }, ip: req.ip || '', access: a, userAgent: String(req.headers['user-agent'] || ''), req });
+      return res.status(403).json({ error: '지금은 이 페이지를 열 수 없습니다.', code: 'TEAM_PITCH_CLOSED' });
+    }
     if (!(await teamPitchPageUpdatedAt())) return res.status(503).json({ error: '페이지를 준비하고 있습니다. 잠시 뒤 다시 눌러 주세요.', code: 'TEAM_PITCH_NOT_READY' });
     const token = issueTeamPitchTicket({ userId: u.userId, companyId: u.companyId, loginId: u.loginId, ip: req.ip || '' });
-    return res.json({ url: `/api/team-pitch/view/${token}` });
+    return res.json({ url: `${TEAM_PITCH_VIEW_PATH}${token}` });
   } catch (err: any) {
     console.error('[team-pitch] 주소 발급 실패:', err?.message);
     return res.status(500).json({ error: '페이지를 열지 못했습니다. 잠시 뒤 다시 눌러 주세요.' });

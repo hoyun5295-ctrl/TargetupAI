@@ -1,7 +1,8 @@
 /**
  * ★ 2026-12-16 Team 한줄로 제안 페이지 — 슈퍼관리자 화면(대표 전용 = 감시 기록 권한 · 서버 문 /api/admin/team-pitch).
  *   고객사 목록 = 「제안 메뉴 켜기 · 끄기」(켠 업체의 hanjul.ai 헤더에 메뉴가 생긴다)
- *   감시 기록 = 외부 IP 허용(제한 계정 · 끌 때까지 그대로) · 켠 업체 · 열린 기록(업체 · 계정 · IP · 주인 · 기기) · 머문 시간과 본 칸
+ *   감시 기록 = 외부 IP 허용(제한 계정 · 끌 때까지 그대로) · 켠 업체 · 열람 · 막힘 · 시도 기록(무엇 · 업체 · 계정 · IP · 주인 · 기기) · 머문 시간과 본 칸
+ *   「무엇」 글자 = 서버가 정한 값 그대로(utils/team-pitch.ts loadTeamPitchOpens) · 화면은 색만 고른다
  *   판정 · 저장 = backend utils/team-pitch.ts. 못 읽으면(권한 없음) 단추 · 칸을 그리지 않는다.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -94,9 +95,11 @@ export function TeamPitchModal({ company, on, onClose, onDone, showAlert }: {
 }
 
 interface OpenRow {
-  at: string; company: string; loginId: string; ip: string; owner: string; device: string;
+  at: string; type: 'open' | 'blocked' | 'signal'; kind: string; what: string;
+  company: string; loginId: string; ip: string; issuedIp: string; owner: string; device: string;
   office: boolean; restricted: boolean; externalAllow: boolean; offHours: boolean; alerted: boolean;
 }
+const WHAT_TONE = { open: 'green', blocked: 'rose', signal: 'amber' } as const;
 const DAY_OPTIONS = [{ key: '1', label: '오늘' }, { key: '7', label: '7일' }, { key: '30', label: '30일' }, { key: '90', label: '90일' }] as const;
 const VISITS_URL = (days: number) => `${BASE}/visits?days=${days}`;
 
@@ -118,10 +121,10 @@ export function TeamPitchWatchSection() {
       .then(async (r) => ({ r, d: await r.json().catch(() => null) }))
       .then(({ r, d }) => {
         if (my !== turn.current) return;
-        if (!r.ok || !d?.success) { setOpensErr(d?.error || '열린 기록을 불러오지 못했습니다.'); return; }
+        if (!r.ok || !d?.success) { setOpensErr(d?.error || '기록을 불러오지 못했습니다.'); return; }
         setOpens({ days: d.days, rows: d.rows, truncated: d.truncated === true });
       })
-      .catch(() => { if (my === turn.current) setOpensErr('열린 기록을 불러오지 못했습니다.'); });
+      .catch(() => { if (my === turn.current) setOpensErr('기록을 불러오지 못했습니다.'); });
   }, [days, settings]);
 
   // 설정을 못 읽으면 값 · 단추는 그리지 않는다. 다만 방금 바꾸기가 실패했다면 그 안내는 남긴다(지금 상태를 모른다는 것까지 · Codex 3R #2)
@@ -182,24 +185,31 @@ export function TeamPitchWatchSection() {
           : settings.companies.map((c) => <AdminPill key={c.id} tone="green">{c.name}</AdminPill>)}
       </div>
       <div className="px-5 pt-3 flex items-center justify-between gap-3">
-        <p className="text-[13px] font-semibold text-gray-900">열린 기록</p>
+        <div className="min-w-0">
+          <p className="text-[13px] font-semibold text-gray-900">열람 · 막힘 · 시도 기록</p>
+          <p className="text-[12px] text-gray-500 mt-0.5 break-keep">막힘 = 다른 IP 에서 주소를 쓰거나 꺼진 뒤에 열려 한 것 · 시도 = 페이지에서 저장, 인쇄, 복사, 우클릭을 누른 것(모두 막힘)</p>
+        </div>
         <AdminSegmented value={days} options={DAY_OPTIONS} onChange={setDays} />
       </div>
       <div className="overflow-x-auto mt-2">
         <table className={`w-full text-sm ${ADMIN_TABLE_ONELINE}`}>
           <thead className="bg-gray-50 text-gray-500">
-            <tr>{['시각', '업체', '계정', 'IP', '주인', '기기'].map((h) => <th key={h} className="px-4 py-2.5 text-left font-medium">{h}</th>)}</tr>
+            <tr>{['시각', '무엇', '업체', '계정', 'IP', '주인', '기기'].map((h) => <th key={h} className="px-4 py-2.5 text-left font-medium">{h}</th>)}</tr>
           </thead>
           <tbody>
-            {opensErr && <tr><td colSpan={6} className="px-4 py-8 text-center text-rose-600 !whitespace-normal">{opensErr}</td></tr>}
-            {!opensErr && !shown && <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">불러오는 중...</td></tr>}
-            {!opensErr && shown && shown.rows.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">이 기간에 열린 기록이 없습니다.</td></tr>}
+            {opensErr && <tr><td colSpan={7} className="px-4 py-8 text-center text-rose-600 !whitespace-normal">{opensErr}</td></tr>}
+            {!opensErr && !shown && <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-400">불러오는 중...</td></tr>}
+            {!opensErr && shown && shown.rows.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-400">이 기간에 남은 기록이 없습니다.</td></tr>}
             {!opensErr && shown?.rows.map((o, i) => (
               <tr key={`${o.at}-${i}`} className="border-t">
                 <td className="px-4 py-2.5 tabular-nums text-gray-600">{formatKstMonthDayTime(o.at)}{o.offHours && <span className="ml-1.5"><AdminPill tone="amber">시간 외</AdminPill></span>}</td>
+                <td className="px-4 py-2.5"><AdminPill tone={WHAT_TONE[o.type] ?? 'green'}>{o.what || '-'}</AdminPill>{o.alerted && <span className="ml-1.5 text-[12px] text-rose-600" title="대표 번호로 알리는 대상입니다. 같은 일은 30분에 한 번만 보냅니다.">문자 대상</span>}</td>
                 <td className="px-4 py-2.5 text-gray-900"><AdminLongText text={o.company || '-'} max={180} /></td>
                 <td className="px-4 py-2.5">{o.loginId}{o.restricted && <span className="ml-1.5"><AdminPill tone="rose">제한 계정</AdminPill></span>}</td>
-                <td className="px-4 py-2.5 tabular-nums">{o.ip}{o.office ? <span className="ml-1.5"><AdminPill>사무실</AdminPill></span> : o.restricted ? <span className="ml-1.5"><AdminPill tone="amber">외부 허용</AdminPill></span> : null}</td>
+                <td className="px-4 py-2.5 tabular-nums">
+                  {o.ip}{o.office ? <span className="ml-1.5"><AdminPill>사무실</AdminPill></span> : o.restricted && o.type === 'open' ? <span className="ml-1.5"><AdminPill tone="amber">외부 허용</AdminPill></span> : null}
+                  {o.issuedIp && o.issuedIp !== o.ip && <span className="ml-1.5 text-[12px] text-gray-500">받은 IP {o.issuedIp}</span>}
+                </td>
                 <td className="px-4 py-2.5 text-gray-700"><AdminLongText text={o.owner || '-'} max={220} /></td>
                 <td className="px-4 py-2.5 text-gray-700"><AdminLongText text={o.device || '-'} max={160} /></td>
               </tr>
