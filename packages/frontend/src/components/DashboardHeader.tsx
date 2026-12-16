@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { LifeBuoy } from 'lucide-react';
 import { useInboxEntry } from '../utils/inbox-status';   // ★ 2026-11-14 C133 F5 답장 상담(열린 회사에서만 서버에 묻는다)
+import { useTeamPitchMenu, openTeamPitch } from '../utils/team-pitch-menu';   // ★ 2026-12-16 Team 제안 페이지(켠 업체만 · 판정 = 서버)
+import { useToast } from './ToastProvider';
 import { toggleHelp, useHelpEligible } from '../lib/help-open';
 import { HELP_HEADER_BTN } from './help/help-ui';
 
@@ -91,6 +93,9 @@ export default function DashboardHeader({
   // ★ D88: 구독 만료 시 잠금 핸들러
   // ★ 2026-11-14 C133 F5 답장 상담 — 상담 번호가 묶인 회사의 관리자에게만 「상담함」(켜기 전에도 보여야 설정에 들어가 켤 수 있다 · 닫힌 회사 = 요청 0)
   const inbox = useInboxEntry();
+  // ★ 2026-12-16 Team 한줄로 제안 페이지 — 서버가 「보임」이라 할 때만(켠 업체 · 제한 계정은 사무실 IP 또는 외부 허용) · 누르면 서버가 다시 판정
+  const teamPitch = useTeamPitchMenu();
+  const toast = useToast();
 
   const lockGuard = (handler: () => void) => {
     if (isSubscriptionLocked) { onSubscriptionLocked?.(); return; }
@@ -143,6 +148,9 @@ export default function DashboardHeader({
       : []),
     ...(inbox.live && inbox.numbers.length > 0
       ? [{ label: inbox.human > 0 ? `상담함 ${inbox.human}` : '상담함', onClick: () => navigate('/inbox'), color: 'new' as MenuColor, path: '/inbox' }]
+      : []),
+    ...(teamPitch
+      ? [{ label: 'Team 한줄로', onClick: () => { void openTeamPitch().then((err) => { if (err) toast.error(err); }); }, color: 'new' as MenuColor }]
       : []),
     { label: '수신거부', onClick: () => navigate('/unsubscribes'), color: 'gold', path: '/unsubscribes' },
     // ★ 2026-07-09 (Harold 지시): 'AI 사용량' 헤더 메뉴 제거 — 요금제 미가입 사용자가 다수인 헤더에 둘 이유 없음.

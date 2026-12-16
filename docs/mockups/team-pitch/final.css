@@ -1,0 +1,13 @@
+/* 배포판 연락 창(final.js) */
+.contact { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 24px; background: rgba(11, 11, 12, .48); opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s; }
+.contact.on { opacity: 1; visibility: visible; transition: opacity .3s; }
+.contact-in { position: relative; width: min(440px, 100%); padding: 36px 32px 28px; border-radius: 24px; background: var(--paper); box-shadow: 0 32px 64px -24px rgba(0, 0, 0, .45); transform: translateY(16px) scale(.98); transition: transform .5s var(--ease); display: flex; flex-direction: column; gap: 10px; }
+.contact.on .contact-in { transform: none; }
+.contact-in .eb { margin: 0; }
+.contact-in h3 { font-size: 26px; font-weight: 850; letter-spacing: -0.035em; line-height: 1.25; }
+.contact-l { margin: 2px 0 12px; font-size: 15px; color: var(--ink-2); }
+.contact-in .btn { width: 100%; }
+.contact-f { margin: 8px 0 0; font-size: 13px; color: var(--ink-3); text-align: center; }
+.contact-x { position: absolute; top: 14px; right: 14px; width: 36px; height: 36px; border: 0; border-radius: 10px; background: var(--surface); color: var(--ink-2); display: grid; place-items: center; }
+.contact-x svg { width: 18px; height: 18px; }
+.contact-x:hover { background: var(--surface-2); color: var(--ink); }

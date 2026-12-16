@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team 한줄로 · 목업 A안 발표형</title>
+<link rel="stylesheet" href="base.css">
+<style>
+html { scroll-behavior: smooth; }
+@media (min-width: 1024px) and (min-height: 680px) { html { scroll-snap-type: y mandatory; } }
+body { background: var(--ink); }
+
+/* 위 띠 — 장면 색을 따라 글자색이 바뀐다 */
+.top { position: fixed; inset: 0 0 auto; z-index: 40; height: 72px; padding: 0 clamp(20px, 4vw, 56px); display: flex; align-items: center; gap: 24px; color: #fff; transition: color .4s; pointer-events: none; }
+.top > * { pointer-events: auto; }
+body.lite .top { color: var(--ink); }
+.top .cnt { margin-left: auto; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: .7; }
+.top .hint { font-size: 12px; font-weight: 600; opacity: .72; }
+.top .go { height: 40px; padding: 0 16px; font-size: 14px; border-radius: 10px; }
+.bar { position: fixed; left: 0; top: 0; z-index: 41; height: 3px; width: 100%; background: var(--brand); transform: scaleX(0); transform-origin: left; transition: transform .6s var(--ease); }
+
+/* 장면 */
+.sc { position: relative; min-height: 100vh; min-height: 100svh; scroll-snap-align: start; overflow: hidden; padding: 112px clamp(20px, 5vw, 80px) 72px; display: grid; align-content: center; }
+.dark { background: var(--ink); color: #fff; }
+.lite { background: var(--paper); }
+.gray { background: var(--surface); }
+.eb { font-size: 14px; font-weight: 800; color: var(--brand-press); letter-spacing: .02em; margin: 0 0 18px; }
+.dark .eb { color: #FF8A57; }
+h1, h2 { margin: 0; font-weight: 850; letter-spacing: -0.045em; line-height: 1.12; text-wrap: balance; }
+h1 { font-size: clamp(44px, 5.6vw, 84px); }
+h2 { font-size: clamp(34px, 4.2vw, 64px); }
+.lead { margin: 24px 0 0; font-size: clamp(17px, 1.45vw, 21px); line-height: 1.6; color: var(--ink-2); max-width: 36em; }
+.dark .lead { color: var(--d-mute); }
+.cta { margin-top: 36px; display: flex; gap: 12px; flex-wrap: wrap; }
+
+/* 1 시작 */
+.s1 { grid-template-columns: minmax(0, 11fr) minmax(0, 13fr); gap: 56px; align-items: center; }
+.s1 .vis { margin-right: calc(-1 * clamp(20px, 5vw, 80px) - 8vw); }
+.s1 .scr { box-shadow: var(--shot-d); }
+.s1 .vis.rv { transform: translateY(80px) scale(.96); transition-duration: 1.2s; }
+.on .s1 .vis.rv, .s1.on .vis.rv { transform: none; }
+.free { display: inline-flex; align-items: center; gap: 10px; margin-top: 28px; padding: 10px 16px 10px 12px; border-radius: 999px; background: var(--d-on); font-weight: 700; font-size: 15px; }
+.free i { width: 8px; height: 8px; border-radius: 99px; background: var(--live); box-shadow: 0 0 0 4px rgba(31, 163, 106, .2); }
+
+/* 2 맡기는 방식 */
+.s2 .two { margin-top: 56px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.way { border-radius: 24px; padding: clamp(28px, 3vw, 44px); min-height: 420px; display: flex; flex-direction: column; }
+.way h3 { margin: 0; font-size: clamp(26px, 2.4vw, 36px); font-weight: 850; letter-spacing: -0.035em; }
+.way p { margin: 10px 0 0; font-size: 17px; color: var(--ink-2); }
+.way.w1 { background: var(--ink); color: #fff; }
+.way.w1 p { color: var(--d-mute); }
+.way.w2 { background: var(--surface); }
+.flow { margin-top: auto; padding-top: 36px; display: grid; grid-template-columns: repeat(5, 1fr); position: relative; }
+.flow::before, .flow .fill { content: ""; position: absolute; left: 10%; right: 10%; top: 47px; height: 2px; background: var(--d-line); }
+.flow .fill { background: var(--brand); transform: scaleX(0); transform-origin: left; transition: transform .6s var(--ease); }
+.flow span { position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; font-size: 15px; font-weight: 700; color: var(--d-mute); transition: color .4s; }
+.flow span::before { content: ""; width: 24px; height: 24px; border-radius: 99px; background: var(--ink); box-shadow: inset 0 0 0 2px var(--d-line); transition: box-shadow .4s, background .4s; }
+.flow span.done { color: #fff; }
+.flow span.done::before { background: var(--brand); box-shadow: none; }
+.chips { margin-top: auto; padding-top: 36px; display: flex; flex-wrap: wrap; gap: 10px; }
+.chips span { height: 44px; padding: 0 18px; border-radius: 999px; display: inline-flex; align-items: center; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-2); font-weight: 700; font-size: 15px; transition: background .35s, color .35s, box-shadow .35s, transform .35s var(--ease); }
+.chips span.pick { background: var(--ink); color: #fff; box-shadow: none; transform: translateY(-2px); }
+.s2 .foot { margin-top: 28px; font-size: 18px; font-weight: 700; color: var(--ink-2); }
+
+/* 3 일하는 방식 · 5 기록 찾기 · 7 보고서 = 왼쪽 걸음 + 오른쪽 실제 화면 */
+.split { grid-template-columns: minmax(0, 9fr) minmax(0, 15fr); gap: clamp(32px, 4vw, 72px); align-items: center; }
+.steps { list-style: none; margin: 40px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.steps li { position: relative; padding: 16px 18px 16px 64px; border-radius: 16px; cursor: pointer; transition: background .3s; }
+.steps li b { display: block; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink-3); transition: color .3s; }
+.steps li span { display: block; font-size: 15px; color: var(--ink-3); margin-top: 2px; }
+.steps li::before { content: attr(data-n); position: absolute; left: 18px; top: 17px; width: 30px; height: 30px; border-radius: 99px; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: var(--surface-2); color: var(--ink-3); transition: background .3s, color .3s; }
+.steps li.now { background: var(--paper); box-shadow: 0 0 0 1px rgba(11, 11, 12, .06), 0 12px 28px -18px rgba(11, 11, 12, .3); }
+.lite .steps li.now { background: var(--surface); box-shadow: none; }
+.steps li.now b { color: var(--ink); }
+.steps li.now span { color: var(--ink-2); }
+.steps li.now::before { background: var(--brand); color: #fff; }
+.steps li i { position: absolute; left: 64px; right: 18px; bottom: 8px; height: 2px; border-radius: 2px; background: var(--line); overflow: hidden; opacity: 0; }
+.steps li.now i { opacity: 1; }
+.steps li i::after { content: ""; position: absolute; inset: 0; background: var(--brand); transform-origin: left; transform: scaleX(0); }
+.steps li.now i::after { animation: grow var(--t, 3.6s) linear forwards; }
+@keyframes grow { to { transform: scaleX(1); } }
+
+/* 4 기록 줄 */
+.s4 .rail { position: relative; margin-top: 36px; height: 252px; }
+.rail i { font-style: normal; }
+.rail .axis { position: absolute; left: 0; right: 0; top: 130px; height: 2px; background: var(--d-line); }
+.rail .ink { position: absolute; left: 0; right: 0; top: 130px; height: 2px; background: #fff; transform: scaleX(0); transform-origin: left; }
+.on .rail .ink { transition: transform 7s linear; transform: none; }
+.rail .m { position: absolute; top: 146px; font-size: 13px; font-weight: 700; color: var(--d-mute); transform: translateX(-50%); }
+.rail .e { position: absolute; top: 124px; width: 14px; height: 14px; margin-left: -7px; border-radius: 99px; background: #fff; transform: scale(0); transition: transform .5s var(--ease); transition-delay: var(--d); }
+.on .rail .e { transform: scale(1); }
+.rail .e b { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); white-space: nowrap; font-size: 13px; font-weight: 700; color: #fff; padding: 6px 10px; border-radius: 8px; background: var(--d-on); opacity: 0; transition: opacity .4s; transition-delay: var(--d); }
+.rail .e.dn b { bottom: auto; top: 40px; }
+.on .rail .e b { opacity: 1; }
+.rail .swap { position: absolute; top: 40px; bottom: 30px; width: 2px; margin-left: -1px; background: var(--brand); transform: scaleY(0); transform-origin: top; transition: transform .6s var(--ease); transition-delay: 3.4s; }
+.on .rail .swap { transform: none; }
+.rail .swap b { position: absolute; top: -34px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 6px 12px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 13px; font-weight: 800; }
+.rail .who { position: absolute; top: 214px; height: 36px; display: flex; align-items: center; padding: 0 14px; border-radius: 10px; font-size: 14px; font-weight: 700; background: var(--d-on); color: var(--d-mute); }
+.s4 .keep { margin-top: 40px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.keep div { padding: 22px 24px; border-radius: 18px; background: var(--d-on); }
+.keep b { display: block; font-size: 19px; font-weight: 800; }
+.keep span { display: block; margin-top: 4px; font-size: 15px; color: var(--d-mute); }
+
+/* 6 영상 */
+.s6 .vrow { margin-top: 48px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(12px, 1.6vw, 24px); align-items: center; max-width: 1180px; }
+.vf { margin: 0; transition: transform .6s var(--ease); }
+.vf:nth-child(3) { transform: scale(1.08); }
+.vf figcaption { margin-top: 14px; display: flex; gap: 8px; align-items: baseline; justify-content: center; font-size: 15px; }
+.vf figcaption span { color: var(--ink-3); font-size: 13px; }
+.spec { margin-top: 28px; display: flex; flex-wrap: wrap; gap: 8px; }
+.spec span { height: 34px; padding: 0 14px; border-radius: 999px; display: inline-flex; align-items: center; background: var(--surface); font-size: 14px; font-weight: 700; }
+.s6 .note { margin-top: 26px; font-size: 14px; color: var(--ink-3); }
+.s6 { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 56px; align-items: center; }
+.s6 .vrow { margin-top: 0; }
+
+/* 8 가격 */
+.s8 { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(32px, 5vw, 88px); align-items: center; }
+.plist { border-radius: 24px; background: var(--d-on); padding: 10px 28px 18px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+.plist .r { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; padding: 14px 0; box-shadow: inset 0 -1px 0 var(--d-line); }
+.plist .r b { font-size: 16px; font-weight: 800; }
+.plist .r span { grid-column: 1; font-size: 13px; color: var(--d-mute); }
+.plist .r em { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-style: normal; font-weight: 800; font-size: 18px; font-variant-numeric: tabular-nums; }
+.plist .r.base b::after { content: "필수"; margin-left: 8px; padding: 2px 8px; border-radius: 6px; background: var(--brand); font-size: 12px; vertical-align: 2px; }
+.sum { margin-top: 18px; display: flex; align-items: baseline; justify-content: space-between; color: var(--d-mute); font-weight: 700; }
+.sum s { font-size: 22px; color: var(--d-mute); text-decoration-thickness: 2px; }
+.pack { margin-top: 6px; display: flex; align-items: baseline; justify-content: space-between; }
+.pack b { font-size: 20px; }
+.pack strong { font-size: clamp(40px, 4vw, 60px); font-weight: 900; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.pack strong small { font-size: clamp(17px, 1.7vw, 25px); margin-left: 4px; }
+.zero { margin-top: 32px; display: inline-flex; align-items: center; gap: 14px; padding: 18px 22px; border-radius: 18px; background: var(--brand); color: #fff; }
+.zero b { font-size: clamp(22px, 2vw, 28px); font-weight: 900; letter-spacing: -0.03em; }
+.zero span { font-size: 15px; opacity: .9; }
+.fine { margin-top: 16px; font-size: 13px; color: var(--d-mute); }
+
+/* 좁은 화면 = 위아래로 쌓는다 */
+@media (max-width: 1023px) {
+  .sc { min-height: 0; padding: 96px 20px 72px; }
+  .s1, .split, .s6, .s8 { grid-template-columns: 1fr; gap: 40px; }
+  .s1 .vis { margin-right: 0; }
+  .s2 .two, .s4 .keep, .plist { grid-template-columns: 1fr; }
+  .way { min-height: 0; }
+  .s6 .vrow { grid-template-columns: repeat(5, 160px); overflow-x: auto; padding: 12px 4px 20px; }
+  .vf:nth-child(3) { transform: none; }
+  .top .hint { display: none; }
+  .rail { overflow: hidden; }
+}
+@media (max-width: 640px) {
+  .s4 .rail { display: none; }
+  .tip { font-size: 11px; padding: 6px 8px; }
+  .flow span { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<header class="top">
+  <a class="logo" href="#s1"><small>Team</small><b>한줄로</b></a>
+  <span class="cnt" id="cnt">01 / 08</span>
+  <span class="hint">← → 로 넘기기</span>
+  <button class="btn btn-acc go" data-cta>무료로 한 달 써 보기</button>
+</header>
+
+<main>
+  <!-- 1 시작 -->
+  <section class="sc dark s1" id="s1" data-k="dark">
+    <div>
+      <h1 class="rv" style="--d:.08s">마케팅 팀을<br>통째로 맡기세요<span class="uline"></span></h1>
+      <p class="lead rv" style="--d:.16s">전담마케터 한 명과 한줄로AI가 기획부터 제작, 발송, 보고까지 맡습니다. 요청은 방에 한 줄이면 됩니다.</p>
+      <div class="free rv" style="--d:.24s"><i></i>첫 한 달은 무료입니다</div>
+    </div>
+    <div class="vis rv" style="--d:.2s"><div id="scr1"></div></div>
+  </section>
+
+  <!-- 2 맡기는 방식 -->
+  <section class="sc lite s2" id="s2" data-k="lite">
+    <p class="eb rv">맡기는 방식</p>
+    <h2 class="rv" style="--d:.06s">통째로 맡기거나,<br>필요한 것만 맡기거나</h2>
+    <div class="two">
+      <div class="way w1 rv" style="--d:.14s">
+        <h3>캠페인 통째로</h3>
+        <p>목표만 알려 주시면 기획부터 보고까지 끝까지 맡습니다.</p>
+        <div class="flow" id="flow"><i class="fill"></i><span>기획</span><span>제작</span><span>컨펌</span><span>발송</span><span>보고</span></div>
+      </div>
+      <div class="way w2 rv" style="--d:.22s">
+        <h3>필요한 것만</h3>
+        <p>문자 대행발송 하나만 맡기셔도 됩니다. 필요할 때 더하세요.</p>
+        <div class="chips" id="chips"></div>
+      </div>
+    </div>
+    <p class="foot rv" style="--d:.3s">어느 쪽이든 전담마케터 한 명이 고객사 방에서 끝까지 챙깁니다.</p>
+  </section>
+
+  <!-- 3 일하는 방식 -->
+  <section class="sc gray split s3" id="s3" data-k="lite">
+    <div>
+      <p class="eb rv">일하는 방식</p>
+      <h2 class="rv" style="--d:.06s">요청은 한 줄로,<br>시안은 실물로</h2>
+      <ol class="steps rv" style="--d:.14s" id="steps3">
+        <li data-n="1"><b>요청</b><span>방에 한 줄 남기면 됩니다</span><i></i></li>
+        <li data-n="2"><b>시안</b><span>보낼 모습 그대로 올라옵니다</span><i></i></li>
+        <li data-n="3"><b>컨펌</b><span>보고 누르면 끝, 고칠 곳은 한 줄로</span><i></i></li>
+        <li data-n="4"><b>발송</b><span>받는 화면 그대로 확인하고 보냅니다</span><i></i></li>
+      </ol>
+    </div>
+    <div class="rv" style="--d:.2s"><div id="scr3"></div></div>
+  </section>
+
+  <!-- 4 기록 줄 -->
+  <section class="sc dark s4" id="s4" data-k="dark">
+    <p class="eb rv">이력 관리</p>
+    <h2 class="rv" style="--d:.06s">담당자가 바뀌어도<br>마케팅은 이어집니다</h2>
+    <p class="lead rv" style="--d:.12s">요청과 시안, 컨펌, 발송, 성과가 고객사 방 하나에 날짜순으로 쌓입니다. 사람은 바뀌어도 기록은 그대로 남습니다.</p>
+    <div class="rail" id="rail"></div>
+    <div class="keep">
+      <div class="rv" style="--d:.2s"><b>판마다 남는 시안</b><span>고친 시안도 덮어쓰지 않습니다</span></div>
+      <div class="rv" style="--d:.28s"><b>누가 언제 컨펌했는지</b><span>사람, 시각, 기기까지 남습니다</span></div>
+      <div class="rv" style="--d:.36s"><b>새 담당자도 첫날부터</b><span>방을 열면 지난 일이 다 보입니다</span></div>
+    </div>
+  </section>
+
+  <!-- 5 기록 찾기 -->
+  <section class="sc lite split s5" id="s5" data-k="lite">
+    <div>
+      <p class="eb rv">기록 찾기</p>
+      <h2 class="rv" style="--d:.06s">몇 달 전 일도<br>한 단어로 찾습니다</h2>
+      <ol class="steps rv" style="--d:.14s" id="steps5">
+        <li data-n="1"><b>찾기</b><span>「세일」 한 단어면 됩니다</span><i></i></li>
+        <li data-n="2"><b>보낸 기록</b><span>보낸 날과 받는 분 수까지</span><i></i></li>
+        <li data-n="3"><b>컨펌 기록</b><span>누가, 언제, 어떤 기기로</span><i></i></li>
+        <li data-n="4"><b>지난 판</b><span>앞의 판도 그대로 열립니다</span><i></i></li>
+      </ol>
+    </div>
+    <div class="rv" style="--d:.2s"><div id="scr5"></div></div>
+  </section>
+
+  <!-- 6 영상 -->
+  <section class="sc lite s6" id="s6" data-k="lite">
+    <div>
+      <p class="eb rv">영상 스튜디오</p>
+      <h2 class="rv" style="--d:.06s">릴스, 숏츠,<br>영상 CF까지</h2>
+      <p class="lead rv" style="--d:.12s">업종에 맞는 15초 세로 영상을 만듭니다. 말하는 모델과 제품 컷, 소리까지 담깁니다.</p>
+      <div class="spec rv" style="--d:.18s"><span>세로 9:16</span><span>15초</span><span>말하는 모델</span><span>제품 컷</span><span>소리 포함</span></div>
+      <p class="note rv" style="--d:.22s">오른쪽 영상은 모두 한줄로AI로 만든 실제 결과물입니다. 소리 단추를 눌러 들어 보세요.</p>
+    </div>
+    <div class="vrow rv" style="--d:.2s" id="vrow"></div>
+  </section>
+
+  <!-- 7 보고서 -->
+  <section class="sc gray split s7" id="s7" data-k="lite">
+    <div>
+      <p class="eb rv">성과 보고</p>
+      <h2 class="rv" style="--d:.06s">매달 숫자로<br>보고합니다</h2>
+      <ol class="steps rv" style="--d:.14s" id="steps7">
+        <li data-n="1"><b>한눈에</b><span>보냄, 받은 비율, 클릭률, 비용</span><i></i></li>
+        <li data-n="2"><b>채널별 성적</b><span>문자, DM, 이메일, SNS를 한 표로</span><i></i></li>
+        <li data-n="3"><b>굳힌 보고서</b><span>나중에 숫자가 바뀌어도 그대로</span><i></i></li>
+      </ol>
+    </div>
+    <div class="rv" style="--d:.2s"><div id="scr7"></div></div>
+  </section>
+
+  <!-- 8 가격 -->
+  <section class="sc dark s8" id="s8" data-k="dark">
+    <div>
+      <p class="eb rv">가격</p>
+      <h2 class="rv" style="--d:.06s">필요한 것만<br>조립하세요</h2>
+      <p class="lead rv" style="--d:.12s">기본에 필요한 일만 더하면 됩니다. 전부 맡기실 때는 풀 패키지가 가장 낫습니다.</p>
+      <div class="zero rv" style="--d:.2s"><b>첫 한 달 0원</b><span>써 보고 정하세요</span></div>
+      <div class="cta rv" style="--d:.26s"><button class="btn btn-acc" data-cta>무료로 한 달 써 보기</button><button class="btn btn-line" data-cta>상담 요청</button></div>
+    </div>
+    <div class="rv" style="--d:.16s">
+      <div class="plist" id="plist"></div>
+      <div class="sum"><span>모두 고르면</span><s class="num"><span id="sumAll">0</span>만 원</s></div>
+      <div class="pack"><b>풀 패키지</b><strong class="num"><span id="sumFull">0</span><small>만 원 / 월</small></strong></div>
+      <p class="fine">월 금액입니다. 문자와 알림톡 발송비는 쓴 만큼 따로 청구됩니다.</p>
+    </div>
+  </section>
+</main>
+<div class="mock-tag">목업 A안 발표형</div>
+
+<script src="base.js"></script>
+<script>
+// ── 장면 = 보이면 켜고(.on) 그 장면의 움직임을 돌린다
+const scenes = $$('.sc');
+const runners = {};
+const io = new IntersectionObserver((es) => es.forEach((e) => {
+  const id = e.target.id;
+  if (e.isIntersecting) {
+    e.target.classList.add('on');
+    document.body.classList.toggle('lite', e.target.dataset.k === 'lite');
+    const i = scenes.indexOf(e.target);
+    $('#cnt').textContent = `${String(i + 1).padStart(2, '0')} / ${String(scenes.length).padStart(2, '0')}`;
+    $('#bar').style.transform = `scaleX(${(i + 1) / scenes.length})`;
+    runners[id]?.start();
+  } else runners[id]?.stop();
+}), { rootMargin: '-45% 0px -45% 0px' }); // 화면 가운데 띠를 지나는 장면 = 지금 장면(장면이 화면보다 길어도 켜진다)
+scenes.forEach((s) => io.observe(s));
+
+// ← → · PageUp/Down = 장면 넘기기
+addEventListener('keydown', (e) => {
+  const k = e.key;
+  if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' '].includes(k)) return;
+  e.preventDefault();
+  const cur = scenes.findIndex((s) => Math.abs(s.getBoundingClientRect().top) < innerHeight / 2);
+  const next = ['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k) ? cur - 1 : cur + 1;
+  scenes[Math.max(0, Math.min(scenes.length - 1, next))].scrollIntoView({ behavior: RM ? 'auto' : 'smooth' });
+});
+$$('[data-cta]').forEach((b) => b.addEventListener('click', () => toast('목업입니다. 실제 페이지에서는 신청 화면으로 이어집니다.')));
+
+// 1 — 운영 현황: 한 줄 → 진행 중인 일 → 최근 기록
+const s1 = screen($('#scr1'), ['home']);
+runners.s1 = timeline([
+  { at: 1400, run: () => s1.light([262, 84, 578, 68], '<i>한 줄</i>지금 할 일을 맨 위에') },
+  { at: 4200, run: () => s1.light([268, 287, 779, 438], '<i>진행 중인 일</i>시안부터 발송까지 한 줄로') },
+  { at: 7000, run: () => s1.light([1064, 489, 347, 411], '<i>최근 기록</i>누가 언제 무엇을 했는지') },
+  { at: 9800, run: () => s1.light(null) },
+], 11000);
+
+// 2 — 통째로: 다섯 걸음이 차례로 / 필요한 것만: 몇 개를 골랐다 놓는다
+const fl = $('#flow'), flS = $$('span', fl);
+$('#chips').innerHTML = MODULES.map((m) => `<span>${m.name}</span>`).join('');
+const ch = $$('#chips span');
+const picks = [[0], [0, 1], [0, 1, 6], [0, 1, 6, 3], [6, 3], [6, 3, 4], [6]];
+runners.s2 = timeline([
+  ...flS.map((s, i) => ({ at: 500 + i * 700, run: () => { flS.forEach((x, j) => x.classList.toggle('done', j <= i)); fl.querySelector('.fill').style.transform = `scaleX(${i / 4})`; } })),
+  { at: 5200, run: () => { flS.forEach((x) => x.classList.remove('done')); fl.querySelector('.fill').style.transform = 'scaleX(0)'; } },
+  ...picks.map((p, i) => ({ at: 700 + i * 800, run: () => ch.forEach((c, j) => c.classList.toggle('pick', p.includes(j))) })),
+], 6000);
+
+// 왼쪽 걸음 + 오른쪽 화면을 맞춰 도는 장면(3 · 5 · 7)
+function stepScene(listSel, scrSel, shots, plan, ms = 3600) {
+  // plan[n](s) 안에서 s.focus(r, 말) = 카메라를 그곳으로 당기고 비춘다
+  const list = $(listSel), items = $$('li', list), sc = screen($(scrSel), shots);
+  sc.focus = (r, t, k = 1.55) => { const [x, y, w, h] = r; sc.look([x - 120, y - 90, w + 240, h + 180], k); sc.light(r, t); };
+  let i = 0, h = 0, live = false;
+  const go = (n) => {
+    i = n; items.forEach((li, j) => { li.classList.toggle('now', j === n); li.style.setProperty('--t', `${ms}ms`); });
+    plan[n](sc);
+    clearTimeout(h); if (live && !RM) h = setTimeout(() => go((i + 1) % items.length), ms);
+  };
+  items.forEach((li, n) => li.addEventListener('click', () => go(n)));
+  return { start() { live = true; go(0); }, stop() { live = false; clearTimeout(h); } };
+}
+runners.s3 = stepScene('#steps3', '#scr3', ['room', 'sheet-dm', 'sheet-lms'], [
+  (s) => { s.show('room'); s.focus([582, 219, 469, 41], '<i>요청</i>DM과 메일로 같이 내보내고 싶어요'); },
+  (s) => { s.show('room'); s.focus([305, 355, 541, 404], '<i>시안</i>보낼 모습 그대로 올라옵니다', 1.3); },
+  (s) => { s.show('sheet-dm'); s.focus([836, 241, 391, 51], '<i>단계</i>지금 어디까지 왔는지'); setTimeout(() => s.focus([1007, 668, 196, 38], '<i>컨펌</i>누르면 바로 예약으로'), 1600); },
+  (s) => { s.show('sheet-lms'); s.focus([370, 159, 307, 642], '<i>발송</i>받는 분 휴대폰 화면 그대로', 1.2); },
+]);
+runners.s5 = stepScene('#steps5', '#scr5', ['search', 'sheet-lms', 'sheet-dm'], [
+  (s) => { s.show('search'); s.focus([289, 80, 926, 39], '<i>찾기</i>세일'); },
+  (s) => { s.show('search'); s.focus([289, 223, 1102, 134], '<i>보낸 기록</i>12월 11일, 받는 분 12,400명'); },
+  (s) => { s.show('sheet-lms'); s.focus([732, 354, 230, 42], '<i>컨펌 기록</i>박서연, 12월 10일 오후 4:31, PC', 1.8); },
+  (s) => { s.show('sheet-dm'); s.focus([856, 484, 238, 30], '<i>지난 판</i>덮어쓰지 않고 그대로', 1.8); },
+]);
+runners.s7 = stepScene('#steps7', '#scr7', ['report'], [
+  (s) => s.focus([447, 334, 785, 145], '<i>한눈에</i>네 숫자로 먼저'),
+  (s) => s.focus([447, 562, 785, 288], '<i>채널별 성적</i>한 표로', 1.4),
+  (s) => s.focus([788, 83, 350, 23], '<i>굳힌 보고서</i>본문이 바뀌지 않습니다', 1.8),
+]);
+
+// 4 — 기록 줄: 한 해의 일이 차례로 찍히고, 가운데서 담당이 바뀌어도 줄은 이어진다
+const EVTS = [[4, '첫 요청'], [10, '시안 1판', 1], [16, '컨펌'], [22, '문자 12,400명'], [30, '9월 보고서', 1], [38, 'DM 시안 2판'], [46, '컨펌', 1], [62, '인계 기록', 1], [68, '이메일 발송'], [76, '10월 보고서', 1], [84, '포스터 시안'], [92, '컨펌', 1], [97, '11월 보고서']];
+const MON = ['9월', '10월', '11월', '12월'];
+$('#rail').innerHTML = '<i class="axis"></i><i class="ink"></i>'
+  + MON.map((m, i) => `<span class="m" style="left:${4 + i * 31}%">${m}</span>`).join('')
+  + EVTS.map(([x, t, dn]) => `<i class="e${dn ? ' dn' : ''}" style="left:${x}%;--d:${(x / 100) * 7}s"><b>${t}</b></i>`).join('')
+  + '<i class="swap" style="left:55%"><b>담당 교체</b></i>'
+  + '<span class="who" style="left:0">담당 이도윤</span><span class="who" style="left:56%">담당 김하늘</span>';
+
+// 6 — 영상
+phones($('#vrow'));
+
+// 8 — 가격: 줄이 들어서고 합계가 오른다
+$('#plist').innerHTML = [BASE_FEE, ...MODULES].map((m) => `<div class="r${m.k === 'base' ? ' base' : ''}"><b>${m.name}</b><span>${m.desc}</span><em>${m.price}만</em></div>`).join('');
+const all = [BASE_FEE, ...MODULES].reduce((a, m) => a + m.price, 0);
+runners.s8 = timeline([{ at: 500, run: () => countUp($('#sumAll'), all, 1400) }, { at: 1500, run: () => countUp($('#sumFull'), FULL, 1200) }]);
+</script>
+</body>
+</html>

@@ -16,6 +16,7 @@ import {
   ADMIN_BTN_PRIMARY, ADMIN_BTN_SM, ADMIN_BTN_SM_DANGER, ADMIN_INPUT, ADMIN_BTN, ADMIN_BTN_DANGER, AdminDetailModal,
 } from '../ui/admin-ui';
 import { useTeamBridgeIds, TeamBridgePill, TeamBridgeButton, TeamBridgeModal, TeamWebLoginModal } from '../TeamBridgeSwitch'; // ★ 2026-11-26 Team 한줄로로 데이터 주기 · 1203 웹 로그인 끄기
+import { useTeamPitchSettings, TeamPitchButton, TeamPitchModal } from '../TeamPitchAdmin'; // ★ 2026-12-16 Team 제안 메뉴 켜기 · 끄기(대표 전용 · 못 읽으면 단추 없음)
 
 /**
  * ★ 2026-10-21 실사 준비 S3 — 해지 사유. ⛔ 원본은 백엔드 `utils/company-terminate.ts` `TERMINATE_REASONS`
@@ -276,6 +277,9 @@ export default function CompaniesTab(props: CompaniesTabProps) {
   const { ids: teamIds, teamOnly, reload: reloadTeam } = useTeamBridgeIds();
   const [teamTarget, setTeamTarget] = useState<Company | null>(null);
   const [webTarget, setWebTarget] = useState<Company | null>(null);
+  const { settings: pitchSettings, reload: reloadPitch } = useTeamPitchSettings();
+  const [pitchTarget, setPitchTarget] = useState<Company | null>(null);
+  const pitchOn = (id: string) => !!pitchSettings?.companyIds.includes(String(id).toLowerCase());
 
   const planCell = (company: Company) => {
     const state = companyPlanState(company);
@@ -402,6 +406,9 @@ export default function CompaniesTab(props: CompaniesTabProps) {
                             {teamOnly.has(company.id) ? '웹 로그인 켜기' : '웹 로그인 끄기'}
                           </button>
                         )}
+                        {pitchSettings && (company.status !== 'terminated' || pitchOn(company.id)) && (
+                          <TeamPitchButton on={pitchOn(company.id)} onClick={() => setPitchTarget(company)} />
+                        )}
                         {company.status !== 'terminated' && (
                           <button type="button" onClick={() => handleDeactivateCompany(company)} className={ADMIN_BTN_SM_DANGER}>해지</button>
                         )}
@@ -428,6 +435,15 @@ export default function CompaniesTab(props: CompaniesTabProps) {
           on={teamIds.has(teamTarget.id)}
           onClose={() => setTeamTarget(null)}
           onDone={async () => { setTeamTarget(null); await reloadTeam(); }}
+          showAlert={showAlert}
+        />
+      )}
+      {pitchTarget && pitchSettings && (
+        <TeamPitchModal
+          company={pitchTarget}
+          on={pitchOn(pitchTarget.id)}
+          onClose={() => setPitchTarget(null)}
+          onDone={async () => { setPitchTarget(null); await reloadPitch(); }}
           showAlert={showAlert}
         />
       )}

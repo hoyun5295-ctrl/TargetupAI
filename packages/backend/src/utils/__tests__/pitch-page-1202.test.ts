@@ -16,7 +16,7 @@ vi.mock('../audit-log', () => ({ recordAuditLog: vi.fn(async (a: any) => { h.aud
 vi.mock('../../config/database', () => ({ query: vi.fn(async () => ({ rows: [] })) }));
 
 import express from 'express';
-import { PITCH_TTL_MS, describeDevice, handlePitchOpen, pitchDir, readPitchPage } from '../watch-alert';
+import { PITCH_NO_EXPIRY_MTIME, PITCH_TTL_MS, describeDevice, handlePitchOpen, pitchDir, pitchPageState, readPitchPage } from '../watch-alert';
 import pitchPublicRouter from '../../routes/pitch-public';
 
 const TOKEN = '0123456789abcdef0123456789abcdef';
@@ -54,6 +54,12 @@ describe('무엇을 열어도 되는가', () => {
     expect(PITCH_TTL_MS).toBe(48 * 3600 * 1000);
     expect(await readPitchPage(TOKEN, mtime + 48 * 3600 * 1000)).not.toBeNull();
     expect(await readPitchPage(TOKEN, mtime + 48 * 3600 * 1000 + 1)).toBeNull();
+  });
+  it('★1211 수정 시각 2100-01-01 = 기한 없음 · 지금도 10년 뒤도 열리고 상태 = 열림', async () => {
+    fs.utimesSync(path.join(dir, `${TOKEN}.html`), PITCH_NO_EXPIRY_MTIME, PITCH_NO_EXPIRY_MTIME);
+    expect(await readPitchPage(TOKEN)).not.toBeNull();
+    expect(await readPitchPage(TOKEN, Date.now() + 10 * 365 * 24 * 3600 * 1000)).not.toBeNull();
+    expect(await pitchPageState(TOKEN)).toBe('open');
   });
   it('같은 이름의 폴더는 페이지가 아니다', async () => {
     fs.mkdirSync(path.join(dir, `${OTHER}.html`));

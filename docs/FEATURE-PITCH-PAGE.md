@@ -30,7 +30,7 @@
 
 ## §2 불변 원칙(필독)
 
-1. **공개 = 파일 하나 · 상태 = 그 파일의 수정 시각 하나.** `pitchDir()/<32자>.html` 이 있고 수정 시각이 48시간 안이면 열림 · 수정 시각이 `PITCH_CLOSED_MTIME`(2000-01-01)이면 닫힘 · 그 밖은 만료 · 없으면 발급 실패. 이름 바꾸기 · 보관본 · 내용 복사로 상태를 만들지 않는다. 판정 = `pitchPageState` 한 함수(목록 · 닫기 · 다시 열기 응답이 모두 이 값).
+1. **공개 = 파일 하나 · 상태 = 그 파일의 수정 시각 하나.** `pitchDir()/<32자>.html` 이 있고 수정 시각이 48시간 안이면 열림 · 수정 시각이 `PITCH_CLOSED_MTIME`(2000-01-01)이면 닫힘 · ★1211 `PITCH_NO_EXPIRY_MTIME`(2100-01-01)이면 기한 없음(같은 48시간 식에서 열림 · 화면 · 발급은 안 씀 · 서버에서 손으로만 찍는다 · §10) · 그 밖은 만료 · 없으면 발급 실패. 이름 바꾸기 · 보관본 · 내용 복사로 상태를 만들지 않는다. 판정 = `pitchPageState` 한 함수(목록 · 닫기 · 다시 열기 응답이 모두 이 값).
 2. **꼴이 다른 주소 · 없는 파일 · 시한 지남 · 닫힘 = 같은 404.** 공개 읽기 `readPitchPage` 는 `[a-f0-9]{32}` + `.html` 만 연다 → 곁 파일(`.meta.json`) · 임시 파일 · 초안 폴더(`drafts/`)는 공개 0.
 3. **주소 32자는 발급 응답에서 한 번만 보인다.** 목록 · 문자 · 감사 · 열람 기록 · 화면에는 앞 8자만 남는다. 채팅 · 문서 · 기록에 32자를 붙이지 않는다.
 4. **열람 = 본문을 내준 GET 만.** HEAD 는 문자 · 기록 0. 메신저 미리보기 로봇이 먼저 열면 기기 줄에 「로봇(…)」으로 찍힌다 = 주소가 바깥에 붙었다는 신호.
@@ -165,6 +165,7 @@
 - 열람(문자) 기록: `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT created_at AT TIME ZONE 'Asia/Seoul' AS at, details->>'page' AS page, host(ip_address) AS ip, details->>'device' AS device, details->>'smsSent' AS sms FROM audit_logs WHERE action = 'pitch_open' ORDER BY created_at DESC LIMIT 50"`
 - 상세이력 집계: `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT page, count(*), max(max_slide), round(avg(visible_seconds)) FROM public_page_visits WHERE page LIKE 'pitch-%' GROUP BY 1;"`
 - 발급 · 닫기 기록: `docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT created_at AT TIME ZONE 'Asia/Seoul' AS at, action, details->>'page' AS page, details->>'company' AS company FROM audit_logs WHERE action IN ('pitch_issue','pitch_close','pitch_reopen') ORDER BY created_at DESC LIMIT 50"`
+- ★1211 손 파일((가) 갈래) 기한 없이 열기 = 파일을 `~/pitch-pages/<32자>.html` 로 두고 `touch -m -d "2100-01-01 00:00:00 UTC" ~/pitch-pages/<32자>.html` 로 수정 시각을 `PITCH_NO_EXPIRY_MTIME` 에 맞춘다(첫 쓰임 = 한줄로 서비스 소개 · 신용보증기금 전달). 닫기는 아래 줄과 같다.
 - 손 파일((가) 갈래) 닫기 = 화면의 닫기와 같은 효과를 원하면 파일을 `~/pitch-closed/` 로 옮긴다(되돌리면 같은 주소 · 48시간이 지났으면 시각을 새로 찍는다). 명령은 Harold 「배포 시작하자」 뒤 그때 낸다.
 
 ## §11 이력

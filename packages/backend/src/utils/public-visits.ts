@@ -20,7 +20,12 @@ export const PUBLIC_VISIT_PAGES = ['jbn'] as const;
  */
 export const PITCH_VISIT_PAGE_RE = /^pitch-[a-f0-9]{8}$/;
 export const pitchVisitPage = (page8: string): PublicVisitPage => `pitch-${page8}` as PublicVisitPage;
-export type PublicVisitPage = typeof PUBLIC_VISIT_PAGES[number] | `pitch-${string}`;
+/**
+ * ★1216 Team 한줄로 제안 페이지(utils/team-pitch.ts) = 페이지 하나 · 신호는 그 페이지 안 스크립트가 보낸다(React 화면이 아니라 K7 등록 목록 밖)
+ * 「본 쪽」(max_slide) = 가장 멀리 내려 본 칸(0부터) — 제안 주소와 같은 칸을 쓴다.
+ */
+export const TEAM_PITCH_VISIT_PAGE = 'team-pitch' as const;
+export type PublicVisitPage = typeof PUBLIC_VISIT_PAGES[number] | `pitch-${string}` | typeof TEAM_PITCH_VISIT_PAGE;
 /** 쪽 번호 상한(0부터 · 제안 페이지 14쪽 · 남는 몫은 틀이 늘 때) */
 export const PUBLIC_VISIT_MAX_SLIDES = 64;
 
@@ -44,8 +49,9 @@ export const PUBLIC_VISIT_DAY_CHOICES = [1, 7, 30, 90] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v);
 const isPage = (v: unknown): v is PublicVisitPage =>
-  (PUBLIC_VISIT_PAGES as readonly unknown[]).includes(v) || (typeof v === 'string' && PITCH_VISIT_PAGE_RE.test(v));
-const isPitchPage = (page: PublicVisitPage): boolean => PITCH_VISIT_PAGE_RE.test(page);
+  (PUBLIC_VISIT_PAGES as readonly unknown[]).includes(v) || v === TEAM_PITCH_VISIT_PAGE || (typeof v === 'string' && PITCH_VISIT_PAGE_RE.test(v));
+/** 「본 쪽」을 쓰는 페이지 = 맞춤 제안 주소 + Team 제안 페이지 */
+const isPitchPage = (page: PublicVisitPage): boolean => page === TEAM_PITCH_VISIT_PAGE || PITCH_VISIT_PAGE_RE.test(page);
 
 /** 주소의 ?src= = 영숫자 · - _ 만(그 밖이면 버림) */
 const cleanSrc = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(v) ? v : null);

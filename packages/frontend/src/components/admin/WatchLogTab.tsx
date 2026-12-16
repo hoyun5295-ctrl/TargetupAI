@@ -8,6 +8,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import ListPager from '../shared/ListPager';
 import { ADMIN_TABLE_ONELINE, AdminLongText } from './ui/admin-ui'; // ★ 2026-10-20 표 칸 한 줄 · 긴 글 = 말줄임 + 전문
+import { TeamPitchWatchSection } from './TeamPitchAdmin'; // ★ 2026-12-16 Team 제안 페이지 외부 IP 허용 · 열린 기록(같은 대표 전용 화면)
 
 interface IpRow {
   loginId: string; ip: string; owner: string; office: boolean;
@@ -58,6 +59,8 @@ export default function WatchLogTab() {
   };
 
   return (
+    <>
+    <TeamPitchWatchSection />
     <div className="bg-white rounded-xl border overflow-hidden">
       <div className="px-5 py-3 border-b">
         <p className="text-sm font-semibold text-gray-900">감시 기록</p>
@@ -128,5 +131,6 @@ export default function WatchLogTab() {
         Source: 로그인 · 동시 접속 · 화면 접속 기록(감사 로그) · IP 주인 = 한국인터넷진흥원 조회. 휴대폰 데이터 IP 는 통신사가 여러 사람에게 나눠 씁니다. 동시 접속 상대 IP 는 2026-10-07 이후 기록부터 남습니다.
       </p>
     </div>
+    </>
   );
 }

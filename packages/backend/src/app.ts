@@ -84,6 +84,7 @@ import billingRoutes from './routes/billing';
 import invoicePublicRoutes from './routes/invoice-public';
 import pitchPublicRoutes from './routes/pitch-public'; // ★ 2026-12-02 임시 공개 페이지(영업 자료 · 열람 감시 · 무인증)
 import adminPitchRoutes from './routes/admin-pitch'; // ★ 2026-12-03 맞춤 제안 주소 만들기(슈퍼관리자 · AI 영업 허용 계정)
+import { teamPitchViewRoutes, teamPitchUserRoutes, teamPitchAdminRoutes } from './routes/team-pitch'; // ★ 2026-12-16 Team 한줄로 제안 페이지(업체별 메뉴 · 열람 통제)
 import adminSyncRoutes from './routes/admin-sync';
 import adminRoutes from './routes/admin';
 import smsTemplatesRoutes from './routes/sms-templates';
@@ -273,6 +274,8 @@ app.use('/api/invoice-view', invoicePublicRoutes);
 // ★ 2026-12-02 임시 공개 페이지(영업 자료 · 열람 감시) — 위와 같은 이유로 helmet 전에 마운트.
 //   발표 페이지가 인라인 스크립트(넘기기)와 파일 안에 넣은 글꼴 · 그림을 쓴다. 응답 정책은 라우터가 직접 건다(utils/watch-alert.ts PITCH_RESPONSE_HEADERS).
 app.use('/api/pitch', pitchPublicRoutes);
+// ★ 2026-12-16 Team 한줄로 제안 페이지 내주기(1분짜리 한 번 쓰는 주소 · 같은 응답 정책 · GET 뿐) — 위와 같은 이유로 helmet 전
+app.use('/api/team-pitch/view', teamPitchViewRoutes);
 
 // ★ 2026-09-20 SNS 승인 복귀·권한 회수 콜백 — 위 둘과 같은 이유로 helmet 전에 마운트.
 //   복귀 HTML 이 인라인 스크립트로 부모 창에 신호를 보내므로 CSP 뒤에 두면 창이 안 닫힌다.
@@ -507,6 +510,7 @@ app.get('/api', (req, res) => {
 // 라우트 등록
 app.use('/api/auth/team-proxy', teamProxyAuthRoutes); // ★ 2026-12-03 Team 대리 접속 입장 · 상태 · 끝내기 — /api/auth 보다 앞
 app.use('/api/team-proxy', teamProxyItemRoutes);
+app.use('/api/team-pitch', teamPitchUserRoutes); // ★ 2026-12-16 Team 제안 페이지 헤더 메뉴 · 한 번 쓰는 주소(로그인 사용자)
 app.use('/api/auth', authRoutes);
 // ★ 2026-10-04 선불 이용 기간 — /api/companies 보다 먼저(같은 접두어의 구체 경로)
 app.use('/api/companies/plan-term', planTermCustomerRoutes);
@@ -569,6 +573,7 @@ app.use('/api/admin/marketing-diagnosis', marketingDiagnosisAdminRoutes);
 // ★ 2026-10-04 선불 이용 기간 슈퍼관리자 — /api/admin 와일드카드 위
 app.use('/api/admin/companies/:id/plan-term', planTermAdminRoutes);
 app.use('/api/admin/team-bridge', teamBridgeAdminRoutes); // ★ 2026-11-26 Team 한줄로 데이터 주기 스위치 — /api/admin 보다 앞
+app.use('/api/admin/team-pitch', teamPitchAdminRoutes); // ★ 2026-12-16 Team 제안 페이지 업체 켜기 · 외부 IP 허용 · 열람 기록(감시 기록 권한) — /api/admin 보다 앞
 app.use('/api/admin/pitch', adminPitchRoutes); // ★ 2026-12-03 맞춤 제안 주소(업종 틀 + 업체 이미지 · AI 영업 허용 계정) — /api/admin 보다 앞
 app.use('/api/admin/viral', viralAdminRouter);   // ★ 2026-12-07 §26-9 바이럴 업체 원장(슈퍼관리자) — /api/admin 보다 앞
 app.use('/api/admin/inbound', adminInboundRoutes);   // ★ 2026-11-14 C133 F5 답장 상담 운영자(슈퍼관리자) — /api/admin 보다 앞

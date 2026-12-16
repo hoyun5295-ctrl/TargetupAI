@@ -52,7 +52,8 @@ describe('기능 카탈로그 불변식', () => {
     expect(cardPaths.length).toBeGreaterThanOrEqual(10);
     expect(cardPaths.filter((p) => !documented.has(p))).toEqual([]);
 
-    const menuLabels = [...HEADER_TSX.matchAll(/label:\s*'([^']+)'/g)].map((m) => m[1]).filter((l) => l !== '로그아웃' && l !== 'AI Operator 소개');
+    // 소개 페이지 메뉴는 도움말 작업이 아니다(AI Operator 소개 · ★1216 Team 한줄로 = 켠 업체에만 보이는 제안 페이지)
+    const menuLabels = [...HEADER_TSX.matchAll(/label:\s*'([^']+)'/g)].map((m) => m[1]).filter((l) => l !== '로그아웃' && l !== 'AI Operator 소개' && l !== 'Team 한줄로');
     expect(menuLabels.length).toBeGreaterThanOrEqual(5);
     const missingMenu = menuLabels.filter((l) => !allText.includes(l));
     expect(missingMenu, '헤더 메뉴 이름이 어느 작업의 문장에도 없다').toEqual([]);

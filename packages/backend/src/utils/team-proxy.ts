@@ -119,6 +119,8 @@ export const PROXY_RULES: Readonly<Record<string, { label: string; rules: readon
   '/api/dm/v': { label: '공개 페이지', rules: [] },
   '/api/invoice-view': { label: '공개 페이지', rules: [] },
   '/api/pitch': { label: '공개 페이지', rules: [] },
+  '/api/team-pitch/view': { label: '공개 페이지', rules: [] }, // ★1216 Team 제안 페이지(1분짜리 한 번 쓰는 주소)
+  '/api/team-pitch': { label: '제안 페이지', rules: [] }, // ★1216 Team 제안 페이지 메뉴 · 주소(대리 길 = 금지 · 메뉴 안 보임)
   '/api/auth/identity/return': { label: '본인인증', rules: [] },
   '/api/cdp/ingest': { label: '연동 입구', rules: [] },
   '/api/cdp/webhook': { label: '연동 입구', rules: [] },
@@ -154,6 +156,7 @@ export const PROXY_RULES: Readonly<Record<string, { label: string; rules: readon
   '/api/admin/companies/:id/plan-term': { label: '관리자 기능', rules: [] },
   '/api/admin/team-bridge': { label: '관리자 기능', rules: [] },
   '/api/admin/pitch': { label: '관리자 기능', rules: [] },
+  '/api/admin/team-pitch': { label: '관리자 기능', rules: [] }, // ★1216 Team 제안 페이지 업체 켜기 · 외부 IP 허용 · 열람 기록
   '/api/admin/inbound': { label: '관리자 기능', rules: [] },
   '/api/admin/viral': { label: '관리자 기능', rules: [] },   // ★ 2026-12-07 §26-9 바이럴 업체 원장(슈퍼관리자)
   '/api/internal': { label: '관리자 기능', rules: [] },

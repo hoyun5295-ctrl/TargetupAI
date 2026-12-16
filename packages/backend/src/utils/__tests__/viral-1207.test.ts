@@ -45,6 +45,11 @@ import { maskPIIForAgent, maskPII } from '../pii-masking';
 import { sendAccountMail, sendAgencyReplyMail } from '../agency-mailer';
 
 const NOW = new Date('2026-12-07T03:00:00Z');
+/** 이 시험의 「오늘」 = NOW — 지시서 짜기 · PDF 는 안에서 실제 오늘로 일정을 판정한다(의뢰 예시의 모집 마감 12-15 가 지나면 깨지던 것 · 1216). Date 만 고정 · 타이머는 그대로 */
+const pinToday = () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
+  afterEach(() => { vi.useRealTimers(); });
+};
 const brief = (over: any = {}): ViralBrief => readViralBrief({
   brand: '결온', industry: 'beauty',
   subject: { kind: 'product', name: '결온 세럼', intro: '찬 바람 부는 계절의 보습 세럼', link: 'https://example.invalid/serum' },
@@ -122,6 +127,7 @@ describe('checkViralOrder(A-4)', () => {
 });
 
 describe('planViralOrder(A-2)', () => {
+  pinToday();
   const good = (extra: any = {}) => JSON.stringify({
     overview: '결온 세럼을 건조한 피부의 30대에게 알리는 의뢰예요.',
     guides: [{ type: 'blog_review', text: '쓰는 모습을 담아 주세요. 사진 10장 안팎이에요.' }, { type: 'insta_sponsor', text: '제품이 잘 보이게 올려 주세요.' }, { type: 'press', text: '의뢰에 없는 종류' }],
@@ -163,6 +169,7 @@ describe('viralOrderHtml(B-1)', () => {
 });
 
 describe('viralPdfFor(B-1 · 판정 다시 · 문)', () => {
+  pinToday();
   const actor = { companyId: 'c1', userId: 'u1' };
   const body = () => { const b = brief(); return { brief: b, order: order(b) }; };
   const pdf = (n = 100) => Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(n)]);

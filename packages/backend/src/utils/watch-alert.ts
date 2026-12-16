@@ -29,8 +29,10 @@ export const WATCH_ALERT_ACTION = 'watch_alert';
 const WHOIS_TIMEOUT_MS = 4000;
 const OWNER_CACHE_MS = 24 * 3600 * 1000;
 
-const list = (raw: string | undefined, fallback: string) =>
+/** 쉼표로 적은 ENV 목록(소문자) — 감시 대상 · 사무실 IP · ★1216 Team 제안 페이지 제한 계정(utils/team-pitch.ts)이 같이 쓴다 */
+export const envIdList = (raw: string | undefined, fallback: string) =>
   String(raw ?? fallback).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const list = envIdList;
 
 export function isWatchedLoginId(loginId: string | null | undefined): boolean {
   if (!loginId) return false;
@@ -410,6 +412,12 @@ export async function handlePitchOpen(e: PitchOpenInput): Promise<void> {
 export const PITCH_CLOSED_MTIME = new Date('2000-01-01T00:00:00.000Z');
 /** 이 시각 앞의 수정 시각 = 닫힘(파일 시스템 시각 해상도 여유) */
 const PITCH_CLOSED_BEFORE_MS = Date.parse('2001-01-01T00:00:00.000Z');
+/**
+ * ★1211 기한 없음 = 수정 시각 2100-01-01(바깥에 두고 쓰는 한줄로 소개 자료 · Harold 「시간제한 걸지 말자」).
+ *   판정은 readPitchPage · pitchPageState 의 48시간 식 그대로다(지금 − 수정 시각 < 0 = 열림) · 닫기는 다른 페이지와 같다.
+ *   화면 · 발급은 이 값을 쓰지 않는다 = 서버에서 손으로만 찍는다(운영 명령 = docs/FEATURE-PITCH-PAGE.md §10).
+ */
+export const PITCH_NO_EXPIRY_MTIME = new Date('2100-01-01T00:00:00.000Z');
 const PITCH_TOKEN_RE = /^[a-f0-9]{32}$/;
 
 export interface PitchPageMeta {
@@ -424,8 +432,8 @@ export interface PitchPageMeta {
 }
 export type PitchPageState = 'open' | 'expired' | 'closed' | 'missing';
 
-/** 임시 파일 → 이름 바꾸기(그 호출만의 임시 이름 · 실패 = 임시 파일 지움) */
-async function writeFileAtomic(dir: string, name: string, token: string, data: string | Buffer): Promise<void> {
+/** 임시 파일 → 이름 바꾸기(그 호출만의 임시 이름 · 실패 = 임시 파일 지움) · ★1216 Team 제안 페이지 설정 파일도 이것으로 쓴다 */
+export async function writeFileAtomic(dir: string, name: string, token: string, data: string | Buffer): Promise<void> {
   const tmp = path.join(dir, `.${token}.${crypto.randomBytes(6).toString('hex')}.tmp`);
   try {
     await fsp.writeFile(tmp, data, { flag: 'wx' });
