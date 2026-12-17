@@ -1716,6 +1716,23 @@ companies 5칸: `plan_term_expires_on date`(만료일 KST · NULL = 관리 대�
 | dedup_key | text PK — 예: agent-down:<agentId>:<마지막 신호 ms> / sync-stalled:<agentId>:<마지막 동기화 ms>(★1209 사건당 한 행) / queue-delay:<campaignId> |
 | last_sent_at | timestamptz NOT NULL DEFAULT now() |
 
+> ★1217 C193 = 아침 묶음 그날 기록도 이 표를 쓴다(키 `digest:YYYY-MM-DD` · 보낸 날 · 보낼 줄이 없던 날).
+
+### system_alert_digest (정보성 운영 경보 아침 묶음 — ★2026-12-17 C193 · 배포 앞 DDL = DEPLOY-LEDGER C193-DDL-1 · 설계서 docs/2026-12-17-alert-digest-design.md)
+| 컬럼 | 타입 |
+|------|------|
+| id | bigserial PK |
+| dedup_key | text NOT NULL — 경보 키 그대로(sendSystemAlert dedupKey · 셸 = `security-watch:날짜` · `agent-watchdog-summary:날짜`) |
+| kind | text NOT NULL — 종류(alert-level.ts alertKindOf · 키 첫 마디) |
+| company_id | uuid NULL — uuid 꼴만 · 그 밖 NULL |
+| subject | text NOT NULL — 줄 제목(300자) |
+| body | text NOT NULL — 본문(4000자 · 내부 식별자 뺀 글) |
+| hits | integer NOT NULL DEFAULT 1 — 보내기 전 같은 키가 들어온 수 |
+| first_at · last_at | timestamptz NOT NULL DEFAULT now() |
+| sent_at | timestamptz NULL — 아침 메일로 보낸 때 · NULL = 보내기 전 |
+
+색인 = PK · `uq_system_alert_digest_pending (dedup_key) WHERE sent_at IS NULL`(보내기 전 줄은 키마다 한 줄 · 넣기 = 이 색인 위 ON CONFLICT 로 건수 +1).
+
 ### sync_logs (동기화 로그)
 | 컬럼 | 타입 |
 |------|------|

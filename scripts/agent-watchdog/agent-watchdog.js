@@ -27,6 +27,8 @@ function readConfig() {
     UNITS: 'bito-agent bito-agent-hanjul02 bito-agent-hanjul03 bito-agent-hanjul-04',
     SUMMARY_HOUR: '9',
     OPS_ALERT: '/usr/local/bin/ops-alert',
+    // ★ 2026-12-17 경보 정리 A안 — 매일 요약 = 한줄로 아침 묶음 메일에 넣는다(문자 0 · 도우미가 없으면 예전처럼 공용 입구)
+    DIGEST_ADD: '/home/administrator/targetup-app/scripts/alert-digest-add.sh',
     STATE_DIR: '/var/lib/bito-watchdog',
     ALERT_IN_DRY_RUN: 'no',
     RUN_DIR: '/run',
@@ -42,7 +44,7 @@ function readConfig() {
   if (units.length === 0 || units.some((u) => !/^[A-Za-z0-9@._-]+$/.test(u))) throw new Error('UNITS 형식 오류');
   const hour = Number(cfg.SUMMARY_HOUR);
   if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw new Error('SUMMARY_HOUR 는 0~23');
-  return { mode: cfg.MODE, units, summaryHour: hour, opsAlert: cfg.OPS_ALERT, stateDir: cfg.STATE_DIR, alertInDryRun: cfg.ALERT_IN_DRY_RUN === 'yes', runDir: cfg.RUN_DIR };
+  return { mode: cfg.MODE, units, summaryHour: hour, opsAlert: cfg.OPS_ALERT, digestAdd: cfg.DIGEST_ADD, stateDir: cfg.STATE_DIR, alertInDryRun: cfg.ALERT_IN_DRY_RUN === 'yes', runDir: cfg.RUN_DIR };
 }
 
 const run = (cmd, args, timeout = CMD_TIMEOUT_MS) => execFileSync(cmd, args, { encoding: 'utf8', timeout, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -167,6 +169,19 @@ function sendAlert(cfg, subject, body, exec = run) {
     return true;
   } catch (e) {
     log(`경보 실패: ${subject} — ${e.message}`);
+    return false;
+  }
+}
+
+/** 매일 요약 = 아침 묶음에 넣는다(★1217 · 키 = 날짜 · 도우미 실패 시 도우미가 메일만으로 바로 보냄) · 도우미 파일이 없으면 공용 입구(문자 + 메일) */
+function sendSummary(cfg, subject, body, date, exec = run) {
+  if (!cfg.digestAdd || !fs.existsSync(cfg.digestAdd)) return sendAlert(cfg, subject, body, exec);
+  try {
+    const out = exec('bash', [cfg.digestAdd, `agent-watchdog-summary:${date}`, subject, body], ALERT_TIMEOUT_MS);
+    log(`매일 요약 → 아침 묶음: ${subject}${out ? ` (${out.trim().replace(/\s+/g, ' ')})` : ''}`);
+    return true;
+  } catch (e) {
+    log(`매일 요약 묶음 실패: ${subject} — ${e.message}`);
     return false;
   }
 }
@@ -309,7 +324,7 @@ function tick({ exec = run, now = Date.now(), cfg = readConfig(), sleep = sleepM
     if (trySave(cfg, state)) {
       const sum = judge.renderSummary(counters, state, now);
       markBeforeSend();
-      if (sendAlert(cfg, sum.subject, sum.body, exec)) {
+      if (sendSummary(cfg, sum.subject, sum.body, judge.kstParts(now).date, exec)) {
         state = { ...state, lastSummaryDate: judge.kstParts(now).date, counters: freshCounters(cfg.mode), summaryAttemptAt: null };
       }
     }

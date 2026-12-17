@@ -102,22 +102,57 @@ export const BITO_TEMPLATE_ALERT_KIND = {
 const TEMPLATE_ALERT: ReadonlySet<BitoTemplateOutcome> = new Set(['conflict_existing', 'code_ambiguous', 'invalid', 'sync_error', 'profile_missing']);
 const ACCOUNT_ALERT: ReadonlySet<BitoTemplateAccountOutcome> = new Set(['mapping_conflict']);
 
+/** 한줄로 키와 맞은 결과(같은 키로 이미 있음 · 넣음) */
+const MATCHED: ReadonlySet<BitoTemplateOutcome> = new Set(['same', 'registered']);
+/** 키가 달라서 못 맞춘 결과(그 등록부에 한줄로 키가 없음 · 같은 코드가 다른 키에 있음) */
+const KEY_MISMATCH: ReadonlySet<BitoTemplateOutcome> = new Set(['profile_missing', 'conflict_existing']);
+
+/**
+ * (순수) 중계 이관 등록부 = 같은 회사 · 같은 V 의 템플릿 결과에 한줄로 키와 맞은 것이 하나도 없고 키 다름이 있는 곳.
+ *   ★ 2026-12-17 경보 정리 A안 §4-5 — 중계에서 옮겨 온 등록부(서수란 「중계 이관 …」)는 원래 한줄로 키를 쓰지 않는다.
+ *   그 등록부의 키로 비토 발송은 성공한다(1217 실측 · 고객사 28 · 14일 0000 24,604건) = 사람이 고칠 것이 없다 → 키 다름은 기록만.
+ *   한줄로 키 등록부(베네통처럼 같은 키가 하나라도 있음)의 키 다름 · 그 밖 실패(코드 겹침 · 잘못된 값 · 연결 오류)는 그대로 경보.
+ */
+export function foreignRegistryPairs(r: BitoTemplateResults): Map<string, number> {
+  const seen = new Map<string, { matched: boolean; mismatch: number }>();
+  for (const t of r.templates) {
+    const k = `${t.companyId}|${t.agentSendId}`;
+    const s = seen.get(k) ?? { matched: false, mismatch: 0 };
+    if (MATCHED.has(t.outcome)) s.matched = true;
+    if (KEY_MISMATCH.has(t.outcome)) s.mismatch += 1;
+    seen.set(k, s);
+  }
+  const out = new Map<string, number>();
+  for (const [k, s] of seen) if (!s.matched && s.mismatch > 0) out.set(k, s.mismatch);
+  return out;
+}
+
 /** (순수) 사람이 고쳐야 하는 결과만 경보 항목으로(항목 키 = 같은 문제는 6시간에 한 번) */
 export function bitoTemplateAlertFailures(r: BitoTemplateResults): PassFailure[] {
+  const foreign = foreignRegistryPairs(r);
   const out: PassFailure[] = [];
   for (const a of r.accounts) {
     if (ACCOUNT_ALERT.has(a.outcome)) out.push({ companyId: a.companyId, key: `${a.agentSendId}|-|${a.outcome}`, error: BITO_TEMPLATE_ALERT_KIND.account });
   }
   for (const t of r.templates) {
+    if (KEY_MISMATCH.has(t.outcome) && foreign.has(`${t.companyId}|${t.agentSendId}`)) continue;
     if (TEMPLATE_ALERT.has(t.outcome)) out.push({ companyId: t.companyId, key: `${t.agentSendId}|${t.templateId}|${t.outcome}`, error: BITO_TEMPLATE_ALERT_KIND.template });
   }
   return out;
 }
 
+const foreignLogged = new Map<string, number>();
+
 /** 결과 받기 = 넣은 수 로그 한 줄 + 경보(응답을 기다리게 하지 않는다 · 라우트가 응답 뒤 부른다) */
 export async function reportBitoTemplateResults(r: BitoTemplateResults): Promise<void> {
   const registered = r.templates.filter((t) => t.outcome === 'registered').length;
   if (registered > 0) console.log(`[bito-template-sync] 비토 등록부 자동 연결 ${registered}건`);
+  for (const [k, n] of foreignRegistryPairs(r)) {
+    if (foreignLogged.get(k) === n) continue;   // 결과는 1분마다 온다 · 건수가 바뀐 때만 한 줄
+    foreignLogged.set(k, n);
+    const [companyId, v] = k.split('|');
+    console.log(`[bito-template-sync] 중계 이관 등록부(한줄로 키 다름 · 경보 안 함) V=${v} 회사=${companyId.slice(0, 8)} ${n}건`);
+  }
   await alertPassFailures({
     pass: 'bito-template-sync',
     title: '한줄로 승인 템플릿을 비토 등록부에 자동 연결하지 못한 것이 있습니다.',

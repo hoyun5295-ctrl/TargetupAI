@@ -136,6 +136,7 @@
 | C190 | 3c024aee |
 | C191 | 3c024aee |
 | C192 | 21a39509 · 45a1c63f |
+| C193 | 미커밋 |
 
 ## §1 대기
 
@@ -4459,6 +4460,61 @@ CREATE TABLE IF NOT EXISTS user_brand_profiles (
 - 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 reload(원장 계산대로 · ENV 0)
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'recordTeamPitchBlocked'(utils/team-pitch.js 1 이상 · routes/team-pitch.js 1 이상) · 'guardTeamPitchPage' · 'readTeamPitchTicket'(utils/team-pitch.js 1 이상) · POST /api/team-pitch/view/a.b.c/signal/save = 404 · 에러 로그 재시작 뒤 새 줄 · C192-G1 화면 확인 때 감시 기록 표 「무엇」 칸 · 우클릭 한 번 = 「시도 · 우클릭」 한 줄
 - 결과: 2026-12-16 19:57 배포 끝(C188-H1 · C190-H1 과 한 판 · 공통 줄 = C188-H1 결과) · 커밋 45a1c63f(9 files · 경로 지정 · 메시지 = scratch/c192-h2-commit.txt) · dist grep recordTeamPitchBlocked = utils/team-pitch.js 3 · routes/team-pitch.js 2 · guardTeamPitchPage = utils/team-pitch.js 5 · readTeamPitchTicket = utils/team-pitch.js 3 · POST 127.0.0.1:3000/api/team-pitch/view/a.b.c/signal/save = 404 · 남은 = C192-G1 화면 확인(감시 기록 표 「무엇」 칸 · 우클릭 한 번 = 「시도 · 우클릭」 한 줄)
+### C193-DDL-1 · 배포 앞 · 경보 아침 묶음 표(설계서 docs/2026-12-17-alert-digest-design.md §7)
+- 카드: C193
+- 단계: DDL
+- 선행: 없음(새 표 하나 · 옛 코드는 이 표를 모른다 · 쿨다운 표 system_alert_state 는 그대로)
+- 의미 바꿈: 아니오(빈 표 · 새 코드는 표가 없으면 예전처럼 바로 보내고 「아침 묶음 표가 없어」 경보 한 통)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'system_alert_digest' ORDER BY ordinal_position; · SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'system_alert_digest';
+- 확인: 칸 10줄(id bigint NO · dedup_key text NO · kind text NO · company_id uuid YES · subject text NO · body text NO · hits integer NO · first_at timestamptz NO · last_at timestamptz NO · sent_at timestamptz YES) · 색인 둘(system_alert_digest_pkey · uq_system_alert_digest_pending … WHERE (sent_at IS NULL))
+- 결과: 2026-12-17 21:48 Harold 실행(.62 · 한 줄 -c 셋) · SET · CREATE TABLE · CREATE INDEX · 칸 10줄 기대 그대로(company_id · sent_at 만 YES · 시각 셋 = timestamp with time zone) · 색인 둘(system_alert_digest_pkey · uq_system_alert_digest_pending … WHERE (sent_at IS NULL))
+
+> C193-DDL-1 · 배포 앞 · 새 표 하나 · 되돌리기 = 남겨도 무해(옛 코드가 읽지 않음) · 지우려면 DROP TABLE system_alert_digest(보내기 전 묶음 줄이 사라짐)
+
+```sql ddl:C193-DDL-1
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS system_alert_digest (
+  id bigserial PRIMARY KEY,
+  dedup_key text NOT NULL,
+  kind text NOT NULL,
+  company_id uuid NULL,
+  subject text NOT NULL,
+  body text NOT NULL,
+  hits integer NOT NULL DEFAULT 1,
+  first_at timestamptz NOT NULL DEFAULT now(),
+  last_at timestamptz NOT NULL DEFAULT now(),
+  sent_at timestamptz NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_system_alert_digest_pending ON system_alert_digest (dedup_key) WHERE sent_at IS NULL;
+```
+
+### C193-G1 · 공용 입구 · 비토 감시 다시 설치(root · scripts/ops-alert.sh → /usr/local/bin/ops-alert · 메일만 갈래 · scripts/agent-watchdog/agent-watchdog.js → /opt/bito-watchdog/ · 매일 요약 = 아침 묶음)
+- 카드: C193
+- 단계: 서버 파일(.62 root · 코드 pull 뒤 · 백엔드 재시작 전)
+- 선행: C193-H1 의 pull(스크립트가 서버 저장소에 있음) · C193-DDL-1
+- 의미 바꿈: 예(OPS_ALERT_CHANNELS 가 없으면 지금처럼 문자 + 메일 · mail 이면 메일만 · 다른 스크립트 부름 그대로 / 비토 감시 = systemd 가 /opt/bito-watchdog/agent-watchdog.js 를 돌림(저장소 아님 · 1025 감시 설계서 §11 · pull 만으로는 안 바뀜) · 매일 요약만 alert-digest-add.sh 로 · 넣기 실패면 예전처럼 ops-alert · 감시 장애 · 유닛 경보 그대로)
+- 기대: root install -m 755 /home/administrator/targetup-app/scripts/ops-alert.sh /usr/local/bin/ops-alert · root install -m 644 /home/administrator/targetup-app/scripts/agent-watchdog/agent-watchdog.js /opt/bito-watchdog/agent-watchdog.js · 각 두 파일 sha256 같음(감시는 다음 회차 1분부터 · 유닛 · 설정 변경 0)
+- 확인: sha256sum 두 쌍 같음 · grep -c OPS_ALERT_CHANNELS /usr/local/bin/ops-alert 1 이상 · grep -c digestAdd /opt/bito-watchdog/agent-watchdog.js 1 이상 · systemctl status bito-agent-watchdog.timer active · 다음 회차 뒤 journalctl -u bito-agent-watchdog 새 오류 0
+- 결과:
+
+### C193-H1 · 한줄로 배포(경보 정리 A안 · 등급 · 아침 묶음 · 비토 템플릿 연결 오탐 · 셸 감시 둘 · 백엔드만 · DDL = C193-DDL-1 · ENV 0)
+- 카드: C193
+- 단계: 한줄로 배포(C193-DDL-1 먼저 · pull 뒤 C193-G1 · 그 뒤 백엔드 빌드 · 재시작)
+- 선행: C193-DDL-1 · C193-G1 · Codex 구현 리뷰 approve · tsc 0 · 시험(아래 결과에) · 커밋(Harold · 경로 지정)
+- 의미 바꿈: 예(정보성 경보(등급 digest · utils/alert-level.ts) = 문자 0 · KST 09:10 이후 아침 메일 한 통 · 급함 · 감시 문자 = 그대로 · 비토 템플릿 자동 연결 = 중계 이관 등록부(한줄로 키 맞음 0)의 키 다름은 기록만 · 보안 감시 · 비토 감시 매일 요약 = 아침 묶음 · 표가 없으면 예전처럼 바로 · 미가입 · 직접발송 회사 = 발송 · 정산 경로 변화 0)
+- 기대: OPS §2-2 = pull → C193-G1(root) → 백엔드 build:safe → 적재 0 한 줄 restart(프론트 변경 0)
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'enqueueDigest'(utils/alert-digest.js 1 이상 · utils/system-alert.js 1 이상) · 'alertLevelOf'(utils/alert-level.js · utils/system-alert.js) · 'foreignRegistryPairs'(utils/bito-template-sync.js) · 에러 로그 재시작 뒤 새 줄 · 다음 날 09:10 뒤 메일함 「[한줄로 아침 알림]」 한 통 · journalctl -t ops-alert 에 「문자 건너뜀: 채널(mail)」
+- 결과:
+
+### C193-GW1 · 게이트웨이 배포(대량 실패 = 실패율 · bito-gateway web/api/services/alert-worker.js · 대시보드 AlertSettingsPage 단위 · 규칙 7 기준 50 → 10)
+- 카드: C193
+- 단계: 게이트웨이(.65 · 밤 · 관리 API 재시작 = 고객 API 수 초 끊김 · 게이트웨이 런북대로)
+- 선행: Codex 구현 리뷰 approve · 게이트웨이 시험 · 커밋(Harold · 게이트웨이 저장소)
+- 의미 바꿈: 예(mass_failure = 창 안 실패율 ≥ 규칙 threshold % 그리고 실패 ≥ 50건 · 규칙 7 threshold 를 10 으로 같이 바꾼다 · 바꾸기 전 기준 50 이 % 로 읽히면 실패율 50% 이상에서만 울림 = 바꾸기 전까지 더 조용함)
+- 기대: 게이트웨이 반영 뒤 .65 psql = UPDATE alert_rule SET threshold = 10, updated_by = 'alert-1217', updated_at = now() WHERE id = 7 AND condition_type = 'mass_failure';
+- 확인: SELECT id, condition_type, threshold FROM alert_rule WHERE id = 7 → 10.00 · 많이 보내는 시간대 지난 뒤 alert_event type mass_failure 새 줄 0
+- 결과:
+
 ## §2 덤프 뒤 적용분
 
 > 다음 재덤프 때 각 설계서(2026-10-27-mall-integration-hardening-design.md §3 · §11)로 옮기고 비운다.

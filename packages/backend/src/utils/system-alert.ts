@@ -19,32 +19,17 @@
  *   - 워커/라우트에서 운영자 알림 문자를 인라인으로 직접 INSERT 금지 — 반드시 이 CT 경유.
  */
 
-import { execFile } from 'child_process';
-import fs from 'fs';
 import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 import { sanitizeSmsText } from './auto-notify-message';
 import { query } from '../config/database';
 import { isAlertOnCooldown } from './system-alert-cooldown';
 import { isInternalCompany } from './internal-company';
+// ★ 2026-12-17 경보 정리 A안 — 공용 입구 부르기는 ops-alert.ts 한 곳(아침 묶음과 같이 씀) · 등급 = alert-level.ts · 묶음 = alert-digest.ts
+import { opsAlertInstalled, sendViaOpsAlert } from './ops-alert';
+import { alertLevelOf } from './alert-level';
+import { enqueueDigest } from './alert-digest';
 
 const DEFAULT_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6시간
-
-/** 공용 운영 경보 입구(scripts/ops-alert.sh 를 서버에 설치한 경로 · 문자 = ALERT_CMD · 메일 = 하이웍스) */
-const OPS_ALERT_BIN = process.env.OPS_ALERT_BIN || '/usr/local/bin/ops-alert';
-
-export function opsAlertInstalled(): boolean {
-  try { return fs.existsSync(OPS_ALERT_BIN); } catch { return false; }
-}
-
-/** 공용 입구로 보낸다 — 두 길 중 하나라도 나가면 true(입구가 exit 0) · 비밀값은 입구가 자기 설정 파일에서 읽는다(인자 = 제목 · 본문만) */
-function sendViaOpsAlert(subject: string, body: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    execFile(OPS_ALERT_BIN, [subject, body], { timeout: 90_000 }, (err) => {
-      if (err) console.error('[system-alert] 공용 입구 실패:', err.message);
-      resolve(!err);
-    });
-  });
-}
 
 // dedupKey → 쿨다운 만료 시각
 const cooldownMap = new Map<string, number>();
@@ -448,6 +433,29 @@ export async function sendSystemAlert(params: SystemAlertParams): Promise<number
     } else {
       const expires = cooldownMap.get(params.dedupKey);
       if (expires && expires > now) return 0; // 쿨다운 중 — 조용히 생략
+    }
+
+    // ★ 2026-12-17 경보 정리 A안 — 정보성(등급 digest) = 문자 0 · 아침 묶음 메일에 넣는다(설계서 docs/2026-12-17-alert-digest-design.md §4-1).
+    //   지정 번호(감시) · 공용 입구 없음 = 등급을 묻지 않는다. 넣기 성공 = 「나갔다」(1 · 쿨다운 기록 = 부르는 쪽 판정 그대로) · 실패 = 아래로 바로 보낸다(경보를 잃지 않는다).
+    if (viaOps && alertLevelOf(params.dedupKey) === 'digest') {
+      const text = stripInternalIds(buildSystemAlertBody(params));
+      const subject = (params.title || text.split('\n')[0] || params.dedupKey).slice(0, 200);
+      const queued = await enqueueDigest({ dedupKey: params.dedupKey, companyId: params.companyId, subject, body: text });
+      if (queued === 'ok') {
+        await markSentNow(params.dedupKey);
+        cooldownMap.set(params.dedupKey, now + cooldownMs);
+        log(`아침 묶음에 넣음 — ${params.dedupKey}: ${subject.slice(0, 80)}`);
+        return 1;
+      }
+      if (queued === 'missing') {
+        void sendSystemAlert({
+          companyId: null,
+          dedupKey: 'alert-digest-ddl',
+          title: '아침 묶음 표가 없어 정보성 경보를 바로 보내고 있습니다.',
+          details: ['표: system_alert_digest'],
+          action: '배포 원장의 경보 묶음 DDL 을 실행해 주세요(그동안은 예전처럼 바로 갑니다).',
+        }).catch(() => undefined);
+      }
     }
 
     // ★2026-08-28 구조화 조립 + 내부 식별자 제거를 여기 한 자리에서 한다.

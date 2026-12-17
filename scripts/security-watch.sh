@@ -3,7 +3,8 @@
 # 한줄로 보안 감시(매일) — 새 취약점 · 런타임 지원 종료 · 서버 보안 업데이트 · 재부팅 대기 · 렌더 크롬 샌드박스
 #   2026-10-27 = 운영 의존성 취약 판이 32건까지 아무도 모르게 쌓였고, 서버 Node 20 은 지원이 끝난 지 6개월이었다
 #   (보안 설계서 docs/2026-08-09-security-architecture-design.md §3-9-1). 쌓이기 전에 사람에게 닿게 한다.
-#   경보 = 공용 입구 ops-alert(문자 + 메일 · ROOT-LEDGER R14).
+#   경보 = 한줄로 아침 묶음 메일(★2026-12-17 경보 정리 A안 · scripts/alert-digest-add.sh · 문자 0)
+#          도우미가 없으면 예전처럼 공용 입구 ops-alert(문자 + 메일 · ROOT-LEDGER R14).
 # 판정:
 #   ① 운영 의존성(npm audit --omit=dev): 치명 · 높음 1건 이상 = 경보 · 보통 · 낮음은 지난번보다 늘면 경보
 #      기준값(상태 파일)은 경보가 실제로 나간 뒤에만 바꾼다 — 전송이 실패하면 다음 실행이 같은 경보를 다시 낸다(Codex 1R)
@@ -26,6 +27,7 @@ AUDIT_DIRS="${SECURITY_WATCH_DIRS:-${APP_ROOT}/packages/backend ${APP_ROOT}/pack
 NODE_EOL_WARN_DAYS="${SECURITY_WATCH_NODE_EOL_DAYS:-180}"
 REBOOT_WARN_DAYS="${SECURITY_WATCH_REBOOT_DAYS:-3}"
 RENDER_HEALTH="${SECURITY_WATCH_RENDER_HEALTH:-http://127.0.0.1:4317/health}"
+DIGEST_ADD="${SECURITY_WATCH_DIGEST_ADD:-${APP_ROOT}/scripts/alert-digest-add.sh}"
 # 렌더 크롬 = ecosystem.config.js 의 OUTREACH_RENDER_CHROME 과 같은 값(R7 넓힘 1027 시험이 대조)
 SECURITY_WATCH_CHROME="${SECURITY_WATCH_CHROME:-/opt/hanjul-chrome/current/chrome-linux64/chrome}"
 NODE_SCHEDULE_URL="https://raw.githubusercontent.com/nodejs/Release/main/schedule.json"
@@ -131,10 +133,17 @@ fi
 save_baselines(){ local i; for i in "${!baseline_keys[@]}"; do echo "${baseline_vals[$i]}" > "${baseline_keys[$i]}"; done; }
 if (( ${#alerts[@]} > 0 )); then
   body="$(printf '%s\n' "${alerts[@]}")"
-  if [[ -x "${OPS_ALERT}" ]] && "${OPS_ALERT}" "한줄로 보안 감시 ${#alerts[@]}건" "${body}"; then
+  subject="한줄로 보안 감시 ${#alerts[@]}건"
+  delivered=0
+  if [[ -f "${DIGEST_ADD}" ]]; then
+    bash "${DIGEST_ADD}" "security-watch:$(date +%F)" "${subject}" "${body}" && delivered=1
+  elif [[ -x "${OPS_ALERT}" ]]; then
+    "${OPS_ALERT}" "${subject}" "${body}" && delivered=1
+  fi
+  if (( delivered )); then
     save_baselines
   else
-    echo "[$(stamp)] 공용 경보(${OPS_ALERT}) 전송 실패 — 기준값을 그대로 두어 다음 실행이 같은 경보를 다시 낸다"
+    echo "[$(stamp)] 경보 전송 실패(묶음 · 공용 입구) — 기준값을 그대로 두어 다음 실행이 같은 경보를 다시 낸다"
   fi
   exit 1
 fi

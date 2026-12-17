@@ -106,7 +106,8 @@ describe('경보 고르기', () => {
   it('경보 대상이 한 번에 다 와도 공용 주기 경보 문자 본문에 종류 둘이 다 실린다', async () => {
     ledger.clear();
     const sent: any[] = [];
-    const r = { accounts: [acc('mapping_conflict')], templates: ALERT_TEMPLATE.map((o, i) => tpl(o, TP.replace(/e$/, String(i)))) } as any;
+    // 'same' 한 줄 = 한줄로 키 등록부(베네통 꼴) — 맞은 것이 없는 V 의 키 다름은 중계 이관 등록부라 경보에서 빠진다(★1217 A안 §4-5 · alert-digest-1217.test.ts T5)
+    const r = { accounts: [acc('mapping_conflict')], templates: [tpl('same'), ...ALERT_TEMPLATE.map((o, i) => tpl(o, TP.replace(/e$/, String(i))))] } as any;
     const n = await alertPassFailures({ pass: 'bito-template-sync-test', title: 't', failures: bitoTemplateAlertFailures(r), total: 6, action: 'a' }, async (p: any) => { sent.push(p); return 1; });
     expect(n).toBe(1);
     const body = sent[0].details.join('\n');

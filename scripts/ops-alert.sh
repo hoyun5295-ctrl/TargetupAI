@@ -21,6 +21,8 @@ BODY="${2:-}"
 
 SMS_ENV="${ALERT_SMS_ENV:-/home/administrator/backups/.env}"
 MAIL_ENV="${OPS_ALERT_MAIL_ENV:-/etc/bito-ops-alert.env}"
+# ★ 2026-12-17 경보 정리 A안(docs/2026-12-17-alert-digest-design.md §4-3) — 보낼 길(쉼표) · 기본 = 문자 + 메일 · 아침 묶음 = mail
+CHANNELS=",${OPS_ALERT_CHANNELS:-sms,mail},"
 
 note(){ logger -t ops-alert -- "$*" 2>/dev/null || true; echo "[ops-alert] $*"; }
 
@@ -84,8 +86,8 @@ send_mail(){
   return 1
 }
 
-send_sms && sms_ok=1
-send_mail && mail_ok=1
+if [[ "${CHANNELS}" == *",sms,"* ]]; then send_sms && sms_ok=1; else note "문자 건너뜀: 채널(${OPS_ALERT_CHANNELS})"; fi
+if [[ "${CHANNELS}" == *",mail,"* ]]; then send_mail && mail_ok=1; else note "메일 건너뜀: 채널(${OPS_ALERT_CHANNELS})"; fi
 note "결과 문자=${sms_ok} 메일=${mail_ok} · ${SUBJECT}"
 (( sms_ok + mail_ok > 0 )) || exit 1
 exit 0

@@ -947,7 +947,9 @@ describe('R14 감지했는데 사람에게 안 닿음 — 운영 경보 = 공용
   });
   it('공용 입구는 두 길(문자 · 메일)을 각각 시도하고 한 길 실패가 다른 길을 막지 않는다', () => {
     const src = read(join(SCRIPTS, R14_OWNER));
-    expect(src).toMatch(/send_sms && sms_ok=1\nsend_mail && mail_ok=1/);
+    // ★1217 경보 정리 A안 — 길 고르기(OPS_ALERT_CHANNELS · 기본 = 둘 다 · 아침 묶음 = 메일만)가 들어와도 두 길은 각각 시도한다
+    expect(src).toMatch(/OPS_ALERT_CHANNELS:-sms,mail/);
+    expect(src).toMatch(/then send_sms && sms_ok=1;[^\n]*fi\nif [^\n]*then send_mail && mail_ok=1;/);
     expect(src).toMatch(/curl -K -/); // 비밀번호는 명령 인자에 싣지 않는다
     expect(src).not.toMatch(/--user\s/);
   });
@@ -3389,6 +3391,7 @@ describe('R25 넓힘(1028 Codex R1) 회사 null = 이유 있는 목록 — 회�
     'utils/pay-ingest-monitor.ts \'pay-db:unreachable\'': '통계DB 연결 불가 = 인프라',
     'utils/retention-sweeper.ts \'retention-pdf-delete-fail\'': '보관 파일 삭제 실패 = 저장소 · 여러 회사 작업',
     'utils/system-alert.ts \'system-alert-pending-ddl\'': '경보 원장 표 없음 = 스키마(배포 앞 DDL 빠짐) · 회사 무관(★1102 설계 §17-3)',
+    'utils/system-alert.ts \'alert-digest-ddl\'': '아침 묶음 표 없음 = 스키마(배포 앞 DDL C193-DDL-1 빠짐) · 회사 무관(★1217 경보 정리 A안 §4-2)',
     'utils/system-monitor-worker.ts \'queue-abnormal-status\'': '발송 대기열 상태값 이상 = 서버 · 회사 무관',
     'utils/system-monitor-worker.ts `band-label-missing:${codes.join(\',\')}`': '대역 라벨 파일 = 한줄로 코드 · 원천 = 게이트웨이 표준 코드 표 · 회사 무관(★1106 비토엔진 오류접수)',
     'utils/system-monitor-worker.ts dedupKey': '발송 큐 지연 = 게이트웨이 · 에이전트 처리 속도 · 여러 캠페인 집계',
@@ -3537,6 +3540,7 @@ describe('R14 넓힘(1102 설계 docs/2026-11-01-credit-control-tower-design.md 
     "utils/spam-test-queue.ts 'spam-queue-lag'": '검사 줄 밀림 = 이어지는 동안 다시',
     "utils/system-monitor-worker.ts 'queue-abnormal-status'": '깨진 행 수 = 48시간 닫기 전까지 다시',
     "utils/system-alert.ts 'system-alert-pending-ddl'": '경보 원장 표 없음 = DDL 전까지 다시',
+    "utils/system-alert.ts 'alert-digest-ddl'": '아침 묶음 표 없음 = DDL 전까지 정보성 경보마다 다시(★1217)',
   };
   it('상수 키 sendSystemAlert 자리 = 이어지는 상태 표와 같다(새 자리 · 낡은 줄 = 실패)', () => {
     const found: string[] = [];
