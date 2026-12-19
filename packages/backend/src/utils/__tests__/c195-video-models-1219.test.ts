@@ -113,6 +113,8 @@ describe('① 모델 표 · 자산', () => {
     expect(cfModelOf('nobody')).toBe(CF_DEFAULT_MODEL);
     expect(findCfModel(['sera'])).toBeNull();
     expect(findCfModel('sera')?.name).toBe('세라');
+    // ★ C196 숨겨도 이미 접수한 일(저장 의뢰 · 완성 걸음)은 세라 그대로 읽음
+    expect(cfModelOf('sera').id).toBe('sera');
   });
 });
 
@@ -169,8 +171,9 @@ describe('⑤ ⑯ 의뢰 칸 · 미성년 × 피부과 장면', () => {
   const ok = (raw: unknown) => { const r = readCfBrief(raw); if (!r.ok) throw new Error(`${r.field} ${r.message}`); return r.value; };
   it('값 없음 · null · 빈 글 = 칸 없음 · 표 id = 그대로 · 모르는 값 = 거절', () => {
     for (const v of [undefined, null, '']) expect('model' in ok(briefOf(KYEOLON, { model: v as any }))).toBe(false);
-    expect(ok(briefOf(KYEOLON, { model: 'sera' })).model).toBe('sera');
-    for (const v of ['nobody', 3, { id: 'sera' }, ['sera']]) expect(readCfBrief(briefOf(KYEOLON, { model: v as any }))).toEqual({ ok: false, field: 'model', message: '모델을 다시 골라 주세요.' });
+    expect(ok(briefOf(KYEOLON, { model: 'jian' })).model).toBe('jian');
+    // ★ C196 숨긴 세라 = 새 의뢰 거절(모르는 값과 같은 안내 · 화면 = CF_MODEL_GONE)
+    for (const v of ['nobody', 'sera', 3, { id: 'jian' }, ['jian']]) expect(readCfBrief(briefOf(KYEOLON, { model: v as any }))).toEqual({ ok: false, field: 'model', message: '모델을 다시 골라 주세요.' });
   });
   it('미성년 = 피부과 예시 · 피부과 업종 · 어긋난 쌍 모두 거절 · 뷰티 × 뷰티 = 통과 · 성인 · 모델 없음 = 지금 그대로', () => {
     const no = { ok: false, field: 'model', message: '피부과 영상에는 10대 · 어린이 모델을 쓸 수 없어요.' };
@@ -244,7 +247,10 @@ describe('⑨ ⑩ 견적 form · 공개 그림 길', () => {
     const f = cfFormOf();
     expect(f.modelBands).toEqual(CF_MODEL_BANDS);
     expect(f.models).toEqual(cfModelCards());
-    expect(f.models).toHaveLength(17);
+    // ★ C196 숨긴 모델(세라) = 카드 0 · 나머지 16
+    expect(f.models.map((c) => c.id)).toEqual(CF_MODELS.filter((m) => !m.hidden).map((m) => m.id));
+    expect(f.models).toHaveLength(16);
+    expect(CF_MODELS.filter((m) => m.hidden).map((m) => m.id)).toEqual(['sera']);
     for (const c of f.models) expect(Object.keys(c).sort()).toEqual(['band', 'fits', 'id', 'isDefault', 'minor', 'name', 'note', 'tag', 'v']);
     const text = JSON.stringify(f.models);
     for (const m of CF_MODELS) for (const s of [m.sheetSentence, m.voice, m.promptPerson, m.sheet.file]) expect(text).not.toContain(s);
@@ -253,8 +259,8 @@ describe('⑨ ⑩ 견적 form · 공개 그림 길', () => {
     const src = read(path.join(ROOT, 'backend', 'src', 'routes', 'video-cf.ts'));
     expect(src.indexOf("videoCfRouter.get('/models/:id/:kind'")).toBeGreaterThan(0);
     expect(src.indexOf("videoCfRouter.get('/models/:id/:kind'")).toBeLessThan(src.indexOf('videoCfRouter.use(authenticate)'));
-    expect(cfModelImageOf('sera', 'card')?.file).toBe('models/sera-card.jpg');
-    for (const [id, kind] of [['sera', 'sheet'], ['nobody', 'card'], ['../x', 'view'], ['sera', '../../x']]) expect(cfModelImageOf(id, kind)).toBeNull();
+    expect(cfModelImageOf('jian', 'card')?.file).toBe('models/jian-card.jpg');
+    for (const [id, kind] of [['jian', 'sheet'], ['nobody', 'card'], ['../x', 'view'], ['jian', '../../x'], ['sera', 'card'], ['sera', 'view']]) expect(cfModelImageOf(id, kind)).toBeNull();
   });
 });
 

@@ -51,6 +51,11 @@ export interface CfModel {
   sheet: CfAsset;
   view: CfAsset;
   card: CfAsset;
+  /**
+   * ★ 1219 C196 숨김(Harold 「숨겨 (B안)」) = 모델 창 · 한빛 모델 표(견적 form) · 공개 그림 길 · 새 의뢰에서 빠짐.
+   *   이미 접수한 일 · 시안의 완성(부모 시안의 저장 의뢰)은 findCfModel 로 그대로 읽힌다.
+   */
+  hidden?: true;
 }
 
 const jpg = (file: string, sha256: string): CfAsset => ({ file: `models/${file}`, sha256, mime: 'image/jpeg' });
@@ -84,6 +89,7 @@ export const CF_MODELS: readonly CfModel[] = [
     voice: voice('그녀는 차분하고 낮은 톤의 세련된 20대 후반 한국 여성 목소리로 말한다.', '자신감 있고 여유로운 말투'),
     tone: tone('Cool, confident and elegant'),
     sheet: jpg('sera-sheet.jpg', '4ff0960ee9b8ba3153609f0976e5f4a493615285ebc1b920751e238227951c9d'), view: jpg('sera-view.jpg', '5b0f40c7f7feef04a55f3cc54ab772fcebe0f3344780a3b00dcfa0ff7b170f3b'), card: jpg('sera-card.jpg', 'd6faeea559ad7eba186d6535c93d6ca77299332a1f7fa71c3daa56a666f09ffd'),
+    hidden: true,   // ★ 1219 C196 맞춤 제안 영상(결온 · 비키니)에서만 · 단정한 20대 여성 = 지안
   },
   {
     id: 'doyun', name: '도윤', tag: '부드러운 20대 후반 남성', band: 'young', minor: false, noun: 'man', ko: '그', fits: ['beauty', 'fashion', 'commerce', 'clinic'],
@@ -228,6 +234,11 @@ export const CF_DEFAULT_MODEL: CfModel = BY_ID.get(CF_DEFAULT_MODEL_ID)!;
 export const findCfModel = (id: unknown): CfModel | null => (typeof id === 'string' ? BY_ID.get(id) ?? null : null);
 /** 일 · 의뢰의 모델(값 없음 · 모르는 값 = 기본) */
 export const cfModelOf = (id: unknown): CfModel => findCfModel(id) ?? CF_DEFAULT_MODEL;
+/** 새로 고를 수 있는 모델(숨김 = null) · 새 의뢰(readCfBrief) · 공개 그림 길의 판정 */
+export const pickableCfModel = (id: unknown): CfModel | null => {
+  const m = findCfModel(id);
+  return m && !m.hidden ? m : null;
+};
 
 /** 영어 글 대명사(woman · girl = she · man · boy = he) */
 export interface CfPronouns { sub: string; Sub: string; obj: string; pos: string }
@@ -248,12 +259,12 @@ export function cfAssetOk(asset: { file: string; sha256: string }): boolean {
 
 const modelReady = (m: CfModel) => cfAssetOk(m.sheet) && cfAssetOk(m.card) && cfAssetOk(m.view);
 /** 견적 form 의 모델 카드(공개 칸만 · 자산 해시가 맞는 모델만 · v = 카드 해시 앞 8자 = 그림 주소 캐시 열쇠) */
-export const cfModelCards = () => CF_MODELS.filter(modelReady).map((m) => ({
+export const cfModelCards = () => CF_MODELS.filter((m) => !m.hidden && modelReady(m)).map((m) => ({
   id: m.id, name: m.name, tag: m.tag, band: m.band, minor: m.minor, fits: [...m.fits], note: m.note, isDefault: m.id === CF_DEFAULT_MODEL_ID, v: m.card.sha256.slice(0, 8),
 }));
 /** 공개 그림 길의 파일(표 id · card | view 만 · 해시가 맞을 때만 · 아니면 null = 404) */
 export function cfModelImageOf(id: unknown, kind: unknown): CfAsset | null {
-  const m = findCfModel(id);
+  const m = pickableCfModel(id);
   if (!m || (kind !== 'card' && kind !== 'view')) return null;
   const a = m[kind];
   return cfAssetOk(a) ? a : null;

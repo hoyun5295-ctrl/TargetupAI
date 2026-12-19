@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Link2, Loader2, Crop, Trash2, ChevronLeft, ChevronRight, RefreshCw, Eye, Copy, Sparkles, Lock, Unlock, ImagePlus, X, LayoutTemplate, List } from 'lucide-react';
+import { Link2, Loader2, Crop, Trash2, ChevronLeft, ChevronRight, RefreshCw, Eye, Copy, Sparkles, Lock, Unlock, ImagePlus, X, LayoutTemplate, List, Clapperboard } from 'lucide-react';
 import ZoneFrame from '../components/zone/ZoneFrame';
 import type { ZoneCustomModule } from '../components/zone/zone-color';
 import ConfirmModal, { type ConfirmState } from '../components/ConfirmModal';
@@ -22,10 +22,11 @@ const ZONE: ZoneCustomModule = {
 const API = '/api/admin/pitch';
 
 interface Slot { id: string; role: 'poster' | 'dm_hero' | 'dm_card' | 'mail_hero' | 'mail_block'; kind: 'poster' | 'card'; product: number; w: number; h: number; title: string | null }
-interface Template { key: string; label: string; productCount: number; slots: Slot[] }
+/** cfChoices = ★ C196 영상 쪽 예시 CF 후보(서버 utils/pitch-cf.ts · 첫 줄 = 기본) */
+interface Template { key: string; label: string; productCount: number; slots: Slot[]; cfChoices?: Array<{ id: string; label: string }> }
 interface Box { x: number; y: number; w: number; h: number }
 interface Product { id: string; rev: number; name: string; box: Box | null; cut: { file: string; kind: 'cutout' | 'photo' } | null; readError: string | null }
-interface Draft { id: string; template: string; company: string; products: Product[] }
+interface Draft { id: string; template: string; company: string; products: Product[]; cf?: string }
 interface DraftView { draft: Draft; slots: Record<string, string | null> }
 interface PageRow { page: string; template: string; templateLabel: string; company: string; issuedBy: string | null; issuedAt: string; state: 'open' | 'closed' | 'expired'; expiresAt: string | null; opens: number }
 type SlotRun = 'wait' | 'run' | 'fail';
@@ -79,6 +80,23 @@ function DraftImage({ draftId, name, className }: { draftId: string; name: strin
   }, [draftId, name]);
   if (!src) return <div className={`${className} bg-slate-100 ${name ? 'animate-pulse' : ''}`} />;
   return <img src={src} alt="" className={className} draggable={false} />;
+}
+
+/** ★ C196 예시 CF 후보 영상(인증 길 → blob 주소 · 늘 소리 없이 돈다 · 소리는 미리보기 영상 쪽 단추로만 = 후보 소리와 미리보기 소리가 겹치지 않게 · Codex 1R #1) */
+function CfVideo({ tkey, id }: { tkey: string; id: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    setSrc(null);
+    let url: string | null = null;
+    let dead = false;
+    outreachFetch(`${API}/templates/${tkey}/cf/${id}`)
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => { if (!dead && b) { url = URL.createObjectURL(b); setSrc(url); } })
+      .catch(() => {});
+    return () => { dead = true; if (url) URL.revokeObjectURL(url); };
+  }, [tkey, id]);
+  if (!src) return <div className="w-full aspect-[9/16] rounded-xl bg-slate-100 animate-pulse" />;
+  return <video src={src} className="w-full aspect-[9/16] rounded-xl bg-black object-cover" muted loop playsInline autoPlay />;
 }
 
 /** 다시 자르기 창 — 스샷 위에 끌어서 제품 사진 자리를 고른다(비율 좌표) */
@@ -319,7 +337,7 @@ export default function PitchPage() {
   const stepTemplate = (
     <section className="bg-white rounded-2xl border border-slate-200 p-5 md:p-6">
       <div className="flex items-center gap-2 mb-1"><span className="w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold inline-flex items-center justify-center">1</span><h2 className="text-base font-bold text-slate-900">업종 틀과 업체 이름</h2></div>
-      <p className="text-sm text-slate-500 mb-4 break-keep">틀마다 쪽 구성과 글은 정해져 있고, 업체 이름과 제품 이미지만 바뀝니다.</p>
+      <p className="text-sm text-slate-500 mb-4 break-keep">틀마다 쪽 구성과 글은 정해져 있고, 업체 이름과 제품 이미지, 고른 예시 영상만 바뀝니다.</p>
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {(templates || []).map((x) => (
           <button key={x.key} onClick={() => setPick(x.key)}
@@ -340,6 +358,35 @@ export default function PitchPage() {
         </button>
       </div>
       {!ready && <p className="mt-3 text-sm text-rose-600">이미지 만들기 준비가 되지 않았습니다(내부 회사 설정). 관리자에게 알려 주세요.</p>}
+    </section>
+  );
+
+  // ★ C196 영상 쪽 예시 CF 고르기 = 후보가 둘 이상인 틀만(하나면 칸 0 · 지금 화면 그대로) · 고른 값 = 서버 초안(없음 = 첫 줄 기본)
+  const cfChoices = t?.cfChoices ?? [];
+  const cfPicked = draft?.cf || cfChoices[0]?.id;
+  const pickCf = (id: string) => {
+    if (!draft || id === cfPicked) return;
+    guard('예시 영상 바꾸는 중', async () => { setView(await post<DraftView>(`/drafts/${draft.id}/cf`, { cf: id })); });
+  };
+  const stepCf = draft && t && cfChoices.length > 1 && (
+    <section className="bg-white rounded-2xl border border-slate-200 p-5 md:p-6">
+      <div className="flex items-center gap-2 mb-1"><Clapperboard className="w-5 h-5 text-slate-400" /><h2 className="text-base font-bold text-slate-900">영상 쪽 예시 CF</h2></div>
+      <p className="text-sm text-slate-500 mb-4 break-keep">제안 페이지의 영상 쪽에 넣을 예시를 고릅니다. 소리는 미리보기의 영상 쪽에서 들을 수 있어요.</p>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {cfChoices.map((c) => {
+          const on = c.id === cfPicked;
+          return (
+            <div key={c.id} className={`rounded-2xl border p-2 flex flex-col gap-2 transition-all ${on ? 'border-orange-500 bg-orange-50 ring-2 ring-orange-500/20' : 'border-slate-200'}`}>
+              <CfVideo tkey={t.key} id={c.id} />
+              <button type="button" onClick={() => pickCf(c.id)} disabled={busy || on}
+                className={`h-9 px-3 rounded-xl text-sm font-semibold break-keep transition-colors disabled:cursor-default ${on ? 'bg-orange-500 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40'}`}>
+                {on ? '고른 영상' : '이 영상으로'}
+              </button>
+              <div className="px-1 pb-1 text-xs text-slate-600 break-keep">{c.label}</div>
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 
@@ -501,6 +548,7 @@ export default function PitchPage() {
       {tab === 'new' ? (
         <div className="flex flex-col gap-4">
           {!draft && stepTemplate}
+          {stepCf}
           {stepProducts}
           {stepSlots}
         </div>

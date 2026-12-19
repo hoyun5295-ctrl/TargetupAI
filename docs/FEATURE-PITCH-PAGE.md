@@ -14,7 +14,7 @@
 
 - 영업 자료를 파일로 건네지 않고 **서버의 긴 주소 하나**로만 연다. 주소 = `https://hanjul.ai/api/pitch/<소문자 16진수 32자>` · 무인증 · 48시간 · 닫기 · 다시 열기 가능.
 - 열릴 때마다 대표 번호로 문자 + `audit_logs` `pitch_open`. 발급본에는 열람 신호가 들어 있어 **누가(IP · 기기) 얼마나 머물렀고 몇 쪽까지 봤는지**를 대표가 「상세이력」 창에서 본다.
-- 페이지는 **업종 틀 다섯**(화장품 · 의류 · 요식업 · 커머스 · 피부과) 중 하나다. 업체마다 바뀌는 것은 **업체 이름 · 칸 이미지 · 칸 아래 제품명뿐**이고 글 · 쪽 · 움직임은 틀이 고정한다.
+- 페이지는 **업종 틀 다섯**(화장품 · 의류 · 요식업 · 커머스 · 피부과) 중 하나다. 업체마다 바뀌는 것은 **업체 이름 · 칸 이미지 · 칸 아래 제품명 · 고른 예시 영상(★1219 C196 · 후보가 둘 이상인 틀만)뿐**이고 글 · 쪽 · 움직임은 틀이 고정한다.
 - 칸 이미지 = 직원이 올린 **제품 상세 화면 스샷** → AI 판독(제품명 · 사진 자리) → 자르기 → 누끼 또는 사진 카드 → 카드 칸(코드 합성 · AI 0) / 포스터 칸(이미지 스튜디오 한 장 · 제품 색감에 맞는 틀).
 - 만드는 곳 = 슈퍼관리자 대시보드 메뉴 「맞춤 제안 주소」(`/admin/pitch`) · AI 영업과 같은 허용 계정만.
 - AI 영업 아웃리치([FEATURE-SALES-OUTREACH.md](FEATURE-SALES-OUTREACH.md))의 산출물을 **대신하는** 영업 결과물이다(설계서 §8 D5). AI 영업의 DM · 이메일 · 문안은 쓰지 않는다.
@@ -35,7 +35,7 @@
 3. **주소 32자는 발급 응답에서 한 번만 보인다.** 목록 · 문자 · 감사 · 열람 기록 · 화면에는 앞 8자만 남는다. 채팅 · 문서 · 기록에 32자를 붙이지 않는다.
 4. **열람 = 본문을 내준 GET 만.** HEAD 는 문자 · 기록 0. 메신저 미리보기 로봇이 먼저 열면 기기 줄에 「로봇(…)」으로 찍힌다 = 주소가 바깥에 붙었다는 신호.
 5. **페이지는 밖으로 통신하지 못한다.** 응답 정책(`PITCH_RESPONSE_HEADERS`) = 저장 안 함 · 검색 로봇 금지 · 다른 사이트에 끼워 넣기 금지 · `img-src data:` · `font-src data:` · `media-src data:`(파일 안에 넣은 예시 CF 영상 · ★1209) · `connect-src 'self'`(같은 주소의 열람 신호만 · ★1203). 그림 · 글꼴은 HTML 안에 data 주소로 묶는다(바깥 주소 0).
-6. **업체마다 바뀌는 것 = 업체 이름 · 칸 이미지 · 제품명뿐.** 같은 틀 · 다른 업체 둘의 렌더에서 그 셋을 빼면 글자가 같다(시험). 업체마다 글을 AI 가 새로 쓰지 않는다 · 업체 사실(매출 · 고객 수 · 행사 · 가격)을 쓰지 않는다.
+6. **업체마다 바뀌는 것 = 업체 이름 · 칸 이미지 · 제품명 · 고른 예시 영상뿐.** 같은 틀 · 다른 업체 둘의 렌더에서 그 셋을 빼면 글자가 같다(시험 · 영상 쪽 글 = 「가상 브랜드 {브랜드}, {종류}」 하나 · 예시 영상 후보 = `utils/pitch-cf.ts` 하나 · ★1219 C196). 업체마다 글을 AI 가 새로 쓰지 않는다 · 업체 사실(매출 · 고객 수 · 행사 · 가격)을 쓰지 않는다.
 7. **필수 네 묶음은 틀이 끌 수 없다.** 1 데이터 받는 길(싱크 에이전트 · 직접 Excel 전달) / 2 특화 서비스(대행발송 · 대행캠페인 · 캠페인제안 · 모바일컨텐츠제작(영상 · DM · 이메일) · 바이럴) / 3 한줄로AI = 직접 만들어 보는 도구 / 4 Team 한줄로 = 전담마케터가 케어. 쪽 목록 `PITCH_PAGE_KINDS` 는 다섯 틀이 같고 끄는 칸이 없다.
 8. **이름 자리 · 제품명 자리는 한 함수씩.** 업체 이름 = `pitchCompanyText`(앞뒤 공백 정리 · 1 ~ 20자 · 줄바꿈 · 제어 문자 = 거절 · HTML 이스케이프) / 제품명 = `pitchProductName`(1 ~ 80자 · 제어 문자 · 줄 구분 = 거절 · 가격 · 혜택 꼴 = 거절 = 공용 `hasBenefitPattern`). 판독한 이름이 걸리면 비우고 직원이 적는다.
 9. **보이는 글자 금지** = 가운뎃점 · 줄표 · 모델명 · 가격 꼴 · 로드맵 낱말 · 효능 단정 · 지어낸 혜택 · 바이럴을 맡기는 곳 이야기(시험이 지킨다). 쪽에 쓰는 개수는 목록 길이로 렌더 때 만든다(틀 글에 개수 숫자 글자 0).
@@ -54,7 +54,8 @@
 | 파일 | 소유하는 결정 |
 |---|---|
 | `backend/src/utils/pitch-template.ts` | 틀 다섯(`PITCH_TEMPLATES` · `PITCH_TEMPLATE_KEYS`) · 칸 정의(`slotsOf`) · 쪽 종류 · 순서(`PITCH_PAGE_KINDS` 14) · 이름 자리(`pitchCompanyText`) · 제품명 자리(`pitchProductName`) · 렌더(`renderPitchHtml` = 미리보기 · 발급 · 측정 · PDF 같은 결과) · 보이는 글자 뽑기(`pitchVisibleText` · 요소 경계 = 문단 경계) · 발표 스크립트(`PITCH_SCRIPT` = 열람 보호 + 한 번 내리면 한 쪽 + 60% 판정) · 열람 신호(`PITCH_VISIT_SCRIPT` · 발급본만) · 순수 · DB 0 |
-| `backend/src/utils/pitch-images.ts` | 초안(`createPitchDraft` · `readPitchDraft` · 7일 지난 초안 정리) · 스샷 받기(`addPitchShot` · 회전 바로잡기 · 판독) · 다시 자르기 · 제품명 고치기 · 순서 · 지우기 · 누끼 / 사진 카드 판정(`cutoutOrPhoto`) · 칸 입력 열쇠(`slotInputKey`) · 칸의 지금 파일(`currentSlotFiles`) · 판(`pitchDraftVersion`) · 칸 이미지 만들기(`makePitchSlot`) · 미리보기(`previewPitchDraft`) · 발급(`publishPitchDraft`) |
+| `backend/src/utils/pitch-cf.ts` | ★1219 C196 영상 쪽 예시 CF 후보(`pitchCfChoices` · 첫 줄 = 기본 = 지금 레시피 예시 · 새 후보 파일 = `backend/assets/pitch-cf`(공개 정적 길 0) · `pitchCfOf`(없음 = 기본 · 틀 밖 = null) · `pitchCfBytes` · `pitchCfSrc`(해시 틀림 = 던짐)) · 화장품 = 결온 Ms.한줄 / 세라 · 의류 = 울 니트 Ms.한줄 / 비키니 세라 · 공통 Team 제안 · 영상 스튜디오 예시는 이 표를 읽지 않는다 |
+| `backend/src/utils/pitch-images.ts` | 초안(`createPitchDraft` · `readPitchDraft` · 7일 지난 초안 정리) · 스샷 받기(`addPitchShot` · 회전 바로잡기 · 판독) · 다시 자르기 · 제품명 고치기 · 순서 · 지우기 · 누끼 / 사진 카드 판정(`cutoutOrPhoto`) · 칸 입력 열쇠(`slotInputKey`) · 칸의 지금 파일(`currentSlotFiles`) · 판(`pitchDraftVersion`) · 칸 이미지 만들기(`makePitchSlot`) · 미리보기(`previewPitchDraft`) · 발급(`publishPitchDraft`) · ★ C196 예시 영상 고르기(`choosePitchCf` · 기본 = 칸 지움 · 판 = 고른 후보 id + 파일 해시) |
 | `backend/src/utils/watch-alert.ts` 피치 절 | 공개 폴더(`pitchDir` · ENV `PITCH_DIR` · 없으면 홈 폴더 `pitch-pages`) · 공개 읽기(`readPitchPage` · 48시간 `PITCH_TTL_MS`) · 열릴 때 문자 · 감사(`handlePitchOpen` · `describeDevice`) · 응답 정책(`PITCH_RESPONSE_HEADERS`) · 호출 상한(`PITCH_RATE` = IP당 10분 30번) · 발급 파일 쓰기(`publishPitchPage`) · 상태(`pitchPageState`) · 닫기 · 다시 열기(`setPitchPageOpen`) · 목록(`listPitchPages`) · 8자 → 주소(`pitchTokenOf`) · 열람 수(`countPitchOpens`) |
 | `backend/src/routes/pitch-public.ts` | `GET /api/pitch/:token`(무인증 · 배선만 · `app.ts` 에서 helmet 앞 마운트) |
 | `backend/src/routes/admin-pitch.ts` | `/api/admin/pitch/*`(배선만 · 문 = `authenticate` + `requireSuperAdmin` + `isSalesOutreachOperator` 한 곳 `router.use`) · 감사 `pitch_issue` · `pitch_close` · `pitch_reopen` · 상세이력 문(`isWatchLogViewer` 한 번 더) |
@@ -79,6 +80,7 @@
 3. 「이미지 만들기」 = 칸마다 `POST /drafts/:id/slots/:slot`(`makePitchSlot`).
    - 카드 칸(DM 대표 · DM 카드 · 이메일 대표 · 이메일 블록) = 코드 배경(흰색 → 연한 베이지 세로 그라데이션) 위에 누끼 합성 · 사진 카드 제품은 사진 카드 합성 · AI 0.
    - 포스터 칸 = 이미지 스튜디오 `generatePoster` 한 장 · 틀 = `pickTemplateByTone`(§6) · 글자 = 틀이 정한 고정 세 줄(라벨 · 제목 · 부제 · 업체 사실 0 · 혜택 꼴 0) · 정산 0(내부 원가). 표지는 포스터 칸을 다시 쓴다.
+3-1. ★1219 C196 「영상 쪽 예시 CF」 칸(후보가 둘 이상인 틀만 · 스샷 칸 위) = 후보 영상(`GET /templates/:key/cf/:cf` · 해시 맞을 때만) · 「이 영상으로」 = `POST /drafts/:id/cf { cf }` → `draft.json` 의 `cf`(기본 = 칸 없음). 미리보기 뒤에 바꾸면 판이 달라져 발급 = 409.
 4. 「미리보기」 `GET /drafts/:id/preview` = 렌더(`preview: true` · 빈 칸은 빈 자리 · 신호 스크립트 0) + 판(빈 칸이 있으면 null).
 5. 「주소 만들기」 `POST /drafts/:id/publish { version }` → 판 대조(다르면 409) → 렌더(발급본 = 신호 스크립트 포함) → `publishPitchPage` → 응답 `{ url, page }` 한 번 · 감사 `pitch_issue { page, template, company, draftId }`.
    - `publishPitchPage` 순서 = ① 곁 파일 `<32자>.meta.json { template, company, draftId, draftVersion, issuedBy, issuedAt }` 임시 → 이름 바꾸기 ② HTML 임시 → 이름 바꾸기 **마지막**(공개 = 이 한 번). 곁 파일만 남은 주소 = 발급 실패(목록 제외 · 다시 열기 대상 아님).
@@ -150,7 +152,8 @@
 |---|---|
 | `utils/__tests__/pitch-page-1202.test.ts` | 공개 읽기 꼴 · 48시간 · 404 · 문자 · 감사 · HEAD 0 · 응답 정책(`connect-src 'self'` 포함) |
 | `utils/__tests__/pitch-template-1203.test.ts` | 필수 네 묶음 · 업체만 바뀜 · 쪽 틀 · 이름 자리 · 금지 글자 · 바깥 주소 0 · 정제 묶음(전담마케터 문안 · 메일함 · 바이럴 맡기는 곳 0) |
-| `utils/__tests__/pitch-images-1203.test.ts` | 초안 만들기 · 읽기 · 스샷 올리기 · 판독 · 자르기 · `cutoutOrPhoto` · 제품 고치기 · 칸 이미지 만들기 · 미리보기 판 그대로 발급 |
+| `utils/__tests__/pitch-images-1203.test.ts` | 초안 만들기 · 읽기 · 스샷 올리기 · 판독 · 자르기 · `cutoutOrPhoto` · 제품 고치기 · 칸 이미지 만들기 · 미리보기 판 그대로 발급 · ★ C196 예시 영상 고르기 · 판 · 발급본 영상 |
+| `utils/__tests__/c196-pitch-cf-1219.test.ts` | ★ C196 후보표(첫 줄 = 레시피 예시 · 해시) · 새 후보 = 공개 폴더 밖 · 렌더 = 고른 영상 · 틀 밖 = 거절 · 공통 Team 제안 · 영상 스튜디오 예시 변경 0 |
 | `utils/__tests__/pitch-issue-1203.test.ts` | 발급 = 곁 파일 먼저 · HTML 마지막 · 닫기 · 다시 열기 = 수정 시각 하나 · 앞 8자 → 주소 · 열람 수 |
 | `utils/__tests__/admin-pitch-route-1203.test.ts` | 문(로그인 · 슈퍼관리자 · 허용 계정) · 상세이력 문(감시 기록 권한 · 403 · 503) |
 | `utils/__tests__/pitch-visits-tone-1203.test.ts` | 신호 거름(제안 페이지만 `maxSlide`) · SQL 갈래(JBN SQL 글자 그대로) · 색감 · 틀 고르기 |
@@ -177,6 +180,8 @@
 | `0e3ae340` | 1203 | 업종 제안 페이지(틀 다섯 · 스샷 → 칸 이미지 · 발급 화면 · 파일 CT · 닫기 · 다시 열기) · 설계 Codex 8R · 구현 7R approve |
 | `ef50a1f7` | 1203 | 공통 문안 = 특화 서비스 다섯 모두 전담마케터와 · 대행발송 = 요청서 양식 → 발송 담당 → 담당자 승인(설계서 §8 D3) |
 | `82419526` | 1203 | 정제 C174 = 전담마케터 문안 · 포스터 색감 맞춤 · 열람 상세이력(대표만 · DDL `max_slide`) · 진짜 메일함 · Codex 3R approve · 배포 1203 밤(원장 C174-H1) |
+
+| (미커밋) | 1219 | ★ C196 영상 쪽 예시 CF 고르기(화장품 = 결온 세라 · 의류 = 비키니 세라 · 맞춤 제안에서만) · 설계서 `docs/2026-12-19-c196-pitch-cf-choice-design.md` |
 
 - 1203 신사에그 미팅 취소 → (가) 발표 파일은 서버에서 `~/pitch-closed/` 로 옮겨 닫음(지우지 않음).
 - 이 배포(82419526) 전에 발급한 주소에는 신호 스크립트가 없다 → 상세이력은 그 뒤 새로 만든 주소부터 · 포스터 색감 맞춤도 다시 발급해야 적용.

@@ -13,6 +13,7 @@ import sharp from 'sharp';
 import { UserFacingError } from './http-error';
 import { pitchDir, publishPitchPage } from './watch-alert';
 import { pitchTemplateOf, pitchCompanyText, pitchProductName, renderPitchHtml, PITCH_PAGE_KINDS, type PitchTemplate, type PitchTemplateKey, type PitchSlot } from './pitch-template';
+import { pitchCfOf } from './pitch-cf';
 import { extractProductShot, productShotBox } from './event-image-extract';
 import { removeBackground, composeImage, generatePoster, buildPosterPrompt, resolvePreset, allocTempPath, STUDIO_PRODUCT_MAX_BYTES } from './image-studio';
 import {
@@ -42,7 +43,8 @@ export interface PitchProduct {
   cut: { file: string; kind: 'cutout' | 'photo' } | null;
   readError: string | null;
 }
-export interface PitchDraft { id: string; template: PitchTemplateKey; company: string; products: PitchProduct[] }
+/** cf = ★ C196 영상 쪽 예시 CF 후보 id(없음 = 틀의 기본 · utils/pitch-cf.ts) */
+export interface PitchDraft { id: string; template: PitchTemplateKey; company: string; products: PitchProduct[]; cf?: string }
 
 const hex = (n: number) => crypto.randomBytes(n).toString('hex');
 const hash = (v: string | Buffer, len: number) => crypto.createHash('sha256').update(v).digest('hex').slice(0, len);
@@ -257,6 +259,18 @@ export async function removePitchProduct(id: unknown, pid: unknown): Promise<Pit
   });
 }
 
+/** ★ C196 영상 쪽 예시 CF 고르기 = 틀의 후보 id 만(후보 밖 = 400) · 기본을 고르면 칸을 지운다(옛 초안 · 새 초안과 같은 꼴 · 같은 판) */
+export async function choosePitchCf(id: unknown, cf: unknown): Promise<PitchDraft> {
+  if (!dirOf(id)) throw notFound();
+  return mutateDraft(id as string, (cur) => {
+    const c = typeof cf === 'string' && cf ? pitchCfOf(cur.template, cf) : null;
+    if (!c) throw new UserFacingError(400, 'PITCH_CF_UNKNOWN', '이 틀의 예시 영상을 골라 주세요.');
+    if (c === pitchCfOf(cur.template)) delete cur.cf;
+    else cur.cf = c.id;
+    return cur;
+  });
+}
+
 /** 칸 입력 열쇠 = 칸 id + 그 칸 순번 자리 제품의 (id · rev) — 다시 자르기 · 순서 바꾸기 · 제품 바꾸기면 바뀐다 */
 export function slotInputKey(d: PitchDraft, slot: PitchSlot): string | null {
   const p = d.products[slot.product];
@@ -289,8 +303,10 @@ export function currentSlotFiles(d: PitchDraft): Record<string, string | null> {
 /** 판 = 틀 · 업체 이름 · 제품명 · 칸마다 고른 파일 이름(내용 해시 포함) */
 export function pitchDraftVersion(d: PitchDraft, files: Record<string, string | null>): string {
   const t = pitchTemplateOf(d.template)!;
-  // 판 = 입력 + 렌더 모양(쪽 종류 · 영상 레시피 · ★1209 Codex 1R · 배포 전에 본 미리보기 판은 배포 뒤 409 로 다시 보게)
-  return hash(JSON.stringify([d.template, d.company, d.products.map((p) => p.name), t.slots.map((s) => files[s.id] ?? null), PITCH_PAGE_KINDS, t.cf]), 32);
+  // 판 = 입력 + 렌더 모양(쪽 종류 · 영상 · ★1209 Codex 1R · 배포 전에 본 미리보기 판은 배포 뒤 409 로 다시 보게)
+  // ★ C196 영상 = 고른 후보 id + 파일 해시(고르기를 바꾸거나 파일을 갈아 끼우면 판이 바뀜)
+  const cf = pitchCfOf(d.template, d.cf);
+  return hash(JSON.stringify([d.template, d.company, d.products.map((p) => p.name), t.slots.map((s) => files[s.id] ?? null), PITCH_PAGE_KINDS, cf ? [cf.id, cf.sha256] : null]), 32);
 }
 
 function assertProductsReady(d: PitchDraft, t: PitchTemplate): void {
@@ -393,7 +409,7 @@ export async function previewPitchDraft(id: unknown): Promise<{ html: string; ve
   assertProductsReady(d, t);
   const files = currentSlotFiles(d);
   const missing = t.slots.filter((s) => !files[s.id]).map((s) => s.id);
-  const html = renderPitchHtml({ template: d.template, company: d.company, products: d.products.map((p) => p.name), images: imagesOf(d, files), preview: true });
+  const html = renderPitchHtml({ template: d.template, company: d.company, products: d.products.map((p) => p.name), images: imagesOf(d, files), preview: true, cf: d.cf });
   return { html, version: missing.length ? null : pitchDraftVersion(d, files), missing };
 }
 
@@ -407,7 +423,7 @@ export async function publishPitchDraft(id: unknown, version: unknown, issuedBy:
   if (t.slots.some((s) => !files[s.id]) || typeof version !== 'string' || pitchDraftVersion(d, files) !== version) {
     throw new UserFacingError(409, 'PITCH_DRAFT_CHANGED', '미리보기 뒤에 바뀌었거나 다시 만들 칸이 있습니다. 미리보기를 다시 보고 주소를 만들어 주세요.');
   }
-  const html = renderPitchHtml({ template: d.template, company: d.company, products: d.products.map((p) => p.name), images: imagesOf(d, files) });
+  const html = renderPitchHtml({ template: d.template, company: d.company, products: d.products.map((p) => p.name), images: imagesOf(d, files), cf: d.cf });
   const token = await publishPitchPage({ html, meta: { template: d.template, company: d.company, draftId: d.id, draftVersion: version, issuedBy, issuedAt: new Date().toISOString(), slideCount: PITCH_PAGE_KINDS.length } });
   return { token, draft: d };
 }

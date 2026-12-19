@@ -11,7 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import { escapeHtml } from './dm/dm-section-renderer';
 import { hasBenefitPattern, type PosterTexts } from './image-studio';
-import { recipeOf, type CfRecipe } from './video-cf-recipes';
+import { pitchCfOf, pitchCfSrc } from './pitch-cf';
 
 export type PitchTemplateKey = 'beauty' | 'fashion' | 'food' | 'commerce' | 'derma';
 export const PITCH_TEMPLATE_KEYS: readonly PitchTemplateKey[] = ['beauty', 'fashion', 'food', 'commerce', 'derma'];
@@ -45,8 +45,8 @@ export interface PitchCopy {
   rules: string[];
   weeks: Array<{ title: string; items: string[]; out: string }>;
 }
-/** cf = 영상 스튜디오 레시피 id(utils/video-cf-recipes.ts · 그 예시 CF 를 영상 쪽에 넣는다 · ★1209) */
-export interface PitchTemplate { key: PitchTemplateKey; label: string; productCount: number; cf: string; slots: PitchSlot[]; copy: PitchCopy }
+/** 영상 쪽 예시 CF = utils/pitch-cf.ts 후보표(★1209 · ★1219 C196 고르기) */
+export interface PitchTemplate { key: PitchTemplateKey; label: string; productCount: number; slots: PitchSlot[]; copy: PitchCopy }
 
 const POSTER = { w: 1080, h: 1440 };
 const CARD = { dm_hero: { w: 1080, h: 810 }, dm_card: { w: 800, h: 800 }, mail_hero: { w: 1200, h: 600 }, mail_block: { w: 800, h: 800 } } as const;
@@ -72,7 +72,7 @@ const WEEK_THIRD = { title: '문안 확인과 테스트', items: ['문안과 이
 
 export const PITCH_TEMPLATES: Record<PitchTemplateKey, PitchTemplate> = {
   beauty: {
-    key: 'beauty', label: '화장품', productCount: 6, cf: 'beauty-kyeolon',
+    key: 'beauty', label: '화장품', productCount: 6,
     slots: slotsOf({
       posters: [
         [0, { label: '이번 달 추천', title: '데일리 케어', subtitle: '매일 손이 가는 그 제품' }, '재구매 안내 여정과 함께'],
@@ -123,7 +123,7 @@ export const PITCH_TEMPLATES: Record<PitchTemplateKey, PitchTemplate> = {
     },
   },
   fashion: {
-    key: 'fashion', label: '의류', productCount: 6, cf: 'fashion-soyo',
+    key: 'fashion', label: '의류', productCount: 6,
     slots: slotsOf({
       posters: [
         [0, { label: '새 시즌', title: '이번 시즌 스타일', subtitle: '먼저 만나 보세요' }, '시즌 오픈 자동 마케팅과 함께'],
@@ -174,7 +174,7 @@ export const PITCH_TEMPLATES: Record<PitchTemplateKey, PitchTemplate> = {
     },
   },
   food: {
-    key: 'food', label: '요식업', productCount: 4, cf: 'food-ohudam',
+    key: 'food', label: '요식업', productCount: 4,
     slots: slotsOf({
       posters: [
         [0, { label: '이달의 메뉴', title: '이번 달 추천 메뉴', subtitle: '매장에서 만나 보세요' }, '이달의 메뉴 자동 마케팅과 함께'],
@@ -225,7 +225,7 @@ export const PITCH_TEMPLATES: Record<PitchTemplateKey, PitchTemplate> = {
     },
   },
   commerce: {
-    key: 'commerce', label: '커머스', productCount: 6, cf: 'commerce-haru',
+    key: 'commerce', label: '커머스', productCount: 6,
     slots: slotsOf({
       posters: [
         [0, { label: '이번 주 추천', title: '고객님을 위한 추천', subtitle: '이번 주에 골랐어요' }, '이번 주 추천 자동 마케팅과 함께'],
@@ -276,7 +276,7 @@ export const PITCH_TEMPLATES: Record<PitchTemplateKey, PitchTemplate> = {
     },
   },
   derma: {
-    key: 'derma', label: '피부과', productCount: 4, cf: 'clinic-thermage',
+    key: 'derma', label: '피부과', productCount: 4,
     slots: slotsOf({
       posters: [
         [0, { label: '이달의 관리', title: '관리 시기 안내', subtitle: '편하신 시간에 예약해 보세요' }, '시술별 다음 관리 안내 여정과 함께'],
@@ -391,20 +391,6 @@ function pitchAssets(): { font: string; logo: string } {
   return assetCache;
 }
 
-const videoCache = new Map<string, string>();
-/** ★1209 영상 쪽 = 틀의 레시피 예시 CF(frontend/public/hub/video) 를 data 주소로(공개 페이지 CSP media-src data:) · 레시피가 없으면 던진다(틀 정의 결함) */
-function pitchVideo(t: PitchTemplate): { src: string; recipe: CfRecipe } {
-  const recipe = recipeOf(t.cf);
-  if (!recipe) throw new Error(`업종 틀 영상 레시피가 없습니다(${t.cf})`);
-  let src = videoCache.get(recipe.id);
-  if (!src) {
-    const file = path.resolve(__dirname, '../../../frontend/public/hub/video', recipe.sample.file);
-    src = `data:video/mp4;base64,${fs.readFileSync(file).toString('base64')}`;
-    videoCache.set(recipe.id, src);
-  }
-  return { src, recipe };
-}
-
 export interface PitchRenderInput {
   template: PitchTemplateKey;
   company: string;
@@ -414,6 +400,8 @@ export interface PitchRenderInput {
   images: Record<string, string>;
   /** 미리보기 = 빈 칸을 빈 자리로 그린다 · 발급 = 칸이 모두 있어야 한다 */
   preview?: boolean;
+  /** ★ C196 영상 쪽 예시 CF 후보 id(없음 = 틀의 기본 · 틀 밖 = 렌더 거절) */
+  cf?: string;
 }
 
 /** 묶인 HTML 한 벌(미리보기 · 발급 · 측정 · PDF 같은 결과) */
@@ -660,7 +648,9 @@ export function renderPitchHtml(input: PitchRenderInput): string {
 
   // 09 영상 스튜디오(★1209 Harold 「각 업종별 우리 영상스튜디오 CF 예시 · 소리 나오게」) — 그 업종 예시 CF(가상 브랜드) · 소리는 단추로(브라우저가 소리 있는 자동 재생을 막는다)
   //   예시 영상의 대사 글은 화면에 싣지 않는다(혜택 숫자가 들어 있다 · 보이는 글자 가격 꼴 0 계약) · 가상 브랜드임을 밝힌다
-  const cf = pitchVideo(t);
+  const cf = pitchCfOf(t.key, input.cf);   // ★ C196 고른 예시(없음 = 기본)
+  if (!cf) throw new Error('이 틀의 예시 영상이 아닙니다');
+  const cfSrc = pitchCfSrc(cf);
   pages.push(`<section class="slide" data-kind="video">
   ${k('영상 스튜디오')}
   <div class="t">${n.goods} 소개도 <em>15초 세로 영상</em>으로 전합니다</div>
@@ -675,8 +665,8 @@ export function renderPitchHtml(input: PitchRenderInput): string {
       ${take('한 줄 정리', `대사와 혜택은 ${name}에서 적은 그대로만 들어가고, 없는 효과나 할인은 넣지 않습니다`, 0.6)}
     </div>
     <div class="vcol m pop" style="--d:.2s">
-      <div class="vbox"><video class="cf" src="${cf.src}" muted loop playsinline preload="auto"></video><button type="button" class="vbtn" tabindex="-1">소리 켜고 보기</button></div>
-      <div class="note vcap">가상 브랜드 ${escapeHtml(cf.recipe.labels.brand)}, ${escapeHtml(cf.recipe.labels.kind)}</div>
+      <div class="vbox"><video class="cf" src="${cfSrc}" muted loop playsinline preload="auto"></video><button type="button" class="vbtn" tabindex="-1">소리 켜고 보기</button></div>
+      <div class="note vcap">가상 브랜드 ${escapeHtml(cf.brand)}, ${escapeHtml(cf.kind)}</div>
     </div>
   </div></div>
   ${foot(`영상은 한줄로 영상 스튜디오 예시 CF이고, 브랜드는 가상입니다. 대사와 혜택은 ${name}에서 정한 대로 바꿉니다`)}

@@ -15,8 +15,9 @@ import { StudioError, STUDIO_PRODUCT_MAX_BYTES } from '../utils/image-studio';
 import { PITCH_PAGE_KINDS, PITCH_TEMPLATE_KEYS, pitchTemplateOf, pitchSlideCountOf } from '../utils/pitch-template';
 import {
   createPitchDraft, readPitchDraft, addPitchShot, recropPitchProduct, renamePitchProduct, orderPitchProducts, removePitchProduct,
-  makePitchSlot, currentSlotFiles, previewPitchDraft, publishPitchDraft, pitchDraftFile, type PitchDraft,
+  makePitchSlot, currentSlotFiles, previewPitchDraft, publishPitchDraft, pitchDraftFile, choosePitchCf, type PitchDraft,
 } from '../utils/pitch-images';
+import { pitchCfChoices, pitchCfOf, pitchCfBytes } from '../utils/pitch-cf';
 import { listPitchPages, setPitchPageOpen, pitchTokenOf, countPitchOpens, PITCH_TTL_MS } from '../utils/watch-alert';
 import { getOutreachContext, PUBLIC_BASE } from '../utils/sales-outreach-produce';
 
@@ -55,9 +56,22 @@ router.get('/templates', wrap('틀 목록', async (_req, res) => {
     ready: !!getOutreachContext(),
     templates: PITCH_TEMPLATE_KEYS.map((k) => {
       const t = pitchTemplateOf(k)!;
-      return { key: t.key, label: t.label, productCount: t.productCount, slots: t.slots.map((s) => ({ id: s.id, role: s.role, kind: s.kind, product: s.product, w: s.w, h: s.h, title: s.texts?.title ?? null })) };
+      return {
+        key: t.key, label: t.label, productCount: t.productCount, slots: t.slots.map((s) => ({ id: s.id, role: s.role, kind: s.kind, product: s.product, w: s.w, h: s.h, title: s.texts?.title ?? null })),
+        cfChoices: pitchCfChoices(t.key).map((c) => ({ id: c.id, label: c.label })),   // ★ C196 영상 쪽 예시 후보(첫 줄 = 기본)
+      };
     }),
   });
+}));
+
+/** ★ C196 후보 영상 바이트(발급 화면에서 보고 고르기 · 틀의 후보 id 만 · 해시 맞을 때만) */
+router.get('/templates/:key/cf/:cf', wrap('예시 영상', async (req, res) => {
+  const t = pitchTemplateOf(req.params.key);
+  const c = t && req.params.cf ? pitchCfOf(t.key, req.params.cf) : null;
+  const buf = c ? pitchCfBytes(c) : null;
+  if (!buf) return res.status(404).json({ error: '영상을 찾지 못했습니다.' });
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.type('video/mp4').send(buf);
 }));
 
 router.post('/drafts', wrap('초안 만들기', async (req, res) => {
@@ -94,6 +108,9 @@ router.post('/drafts/:id/products/:pid/name', wrap('제품명 고치기', async 
 }));
 router.post('/drafts/:id/order', wrap('순서 바꾸기', async (req, res) => {
   res.json(draftView(await orderPitchProducts(req.params.id, req.body?.ids)));
+}));
+router.post('/drafts/:id/cf', wrap('예시 영상 고르기', async (req, res) => {
+  res.json(draftView(await choosePitchCf(req.params.id, req.body?.cf)));
 }));
 router.delete('/drafts/:id/products/:pid', wrap('제품 지우기', async (req, res) => {
   res.json(draftView(await removePitchProduct(req.params.id, req.params.pid)));

@@ -167,7 +167,7 @@ describe('화면 — 요청 겹침 0(pages/PitchPage.tsx · Codex 구현 1R #5 �
     // guard 자신 = 잠금(실패 뒤 서버 초안 다시 읽기만 · 잠금을 쥔 채)
     const senders = bodies.filter((b) => b.name !== 'guard' && /\b(post|api)(<[^>]*>)?\([`']\/(drafts|pages\/)|fetch\(`\$\{API\}\/drafts\/\$\{draft\.id\}/.test(b.body));
     // 손으로 적은 기대 목록(코드에서 다시 뽑지 않음)
-    expect(senders.map((b) => b.name).sort()).toEqual(['makeSlots', 'moveProduct', 'openPreview', 'publish', 'removeProduct', 'rename', 'saveCrop', 'setOpen', 'startDraft', 'upload'].sort());
+    expect(senders.map((b) => b.name).sort()).toEqual(['makeSlots', 'moveProduct', 'openPreview', 'pickCf', 'publish', 'removeProduct', 'rename', 'saveCrop', 'setOpen', 'startDraft', 'upload'].sort());   // ★1219 C196 pickCf = 예시 영상 고르기
     for (const b of senders) expect(b.body, b.name).toMatch(/\bguard\(/);
   });
   it('응답 판정 = readJson 한 곳 · 본문을 못 읽으면 성공 코드여도 실패(빈 객체로 삼키지 않음 · 4R)', () => {

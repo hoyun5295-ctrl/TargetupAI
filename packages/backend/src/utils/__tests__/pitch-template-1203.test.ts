@@ -9,6 +9,7 @@ import {
   type PitchTemplateKey,
 } from '../pitch-template';
 import { hasBenefitPattern } from '../image-studio';
+import { pitchCfOf } from '../pitch-cf';
 import { claimsEfficacy } from '../copy-benefit-detector';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -113,7 +114,7 @@ describe('필수 네 묶음 · 쪽 틀(다섯 틀 같은 꼴)', () => {
     const crypto = await import('crypto');
     const want: Record<PitchTemplateKey, string> = { beauty: 'beauty-kyeolon', fashion: 'fashion-soyo', food: 'food-ohudam', commerce: 'commerce-haru', derma: 'clinic-thermage' };
     for (const key of PITCH_TEMPLATE_KEYS) {
-      expect(PITCH_TEMPLATES[key].cf, key).toBe(want[key]);
+      expect(pitchCfOf(key)?.id, key).toBe(want[key]);   // ★ C196 기본 = 지금 레시피 예시 그대로
       const r = recipeOf(want[key])!;
       const html = renderPitchHtml(fullInput(key, '시험 업체'));
       const sec = html.slice(html.indexOf('data-kind="video"'), html.indexOf('data-kind="services"'));

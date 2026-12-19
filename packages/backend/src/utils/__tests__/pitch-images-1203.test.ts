@@ -75,9 +75,11 @@ import path from 'path';
 import sharp from 'sharp';
 import {
   createPitchDraft, readPitchDraft, addPitchShot, recropPitchProduct, renamePitchProduct, orderPitchProducts, removePitchProduct,
-  cutoutOrPhoto, makePitchSlot, currentSlotFiles, pitchDraftVersion, previewPitchDraft, publishPitchDraft, pitchDraftFile, PITCH_DRAFT_TTL_MS,
+  cutoutOrPhoto, makePitchSlot, currentSlotFiles, pitchDraftVersion, previewPitchDraft, publishPitchDraft, pitchDraftFile, PITCH_DRAFT_TTL_MS, choosePitchCf,
 } from '../pitch-images';
 import { pitchTemplateOf } from '../pitch-template';
+import { pitchCfOf } from '../pitch-cf';
+import crypto from 'crypto';
 
 afterAll(() => { fs.rmSync(ROOT, { recursive: true, force: true }); });
 beforeEach(() => {
@@ -348,5 +350,28 @@ describe('버전 — 미리보기 판 그대로 발급', () => {
   it('칸이 빈 초안 발급 = 409', async () => {
     const id = await fullDraft();
     await expect(publishPitchDraft(id, 'f'.repeat(32), 'u1')).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+describe('★ C196 영상 쪽 예시 CF 고르기(초안 · 판 · 발급)', () => {
+  const videoSha = (html: string) => {
+    const m = /<video class="cf" src="data:video\/mp4;base64,([A-Za-z0-9+/=]+)"/.exec(html);
+    return m ? crypto.createHash('sha256').update(Buffer.from(m[1], 'base64')).digest('hex') : null;
+  };
+  it('틀의 후보만 · 다른 틀 후보 · 빈 값 · 모르는 값 = 400 · 기본을 고르면 칸 지움(새 초안과 같은 판)', async () => {
+    const id = await fullDraft();
+    for (const v of ['bikini-sera', '', undefined, 'nobody', 3]) await expect(choosePitchCf(id, v)).rejects.toMatchObject({ status: 400, code: 'PITCH_CF_UNKNOWN' });
+    expect('cf' in readPitchDraft(id)!).toBe(false);
+    await makeAll(id);
+    const v0 = (await previewPitchDraft(id)).version!;
+    expect((await choosePitchCf(id, 'kyeolon-sera')).cf).toBe('kyeolon-sera');
+    const pv = await previewPitchDraft(id);
+    expect(pv.version).not.toBe(v0);
+    expect(videoSha(pv.html)).toBe(pitchCfOf('beauty', 'kyeolon-sera')!.sha256);
+    await expect(publishPitchDraft(id, v0, 'u1')).rejects.toMatchObject({ status: 409 });
+    const { token } = await publishPitchDraft(id, pv.version, 'u1');
+    expect(videoSha(fs.readFileSync(path.join(process.env.PITCH_DIR!, `${token}.html`), 'utf8'))).toBe(pitchCfOf('beauty', 'kyeolon-sera')!.sha256);
+    expect('cf' in (await choosePitchCf(id, 'beauty-kyeolon'))).toBe(false);
+    expect((await previewPitchDraft(id)).version).toBe(v0);
   });
 });

@@ -17,7 +17,7 @@ import { composeVoicePrompt } from './brand-voice-prompt';
 import { resolveCopyIntent } from './copy-content-type';
 import { recipeOf, cfRecipeOutfit, cfRecipePins, type CfRecipe } from './video-cf-recipes';
 // ★ C195 진행자 모델 표 = CT 하나(엔진 글 · 시트 · 대명사 · 공개 카드)
-import { CF_DEFAULT_MODEL, CF_MODEL_BANDS, cfModelCards, cfModelOf, cfPronouns, findCfModel, type CfModel, type CfPronouns } from './video-cf-models';
+import { CF_DEFAULT_MODEL, CF_MODEL_BANDS, cfModelCards, cfModelOf, cfPronouns, findCfModel, pickableCfModel, type CfModel, type CfPronouns } from './video-cf-models';
 
 // ── 꼴 상수 ─────────────────────────────────────────────────────────────
 
@@ -133,7 +133,7 @@ export function readCfBrief(raw: unknown): Read<CfBrief> {
   }
   // ★ C195 진행자 모델 · 값 없음 = 칸 없음(기본) · 미성년 × 피부과 장면(의뢰 업종 또는 예시 업종) = 거절(판정 자리 = 여기 한 곳)
   if (b.model !== undefined && b.model !== null && b.model !== '') {
-    const m = findCfModel(b.model);
+    const m = pickableCfModel(b.model);   // ★ C196 숨긴 모델 = 새 의뢰 거절(이미 접수한 시안의 완성 = 저장 의뢰 그대로)
     if (!m) return { ok: false, field: 'model', message: '모델을 다시 골라 주세요.' };
     if (m.minor && (brief.industry === 'clinic' || recipeOf(brief.recipeId)?.industry === 'clinic')) return { ok: false, field: 'model', message: '피부과 영상에는 10대 · 어린이 모델을 쓸 수 없어요.' };
     brief.model = m.id;
