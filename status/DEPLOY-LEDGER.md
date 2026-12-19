@@ -137,6 +137,7 @@
 | C191 | 3c024aee |
 | C192 | 21a39509 · 45a1c63f |
 | C193 | b18d497a |
+| C195 | 미커밋 |
 
 ## §1 대기
 
@@ -4514,6 +4515,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_system_alert_digest_pending ON system_alert
 - 기대: 게이트웨이 반영 뒤 .65 psql = UPDATE alert_rule SET threshold = 10, updated_by = 'alert-1217', updated_at = now() WHERE id = 7 AND condition_type = 'mass_failure';
 - 확인: SELECT id, condition_type, threshold FROM alert_rule WHERE id = 7 → 10.00 · 많이 보내는 시간대 지난 뒤 alert_event type mass_failure 새 줄 0
 - 결과: 2026-12-17 22:18 ~ 22:21 배포(게이트웨이 커밋 73f21cd · 4 files · 메시지 = targetup scratch/c193-gw-commit.txt) · 게이트 GW_CHECK_OK · GW_PG_CHECK_OK(2,284 · 건너뜀 0) · 올리기 전 REST 접수 = api-proware 10분 151건 → Harold 「지금 올려」 · api = GW_DEPLOY_OK api(alert-worker.js · 백업 deploy-backups/20261217-221826 · 22:18:26 ~ 28 · 새 PID 2346575) · 22:18 ~ 22:19 /api 502 0 · /api/v1 200 3 · 201 1 · dashboard = build.sh 54 files manifest d2bc2c26effc · OK 54 · 파일 54 · GW_DEPLOY_OK dashboard(백업 deploy-backups/20261217-222056/dist) · 22:20 ~ 22:21 502 0 · 규칙 7 UPDATE 1 → threshold 10.00 · window 5 · updated_by alert-1217 · 22:21 관리 API 새 PID 오류 0(교체 3분 뒤) · 업로드 폴더 둘 지움 · push d0e3fa6..73f21cd(65 bare · 테일스케일 주소 100.98.116.90 · origin 공인 IP 는 출장지에서 막힘 대비 · 노트북 origin/main 추적 표시는 옛 값) · 남은 = 많이 보내는 시간대 지난 뒤 alert_event mass_failure 새 줄 0 · 66 동기화
+
+### C195-H1 · 한줄로 배포(영상 모델 고르기 · 모델 표 17명 · 공개 그림 길 · 영상 스튜디오 · 숏츠 CF 모델 칸 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C195
+- 단계: 한줄로 배포(Team T19 보다 먼저 · 설계서 docs/2026-12-19-c195-video-model-select-design.md §8)
+- 선행: Codex 구현 리뷰 approve(3R · 1219) · tsc 0 · 0 · 시험(아래 결과에) · 실 PG 도장(1219 20:36 · 147파일 1,373건) · 커밋(Harold · 경로 지정 · 그림 폴더 assets/video-cf/models 50장 같이)
+- 의미 바꿈: 예(견적 응답 form.models(공개 칸만) · 공개 그림 길 GET /api/video-cf/models/:id/:kind(card | view · 인증 앞) · 의뢰 brief.model(없음 = 지금 그대로 Ms.한줄 · 모르는 id = 거절 · 미성년 × 피부과 = 거절) · 대본 plan.model(기본 아닌 모델만) · 모델만 바꾸면 PLAN_MODEL 잠금 · 시안 접수 = 고른 모델 시트 해시가 틀리면 VIDEO_NOT_READY · 모델 안 고른 일 = 엔진 글 · 시트 · 검사 글자 그대로 · 발송 · 정산 경로 변화 0)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 restart
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'CF_MODELS'(utils/video-cf-models.js 1 이상) · assets/video-cf/models 파일 50 · 서버 안에서 curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/video-cf/models/sera/card = 200 · 없는 id = 404 · 화면 = 영상 스튜디오 「모델」 카드 · 모델 창 17명 · 기본 시안 흐름 그대로 · 견적의 ready(U5)
+- 결과:
 
 ## §2 덤프 뒤 적용분
 

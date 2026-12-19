@@ -7,9 +7,12 @@
  *   POST /draft          { brief, plan, productTempId?, attemptKey }   → 202 { jobId }(제품 사진 = /api/image-studio/upload-product 의 tempId)
  *   POST /final          { draftJobId, heard, attemptKey }             → 202 { jobId }
  *   GET  /jobs · /jobs/:id · /jobs/:id/file(재생 · 내려받기 = 화면이 같은 파일 하나를 받는다)
+ *   GET  /models/:id/:kind(★ C195 · card | view · 인증 앞 · 공개 그림)
  */
+import path from 'path';
 import { Router, Response } from 'express';
 import { authenticate } from '../middlewares/auth';
+import { CF_ASSET_DIR, cfModelImageOf } from '../utils/video-cf-models';
 import { handleDbMigrationError } from '../utils/db-migration-error';
 import { respondUserError } from '../utils/http-error';
 import { resolveOwnerScope, canAccessOwnedRow } from '../utils/owner-scope';
@@ -36,6 +39,16 @@ function sendError(res: Response, err: any): void {
   console.error('[video-cf] 처리 오류:', err?.message || err);
   res.status(500).json({ success: false, error: '처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.', code: 'VIDEO_CF_FAILED' });
 }
+
+// ── GET /models/:id/:kind — 영상 모델 얼굴 그림(★ C195 · 인증 앞 = 공개 · <img src> 는 인증 머리가 없음) ──
+//   숨길 것 없음(우리 모델 그림뿐 · 엔진 글 · 목소리 글은 이 길에 없음) · 경로 = 모델 표의 파일 이름으로만(cfModelImageOf · 해시 맞을 때만).
+videoCfRouter.get('/models/:id/:kind', (req: any, res: Response) => {
+  const asset = cfModelImageOf(req.params.id, req.params.kind);
+  if (!asset) return res.status(404).json({ success: false, error: '모델 그림을 찾을 수 없어요.' });
+  res.setHeader('Content-Type', asset.mime);
+  res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
+  return res.sendFile(path.join(CF_ASSET_DIR, asset.file));
+});
 
 videoCfRouter.use(authenticate);
 

@@ -15,7 +15,11 @@ import { useAuthStore } from '../stores/authStore';
 import { studioFetch, studioPost, newStudioAttempt } from '../lib/studio-api';
 import { useDialogKeys } from '../lib/dialog-keys';
 // ★ C182 꼴 · 재생 파일 · 내려받기 · SNS 옮기기 = 영상 스튜디오와 같은 한 곳
-import { CF_GATE_LABEL as GATE_LABEL, CF_LIVE as LIVE, cfToSnsDraft, downloadCf, useCfJobVideo, type CfBrief as Brief, type CfCut as Cut, type CfFlag as Flag, type CfJob as Job, type CfPlan as Plan, type CfQuote as Quote } from '../lib/video-cf';
+import {
+  CF_GATE_LABEL as GATE_LABEL, CF_LIVE as LIVE, CF_MINOR_CLINIC, CF_MODEL_GONE, cfMinorClinic, cfModelCardOf, cfToSnsDraft, downloadCf, useCfJobVideo,
+  type CfBrief as Brief, type CfCut as Cut, type CfFlag as Flag, type CfJob as Job, type CfPlan as Plan, type CfQuote as Quote,
+} from '../lib/video-cf';
+import { CfModelGrid } from '../components/make/hub/CfModelGrid';
 
 const EMPTY_BRIEF: Brief = { brand: '', industry: '', product: { name: '', use: '' }, event: { what: '', benefit: '', period: '' }, message: '', tone: '', place: '' };
 const SHOT_LABEL: Record<string, string> = { close: '가까이', chest: '가슴 위', waist: '허리 위', full: '전신' };   // ★ C182 full
@@ -32,6 +36,7 @@ function fieldLabel(field: string): string {
   if (head === 'outfit') return '의상';
   if (head === 'place') return '장소';
   if (head === 'concept') return '한 줄 콘셉트';
+  if (head === 'plan') return '대본 · 컷';   // ★ C195 PLAN_MODEL(모델을 바꾼 뒤 옛 대본)
   return '의뢰';
 }
 const sec = (n: number) => `${Number(n).toFixed(1)}초`;
@@ -375,6 +380,20 @@ export default function ShortsCfPage() {
               <ZoneSegmented ariaLabel="업종" value={brief.industry} onChange={(id) => setB({ industry: id })}
                 items={Object.entries(quote?.form.industries ?? {}).map(([id, label]) => ({ id, label }))} />
             </div>
+            {/* ★ C195 진행자 모델(기본 = Ms.한줄 · 기본 = 의뢰 칸 없음) · 대본이 있는데 바꾸면 서버 잠금 깃발(PLAN_MODEL)이 다시 짜기로 닫는다 */}
+            {(quote?.form.models?.length ?? 0) > 0 && (() => {
+              const models = quote!.form.models!;
+              const cur = cfModelCardOf(models, brief.model);
+              const rec = quote?.recipes.find((r) => r.id === brief.recipeId) ?? null;
+              return (
+                <div className="mh mh-video">
+                  <p className="mb-1.5 text-[12.5px] font-semibold text-slate-700">진행자 모델 <span className="font-normal text-slate-400">{cur ? `${cur.name} · ${cur.tag}` : brief.model ? `${CF_MODEL_GONE} 다시 골라 주세요` : ''}</span></p>
+                  <CfModelGrid compact models={models} value={cur?.id ?? null}
+                    onPick={(id) => setB({ model: models.find((m) => m.id === id)?.isDefault ? undefined : id })}
+                    blocked={(m) => (cfMinorClinic(m, brief.industry, rec) ? CF_MINOR_CLINIC : null)} />
+                </div>
+              );
+            })()}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="브랜드" required value={brief.brand} max={limits.brand} onChange={(v) => setB({ brand: v })} />
               <Field label="제품 이름" required value={brief.product.name} max={limits.productName} onChange={(v) => setB({ product: { ...brief.product, name: v } })} />

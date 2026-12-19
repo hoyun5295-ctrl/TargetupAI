@@ -9,6 +9,8 @@ import { attachToSnsDraft, snsDraftKey } from '../utils/sns-draft';
 export type CfBrief = {
   brand: string; industry: string; product: { name: string; use: string }; event: { what: string; benefit: string; period: string };
   message: string; tone: string; place: string; recipeId?: string;
+  /** ★ C195 진행자 모델 id(없음 = 기본 Ms.한줄) */
+  model?: string;
 };
 export type CfCut = { t0: number; t1: number; shot: string; pov: string; action: string; left: string; right: string; product: string; speaks: number | null };
 export type CfPlan = { concept: string; script: Array<{ line: string; cut: number }>; cuts: CfCut[]; outfit: string; place: string; notNumbers: Array<{ line: number; word: string }> };
@@ -27,11 +29,33 @@ export type CfRecipe = {
   sample: { url: string; lines: [string, string, string] };
   cuts: Array<{ t0: number; t1: number; shot: string; speaks: number | null }>;
 };
+/** ★ C195 모델 카드(서버 utils/video-cf-models.ts cfModelCards · 공개 칸만) */
+export type CfModelCard = { id: string; name: string; tag: string; band: string; minor: boolean; fits: string[]; note: string; isDefault: boolean; v: string };
 export type CfQuote = {
   ready: boolean; prices: { draft: number; final: number }; brand: string;
-  form: { industries: Record<string, string>; briefLimits: Record<string, number>; planLimits: Record<string, number> };
+  form: {
+    industries: Record<string, string>; briefLimits: Record<string, number>; planLimits: Record<string, number>;
+    models?: CfModelCard[]; modelBands?: Record<string, string>;
+  };
   recipes: CfRecipe[];
 };
+/** 모델 얼굴 그림 주소(card = 가슴 위 · view = 두 칸 전체 · v = 그림 해시 앞 8자 = 캐시 열쇠) */
+export const cfModelImg = (m: Pick<CfModelCard, 'id' | 'v'>, kind: 'card' | 'view') => `/api/video-cf/models/${m.id}/${kind}?v=${m.v}`;
+/** 의뢰의 모델 카드(id 없음 = 기본 카드 · 목록에 없는 id = null = 그 모델을 지금 쓸 수 없음 · 기본으로 바꿔 끼우지 않는다 · Codex 구현 1R #1) */
+export const cfModelCardOf = (models: CfModelCard[] | undefined, id: string | undefined): CfModelCard | null =>
+  (id ? models?.find((m) => m.id === id) : models?.find((m) => m.isDefault)) ?? null;
+export const CF_MODEL_GONE = '고른 모델을 지금 쓸 수 없어요.';
+/** 모델 이름 + 조사(받침에 맞춤 · 로 = ㄹ 받침도 「로」 · 한글이 아닌 끝 = 받침 없음) — 「세라로 만들기」 · 「지안이 말해요」 */
+export function cfNameJosa(name: string, josa: '로' | '가'): string {
+  const c = name.charCodeAt(name.length - 1) - 0xac00;
+  const jong = c >= 0 && c <= 11171 ? c % 28 : 0;
+  if (josa === '로') return `${name}${jong === 0 || jong === 8 ? '로' : '으로'}`;
+  return `${name}${jong === 0 ? '가' : '이'}`;
+}
+/** 미성년 × 피부과 장면(서버 readCfBrief 판정을 화면이 미리 알림 · 서버가 진실) */
+export const CF_MINOR_CLINIC = '피부과 영상에는 10대 · 어린이 모델을 쓸 수 없어요.';
+export const cfMinorClinic = (m: CfModelCard | null, industry: string | undefined, recipe: { industry: string } | null | undefined) =>
+  !!m?.minor && (industry === 'clinic' || recipe?.industry === 'clinic');
 
 /** 아직 끝나지 않은 일 상태(서버 VIDEO_LIVE_STATES 와 같은 값) */
 export const CF_LIVE = ['queued', 'submitting', 'submitted', 'checking', 'finishing'];

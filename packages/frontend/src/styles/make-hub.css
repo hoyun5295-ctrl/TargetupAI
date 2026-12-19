@@ -762,7 +762,8 @@
 }
 @media (max-width:1100px){.mh-grid6{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:900px){
-  .mh-vview{grid-template-columns:1fr}
+  /* ★1219 C195 = 한 줄 배치에서 영상 칸이 0 으로 눌려 글 칸 위에 겹치던 것(창 높이 고정 + 영상 overflow hidden) → 칸 높이 = 내용 · 창이 스크롤 */
+  .mh-vview{grid-template-columns:1fr;grid-auto-rows:max-content}
   .mh-vpv{max-width:320px}
   .mh-grid6{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
@@ -777,6 +778,53 @@
   .mh-video .mh-tpl .mh-lbl{right:18px}
   .mh-snd{display:none}
 }
+
+/* ════ ★ 1219 C195 영상 모델(입구 가운데 카드 · 얼굴 격자 · 상세) ════ */
+.mh-video.mh-hub:not(.mh-two) .mh-big{min-height:520px}
+.mh-video .mh-big.mh-mdl{grid-area:mid}
+@media (max-width:1023px){.mh-video.mh-hub:not(.mh-two) .mh-mdl{min-height:420px}}
+.mh-video .mh-mdl .mh-stage{background:radial-gradient(420px 240px at 50% 110%,rgba(234,88,12,.12),transparent 70%),linear-gradient(180deg,#fffaf5,#fff)}
+.mh-mdl .mh-lbl{position:absolute;left:18px;top:16px;display:flex;gap:6px;z-index:4;flex-wrap:wrap}
+.mh-mfaces{position:absolute;left:18px;right:18px;top:58px;bottom:14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:10px}
+.mh-mface{position:relative;min-height:0;border-radius:14px;overflow:hidden;background:#0f172a;border:2px solid #fff;box-shadow:0 14px 28px -16px rgba(15,23,42,.55);animation:mh-vIn .7s var(--mh-ease) both}
+.mh-mface img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 12%}
+.mh-mface em{position:absolute;left:6px;bottom:6px;height:22px;padding:0 8px;border-radius:999px;background:rgba(255,255,255,.92);font-style:normal;font-size:11px;font-weight:800;color:var(--mh-ink);display:flex;align-items:center;white-space:nowrap}
+.mh-mgrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;grid-auto-rows:max-content}
+.mh-mgrid.sm{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px}
+.mh-mcard{position:relative;display:flex;flex-direction:column;width:100%;text-align:left;border-radius:16px;border:1px solid var(--mh-line);background:#fff;overflow:hidden;min-width:0;transition:transform .2s var(--mh-ease),box-shadow .2s,border-color .2s;animation:mh-cardIn .45s var(--mh-ease) both;outline:none}
+.mh-mcard:hover:not(.off),.mh-mcard:focus-visible{transform:translateY(-3px);box-shadow:0 16px 30px -18px rgba(15,23,42,.45);border-color:var(--mh-line2)}
+.mh-mcard:focus-visible{box-shadow:0 0 0 3px var(--mh-accRing)}
+.mh-mcard.on{border-color:var(--mh-acc);box-shadow:0 0 0 2px var(--mh-acc)}
+.mh-mcard.off{cursor:not-allowed}
+.mh-mcard.off .mh-mim{opacity:.4;filter:grayscale(.6)}
+.mh-mim{position:relative;display:block;flex-shrink:0;aspect-ratio:4/5;background:var(--mh-wash);overflow:hidden}
+.mh-mim img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 12%}
+.mh-mok{position:absolute;right:8px;top:8px;width:24px;height:24px;border-radius:999px;background:var(--mh-acc);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px -2px rgba(15,23,42,.4)}
+.mh-mdef{position:absolute;left:8px;top:8px;height:22px;padding:0 8px;border-radius:999px;background:rgba(15,23,42,.82);color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center}
+.mh-min{display:block;padding:9px 11px 11px;min-width:0}
+.mh-min b{display:block;font-size:14px;font-weight:800;letter-spacing:-.01em}
+.mh-min span{display:block;font-size:11.5px;color:var(--mh-mute);margin-top:2px;line-height:1.4;word-break:keep-all}
+.mh-mcard.off .mh-min span{color:#be123c}
+.mh-mview{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px;padding:22px 24px 24px;overflow:auto}
+.mh-mview .mh-mbig{align-self:start;border-radius:22px;overflow:hidden;background:var(--mh-wash);box-shadow:0 30px 60px -30px rgba(15,23,42,.5)}
+.mh-mview .mh-mbig img{display:block;width:100%;height:auto}
+.mh-mfits{display:flex;flex-wrap:wrap;gap:6px}
+.mh-mfits span{height:28px;padding:0 11px;border-radius:999px;font-size:12.5px;font-weight:700;background:var(--mh-accWash);color:var(--mh-accInk);border:1px solid var(--mh-accLine);display:inline-flex;align-items:center}
+.mh-mrow{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;border:1px solid var(--mh-line);background:#fff;min-width:0}
+.mh-mrow img{width:48px;height:56px;border-radius:10px;object-fit:cover;object-position:50% 12%;flex-shrink:0;background:var(--mh-wash)}
+.mh-mrow .mh-mtx{flex:1;min-width:0}
+.mh-mrow .mh-mtx b{display:block;font-size:14px;font-weight:800}
+.mh-mrow .mh-mtx span{display:block;font-size:12px;color:var(--mh-mute);margin-top:1px;word-break:keep-all}
+.mh-mrow button,.mh-mpick{height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--mh-line);background:#fff;font-size:12.5px;font-weight:700;color:var(--mh-ink2);display:inline-flex;align-items:center;gap:6px;flex-shrink:0;white-space:nowrap}
+.mh-mpick img{width:22px;height:22px;border-radius:999px;object-fit:cover;object-position:50% 12%}
+.mh-mrow button:hover,.mh-mpick:hover{background:var(--mh-wash2);border-color:var(--mh-line2)}
+.mh-mrow button:focus-visible,.mh-mpick:focus-visible{outline:3px solid var(--mh-accRing);outline-offset:2px}
+@media (max-width:1100px){.mh-mgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:900px){.mh-mview{grid-template-columns:1fr}}
+@media (max-width:760px){.mh-mgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:480px){.mh-mgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.mh-mview{padding:16px}}
+/* 의뢰 칸 안 격자(숏츠 CF 직접 쓰기) = 좁은 화면에서 옆으로 넘기는 한 줄(17명이 세로로 아홉 줄이 되지 않게) */
+@media (max-width:640px){.mh-mgrid.sm{grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:116px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 8px;margin:-4px -2px 0}.mh-mgrid.sm>.mh-mcard{scroll-snap-align:start}}
 
 @media (prefers-reduced-motion:reduce){
   .mh,.mh *,.mh *::before,.mh *::after{animation:none !important;transition:none !important}

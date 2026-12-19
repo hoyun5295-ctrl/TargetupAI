@@ -17,10 +17,15 @@ import MallProductPickerModal, { type PickedMallProduct } from '../components/dm
 import { useToast } from '../components/ToastProvider';
 import { useAuthStore } from '../stores/authStore';
 import { studioFetch, studioPost, newStudioAttempt } from '../lib/studio-api';
-import { CF_GATE_LABEL, CF_LIVE, cfToSnsDraft, downloadCf, isCfLive, useCfJobVideo, type CfBrief, type CfFlag, type CfJob, type CfPlan, type CfQuote, type CfRecipe } from '../lib/video-cf';
+import {
+  CF_GATE_LABEL, CF_LIVE, CF_MINOR_CLINIC, CF_MODEL_GONE, cfMinorClinic, cfModelCardOf, cfNameJosa, cfModelImg, cfToSnsDraft, downloadCf, isCfLive, useCfJobVideo,
+  type CfBrief, type CfFlag, type CfJob, type CfPlan, type CfQuote, type CfRecipe,
+} from '../lib/video-cf';
+import { CfModelGrid, HubModelCard } from '../components/make/hub/CfModelGrid';
 import '../styles/make-hub.css';
 
-type Step = 'list' | 'view' | 'make' | 'script' | 'job';
+// ★ 1219 C195 models = 모델 창(띠 + 얼굴 격자) · model = 모델 상세(두 칸 그림 · 이 모델로 만들기)
+type Step = 'models' | 'model' | 'list' | 'view' | 'make' | 'script' | 'job';
 type Form = { brand: string; product: string; say: string; benefit: string; period: string };
 type Photo = { tempId: string; preview: string; blob: boolean };
 type MineFilter = 'all' | 'final' | 'draft';
@@ -123,6 +128,11 @@ export default function VideoStudioPage() {
   const [mf, setMf] = useState<MineFilter>('all');
   const [mq, setMq] = useState('');
   const [ms, setMs] = useState('new');
+  // ★ C195 고른 모델(빈 글 = 기본) · 상세로 본 모델 · 모델 창 띠 · 고른 뒤 돌아갈 곳(입구 = 예시 목록 · 만들기 = 만들기 그대로)
+  const [modelId, setModelId] = useState('');
+  const [peekId, setPeekId] = useState('');
+  const [band, setBand] = useState('');
+  const [pickBack, setPickBack] = useState<'list' | 'make'>('list');
 
   const fileRef = useRef<HTMLInputElement>(null);
   // 초안 열쇠 = 대본 하나에 하나(바꾸는 자리 = 대본 판정 효과 한 곳 · 같은 대본은 몇 번 눌러도 같은 일 · Codex 코드 6R) · 완성 열쇠 = 초안마다
@@ -219,6 +229,15 @@ export default function VideoStudioPage() {
   const indName = (r: CfRecipe) => quote?.form.industries[r.industry] ?? r.industry;
   const recipe = recipes.find((r) => r.id === recipeId) ?? null;
   const jobRecipe = job ? recipes.find((r) => r.id === job.brief?.recipeId) ?? null : null;
+  const models = useMemo(() => quote?.form.models ?? [], [quote]);
+  const bands = quote?.form.modelBands ?? {};
+  const chosen = cfModelCardOf(models, modelId);
+  const peek = models.find((m) => m.id === peekId) ?? null;
+  /** 예시 영상은 늘 기본 모델 · 다른 모델을 고르면 그 사실을 한 줄로 */
+  const sampleNote = chosen && !chosen.isDefault ? `예시 영상은 Ms.한줄이에요 · 만들 영상은 ${cfNameJosa(chosen.name, '로')} 나와요` : '';
+  const minorClinic = !!recipe && cfMinorClinic(chosen, recipe.industry, recipe);
+  /** 만들 수 없는 모델 까닭(다시 만들기로 연 모델이 지금 목록에 없음 · 미성년 × 피부과) = 만들기 잠금 · 서버가 진실 */
+  const modelWhy = modelId && !chosen ? CF_MODEL_GONE : minorClinic ? CF_MINOR_CLINIC : '';
   // 유료 단추 잠금 = 만드는 중 일만(화면 편의) · 중복 접수의 진실 = 서버(같은 시도 키 = 같은 일 · 회사당 살아 있는 일 하나 VIDEO_BUSY)
   const liveJob = isCfLive(job) || jobs.some(isCfLive);
   const capped = jobs.length >= LIST_CAP;
@@ -228,6 +247,14 @@ export default function VideoStudioPage() {
   // ── 이동 ──
   const goList = () => { planSeq.current++; setStep('list'); };
   const openEx = () => { setInd(''); goList(); setExOpen(true); };
+  /** 모델 창(입구 가운데 카드 = 고른 뒤 예시 목록 · 만들기의 「바꾸기」 = 고른 뒤 만들기로) */
+  const openModels = (back: 'list' | 'make') => { setPickBack(back); setBand(''); setStep('models'); setExOpen(true); };
+  const peekModel = (id: string) => { setPeekId(id); setStep('model'); };
+  const pickModel = (id: string) => {
+    setModelId(id);
+    if (pickBack === 'make' && recipe) { setStep('make'); return; }
+    setInd(''); goList();
+  };
   const closeEx = () => setExOpen(false);   // 확인 창이 떠 있으면 ESC 는 확인 창만 받는다(확인 창 = 몸 끝 dialog · 맨 위 판정 · 1209)
   const openView = (id: string) => { setRecipeId(id); setLineOn(-1); setStep('view'); };
   const openMake = () => {
@@ -256,6 +283,7 @@ export default function VideoStudioPage() {
     const r = recipes.find((x) => x.id === j.brief?.recipeId);
     if (!r) return;
     setRecipeId(r.id);
+    setModelId(j.brief?.model ?? '');   // ★ C195 같은 모델로 다시
     if (j.brief) setForm({ brand: j.brief.brand, product: j.brief.product.name, say: j.brief.message, benefit: j.brief.event.benefit, period: j.brief.event.period });
     planSeq.current++;
     setPlan(null); setBrief(null); setFlags([]);
@@ -297,6 +325,7 @@ export default function VideoStudioPage() {
     const b: CfBrief = {
       brand: form.brand.trim(), industry: recipe.industry, product: { name: form.product.trim(), use: '' },
       event: { what: '', benefit: form.benefit.trim(), period: form.period.trim() }, message: form.say.trim(), tone: '', place: '', recipeId: recipe.id,
+      ...(chosen && !chosen.isDefault ? { model: chosen.id } : {}),   // ★ C195 기본 모델 = 칸 없음(지금 의뢰 그대로)
     };
     const seq = ++planSeq.current;
     setPlanning(true);
@@ -350,6 +379,8 @@ export default function VideoStudioPage() {
 
   // ── 창 머리 ──
   const head = (() => {
+    if (step === 'models') return { t: '진행자 모델', d: '얼굴을 보고 고르면 그 모델이 우리 상품을 소개해요' };
+    if (step === 'model' && peek) return { t: `${peek.name} · ${peek.tag}`, d: '이 모델로 고르면 예시를 골라 빈칸만 채워요' };
     if (step === 'view' && recipe) return { t: `${indName(recipe)} 예시 CF · ${recipe.labels.kind}`, d: '소리를 켜고 끝까지 들어 보세요' };
     if (step === 'make' && recipe) return { t: `${indName(recipe)} CF 만들기`, d: '이 예시처럼 · 빈칸만 채우면 돼요' };
     if (step === 'script') return { t: '대본 확인', d: '모델이 말할 세 줄이에요 · 여기까지는 크레딧이 들지 않아요' };
@@ -361,14 +392,27 @@ export default function VideoStudioPage() {
     return { t: '업종별 예시 CF', d: '소리를 켜고 보세요 · 고르면 우리 브랜드 · 상품으로 바꿔 만들어요' };
   })();
   const back = (label: string, go: () => void) => <button type="button" className="mh-bk" onClick={go}><ChevronLeft className="w-4 h-4" strokeWidth={2.2} />{label}</button>;
-  const toolbar = step === 'list'
+  const toolbar = step === 'models'
+    ? (
+      <>
+        <ZoneSegmented ariaLabel="나이대 거르기" value={band} onChange={setBand}
+          items={[{ id: '', label: '전체', count: models.length }, ...Object.entries(bands)
+            .filter(([k]) => models.some((m) => m.band === k))
+            .map(([k, label]) => ({ id: k, label, count: models.filter((m) => m.band === k).length }))]} />
+        {pickBack === 'make' && recipe ? back('만들기로', () => setStep('make')) : null}
+      </>
+    )
+    : step === 'model' ? back('모델 목록', () => setStep('models'))
+    : step === 'list'
     ? (
       <>
         <ZoneSegmented ariaLabel="업종 거르기" value={ind} onChange={setInd}
           items={[{ id: '', label: '전체', count: recipes.length }, ...Object.entries(quote?.form.industries ?? {})
             .filter(([k]) => recipes.some((r) => r.industry === k))
             .map(([k, label]) => ({ id: k, label, count: recipes.filter((r) => r.industry === k).length }))]} />
-        <span className="mh-tbn">15초 · 세로 · 말하는 모델 · 소리 포함</span>
+        {chosen && !chosen.isDefault
+          ? <button type="button" className="mh-mpick" style={{ marginLeft: 'auto' }} onClick={() => openModels('list')}><img src={cfModelImg(chosen, 'card')} alt="" />{cfNameJosa(chosen.name, '로')} 만들어요 · 바꾸기</button>
+          : <span className="mh-tbn">15초 · 세로 · 말하는 모델 · 소리 포함</span>}
       </>
     )
     : step === 'view' ? back('예시 목록', goList)
@@ -378,8 +422,40 @@ export default function VideoStudioPage() {
     : back('예시 목록', goList);
 
   // ── 창 몸 ──
-  const shown = recipes.filter((r) => !ind || r.industry === ind);
+  // 고른 모델에 어울리는 업종 예시를 앞으로(안정 정렬 · 기본 모델 = 지금 순서)
+  const fitsFirst = chosen && !chosen.isDefault ? (r: CfRecipe) => (chosen.fits.includes(r.industry) ? 0 : 1) : () => 0;
+  const shown = recipes.filter((r) => !ind || r.industry === ind).map((r, i) => [r, i] as const)
+    .sort((a, b) => fitsFirst(a[0]) - fitsFirst(b[0]) || a[1] - b[1]).map(([r]) => r);
   const body = (() => {
+    if (step === 'models') {
+      const list = models.filter((m) => !band || m.band === band);
+      return (
+        <div className="mh-gwrap">
+          <CfModelGrid models={list} value={chosen?.id ?? null} onPick={peekModel}
+            blocked={pickBack === 'make' && recipe ? (m) => (cfMinorClinic(m, recipe.industry, recipe) ? CF_MINOR_CLINIC : null) : undefined} />
+          {list.length === 0 && <div className="mh-gempty">{quote ? '이 나이대 모델은 아직 없어요' : '모델을 불러오는 중이에요'}</div>}
+        </div>
+      );
+    }
+    if (step === 'model' && peek) {
+      const fits = peek.fits.map((k) => quote?.form.industries[k] ?? k);
+      const block = pickBack === 'make' && recipe && cfMinorClinic(peek, recipe.industry, recipe);
+      return (
+        <div className="mh-mview">
+          <div className="mh-mbig"><img src={cfModelImg(peek, 'view')} alt={`${peek.name} 전신과 얼굴`} /></div>
+          <div className="mh-vside">
+            <div><h3>{peek.name}</h3><p className="mh-sub">{peek.tag} · {bands[peek.band] ?? ''}</p></div>
+            <p className="mh-aiwr" style={{ display: 'block' }}>{peek.note}</p>
+            <div className="mh-blk"><h4>잘 어울리는 업종</h4><div className="mh-mfits">{fits.map((f) => <span key={f}>{f}</span>)}</div></div>
+            <div className="mh-cta">
+              <button type="button" className="mh-vbtn" disabled={!!block} onClick={() => pickModel(peek.id)}>{cfNameJosa(peek.name, '로')} 만들기<ArrowRight className="w-4 h-4" /></button>
+              <button type="button" className="mh-vbtn2" onClick={() => setStep('models')}>다른 모델 보기</button>
+              <p className="mh-why">{block ? CF_MINOR_CLINIC : '얼굴 · 목소리는 이 모델 그대로 · 옷과 장소는 예시에 맞춰 AI가 골라요'}</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
     if (step === 'view' && recipe) {
       const spans = lineSpans(recipe);
       return (
@@ -389,7 +465,10 @@ export default function VideoStudioPage() {
               onTimeUpdate={(e) => { const t = e.currentTarget.currentTime; setLineOn(spans.findIndex(([a, b]) => t >= a && t < b)); }} />
           </div>
           <div className="mh-vside">
-            <div><h3>{recipe.labels.kind}</h3><p className="mh-sub">가상 브랜드 {recipe.labels.brand}로 만든 예시 · 말하는 모델이 세 줄로 소개해요 · 15초 · 세로</p></div>
+            <div>
+              <h3>{recipe.labels.kind}</h3><p className="mh-sub">가상 브랜드 {recipe.labels.brand}로 만든 예시 · 말하는 모델이 세 줄로 소개해요 · 15초 · 세로</p>
+              {sampleNote && <p className="mh-note2" style={{ marginTop: 6 }}>{sampleNote}</p>}
+            </div>
             <div className="mh-blk">
               <h4>이 예시가 말하는 세 줄</h4>
               <ul className="mh-vlines">{recipe.sample.lines.map((l, i) => <li key={i} className={lineOn === i ? 'on' : ''}><i>{clock(spans[i][0])}</i><span>{l}</span></li>)}</ul>
@@ -412,7 +491,7 @@ export default function VideoStudioPage() {
     if (step === 'make' && recipe) {
       const L = recipe.labels;
       const missing = [!form.brand.trim() && '브랜드 이름', !form.product.trim() && '상품 이름', !form.say.trim() && '꼭 할 말', recipe.needsPhoto && !photo && '상품 사진'].filter(Boolean) as string[];
-      const can = ready && !planning && !photoBusy && missing.length === 0;
+      const can = ready && !planning && !photoBusy && missing.length === 0 && !modelWhy;
       return (
         <div className="mh-vview">
           <div className="mh-vpv">
@@ -421,6 +500,13 @@ export default function VideoStudioPage() {
           </div>
           <div className="mh-vside">
             <div className="mh-vform">
+              {(chosen || modelWhy) && (
+                <div className="mh-mrow">
+                  {chosen && <img src={cfModelImg(chosen, 'card')} alt="" />}
+                  <div className="mh-mtx"><b>진행자 · {chosen?.name ?? '고른 모델'}</b><span>{modelWhy || sampleNote || chosen?.tag}</span></div>
+                  <button type="button" disabled={planning} onClick={() => openModels('make')}>바꾸기</button>
+                </div>
+              )}
               <div className={`mh-vphoto${recipe.needsPhoto && !photo ? ' need' : ''}`}>
                 <span className="mh-th" style={photo ? { backgroundImage: bgUrl(photo.preview) } : undefined}>
                   {!photo && (photoBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImagePlus className="w-5 h-5" />)}
@@ -454,6 +540,7 @@ export default function VideoStudioPage() {
               </button>
               <p className="mh-why">
                 {!ready ? '영상 만들기는 준비 중이에요 · 예시는 지금 볼 수 있어요'
+                  : modelWhy ? `${modelWhy} 모델을 바꿔 주세요`
                   : missing.length ? `${missing.join(' · ')}을(를) 채우면 눌러져요`
                   : `먼저 대본 세 줄을 무료로 보여 드려요 · 확인 뒤 초안 ${prices.draft} 크레딧`}
               </p>
@@ -473,7 +560,7 @@ export default function VideoStudioPage() {
             <span className="mh-mute"><VolumeX className="w-3.5 h-3.5" />예시 · 소리 끔</span>
           </div>
           <div className="mh-vside">
-            <div><h3>{brief.product.name} · 15초 대본</h3><p className="mh-sub">이 세 줄을 모델이 소리 내어 말해요 · 고칠 줄은 바로 고쳐도 돼요</p></div>
+            <div><h3>{brief.product.name} · 15초 대본</h3><p className="mh-sub">이 세 줄을 {cfNameJosa(cfModelCardOf(models, brief.model)?.name ?? '모델', '가')} 소리 내어 말해요 · 고칠 줄은 바로 고쳐도 돼요</p></div>
             {general.length > 0 && (
               <div className="mh-vprog">
                 {general.map((f, i) => <p key={`${f.code}-${i}`} className={`mh-flag${f.lock ? '' : ' warn'}`}>{f.message}</p>)}
@@ -541,6 +628,8 @@ export default function VideoStudioPage() {
               <h3>{titleOf(job)} · {job.stage === 'final' ? '15초 CF' : '15초 초안'}</h3>
               <p className="mh-sub">
                 {job.stage === 'final' ? '1080p · 세로 · 소리 포함' : '480p 들어보기용 초안이에요'}
+                {/* ★ C195 모델 칩 = 초안만(완성 일은 brief 가 없음 · 완성 모델 = 그 초안과 같음) */}
+                {job.stage === 'draft' && job.brief && cfModelCardOf(models, job.brief.model) ? ` · 진행자 ${cfModelCardOf(models, job.brief.model)!.name}` : ''}
                 {job.stage === 'draft' && job.state === 'saved' && job.draftExpiresAt ? ` · ${new Date(job.draftExpiresAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}까지 완성할 수 있어요` : ''}
               </p>
             </div>
@@ -617,11 +706,12 @@ export default function VideoStudioPage() {
         ...(quote && !quote.ready ? [{ text: '영상 만들기는 준비 중이에요. 예시는 지금 볼 수 있고, 열리면 이 화면에서 바로 만들 수 있어요.' }] : []),
       ]}
     >
-      <section className="mh mh-video mh-hub mh-two" aria-label="영상 스튜디오 입구">
+      <section className={`mh mh-video mh-hub${models.length ? '' : ' mh-two'}`} aria-label="영상 스튜디오 입구">
         <HubVideoExampleCard
           samples={recipes.map((r) => ({ id: r.id, ind: indName(r), kind: r.labels.kind, url: r.sample.url }))}
           industries={new Set(recipes.map((r) => r.industry)).size}
           onOpen={openEx} />
+        {models.length > 0 && <HubModelCard models={models} onOpen={() => openModels('list')} />}
         <HubMineVideoCard phase={jobsPhase} hasData={hasJobs} total={jobs.length} capped={capped} finals={finals} drafts={drafts}
           items={jobs.slice(0, 5).map((j) => ({ id: j.id, title: titleOf(j), stage: j.stage, state: j.state, date: fmtDate(j.createdAt) }))}
           onOpen={() => { setMf('all'); setMq(''); setMineOpen(true); }} onEmpty={openEx} onReload={() => void loadJobs()} />

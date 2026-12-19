@@ -14,16 +14,17 @@
  * 규칙 판정(순수) = utils/video-cf.ts · 일 · DB · 돈 = utils/video-cf-jobs.ts.
  */
 import { spawn } from 'child_process';
-import fs from 'fs';
 import fsp from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import { callAIWithFallback } from '../services/ai';
 import { CF_FRAME_SYSTEM, CF_FRAME_WORN_LINE, parseSceneTimes, parseSilences, type CfProbe, type CfWord } from './video-cf';
+// ★ C195 자산 폴더 · 해시 검사 = 모델 표 CT(video-cf-models.ts) 한 곳 · 여기서는 다시 내보냄(지금 import 하는 곳 그대로)
+import { CF_ASSET_DIR, CF_DEFAULT_MODEL, cfAssetOk, type CfAsset } from './video-cf-models';
+export { CF_ASSET_DIR, cfAssetOk };
 
-export const CF_ASSET_DIR = path.join(__dirname, '../../assets/video-cf');
-/** 진행자 기준 시트 v1(④ · 얼굴 · 머리만 따른다) */
-export const CF_SHEET = { file: 'ms-hanjul-sheet-v1.png', sha256: '50f12a9dca762b92463c7d8010e4a587c81270efd0f67684ac87e9b0bdf7ae24', mime: 'image/png' } as const;
+/** 진행자 기준 시트 v1(④ · 얼굴 · 머리만 따른다) = 기본 모델(Ms.한줄) 시트 · 모델마다 시트 = video-cf-models.ts */
+export const CF_SHEET = CF_DEFAULT_MODEL.sheet;
 /** AI 생성 표시(D-4 가 · 1080 폭 기준 168×56) */
 export const CF_MARK = { file: 'ai-mark.png', sha256: '6422792b257b3419fd0506d8633d01f5f5899c0ce68134c8edeaf4a2043561f3', width: 168 } as const;
 /** 고객 파일 상한(⑬) · 받기 상한(B-4) */
@@ -37,17 +38,6 @@ export class CfToolError extends Error {
 }
 
 // ── 준비 판정 재료 ──────────────────────────────────────────────────────
-
-const assetCache = new Map<string, boolean>();
-/** 자산 파일 해시 = 상수(바뀐 시트 · 표시로 몰래 돌지 않게) */
-export function cfAssetOk(asset: { file: string; sha256: string }): boolean {
-  const hit = assetCache.get(asset.file);
-  if (hit !== undefined) return hit;
-  let ok = false;
-  try { ok = crypto.createHash('sha256').update(fs.readFileSync(path.join(CF_ASSET_DIR, asset.file))).digest('hex') === asset.sha256; } catch { ok = false; }
-  assetCache.set(asset.file, ok);
-  return ok;
-}
 
 export interface CfEngineConfig { keyId: string; secret: string; model: string; fileHosts: string[] }
 /** 엔진 ENV(키 둘 · 모델 경로 · 결과 파일 호스트 허용 목록) — 하나라도 없으면 null = 준비 중 */
@@ -237,14 +227,15 @@ export async function transcribeCf(wavAbs: string, models: [string, string]): Pr
 
 // ── 화면 판정 그림 AI(C-5) ────────────────────────────────────────────────
 
-export async function judgeFramesAI(frames: Buffer[], companyId: string, opts: { worn?: boolean } = {}): Promise<string> {
-  const sheet = await fsp.readFile(path.join(CF_ASSET_DIR, CF_SHEET.file));
+/** 첫 그림 = 그 일의 모델 시트(★ C195 · opts.sheet 필수 · 부르는 곳 = runCfGates 하나 · 기본값을 두지 않음) */
+export async function judgeFramesAI(frames: Buffer[], companyId: string, opts: { worn?: boolean; sheet: CfAsset }): Promise<string> {
+  const sheet = await fsp.readFile(path.join(CF_ASSET_DIR, opts.sheet.file));
   return callAIWithFallback({
     // 입은 상품 일(C182 §3-4 · cfProductMode = worn) = 한 줄을 늘 붙임 · 다른 일 = 지금 글 그대로
     system: opts.worn ? `${CF_FRAME_SYSTEM}\n${CF_FRAME_WORN_LINE}` : CF_FRAME_SYSTEM,
     userMessage: `기준 시트 1장 + 장 ${frames.length}장(0.5초 간격). 걸린 장만 JSON 으로.`,
     maxTokens: 1500, temperature: 0, companyId, source: 'video-cf-frames', noCache: true,
-    images: [{ media_type: CF_SHEET.mime, data: sheet.toString('base64') }, ...frames.map((f) => ({ media_type: 'image/jpeg', data: f.toString('base64') }))],
+    images: [{ media_type: opts.sheet.mime, data: sheet.toString('base64') }, ...frames.map((f) => ({ media_type: 'image/jpeg', data: f.toString('base64') }))],
   });
 }
 

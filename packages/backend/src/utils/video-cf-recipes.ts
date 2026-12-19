@@ -8,6 +8,7 @@
  * 장소 문장의 「다른 수건 · 잔 · 접시 없음」은 예시 상품 이름을 빼고 「다른 상품 없음」으로 바꿈(고객 상품이 무엇이든 맞게).
  */
 import type { CfIndustry, CfPov, CfProductSpot, CfShot } from './video-cf';
+import { CF_DEFAULT_MODEL, cfPronouns, type CfModel } from './video-cf-models';
 
 export interface CfRecipeCut { t0: number; t1: number; shot: CfShot; pov: CfPov; speaks: number | null; product: CfProductSpot }
 export interface CfRecipe {
@@ -19,7 +20,9 @@ export interface CfRecipe {
   sample: { file: string; sha256: string; lines: [string, string, string] };
   /** 입는 상품 = 사진 없이 만들 수 없음 */
   needsPhoto: boolean;
-  frame: { cuts: CfRecipeCut[]; outfit: string; place: string; concept: string };
+  /** outfit = 여자(woman) 옷 · outfitBy = 그 밖 사람 갈래 옷(★ C195 §3-4 · 같은 색 · 결 · 귀걸이 없음 · 읽기 = cfRecipeOutfit) */
+  frame: { cuts: CfRecipeCut[]; outfit: string; outfitBy: { man: string; girl: string; boy: string }; place: string; concept: string };
+  /** static 의 「{obj}」 = 모델 대명사 자리(★ C195 · 읽기 = cfRecipePins) */
   pins: { style: string; static: string; ambience: string };
 }
 
@@ -38,6 +41,7 @@ export const CF_RECIPES: readonly CfRecipe[] = [
     frame: {
       cuts: [cut(0, 3.4, 'chest', 'selfie', 1, 'left'), cut(3.4, 8.4, 'waist', 'static', 2, 'counter'), cut(8.4, 12.6, 'close', 'selfie', 3, 'none'), cut(12.6, 15, 'waist', 'static', null, 'counter')],
       outfit: '크림색 얇은 니트 크루넥 스웨터 · 작은 금 귀걸이',
+      outfitBy: { man: '크림색 얇은 니트 크루넥 스웨터 · 베이지 면바지', girl: '크림색 얇은 니트 크루넥 스웨터 · 연한 청바지', boy: '크림색 니트 크루넥 스웨터 · 연한 청바지' },
       place: '아침 햇살이 드는 밝은 욕실 · 흰 세면대 · 원목 선반 · 초록 화분',
       concept: '밝은 욕실에서 제품을 덜어 볼에 두드리는 장면',
     },
@@ -58,6 +62,8 @@ export const CF_RECIPES: readonly CfRecipe[] = [
     frame: {
       cuts: [cut(0, 3.4, 'chest', 'selfie', 1, 'none'), cut(3.4, 7, 'waist', 'static', 2, 'none'), cut(7, 8.2, 'close', 'static', null, 'none'), cut(8.2, 12.8, 'close', 'selfie', 3, 'none'), cut(12.8, 15, 'waist', 'static', null, 'none')],
       outfit: '세이지 그린 니트 가디건 · 아이보리 라운드 티 · 베이지 바지 · 금 귀걸이',
+      // 피부과 = 미성년 모델 거절(readCfBrief) · girl · boy 칸은 비우지 않으려 같은 옷(쓰이지 않음)
+      outfitBy: { man: '세이지 그린 니트 가디건 · 아이보리 라운드 티 · 베이지 바지', girl: '세이지 그린 니트 가디건 · 아이보리 라운드 티 · 베이지 바지', boy: '세이지 그린 니트 가디건 · 아이보리 라운드 티 · 베이지 바지' },
       place: '창가 자연광이 드는 밝은 피부과 라운지 · 원목 접수대 · 흰 벽 · 초록 화분',
       concept: '밝은 피부과 라운지에서 진행자가 시술을 소개하는 장면',
     },
@@ -79,6 +85,7 @@ export const CF_RECIPES: readonly CfRecipe[] = [
       // 입음 = 영상 전체의 성질(§3-4) · 다섯 컷 모두 worn
       cuts: [cut(0, 3.6, 'chest', 'selfie', 1, 'worn'), cut(3.6, 8, 'waist', 'static', 2, 'worn'), cut(8, 9.6, 'close', 'static', null, 'worn'), cut(9.6, 12.8, 'chest', 'selfie', 3, 'worn'), cut(12.8, 15, 'waist', 'static', null, 'worn')],
       outfit: '상품 사진의 옷 · 크림색 일자 바지 · 작은 금 귀걸이',
+      outfitBy: { man: '상품 사진의 옷 · 베이지 일자 면바지', girl: '상품 사진의 옷 · 크림색 일자 바지', boy: '상품 사진의 옷 · 베이지 면바지' },
       place: '창가 자연광이 드는 밝은 드레스룸 · 원목 옷걸이 · 크림색 러그 · 초록 화분',
       concept: '밝은 드레스룸에서 옷을 입고 짜임을 보여 주는 장면',
     },
@@ -99,12 +106,13 @@ export const CF_RECIPES: readonly CfRecipe[] = [
     frame: {
       cuts: [cut(0, 3.4, 'chest', 'selfie', 1, 'left'), cut(3.4, 8.2, 'waist', 'static', 2, 'counter'), cut(8.2, 9.8, 'close', 'static', null, 'counter'), cut(9.8, 12.8, 'chest', 'selfie', 3, 'none'), cut(12.8, 15, 'waist', 'static', null, 'counter')],
       outfit: '크림색 니트 가디건 · 흰 라운드 티 · 베이지 바지 · 작은 금 귀걸이',
+      outfitBy: { man: '크림색 니트 가디건 · 흰 라운드 티 · 베이지 바지', girl: '크림색 니트 가디건 · 흰 라운드 티 · 연한 청바지', boy: '크림색 니트 가디건 · 흰 라운드 티 · 연한 청바지' },
       place: '오후 햇살이 드는 조용한 동네 카페 · 흰 원형 테이블 · 원목 의자 · 초록 화분',
       concept: '창가 카페에서 시즌 메뉴 하나를 보여 주는 장면',
     },
     pins: {
       style: 'bright, warm and lively phone-camera look for a Korean neighbourhood cafe: high-key natural afternoon daylight from a wide window on the left, crisp clean whites, light oak and fresh green, deep focus with the background sharp, natural skin texture with no smoothing, vertical social format.',
-      static: 'a bright, airy neighbourhood cafe in warm afternoon light: plain warm-white walls with no signs, no menus, no frames and no lettering; a white round table with light oak chairs; a wide window on the left with sheer white curtains letting in bright soft daylight; two tall fresh-green potted plants; a pale light oak floor. The cafe is quiet and empty around her; no other products, no menus, no screens; one soft bright daylight source from the window on the left, consistent white balance, nothing reflective facing the camera.',
+      static: 'a bright, airy neighbourhood cafe in warm afternoon light: plain warm-white walls with no signs, no menus, no frames and no lettering; a white round table with light oak chairs; a wide window on the left with sheer white curtains letting in bright soft daylight; two tall fresh-green potted plants; a pale light oak floor. The cafe is quiet and empty around {obj}; no other products, no menus, no screens; one soft bright daylight source from the window on the left, consistent white balance, nothing reflective facing the camera.',
       ambience: BRIGHT,
     },
   },
@@ -119,6 +127,7 @@ export const CF_RECIPES: readonly CfRecipe[] = [
     frame: {
       cuts: [cut(0, 3.4, 'chest', 'selfie', 1, 'left'), cut(3.4, 8.2, 'waist', 'static', 2, 'counter'), cut(8.2, 9.8, 'close', 'static', null, 'counter'), cut(9.8, 12.8, 'chest', 'selfie', 3, 'none'), cut(12.8, 15, 'waist', 'static', null, 'counter')],
       outfit: '차콜 니트 크루넥 스웨터 · 베이지 일자 바지 · 작은 금 귀걸이',
+      outfitBy: { man: '차콜 니트 크루넥 스웨터 · 베이지 일자 바지', girl: '차콜 니트 크루넥 스웨터 · 연한 청바지', boy: '차콜 니트 크루넥 스웨터 · 연한 청바지' },
       place: '아침 햇살이 드는 욕실 옆 복도 · 허리 높이 원목 선반 · 초록 화분',
       concept: '밝은 복도 선반 앞에서 상품 하나를 보여 주는 장면',
     },
@@ -131,3 +140,12 @@ export const CF_RECIPES: readonly CfRecipe[] = [
 ];
 
 export const recipeOf = (id: unknown): CfRecipe | null => CF_RECIPES.find((r) => r.id === id) ?? null;
+
+/** 그 모델의 레시피 옷(★ C195 §3-4 · 여자 = frame.outfit 그대로 · 그 밖 = outfitBy[noun] · planCf 재료 · 조립이 같이 부름) */
+export const cfRecipeOutfit = (recipe: CfRecipe, m: Pick<CfModel, 'noun'> = CF_DEFAULT_MODEL): string => (m.noun === 'woman' ? recipe.frame.outfit : recipe.frame.outfitBy[m.noun]);
+
+/** 그 모델 대명사로 채운 pins(★ C195 · static 의 {obj} · 기본 = 지금 글자 그대로 · writeCfPrompt 가 pins 대신 씀) */
+export function cfRecipePins(recipe: CfRecipe, m: Pick<CfModel, 'noun'> = CF_DEFAULT_MODEL): CfRecipe['pins'] {
+  const p = cfPronouns(m);
+  return { ...recipe.pins, static: recipe.pins.static.replace(/\{obj\}/g, p.obj) };
+}
