@@ -2,8 +2,9 @@
  * UserEditModal — 슈퍼관리자 AdminDashboard 에서 옮긴 화면(★ 2026-10-09 파일 분리 E · 설계서 docs/2026-10-03-admin-dashboard-split-design.md §5)
  * 옮긴 방법 = 스크립트(원문 그대로 · 글자 대조). 상태(use*)는 본체에 남고 props 로 받는다 — 탭을 옮겨 다녀도 값이 그대로다(동작 변경 0).
  */
-import type { Dispatch } from 'react';
+import { useState, type Dispatch } from 'react';
 import type { Company } from '../admin-types';
+import { formatPhoneNumber } from '../../../utils/formatDate';
 
 export interface UserEditModalProps {
   companies: Company[];
@@ -17,6 +18,7 @@ export interface UserEditModalProps {
 
 export default function UserEditModal(props: UserEditModalProps) {
   const { companies, editingUser, lineGroups, loadUsers, setEditingUser, showAlert, showConfirm } = props;
+  const [loaded080] = useState({ number: editingUser?.opt_out_080_number || '', sync: !!editingUser?.opt_out_auto_sync });   // 창을 열 때의 계정 080
   if (!(editingUser)) return null; // ★ 분리 E — 본체와 같은 조건(타입 좁히기 · 본체가 이미 같은 조건으로 그린다)
 
   const handleUpdateUser = async (e: React.FormEvent) => {
@@ -40,8 +42,9 @@ export default function UserEditModal(props: UserEditModalProps) {
           status: editingUser.status,
           storeCodes: editingUser.storeCodes ? editingUser.storeCodes.split(',').map((s: string) => s.trim()).filter(Boolean) : null,
           lineGroupId: editingUser.line_group_id || null,
-          optOut080Number: editingUser.opt_out_080_number || null,
-          optOutAutoSync: editingUser.opt_out_auto_sync || false
+          // ★ C201 ④ — 080 은 이 창에서 바꿨을 때만 싣는다(서버는 안 온 칸을 그대로 둔다)
+          ...((editingUser.opt_out_080_number || '') !== loaded080.number ? { optOut080Number: editingUser.opt_out_080_number || null } : {}),
+          ...(!!editingUser.opt_out_auto_sync !== loaded080.sync ? { optOutAutoSync: !!editingUser.opt_out_auto_sync } : {}),
         })
       });
 
@@ -230,7 +233,11 @@ export default function UserEditModal(props: UserEditModalProps) {
                       className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-[13px] focus:ring-2 focus:ring-emerald-500/30 outline-none"
                       placeholder="예: 080-719-6700"
                     />
-                    <p className="text-xs text-gray-400 mt-1">나래인터넷에서 발급받은 080번호 입력. 콜백 시 이 번호로 사용자 매칭</p>
+                    <p className="text-xs text-gray-400 mt-1">
+                      {editingUser.opt_out_080_number?.trim()
+                        ? '나래인터넷에서 발급받은 080번호 입력. 콜백 시 이 번호로 사용자 매칭'
+                        : editingUser.company_opt080 ? `비우면 회사 번호 ${formatPhoneNumber(editingUser.company_opt080)} 사용` : '비우면 회사 번호를 쓰는데, 이 회사는 등록된 080 번호가 없습니다'}
+                    </p>
                   </div>
                   <div className="flex items-center gap-3">
                     <label className="block text-xs font-medium text-gray-500">자동연동</label>
@@ -246,7 +253,7 @@ export default function UserEditModal(props: UserEditModalProps) {
                     </span>
                   </div>
                   {!editingUser.opt_out_080_number && editingUser.opt_out_auto_sync && (
-                    <p className="text-xs text-orange-500">⚠️ 080번호를 입력해야 자동연동이 작동합니다</p>
+                    <p className="text-xs text-orange-500">이 계정 번호가 비어 있어 이 스위치는 쓰이지 않습니다. 회사 번호의 자동연동은 고객사 상세에서 켭니다.</p>
                   )}
                 </div>
 

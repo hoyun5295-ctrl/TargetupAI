@@ -87,6 +87,8 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   geo_cidrs_replaced: '국외 대역 갱신',
   access_origin_exception_granted: '접속 예외 허용',
   access_origin_exception_revoked: '접속 예외 해제',
+  // ★ 2026-12-22 C201 이미 나가기 시작한 캠페인의 남은 발송 멈추기
+  campaign_stop_remaining: '남은 발송 멈추기',
   // 고객 데이터
   customer_delete: '고객 삭제',
   customer_bulk_delete: '고객 선택삭제',
@@ -269,6 +271,7 @@ const PRIVACY_KIND_LABEL: Record<string, string> = {
   // 내보내기
   send_results: '발송 결과',
   send_detail: '발송 상세',
+  stopped_recipients: '남은 건 멈추기 명단',
   unsubscribes: '수신거부 목록',
   address_book: '주소록',
   agent_stats: '에이전트 발송통계',
@@ -340,6 +343,9 @@ export function formatAuditDetail(action: string, details: any): string {
     case 'foreign_access_detected':
     case 'foreign_access_blocked':
       return [d.loginId, d.country && `국가: ${d.country}`].filter(Boolean).join(' · ');
+    case 'campaign_stop_remaining':
+      // 센 수가 있을 때만 수를 적는다(실패 · 끊김 = 까닭만 · 세지 못함 = 명단에서 확인)
+      return [typeof d.stopped === 'number' ? `${d.stopped.toLocaleString()}건 멈춤` : !d.error && '멈춤(멈춘 수는 멈춘 명단에서 확인)', d.reason && `사유 ${d.reason}`, d.error].filter(Boolean).join(' · ');
     case 'customer_delete':
       // ★ 2026-09-11 번호는 가려서 보여준다 — 새 기록은 가린 값(phone_masked), 옛 기록(원문 phone)은 화면에서 가린다
       return `${d.company_name || ''} · ${d.phone_masked || (d.phone ? maskPhoneForDisplay(d.phone) : '')} 삭제`;

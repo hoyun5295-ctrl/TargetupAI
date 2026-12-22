@@ -47,14 +47,14 @@ describe('청구 제외 판정 CT', () => {
 
 describe('적재·워커·비용 표시 배선', () => {
   it('차감을 건너뛴 자동 검사만 무료 표시값으로 적재한다', () => {
-    // ★ 2026-11-24 확인 판(diag) = spam_diag(청구 제외 목록) · 그 밖은 종전 그대로
-    expect(queue).toContain("const storedSource = diag ? SPAM_DIAG_SOURCE : source === 'auto_ai' && skipPrepaid ? SPAM_AUTO_FREE_SOURCE : source;");
+    // ★ 2026-12-22 C202 — 확인 판(spam_diag)을 새로 넣는 길이 사라졌다(시험 글은 spam_fix_probes 에만) · 그 밖은 종전 그대로
+    expect(queue).toContain("const storedSource = source === 'auto_ai' && skipPrepaid ? SPAM_AUTO_FREE_SOURCE : source;");
     const ins = queue.slice(queue.indexOf('const insertValues = ['), queue.indexOf('// 4) 선불 차감'));
     expect(ins).toContain('storedSource, variantId || null');
   });
 
   it('큐 워커는 CT로 자동 검사를 판정한다', () => {
-    expect(queue).toContain('await executeSpamTest(test.id, isAutoSpamSource(test.source), test.company_id, test.source);');   // ★ 1124 출처를 넘긴다(확인 판 catch)
+    expect(queue).toContain('await executeSpamTest(test.id, isAutoSpamSource(test.source), test.company_id);');
   });
 
   it('테스트 결과 목록의 비용은 청구 제외 판정 CT를 따른다(체험 표시는 그대로)', () => {

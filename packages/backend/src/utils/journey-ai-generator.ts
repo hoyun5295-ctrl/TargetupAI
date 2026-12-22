@@ -33,6 +33,7 @@ import { query } from '../config/database';
 import { sanitizeForSms } from './message-sanitizer';
 // ★ 2026-06-30: AI가 본문에 박은 (광고)/무료수신거부 제거 — body는 순수 본문, (광고)+080은 발송 시 buildAdMessage 자동 합성.
 import { stripAdParts, ensureSenderName } from './messageUtils';
+import { opt080CompanySql } from './normalize';
 // ★ D210+ Phase 2 (Harold 명시 2026-05-23): CT-58 — 회사 customer DB 실측 프로필 동적 주입.
 //   본질 = AI가 어설픈 변수 임의 작성 차단 (Harold 명시: "개인화 어설프게 실수로 들어가는게 더 안좋다").
 import { getCompanyDataProfile, formatProfileForAiPrompt } from './company-data-profile';
@@ -273,7 +274,7 @@ interface CompanyContext {
 async function loadCompanyContext(scope: BrandScope): Promise<CompanyContext> {
   const r = await query(
     `SELECT company_name, brand_tone, business_type,
-            COALESCE(reject_number, opt_out_080_number) AS reject_number
+            ${opt080CompanySql()} AS reject_number
      FROM companies WHERE id = $1::uuid`,
     [scope.companyId]
   );

@@ -198,8 +198,9 @@ describe('남은 옛 문구', () => {
  */
 describe('예시 영상 + 상세 설명', () => {
   // ★ 2026-10-06 허브 카드 전부(Harold 10-06 영상 12편 완성 · 끝 장면 잘라 720p 무음) · ★ 1208 C182 영상 스튜디오 = 13번째(업종 예시 CF 잘라 무음)
+  // ★ 1221 C199 행사 페이지 = 14번째(실제 화면 녹화 · 720x1280 무음 16초) · ★ 1222 C202 스팸 문안 고치기 = 15번째(같은 방식)
   const HUB_VIDEO_IDS = ['auto-marketing', 'journeys', 'marketing-planner', 'image-studio',
-    'mobile-dm', 'email-campaign', 'inapp-message', 'quick-campaign', 'sns', 'connect-shop', 'performance', 'ai-memory', 'video-studio'];
+    'mobile-dm', 'email-campaign', 'inapp-message', 'quick-campaign', 'sns', 'connect-shop', 'performance', 'ai-memory', 'video-studio', 'event-page', 'spam-fix'];
   // ★ 2026-10-21 허브 카드 밖 영상 = AI 한줄로 소개 창(대시보드 「AI 한줄로」 미가입 클릭 · 릴스 14)
   const VIDEO_IDS = [...HUB_VIDEO_IDS, 'ai-line'];
   // 항목 = 「\n  {\n」으로 시작하는 덩어리 하나(id 앞에 주석 줄이 있어도 같은 덩어리 · 주석은 빈 줄로 지워져 있다)

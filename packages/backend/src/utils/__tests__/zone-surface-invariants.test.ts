@@ -68,11 +68,11 @@ describe('AI 존 표면 불변식', () => {
     expect(code('pages/AiLinePage.tsx')).toContain('data-zone="command"');
   });
 
-  it('타일 13장 = 아이콘·그라데이션이 서로 겹치지 않는다(D9 · ★ 1208 C182 영상 스튜디오 추가)', () => {
+  it('타일 15장 = 아이콘·그라데이션이 서로 겹치지 않는다(D9 · ★ 1208 C182 영상 스튜디오 · ★ 1221 C199 행사 페이지 · ★ 1222 C202 스팸 문안 고치기 추가)', () => {
     const mod = read('constants/ai-operator-modules.ts');
     const block = mod.slice(mod.indexOf('export const SUB_MODULE_CARDS'), mod.indexOf('];', mod.indexOf('export const SUB_MODULE_CARDS')));
     const rows = [...block.matchAll(/\{\s*icon:\s*(\w+),\s*gradient:\s*'([^']+)'[\s\S]*?id:\s*'([a-z-]+)'/g)].map((m) => ({ icon: m[1], gradient: m[2], id: m[3] }));
-    expect(rows.length).toBe(13);
+    expect(rows.length).toBe(15);
     const dupIcon = rows.filter((r, i) => rows.findIndex((x) => x.icon === r.icon) !== i).map((r) => r.id);
     const dupGrad = rows.filter((r, i) => rows.findIndex((x) => x.gradient === r.gradient) !== i).map((r) => r.id);
     expect(dupIcon, '아이콘이 겹친다').toEqual([]);
@@ -87,13 +87,13 @@ describe('AI 존 표면 불변식', () => {
     expect(withLine).toEqual(['auto-marketing', 'dm', 'email', 'inapp', 'journeys', 'make', 'planner', 'sns']);
   });
 
-  // ★ 1208 C182 — 만들기(make) 카드만 판에서 뺀다(Harold 1208 · 주소 · 화면 · 머리 타일 그대로) · 그 밖 카드는 빠짐 0
-  it('허브 행 이름표가 만들기 빼고 전 카드를 한 번씩 덮는다(빠지는 카드 0)', () => {
+  // ★ 1208 C182 — 만들기(make) 카드만 판에서 뺀다(Harold 1208 · 주소 · 화면 · 머리 타일 그대로) · ★ 1222 C202 마케팅 플래너도(Harold 1222 D4 · 주소 · 화면 그대로) · 그 밖 카드는 빠짐 0
+  it('허브 행 이름표가 만들기 · 플래너 빼고 전 카드를 한 번씩 덮는다(빠지는 카드 0)', () => {
     const mod = read('constants/ai-operator-modules.ts');
     const rowsBlock = mod.slice(mod.indexOf('export const HUB_CARD_ROWS'), mod.indexOf('];', mod.indexOf('export const HUB_CARD_ROWS')));
     const ids = [...rowsBlock.matchAll(/'([a-z-]+)'/g)].map((m) => m[1]);
     const cardIds = [...mod.matchAll(/\bid:\s*'([a-z-]+)'/g)].map((m) => m[1]);
-    expect(ids.slice().sort()).toEqual(cardIds.filter((id) => id !== 'make').sort());
+    expect(ids.slice().sort()).toEqual(cardIds.filter((id) => id !== 'make' && id !== 'planner').sort());
     expect(new Set(ids).size).toBe(ids.length);
   });
 

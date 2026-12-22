@@ -13,10 +13,11 @@ import { getCampaignSmsTablesFor, smsGroupByAll } from './sms-queue';
  *   ⛔ 표시는 **실제 발송 판정과 같아야 한다**(Codex 1001 R1):
  *   - AI 캠페인 = routes/campaigns.ts 발송(D100) `use_individual_callback && !!individual_callback_column` — 칸이 없으면 공통번호로 낮춰 보낸다.
  *   - 직접발송 배관(직접발송·대행·DM 등) = send_config.useIndividualCallback — 호출부가 알림톡 등을 이미 false 로 확정해 싣는다.
+ *   - ★ 2026-12-22 C201 ② 알림톡 실패 문자를 수신자별 번호로 = send_config.fallbackIndividualCallback(알림톡 확정 입구만 싣는다).
  */
 export const INDIVIDUAL_CALLBACK_SELECT_EXPR =
   `((COALESCE(c.use_individual_callback, false) AND COALESCE(c.individual_callback_column, '') <> '')`
-  + ` OR (c.send_config->>'useIndividualCallback') = 'true') AS individual_callback`;
+  + ` OR (c.send_config->>'useIndividualCallback') = 'true' OR (c.send_config->>'fallbackIndividualCallback') = 'true') AS individual_callback`;
 
 export interface CampaignCallbackItem { callback: string; count: number }
 

@@ -6,7 +6,7 @@
  *   K2 공용 검사 고리 둘 = 등록 성공 뒤의 반려도 사유를 안별 결과까지 싣는다(설계 Codex 1R #2)
  *   K3 말하는 자리 = 글자 반려 문장은 그대로 · 접수 거절은 사유(자동마케팅 · 보류 회복 · 플래너)
  *   K4 화면 = 칩 · 안내 줄 · 서버 머리의 거울
- *   K5 배선(구문 트리) = 판정을 부르는 자리 다섯 · 값 범위 무변경 · 반려를 글자 문장으로 고정해 말하는 자리 0
+ *   K5 배선(구문 트리) = 판정을 부르는 자리 여섯 · 값 범위 무변경 · 반려를 글자 문장으로 고정해 말하는 자리 0
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
@@ -245,8 +245,8 @@ describe('K4 화면 = 칩 · 안내 줄 · 서버 머리의 거울', () => {
   });
 });
 
-describe('K5 배선 = 판정을 부르는 자리 다섯 · 값 범위 무변경 · 글자 문장 고정 0', () => {
-  it('판정 함수(spamGatewayRejectionOf)를 부르는 자리 = 다섯(공용 입구 · 대행 보류 갈래 · 자동마케팅 보류 회복 · 여정 기다림 · 칩 보기)', () => {
+describe('K5 배선 = 판정을 부르는 자리 여섯 · 값 범위 무변경 · 글자 문장 고정 0', () => {
+  it('판정 함수(spamGatewayRejectionOf)를 부르는 자리 = 여섯(공용 입구 · 대행 보류 갈래 · 자동마케팅 보류 회복 · 여정 기다림 · 칩 보기 · ★1222 문안 고치기의 마지막 확인)', () => {
     const hits: string[] = [];
     for (const f of sourceFiles(BE)) {
       const code = stripComments(read(join(BE, f)));
@@ -254,7 +254,7 @@ describe('K5 배선 = 판정을 부르는 자리 다섯 · 값 범위 무변경 
       for (let i = 0; i < n; i++) hits.push(f);
     }
     expect(hits.sort()).toEqual([
-      'utils/agency-send-worker.ts', 'utils/continuous-operator.ts', 'utils/journey-pretest-validator.ts', 'utils/spam-test-queue.ts', 'utils/spam-test-view.ts',
+      'utils/agency-send-worker.ts', 'utils/continuous-operator.ts', 'utils/journey-pretest-validator.ts', 'utils/spam-fix/fix-run.ts', 'utils/spam-test-queue.ts', 'utils/spam-test-view.ts',
     ]);
     expect(fnBody('utils/agency-send-worker.ts', 'sendRejectionOfTests')).toMatch(/spamGatewayRejectionOf\(/);
     expect(fnBody('utils/journey-pretest-validator.ts', 'pollSpamResult')).toMatch(/outcome === 'error' \? await spamGatewayRejectionOf\(testId\) : null/);

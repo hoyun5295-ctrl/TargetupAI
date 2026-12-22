@@ -63,8 +63,8 @@ export const JOB_GROUPS: { key: string; label: string; jobs: string[] }[] = [
   { key: 'start', label: '시작 준비', jobs: ['sender-register', 'credits-and-plan', 'manage-accounts', 'ai-usage', 'ai-batches', 'sns-connect'] },
   { key: 'customers', label: '고객 명단', jobs: ['upload-customers', 'ai-column-mapping', 'view-customer', 'manage-unsubscribes', 'connect-shop', 'segments'] },
   { key: 'send', label: '보내기', jobs: ['send-direct', 'send-target', 'schedule-send', 'send-alimtalk', 'check-spam', 'auto-spam-test', 'agency-send', 'ai-operator', 'ask-entry'] },
-  { key: 'create', label: '만들기', jobs: ['write-copy-ai', 'mobile-dm', 'image-studio', 'video-studio', 'shorts-cf', 'viral-order', 'email-campaign', 'inapp-message', 'push-campaign', 'quick-campaign'] },
-  { key: 'automate', label: '자동으로 돌리기', jobs: ['auto-marketing', 'journeys', 'marketing-planner', 'marketing-calendar', 'auto-send-legacy'] },
+  { key: 'create', label: '만들기', jobs: ['write-copy-ai', 'mobile-dm', 'image-studio', 'video-studio', 'shorts-cf', 'event-page', 'viral-order', 'email-campaign', 'inapp-message', 'push-campaign', 'quick-campaign'] },
+  { key: 'automate', label: '자동으로 돌리기', jobs: ['auto-marketing', 'journeys', 'spam-fix', 'marketing-planner', 'marketing-calendar', 'auto-send-legacy'] },
   { key: 'results', label: '결과 보기', jobs: ['check-results', 'performance', 'predictive', 'ai-explain', 'send-calendar'] },
   { key: 'agency', label: '맡기기·진단', jobs: ['marketing-diagnosis', 'campaign-agency', 'ai-memory'] },
 ];
@@ -525,7 +525,7 @@ const READY: FeatureJob[] = [
     goal: '고객 묶음 · 예산 · 알릴 내용을 정해 문안을 만들고 바로 보낸다',
     keywords: ['한 줄로 묻기', '고객 묶음', '떠나는 단골', '예산에 맞춰', '이탈 고객', '재구매 안내', '누구에게 보낼지'],
     steps: [
-      '대시보드 위쪽 "한 줄로 묻기"를 누릅니다(AI 한줄로 화면 위쪽 탭으로도 들어갑니다)',
+      '대시보드에서 "AI 한줄로"를 누른 뒤, 화면 위쪽의 "한 줄로 묻기"를 누릅니다',
       '보낼 내용을 한 줄로 적고 Enter를 누르거나, 오른쪽 시작 줄 셋 중 하나를 누릅니다',
       '숫자가 궁금하면 질문을 적고 "답 받기" 또는 "질문으로 물어보기"를 누릅니다. 답 글과 고객 묶음 표가 나오고, 표의 "이 묶음에게 보내기"로 바로 이어집니다',
       '1단계에서 보낼 고객 묶음을 고릅니다. "표로 보기"에서 마지막 구매 · 구매 횟수 칸을 눌러도 골라집니다',
@@ -537,7 +537,7 @@ const READY: FeatureJob[] = [
       { symptom: '"문안에 혜택 자리가 남았어요"가 뜨고 다음이 눌리지 않습니다', fix: '혜택 칸에 혜택을 적고 문안을 다시 만들거나, 문안에서 그 자리를 직접 고치세요' },
       { symptom: '한 통신사가 "막힘"으로 나옵니다', fix: '"고쳐서 다시 만들기"로 표현을 고친 문안을 다시 만들 수 있습니다. 막힌 채로 보내면 그 통신사 고객에게는 도착하지 않을 수 있습니다' },
     ],
-    entry: { path: '/ai-ask', via: '대시보드 위쪽 "한 줄로 묻기"' },
+    entry: { path: '/ai-ask', via: 'AI 한줄로 화면 위쪽 "한 줄로 묻기"' },
     planKey: 'ai_premium',
     creditSource: 'ai-line-compose',
     related: ['ai-operator', 'send-direct'],
@@ -644,6 +644,31 @@ const READY: FeatureJob[] = [
     related: ['shorts-cf', 'image-studio', 'sns-connect'],
     status: 'ready', stubUntil: null,
     sourceFile: 'frontend/src/pages/VideoStudioPage.tsx',
+  },
+  {
+    // ★ 2026-12-21 C199 행사 페이지 스튜디오(설계서 docs/2026-12-21-c199-event-page-studio-design.md)
+    id: 'event-page',
+    title: '행사 페이지',
+    goal: '템플릿 블록을 조립해 자사몰에 올릴 행사 페이지 HTML 을 받는다',
+    keywords: ['행사 페이지', '기획전', '이벤트 페이지', '랜딩 페이지', '프로모션 페이지', 'HTML', '세일 페이지'],
+    steps: [
+      '대시보드 "AI 오퍼레이터"에서 "행사 페이지"를 엽니다',
+      '행사를 한 줄로 적으면 어울리는 템플릿 셋을 보여 줍니다. 템플릿을 바로 골라도 됩니다',
+      '블록을 끄고 켜고 옮기고, 글과 상품을 우리 것으로 바꿉니다. 템플릿 글은 "이대로 쓸게요"를 눌러야 확정됩니다',
+      '어느 몰에 올릴지 고르고 "받기"를 누르면 압축 파일(HTML + 그림 + 안내)을 받습니다',
+      '올린 뒤 페이지 주소를 넣으면 그림과 영상이 보이는지 확인해 드립니다',
+    ],
+    blockers: [
+      { symptom: '"받기"가 눌리지 않고 빨간 줄이 보입니다', fix: '빨간 줄을 누르면 그 블록으로 갑니다. 예시 상품, 예시 글, 빈 링크를 우리 것으로 바꾸거나 숨겨 주세요' },
+      { symptom: '최대 할인을 정하라고 뜹니다', fix: '할인율은 직접 정합니다. 한 줄에 적은 % 숫자 중에서 고르거나 직접 적어 주세요' },
+      { symptom: '"크레딧이 부족합니다"라고 뜹니다', fix: '받기는 행사 기간마다 한 번 크레딧이 듭니다. 충전한 뒤 다시 누르세요. 기간이 그대로면 다시 받기는 크레딧이 들지 않습니다' },
+    ],
+    entry: { path: '/event-page-studio', via: '대시보드 "AI 오퍼레이터" → "행사 페이지"' },
+    planKey: 'mobile_dm',
+    creditSource: 'event-page-export',
+    related: ['mobile-dm', 'image-studio', 'video-studio'],
+    status: 'ready', stubUntil: null,
+    sourceFile: 'frontend/src/pages/EventPageStudioPage.tsx',
   },
   {
     // ★ 2026-12-07 §26-9 이미지 스튜디오 옆 바이럴 작업지시서
@@ -772,12 +797,37 @@ const READY: FeatureJob[] = [
     sourceFile: 'frontend/src/pages/JourneysPage.tsx',
   },
   {
+    // ★ 2026-12-22 C202 스팸 문안 고치기(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md)
+    id: 'spam-fix',
+    title: '스팸 문안 고치기',
+    goal: '스팸으로 막힌 문안을 넣으면 막는 부분만 바꿔 도착하는 글로 돌려준다',
+    keywords: ['스팸 문안', '스팸 고치기', '문안 고치기', '막힌 문안', '스팸 막힘', '스팸 걸림', '도착하는 글', '막는 말'],
+    steps: [
+      '대시보드 "AI 오퍼레이터"에서 "스팸 문안 고치기"를 엽니다. 회사마다 순서대로 열리는 기능이라 아직이면 안내 창이 뜹니다',
+      '막힌 문안을 붙여 넣고 발신번호를 고릅니다. 광고 문자면 켜 두세요. (광고)와 무료수신거부 번호는 확인할 때만 붙입니다',
+      '"고치기"를 누르면 다시 보내 보기, 막는 부분 찾기, 바꿀 말 찾기, 세 통신사 확인을 차례로 합니다. 창을 닫아도 계속합니다',
+      '"도착하는 글을 찾았어요"가 보이면 바꾼 곳을 확인하고 "복사"를 누릅니다',
+      '스팸 검사 창에서 막혔을 때는 "도착하는 글 찾기"를 눌러도 같은 일을 합니다',
+    ],
+    blockers: [
+      { symptom: '"도착하는 글을 찾지 못했어요"라고 뜹니다', fix: '함께 보이는 "막는 부분"을 직접 바꿔 다시 고쳐 보세요. 숫자나 혜택이 막는 경우에는 대신 바꾸지 않습니다' },
+      { symptom: '"도착했는지 알 수 없어 멈췄어요"라고 뜹니다', fix: '발신번호가 막혔거나 검사 응답이 늦는 경우입니다. 잠시 뒤 다시 하거나 다른 발신번호로 해 보세요' },
+      { symptom: '"이 글은 고쳐 드릴 수 없어요"라고 뜹니다', fix: '대출, 도박, 성인 내용이나 등록된 차단정보에 걸리는 글은 고쳐 드리지 않습니다' },
+    ],
+    entry: { path: '/spam-fix', via: '대시보드 "AI 오퍼레이터" → "스팸 문안 고치기"' },
+    planKey: 'spam_filter',
+    creditSource: null,
+    related: ['check-spam', 'write-copy-ai', 'send-direct'],
+    status: 'ready', stubUntil: null,
+    sourceFile: 'frontend/src/pages/SpamFixPage.tsx',
+  },
+  {
     id: 'marketing-planner',
     title: '한 달 계획 맡기기',
     goal: '월간 행사 계획을 적으면 AI가 대행한다',
     keywords: ['플래너', '월간 계획', '한 달', '대행', '마케팅 플래너', '월 계획', '행사 담기', '행사 일정', '확인하고 승인', '재료 넣기', '할 일'],
     steps: [
-      '대시보드 "AI 오퍼레이터"로 들어가 "마케팅 플래너" 카드를 누릅니다',
+      '주소창에 hanjul.ai/marketing-planner 를 넣어 마케팅 플래너를 엽니다',
       '"행사 담기"로 행사명·시작일·마지막 날을 넣습니다. "혜택 문구"는 직접 적습니다. 적은 글자 그대로 실리고 AI가 바꾸지 않습니다',
       '"채널과 보내는 날"에서 문자·모바일 DM·메일과 보낼 날을 고릅니다. 모바일 DM·메일을 고르면 같은 창에서 사진·글·몰 상품을 넣고 "담고 만들기"로 완성본을 만듭니다',
       '첫 발송 3일 전쯤 담당자 휴대폰으로 실제 나갈 문자·모바일 DM·메일을 볼 수 있는 확인 링크가 갑니다',
@@ -788,7 +838,7 @@ const READY: FeatureJob[] = [
       { symptom: '예정일이 됐는데 발송이 안 나갔습니다', fix: '승인하지 않은 행사는 나가지 않습니다. 할 일에서 승인했는지, 행사 상세에 보류 사유가 있는지 확인하세요' },
       { symptom: '승인 뒤 모바일 DM을 고쳤더니 발송이 멈췄습니다', fix: '승인한 내용과 달라져 멈춘 것입니다. 행사 상세에서 바뀐 내용을 확인하고 다시 승인하세요. 같은 비용이 두 번 빠지지 않습니다' },
     ],
-    entry: { path: '/marketing-planner', via: '대시보드 "AI 오퍼레이터" → "마케팅 플래너"' },
+    entry: { path: '/marketing-planner', via: '주소 hanjul.ai/marketing-planner(확인 문자의 링크로도 열립니다)' },   // ★ 1222 C202 허브 카드에서 뺌
     planKey: 'ai_premium',
     creditSource: 'planner-monthly-agency',
     related: ['marketing-calendar', 'journeys', 'auto-marketing'],
@@ -1094,11 +1144,11 @@ const READY: FeatureJob[] = [
   },
   {
     id: 'sns-connect',
-    title: 'SNS 채널 연결',
+    title: 'SNS 자동 업로드 연결',
     goal: '회사 SNS 계정을 연결해 게시 준비를 마친다',
     keywords: ['SNS', '인스타', '인스타그램', 'Threads', '스레드', '계정 연결', '소셜', '피드', '게시'],
     steps: [
-      'AI Operator 허브에서 "SNS 채널"을 엽니다. 회사마다 순서대로 열리는 기능이라 아직이면 카드가 안 보입니다',
+      'AI Operator 허브에서 "SNS 자동 업로드"를 엽니다. 회사마다 순서대로 열리는 기능이라 아직이면 카드가 안 보입니다',
       '연결할 채널 카드에서 "연결"을 누르면 새 창에서 그 채널 로그인과 권한 승인이 진행됩니다',
       '승인이 끝나면 창이 저절로 닫히고 카드가 연결됨으로 바뀝니다. 계정 이름과 사진이 함께 표시됩니다',
       '연결을 끊으려면 카드에서 "연결 해제"를 누릅니다. 지금까지 올린 기록은 그대로 남습니다',
@@ -1108,7 +1158,7 @@ const READY: FeatureJob[] = [
       { symptom: '"다시 연결 필요"가 떴습니다', fix: '채널에서 권한이 해제되었거나 기간이 지난 상태입니다. 카드에서 다시 연결하면 됩니다' },
       { symptom: '새 창이 열리지 않습니다', fix: '브라우저가 팝업을 막은 상태입니다. 주소창 오른쪽의 차단 표시를 눌러 허용한 뒤 다시 시도해 주세요' },
     ],
-    entry: { path: '/sns', via: 'AI Operator 허브 카드 "SNS 채널"' },
+    entry: { path: '/sns', via: 'AI Operator 허브 카드 "SNS 자동 업로드"' },
     planKey: 'sns_publish',
     creditSource: null,
     related: ['connect-shop', 'image-studio', 'manage-accounts'],
@@ -1150,7 +1200,7 @@ export const NOT_DOCUMENTED_ROUTES: Record<string, string> = {
   '/onboarding': '기존 온보딩 마법사(봇이 딥링크로 부른다)',
   '/diagnosis': '로그인 전 공개 진단(로그인 화면 링크). 로그인 고객의 진입은 대시보드 카드(= marketing-diagnosis)',
   '/about': '로그인 전 공개 소개 페이지(로그인 화면 · 대시보드 바닥 링크 · 옛 /about-ai-operator.html 대체)', // ★2026-10-07 소개 페이지 대개편
-  '/ai-operator': 'AI 오퍼레이터 기능 12개 첫 화면(메뉴 · 기능마다 자기 항목이 있다 · 한 줄 발송은 /ai-line = ai-operator 항목)', // ★2026-10-18 AI 한줄로 분리
+  '/ai-operator': 'AI 오퍼레이터 기능 카드 첫 화면(메뉴 · 기능마다 자기 항목이 있다 · 한 줄 발송은 /ai-line = ai-operator 항목)', // ★2026-10-18 AI 한줄로 분리
   // ★ 2026-10-07 안내 화면 주소 = frontend constants/guide-path.ts(App.tsx 가 상수로 등록 · 도움말 봇 「자세히」로만 들어온다)
   '/admin': '슈퍼관리자',
   '/admin/ai-training': '슈퍼관리자',

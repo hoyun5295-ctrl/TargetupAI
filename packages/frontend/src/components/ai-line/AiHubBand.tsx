@@ -2,13 +2,14 @@
  * AiHubBand.tsx — AI 한줄로 · AI 오퍼레이터 공용 남색 머리 띠 (★ 2026-10-18 · 설계서 docs/2026-10-18-ai-line-design.md §4-1)
  *
  * 옛 허브(AiOperatorPage) 머리 띠(뒤로 · 로고 · 크레딧 칩 · 크레딧 이력 창)를 원형 이동하고, 제목 줄 오른쪽에 탭 2칸을 붙였다.
- * 탭 = 누르는 타일(고른 것 = 흰 판) · AI 한줄로(`/ai-line` · 한 줄로 발송) / AI 오퍼레이터(`/ai-operator` · 기능 12개).
+ * 탭 = 누르는 타일(고른 것 = 흰 판) · AI 한줄로(`/ai-line` · 한 줄로 발송) / AI 오퍼레이터(`/ai-operator` · 판의 기능 수 = HUB_FEATURE_COUNT).
  * ⛔ 모델명 0 · 바깥 눌러 닫힘 없음 · 줄표 0.
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, LayoutGrid, Send, Sparkles, Users } from 'lucide-react';
 import CreditHistoryModal from '../credit/CreditHistoryModal';
+import { HUB_FEATURE_COUNT } from '../../constants/ai-operator-modules';
 
 export type AiHubTab = 'line' | 'ask' | 'hub';
 
@@ -24,7 +25,7 @@ const TABS: Array<{ id: AiHubTab; to: string; title: string; sub: string; icon: 
   { id: 'line', to: '/ai-line', title: 'AI 한줄로', sub: '한 줄로 발송', icon: Send },
   // ★ 2026-11-21 C151 한 줄로 묻기(전용 틀 화면 · 이 띠를 쓰지 않는다 · 들어가는 탭만)
   { id: 'ask', to: '/ai-ask', title: '한 줄로 묻기', sub: '고객 골라 보내기', icon: Users },
-  { id: 'hub', to: '/ai-operator', title: 'AI 오퍼레이터', sub: '기능 12개', icon: LayoutGrid },
+  { id: 'hub', to: '/ai-operator', title: 'AI 오퍼레이터', sub: `기능 ${HUB_FEATURE_COUNT}개`, icon: LayoutGrid },
 ];
 
 export default function AiHubBand({

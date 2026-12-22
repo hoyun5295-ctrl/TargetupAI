@@ -54,6 +54,7 @@ import {
 } from '../utils/alimtalk-jobs';
 
 import { publicErrorText, uploadGuard } from '../utils/http-error';
+import { isMissingSchemaError, migrationPendingBody } from '../utils/db-errors';
 import { parsePageParams, parseQueryInt, QUERY_PAGE_MAX } from '../utils/normalize';   // ★ C105 H4(R59) 주소 · SQL 숫자 값 CT
 const router = Router();
 /** ★ 2026-12-06 Team 다리(설계서 team-hanjullo §26-3 E-0 · J-3) — 화면 라우트 처리 함수에 이름만 붙여 내보냄(몸 0줄 변화) */
@@ -2082,6 +2083,31 @@ router.put(
       );
       res.status(out.status).json(out.body);
     } catch (err) {
+      return handleImcError(res, err);
+    }
+  },
+);
+
+// ★ 2026-12-22 C201 ⑤ 템플릿 숨기기 · 해제(회사 단위 · 권한 = 템플릿 수정과 같음) — 고르는 화면과 AI 추천에서만 빠진다(목록 · 발송 · 여정은 그대로).
+//   수정일시는 DB 트리거(tr_kakao_templates_updated)가 바꾼다 · 목록 순서는 등록 순이라 그대로.
+router.patch(
+  '/templates/:templateCode/hidden',
+  async (req: Request, res: Response) => {
+    try {
+      const { hidden } = req.body || {};
+      if (typeof hidden !== 'boolean') return res.status(400).json({ success: false, error: '숨기기 또는 해제로만 바꿀 수 있습니다.' });
+      const ctx = await requireTemplateAccess(req, res);
+      if (!ctx) return;
+      const r = await query(
+        `UPDATE kakao_templates
+            SET hidden_at = CASE WHEN $2::boolean THEN COALESCE(hidden_at, now()) END,
+                hidden_by = CASE WHEN $2::boolean THEN COALESCE(hidden_by, $3::uuid) END
+          WHERE id = $1 RETURNING hidden_at`,
+        [ctx.id, hidden, req.user?.userId ?? null],
+      );
+      return res.json({ success: true, hidden_at: r.rows[0]?.hidden_at ?? null });
+    } catch (err) {
+      if (isMissingSchemaError(err)) return res.status(503).json(migrationPendingBody('kakao_templates hidden_at · hidden_by(C201-DDL-1) ALTER'));
       return handleImcError(res, err);
     }
   },

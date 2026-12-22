@@ -13,7 +13,7 @@ import { process080Callback, getUserUnsubscribes, registerUnsubscribe, Isolation
 import { mapWithConcurrency } from '../utils/concurrency';
 import { isOpt080CallbackIp } from '../utils/ip-allowlist';
 import { deduplicateByPhone } from '../utils/deduplicate';
-import { normalizePhone, formatPhoneDisplay } from '../utils/normalize';
+import { normalizePhone, formatPhoneDisplay, opt080CompanySql } from '../utils/normalize';
 import { isAcceptablePhoneDigits } from '../utils/column-width';
 import { isFirstRowHeaderRow } from '../utils/excel-columns';
 import { markUploadOwner, uploadOwnedBy } from '../utils/upload-parse';   // ★ 2026-12-03 올린 파일 주인
@@ -227,10 +227,10 @@ router.get('/', async (req: Request, res: Response) => {
     // 사용자에 없으면 companies fallback (하위호환)
     if (!opt080Number) {
       const companyInfo = await query(
-        `SELECT opt_out_080_number, opt_out_auto_sync FROM companies WHERE id = $1`,
+        `SELECT ${opt080CompanySql()} AS opt080, opt_out_auto_sync FROM companies WHERE id = $1`,
         [companyId]
       );
-      opt080Number = companyInfo.rows[0]?.opt_out_080_number || '';
+      opt080Number = companyInfo.rows[0]?.opt080 || '';
       optOutAutoSync = companyInfo.rows[0]?.opt_out_auto_sync || false;
     }
     

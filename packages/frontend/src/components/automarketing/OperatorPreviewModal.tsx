@@ -406,7 +406,6 @@ export default function OperatorPreviewModal({
                       </button>
                     )}
                     {d.blockUnlock === 'grade_order' && <GradeOrderUnlockButton onClick={() => onBlockAction('GRADE_ORDER')} className="h-10 md:h-9 px-3 text-[13px]" />}
-                    {d.blockCode === 'OPT080_MISSING' && <button type="button" className={MK_BTN_OUTLINE} onClick={() => onBlockAction('OPT080_MISSING')}>080 번호 등록하기</button>}
                     {d.blockCode === 'CALLBACK_MISSING' && <button type="button" className={MK_BTN_OUTLINE} onClick={() => onBlockAction('CALLBACK_MISSING')}>발신번호 등록 화면 열기</button>}
                   </div>
                   {mode === 'new' && <p className="text-[12px] text-amber-800 mt-3">크레딧은 차감되지 않았어요.</p>}

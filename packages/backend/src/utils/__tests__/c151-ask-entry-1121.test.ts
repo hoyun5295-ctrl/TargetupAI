@@ -262,19 +262,20 @@ describe('K7 넘기기 값 · 문안 결속(화면 순수 함수)', () => {
   });
 });
 
-// ★ 2026-11-21 C151 2차 — 대시보드 상단 「한 줄로 묻기」 카드(Harold 「별도메뉴」 → 「미가입도 보이게 하고 클릭하면 메뉴 설명」)
-describe('K8 대시보드 카드 · 소개 창', () => {
+// ★ 2026-12-22 Harold 「메인에서 한줄로묻기 다시 빼버리고 … 상단의 가운데 있는 메뉴로 찍고」 — 대시보드 카드 0 · 들어가는 길 = 위쪽 탭
+describe('K8 대시보드 카드 0 · 위쪽 탭 · 소개 글', () => {
   const dash = read(join(FE, 'pages', 'Dashboard.tsx'));
-  it('AI 카드 줄 = AI 한줄로 · 한 줄로 묻기 · AI 오퍼레이터 · 고객 DB 업로드 차례 · 요금제와 상관없이 보이고 잠김은 구독만', () => {
+  it('AI 카드 줄 = AI 한줄로 · AI 오퍼레이터 · 고객 DB 업로드 차례 · 한 줄로 묻기로 가는 길 = 두 화면이 같이 쓰는 위쪽 탭 가운데', () => {
     const list = dash.slice(dash.indexOf('const dashboardActions: DashboardAction[] = hideAi'), dash.indexOf('// 모달용 데이터'));
     const keys = [...list.split(': [')[2].matchAll(/\{ key: '([a-z]+)'/g)].map((m) => m[1]);
-    expect(keys).toEqual(['line', 'ask', 'operator', 'upload']);
-    expect(list).toContain("{ key: 'ask', label: '한 줄로 묻기', desc: '고객 골라 보내기', icon: Users, tone: 'sky', locked: isSubscriptionLocked, onClick: () => { void openAiLine('/ai-ask', 'ask-entry'); } },");
+    expect(keys).toEqual(['line', 'operator', 'upload']);
+    expect(dash).not.toContain('/ai-ask');
+    const band = read(join(FE, 'components', 'ai-line', 'AiHubBand.tsx'));
+    expect([...band.slice(band.indexOf('const TABS'), band.indexOf('export default')).matchAll(/id: '([a-z]+)', to: '([a-z/-]+)'/g)].map((m) => m[2])).toEqual(['/ai-line', '/ai-ask', '/ai-operator']);
   });
-  it('누르면 AI 한줄로와 같은 판정 · 못 쓰면 그 기능 소개 창 · 기본값 = 옛 동작 그대로', () => {
+  it('AI 한줄로 카드 = 구독 잠김 창 → 못 쓰면 소개 창 → 화면으로(옛 동작 그대로)', () => {
     const body = fnBody(join(FE, 'pages', 'Dashboard.tsx'), 'openAiLine');
-    expect(dash).toContain("const openAiLine = async (path: '/ai-line' | '/ai-ask' = '/ai-line', featureId = 'ai-line') => {");
-    expect(body).toMatch(/if \(isSubscriptionLocked\) \{ setShowSubscriptionLock\(true\); return; \}\s*if \(\(await fetchAiOperatorAccess\(\)\) === false\) \{ openPlanFeature\(featureId\); return; \}\s*navigate\(path\);/);
+    expect(body).toMatch(/if \(isSubscriptionLocked\) \{ setShowSubscriptionLock\(true\); return; \}\s*if \(\(await fetchAiOperatorAccess\(\)\) === false\) \{ openPlanFeature\('ai-line'\); return; \}\s*navigate\('\/ai-line'\);/);
   });
   it('소개 창 원장 ask-entry = 문안 크레딧은 한 줄로 묻기 문안과 같은 출처 · 허브 카드가 아니라 path 없음', async () => {
     const { PLAN_FEATURE_INTROS } = await import('../../content/plan-feature-intros');

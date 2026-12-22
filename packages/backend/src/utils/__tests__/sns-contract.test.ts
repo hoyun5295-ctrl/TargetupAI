@@ -205,7 +205,7 @@ describe('화면 계약 — 프론트 소스 스캔(프론트 테스트 파일 0
 
 describe('허브 타일 계약 (§3-11)', () => {
   it('SNS 카드가 개방 플래그를 달고 있다 — 플래그 없이 올리면 전 회사에 보인다', () => {
-    expect(MODULES).toMatch(/label: 'SNS 채널'[^}]*path: '\/sns', flag: 'sns'/);
+    expect(MODULES).toMatch(/label: 'SNS 자동 업로드'[^}]*path: '\/sns', flag: 'sns'/);
   });
 
   it('카드를 숨기지 않는다 — 아직인 회사는 같은 안내 창으로 보낸다(Harold 확정)', () => {

@@ -1,4 +1,4 @@
-﻿import { AlertTriangle, Award, BarChart3, LayoutGrid, Bell, BellOff, Cake, Calendar, ChevronLeft, ChevronRight, Clock, CreditCard, DollarSign, HelpCircle, Lightbulb, Mail, MapPin, Percent, Rocket, Send, ShoppingCart, Sparkles, Store, TrendingDown, TrendingUp, User, UserPlus, Users, UserX } from 'lucide-react';
+import { AlertTriangle, Award, BarChart3, LayoutGrid, Bell, BellOff, Cake, Calendar, ChevronLeft, ChevronRight, Clock, CreditCard, DollarSign, HelpCircle, Lightbulb, Mail, MapPin, Percent, Rocket, Send, ShoppingCart, Sparkles, Store, TrendingDown, TrendingUp, User, UserPlus, UserX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { decorateOutcome } from '../utils/decorate-outcome';
 import { createPortal } from 'react-dom';
@@ -18,6 +18,7 @@ import AnalysisModal from '../components/AnalysisModal';
 import BalanceModals from '../components/BalanceModals';
 import CreditHistoryModal from '../components/credit/CreditHistoryModal';
 import { dailyDbAnalysisCredits } from '../constants/credit';
+import { HUB_FEATURE_COUNT } from '../constants/ai-operator-modules';
 import CalendarModal from '../components/CalendarModal';
 import DeltaBadge from '../components/dashboard/DeltaBadge';
 import CardDetailModal from '../components/dashboard/CardDetailModal';
@@ -79,6 +80,8 @@ import { recipientSeeds, pickNameKey, appendUpdater } from '../utils/recipient-p
 import { takeAudience, fetchAudience, audienceLoadedText } from '../utils/product-insight';   // ★ 2026-11-13 C133 F2 · ★ 1121 C151 한 줄로 묻기
 import { takeProposalPick, fetchProposalFill } from '../utils/proposal-kit';   // ★ 2026-11-16 C136 제안 페이지 완성본 → 작성 화면
 import { extractionFieldTable } from '../utils/customerFilterBuild';
+import { alimtalkNextSender } from '../utils/alimtalk-next-from';
+import { OPT080_REQUIRED_TEXT } from '../constants/opt080';
 // ★ 2026-09-29 한줄로 V2 R112 — 직접 타겟 추출 보관본(서버) 요청 CT
 import {
   requestKeptExtraction, fetchTargetExtractionRows, fillTargetExtractionCallback, longestRowOf,
@@ -405,11 +408,10 @@ export default function Dashboard() {
   const recRevalidateKey = `${planInfo?.plan_code ?? ''}|${planInfo?.subscription_status ?? ''}|${recNonce}`;
   // AI 한줄로 = 구독 잠김이면 잠김 창 · 요금제가 AI 를 못 쓰면 소개 창(영상 자리) · 그 밖 = 화면으로
   // ★ 2026-10-19 직접 타겟 발송 입구 삭제(Harold) — 조건 고르기는 AI 한줄로 확인 창의 「직접 타겟 선택」
-  // ★ 2026-11-21 C151 「한 줄로 묻기」 카드도 같은 판정(Harold 「미가입도 보이게 하고 클릭하면 메뉴 설명」) — 못 쓰면 그 기능 안내 창
-  const openAiLine = async (path: '/ai-line' | '/ai-ask' = '/ai-line', featureId = 'ai-line') => {
+  const openAiLine = async () => {
     if (isSubscriptionLocked) { setShowSubscriptionLock(true); return; }
-    if ((await fetchAiOperatorAccess()) === false) { openPlanFeature(featureId); return; }
-    navigate(path);
+    if ((await fetchAiOperatorAccess()) === false) { openPlanFeature('ai-line'); return; }
+    navigate('/ai-line');
   };
   const openUploadChecked = () => {
     if (syncBlockActive) { setShowSyncActiveBlock(true); return; }
@@ -423,8 +425,8 @@ export default function Dashboard() {
     ]
     : [
       { key: 'line', label: 'AI 한줄로', desc: '한 줄 입력으로 완성하는 메시지 발송', icon: Sparkles, tone: 'violet', locked: isSubscriptionLocked, onClick: () => { void openAiLine(); } },
-      { key: 'ask', label: '한 줄로 묻기', desc: '고객 골라 보내기', icon: Users, tone: 'sky', locked: isSubscriptionLocked, onClick: () => { void openAiLine('/ai-ask', 'ask-entry'); } },
-      { key: 'operator', label: 'AI 오퍼레이터', desc: '마케팅 기능 12개 바로 열기', icon: LayoutGrid, tone: 'emerald', locked: isSubscriptionLocked, badge: liveRunning > 0 ? `자동화 ${liveRunning}개 작동 중` : null, onClick: () => openLive('hub') },
+      // ★ 2026-12-22 「한 줄로 묻기」 카드 뺌(Harold) — 들어가는 길 = AI 한줄로 · AI 오퍼레이터 화면 위쪽 탭(AiHubBand)
+      { key: 'operator', label: 'AI 오퍼레이터', desc: `마케팅 기능 ${HUB_FEATURE_COUNT}개 바로 열기`, icon: LayoutGrid, tone: 'emerald', locked: isSubscriptionLocked, badge: liveRunning > 0 ? `자동화 ${liveRunning}개 작동 중` : null, onClick: () => openLive('hub') },
       { key: 'upload', label: '고객 DB 업로드', desc: '엑셀 · CSV 로 고객 추가', icon: UserPlus, tone: 'amber', locked: isSubscriptionLocked || isCustomerDbLocked, onClick: openUploadChecked },
     ];
   // 모달용 데이터
@@ -606,6 +608,7 @@ export default function Dashboard() {
   const [alimtalkNextContents, setAlimtalkNextContents] = useState<string>('');
   // ★ D188 (2026-05-21) 영업팀장 신고 #7-(2): LMS 대체 발송(L/B) 시 LMS 제목 — 알림톡 자체는 제목 무관, 대체 발송만 사용.
   const [alimtalkNextSubject, setAlimtalkNextSubject] = useState<string>('');
+  const [alimtalkNextFrom, setAlimtalkNextFrom] = useState<string>('');   // ★ 2026-12-22 C201 ② 실패 문자를 보내는 번호(utils/alimtalk-next-from)
   const [alimtalkSenders, setAlimtalkSenders] = useState<any[]>([]);
   // 카카오 템플릿 + 발신프로필 로드 (D130)
   // ★ 2026-10-18 AI 한줄로 알림톡 갈래(설계서 §8) — 넘겨받은 대상 조건으로 명단을 받아(승인 발송과 같은 조회 · 1만 명 상한)
@@ -762,7 +765,7 @@ export default function Dashboard() {
       }
     }
     if (adTextEnabled && !optOutNumber) {
-      setToast({ show: true, type: 'error', message: '광고 발송을 위해 수신거부번호(080) 설정이 필요합니다. 설정 > 발신번호 관리에서 등록해주세요.' });
+      setToast({ show: true, type: 'error', message: OPT080_REQUIRED_TEXT });
       return;
     }
     // ★ D111 P2: %이름%/%고객명%/%성함% 변수가 있는데 이름 비어있는 수신자 경고
@@ -820,7 +823,7 @@ export default function Dashboard() {
         subject: (!isAlimtalk && directMsgType === 'SMS') ? '' : directSubject,
         // ★ 알림톡 빈 본문 fix (2026-06-01): 모달은 kakaoMessage를 채우지 않음 → 템플릿 본문(content)으로 발송(타겟 경로와 동일). 빈 본문→카카오 반려→불필요 대체 차단.
         message: isAlimtalk ? (kakaoSelectedTemplate?.content || '') : directMessage,
-        callback: isAlimtalk ? (callbackNumbers[0]?.phone || '') : (useIndividualCallback ? null : selectedCallback),
+        ...(isAlimtalk ? alimtalkNextSender(alimtalkNextFrom, callbackNumbers) : { callback: useIndividualCallback ? null : selectedCallback }),
         useIndividualCallback: isAlimtalk ? false : useIndividualCallback,
         individualCallbackColumn: (!isAlimtalk && useIndividualCallback) ? individualCallbackColumn : undefined,
         adEnabled: isAlimtalk ? false : adTextEnabled,
@@ -1043,7 +1046,7 @@ export default function Dashboard() {
           sendChannel: isTargetAlimtalk ? 'alimtalk' : 'sms',
           subject: targetSubject,
           message: isTargetAlimtalk ? (kakaoSelectedTemplate?.content || '') : targetMessage,
-          callback: isTargetAlimtalk ? (callbackNumbers[0]?.phone || '') : (useIndividualCallback ? null : selectedCallback),
+          ...(isTargetAlimtalk ? alimtalkNextSender(alimtalkNextFrom, callbackNumbers) : { callback: useIndividualCallback ? null : selectedCallback }),
           useIndividualCallback: isTargetAlimtalk ? false : useIndividualCallback,
           individualCallbackColumn: (!isTargetAlimtalk && useIndividualCallback) ? individualCallbackColumn : undefined,
           adEnabled: isTargetAlimtalk ? false : adTextEnabled,
@@ -2067,7 +2070,7 @@ const handleAiCampaignSend = async (modalData?: {
     return;
   }
   if (adTextEnabled && !optOutNumber) {
-    setToast({ show: true, type: 'error', message: '광고 발송을 위해 수신거부번호(080) 설정이 필요합니다. 설정 > 발신번호 관리에서 등록해주세요.' });
+    setToast({ show: true, type: 'error', message: OPT080_REQUIRED_TEXT });
     return;
   }
 
@@ -3406,6 +3409,7 @@ const campaignData = {
         resetSignal={alimtalkResetSignal}
         alimtalkSenders={alimtalkSenders}
         alimtalkTemplates={kakaoTemplates as any}
+        onTemplateHidden={(id, hiddenAt) => setKakaoTemplates((prev) => prev.map((t: any) => (t.id === id ? { ...t, hidden_at: hiddenAt } : t)))}
         customerFieldOptions={[]}
         alimtalkProfileId={alimtalkProfileId}
         setAlimtalkProfileId={setAlimtalkProfileId}
@@ -3419,6 +3423,9 @@ const campaignData = {
         setAlimtalkNextContents={setAlimtalkNextContents}
         alimtalkNextSubject={alimtalkNextSubject}
         setAlimtalkNextSubject={setAlimtalkNextSubject}
+        alimtalkNextFrom={alimtalkNextFrom}
+        setAlimtalkNextFrom={setAlimtalkNextFrom}
+        callbackNumbers={callbackNumbers}
         onSendConfirm={(data) => {
           // ★ 알림톡 모달 → Dashboard 발송 흐름 진입. 기존 executeDirectSend 흐름 그대로 활용 (isAlimtalk 분기).
           setDirectRecipients(data.recipients);

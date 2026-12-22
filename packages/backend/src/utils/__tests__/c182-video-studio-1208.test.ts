@@ -305,6 +305,16 @@ describe('⑤ 엔진 꼴 · ⑥ 검열', () => {
     expect(cfDraftBody('P', ['u'])).toEqual({ prompt: 'P', image_urls: ['u'], aspect_ratio: '9:16', duration: 15, generate_audio: true, draft: true });
     expect([cfSubmitPath('a/b', 'draft'), cfSubmitPath('a/b', 'final')]).toEqual(['/a/b', '/a/b/finalize-draft']);
   });
+  it('★ 1220 해피완 줄 = once · 본문 칸 = 공식 문서 칸만(draft 0) · 1080p · 15초 · 9:16 · 참조 그림 순서 그대로', () => {
+    const hw = cfEngineProfile('alibaba/happy-wan/reference-to-video');
+    expect(hw.mode).toBe('once');
+    const body = hw.draftBody('P', ['s1', 'p1']);
+    // 문서 JSON schema properties(additionalProperties false) — 이 밖의 칸 = 엔진 거절
+    const DOC_KEYS = ['mode', 'prompt', 'duration', 'audio_urls', 'image_urls', 'resolution', 'video_urls', 'aspect_ratio', 'generate_audio'];
+    expect(Object.keys(body).filter((k) => !DOC_KEYS.includes(k))).toEqual([]);
+    expect(body).toEqual({ prompt: 'P', image_urls: ['s1', 'p1'], aspect_ratio: '9:16', duration: 15, resolution: '1080p', generate_audio: true });
+    expect(cfSubmitPath('alibaba/happy-wan/reference-to-video', 'draft')).toBe('/alibaba/happy-wan/reference-to-video');
+  });
   it('once 시안 정규화 = 480×854 · 완성 = 1080×1920 · finalize 시안 = 엔진 크기 그대로', () => {
     const args = (o: any) => cfNormalizeArgs({ inAbs: 'i', outAbs: 'o', markAbs: 'm', width: 1080, height: 1920, markFrom: 12.6, ...o }).join(' ');
     expect(args({ stage: 'draft', once: true })).toContain('scale=480:854');
@@ -420,9 +430,9 @@ describe('⑦ 단가', () => {
 });
 
 describe('⑧ 화면', () => {
-  it('제작 도구 줄 = 이미지 스튜디오 · 영상 스튜디오 · SNS(★1209 · 허브는 카드 배열 순서로 그린다) · 이미지 스튜디오 탭에 숏츠 CF 0', () => {
+  it('제작 도구 줄 = 이미지 스튜디오 · 영상 스튜디오 · 행사 페이지 · SNS(★1209 · ★1221 C199 행사 페이지 · 허브는 카드 배열 순서로 그린다) · 이미지 스튜디오 탭에 숏츠 CF 0', () => {
     const mod = read(path.join(FRONT, 'constants', 'ai-operator-modules.ts'));
-    expect(mod).toContain("{ label: '제작 도구', ids: ['image-studio', 'video-studio', 'sns'] }");
+    expect(mod).toContain("{ label: '제작 도구', ids: ['image-studio', 'video-studio', 'event-page', 'sns'] }");
     const at = (id: string) => mod.indexOf(`id: '${id}'`);
     expect(at('image-studio')).toBeLessThan(at('video-studio'));
     expect(at('video-studio')).toBeLessThan(at('sns'));

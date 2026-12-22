@@ -17,8 +17,8 @@ import { isManualSpamCallbackAllowed, manualSpamInProgressInTx, MANUAL_SPAM_IN_P
 import { getSampleCustomerScope } from '../utils/store-scope';
 import { recoverAgencySpamErrors } from '../utils/agency-send-worker';   // ★ 2026-11-11 C125 늦은 보고 → 대행발송 대기 해제
 import { resolveOwnerScope } from '../utils/owner-scope';
-import { buildSpamBlockHints, spamHintsResponse, spamHintLine, isDiagColumnMissing, diagReasonText, textHasUrl, ownManualSpamTestId, startScreenRewrite, nextScreenRewrite, applyScreenFix, SPAM_FIX_TEXT } from '../utils/spam-diag';
-import { migrationPendingBody } from '../utils/db-errors';   // ★ 2026-11-24 막힌 부분 짚어 보기(D1 ~ D4)
+import { buildSpamBlockHints, spamHintsResponse, spamHintLine, textHasUrl } from '../utils/spam-diag';   // ★ 2026-11-24 막힌 부분 짚어 보기(D1 ~ D4)
+import { matchFixReport } from '../utils/spam-fix/fix-run';   // ★ 2026-12-22 C202 시험 글의 번호표 보고
 // ★2026-09-25 미가입 회사 무료 체험 3회(차감 0 · 청구 집계 제외) · 검사 판정 한 벌
 import {
   SPAM_TRIAL_LIMIT, SPAM_TRIAL_LOCK_SQL, SPAM_TRIAL_SOURCE, countSpamTrialsInTx, judgeSpamVerdict, readSpamTrialStatus, withExpectedSpamDevices,
@@ -571,6 +571,12 @@ router.post('/report', async (req: Request, res: Response) => {
       return res.json({ success: true, matched: probe === 'probe', probe: probe === 'probe' });
     }
 
+    // ★ 2026-12-22 C202(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §6-3) — 스팸 문안 고치기의 시험 글(번호표가 든 보고 · 그 폰으로 보낸 것만)은 일반 검사로 넘기지 않는다
+    if (await matchFixReport({ devicePhone: device.phone, carrier: device.carrier, messageContent: typeof messageContent === 'string' ? messageContent : '' })) {
+      console.log(`[SpamFilter] 리포트 = 문안 고치기 시험 글 — device=${device.phone}(${device.carrier})${reportAge}`);
+      return res.json({ success: true, matched: true });
+    }
+
     const target = await resolveSpamReportTest({
       senderClean,
       devicePhone: device.phone,
@@ -751,7 +757,7 @@ router.post('/recent-check', authenticate, async (req: Request, res: Response) =
     // 진행 중인데 시간을 넘긴 건은 끝난 것으로 본다(판정만 · 행은 기존 정리 경로가 닫는다)
     const expired = test.status === 'active' && spamTestRunElapsedMs(test.id, test.created_at) > TEST_TIMEOUT_MS;   // ★ C103 공용 CT(줄에서 기다린 시간 제외)
     const verdict = judgeSpamVerdict(expired ? 'completed' : String(test.status), rows);
-    // ★ 2026-11-24 D3 — 막힌 글이면 확인 결과 한 줄(확정된 확인 판 결과 · 없으면 의심 부분) · 실패해도 경고는 그대로(줄만 없음)
+    // ★ 2026-11-24 D3 — 막힌 글이면 확인 결과 한 줄(끝난 고치기의 문장 · 없으면 의심 부분) · 실패해도 경고는 그대로(줄만 없음)
     let hintLine = '';
     if (verdict === 'blocked') {
       try {
@@ -915,12 +921,12 @@ router.get('/tests/:id', authenticate, async (req: Request, res: Response) => {
       }
     }
 
-    // ★ 2026-11-24 D1 · D2 — 막힌 통신사가 있으면 막혔을 수 있는 부분 · 확인 판 상태 · 다음 판 자격(이 사용자 기준) · 실패하면 hints 없이(화면 깨짐 0)
+    // ★ 2026-11-24 D1 · D2 — 막힌 통신사가 있으면 막혔을 수 있는 부분 · 고치기를 할 수 있는가(★ 1222 C202 · /api/spam-fix) · 실패하면 hints 없이(화면 깨짐 0)
     let hints: Awaited<ReturnType<typeof spamHintsResponse>> | null = null;
     if (testData.status === 'completed' && resultRows.some((r: any) => r.result === SPAM_RESULT.BLOCKED)) {
       try {
         const h = await buildSpamBlockHints(String(testId));
-        if (h) hints = await spamHintsResponse(h, String((req as any).user.userId));
+        if (h) hints = await spamHintsResponse(h, ownerId);
       } catch (e: any) {
         console.warn('[SpamFilter] 막힌 부분 계산 실패(hints 없이 응답):', e?.message || e);
       }
@@ -936,67 +942,6 @@ router.get('/tests/:id', authenticate, async (req: Request, res: Response) => {
   } catch (err) {
     console.error('[SpamFilter] 상세 조회 오류:', err);
     res.status(500).json({ error: '조회 중 오류가 발생했습니다.' });
-  }
-});
-
-// ============================================================
-// ★ 2026-11-26 C164(설계서 docs/2026-11-25-spam-diag-rewrite-design.md §8 · §9-1) — 막힌 글의 「닿는 글 찾기」
-//   [POST] /tests/:id/rewrite { body, subject }       지금 작성 칸 글 · 제목을 원문으로 첫 판(표현을 바꾼 글)을 막힌 통신사로 보낸다 · 그 뒤는 서버가 이어 돌린다
-//   [POST] /tests/:id/rewrite/next { choice }          주소 물음의 답(url = 주소도 바꿔서 확인 · rewrite = 주소는 그대로 두고 글을 새로 써서 확인)
-//   [POST] /tests/:id/fix-apply { body, subject }      찾은 글의 바꿈을 지금 작성 칸 글에 넣은 글을 돌려준다(저장 0 · 보내기 0)
-//   사람이 누르는 발송 입구라 demoBlock · 사용자 범위 = /tests/:id 와 같다(사람이 건 검사만 · 자동 검사의 진단은 그 길이 맡는다) ·
-//   자격(스위치 · 부모 · 보낸 글 · 소유 · 닫힘 · 발신번호 권한 · 하루 상한)은 판 CT 한 곳 · 고객 무료(차감 0). 옛 /diagnose(의심 부분을 뺀 글)는 없앴다.
-// ============================================================
-router.post('/tests/:id/rewrite', authenticate, demoBlock, async (req: Request, res: Response) => {
-  try {
-    const parentId = await ownManualSpamTestId((req as any).user.companyId, String(req.params.id || ''), resolveOwnerScope(req));
-    const body = typeof req.body?.body === 'string' ? req.body.body : '';
-    const subject = typeof req.body?.subject === 'string' && req.body.subject.trim() ? req.body.subject : null;
-    if (!parentId || !body.trim() || body.length > 5000) return res.status(parentId ? 400 : 404).json({ ok: false, error: parentId ? diagReasonText(null) : '검사를 찾을 수 없어요.' });
-    const r = await startScreenRewrite({ parentTestId: parentId, actorUserId: String((req as any).user.userId), template: { body, subject } });
-    if (r.ok) return res.json({ ok: true });
-    return res.status(409).json({ ok: false, reason: r.reason, error: diagReasonText(r.reason) });
-  } catch (err: any) {
-    if (isDiagColumnMissing(err)) {
-      return res.status(503).json({ ok: false, ...migrationPendingBody('spam_filter_tests ALTER(diag_plan)') });   // db_alter_safety_net · 공용 문장(줄표 0)
-    }
-    console.error('[SpamFilter] 닿는 글 찾기 시작 오류:', err?.message || err);
-    return res.status(500).json({ ok: false, error: diagReasonText(null) });
-  }
-});
-
-router.post('/tests/:id/rewrite/next', authenticate, demoBlock, async (req: Request, res: Response) => {
-  try {
-    const parentId = await ownManualSpamTestId((req as any).user.companyId, String(req.params.id || ''), resolveOwnerScope(req));
-    const choice = req.body?.choice;
-    if (!parentId || (choice !== 'url' && choice !== 'rewrite')) return res.status(parentId ? 400 : 404).json({ ok: false, error: parentId ? diagReasonText(null) : '검사를 찾을 수 없어요.' });
-    const r = await nextScreenRewrite({ parentTestId: parentId, actorUserId: String((req as any).user.userId), choice });
-    if (r.ok) return res.json({ ok: true });
-    return res.status(409).json({ ok: false, reason: r.reason, error: diagReasonText(r.reason) });
-  } catch (err: any) {
-    if (isDiagColumnMissing(err)) {
-      return res.status(503).json({ ok: false, ...migrationPendingBody('spam_filter_tests ALTER(diag_plan)') });   // db_alter_safety_net
-    }
-    console.error('[SpamFilter] 닿는 글 찾기 다음 판 오류:', err?.message || err);
-    return res.status(500).json({ ok: false, error: diagReasonText(null) });
-  }
-});
-
-router.post('/tests/:id/fix-apply', authenticate, async (req: Request, res: Response) => {
-  try {
-    const parentId = await ownManualSpamTestId((req as any).user.companyId, String(req.params.id || ''), resolveOwnerScope(req));
-    const body = typeof req.body?.body === 'string' ? req.body.body : '';
-    const subject = typeof req.body?.subject === 'string' ? req.body.subject : null;
-    if (!parentId) return res.status(404).json({ ok: false, error: '검사를 찾을 수 없어요.' });
-    const r = await applyScreenFix({ parentTestId: parentId, current: { body, subject } });
-    if (r.ok) return res.json({ ok: true, body: r.body, subject: r.subject, smsTooLongText: SPAM_FIX_TEXT.smsTooLong });
-    return res.status(409).json({ ok: false, reason: r.reason, error: r.reason === 'changed' ? SPAM_FIX_TEXT.changed : diagReasonText(null) });
-  } catch (err: any) {
-    if (isDiagColumnMissing(err)) {
-      return res.status(503).json({ ok: false, ...migrationPendingBody('spam_filter_tests ALTER(diag_plan)') });   // db_alter_safety_net
-    }
-    console.error('[SpamFilter] 찾은 글 받기 오류:', err?.message || err);
-    return res.status(500).json({ ok: false, error: diagReasonText(null) });
   }
 });
 

@@ -25,7 +25,7 @@ import ExcelDownloadButton from '../console/ExcelDownloadButton';
 import RowActions, { type RowAction } from '../console/RowActions';
 import StatusPill from '../console/StatusPill';
 import KakaoStateChip, { KAKAO_STATE_PILL_TONE } from './KakaoStateChip';
-import type { KakaoStateView, SenderStateView } from '../../lib/alimtalk-catalog';
+import { pickableTemplates, saveTemplateHidden, type KakaoStateView, type SenderStateView } from '../../lib/alimtalk-catalog';
 import {
   kcx,
   CUI_BTN_OUTLINE,
@@ -105,6 +105,8 @@ interface Template {
   status: string;
   /** ★ 2026-12-01 C170 B — 카카오 쪽 상태(휴면 · 차단 · 중지 · 대기 · 프로필 · 서버 판정 · 칩만 그린다) */
   state_view?: KakaoStateView | null;
+  /** ★ 2026-12-22 C201 ⑤ 회사가 숨긴 시각(숨김 = 고르는 화면 · AI 추천에서 빠짐 · 발송과 여정은 그대로) */
+  hidden_at?: string | null;
   reject_reason: string | null;
   extra_content: string | null;
   emphasize_title: string | null;
@@ -208,8 +210,8 @@ const APPROVAL_LABELS: Record<string, { label: string; tone: CuiPillTone }> = {
   REJECTED:         { label: '반려',      tone: 'rose' },
 };
 
-/** 상태 필터 탭 — 라벨은 STATUS_LABELS가 소유하고 여기는 순서만 갖는다 */
-const FILTER_TABS = ['ALL', 'DRAFT', 'REQUESTED', 'KREQ', 'APPROVED', 'HREJ', 'KREJ'] as const;
+/** 상태 필터 탭 — 라벨은 STATUS_LABELS가 소유하고 여기는 순서만 갖는다(★ C201 ⑤ HIDDEN = 상태가 아니라 거르기) */
+const FILTER_TABS = ['ALL', 'DRAFT', 'REQUESTED', 'KREQ', 'APPROVED', 'HREJ', 'KREJ', 'HIDDEN'] as const;
 
 interface Props {
   /** 상위 탭에 건수를 올려준다(표시 전용) */
@@ -242,6 +244,7 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
   const [inspectionFile, setInspectionFile] = useState<File | null>(null);
   const [inspectionSubmitting, setInspectionSubmitting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [undoHide, setUndoHide] = useState<{ t: Template; hidden: boolean; text: string } | null>(null);   // ★ C201 ⑤ 「되돌리기」(그 안내가 떠 있을 때만)
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   // ★ 2026-08-17 복사 버튼 피드백 — 토스트를 띄우면 3초간 화면 아래가 가려져 목록 작업이 끊긴다.
   //   버튼 자리에서 체크로 잠깐 바뀌는 편이 덜 방해한다.
@@ -320,9 +323,10 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3000);
+    // 되돌리기가 있는 안내는 누를 시간을 더 준다
+    const t = setTimeout(() => setToast(null), undoHide?.text === toast ? 6000 : 3000);
     return () => clearTimeout(t);
-  }, [toast]);
+  }, [toast, undoHide]);
 
   // ★ 2026-07-02 일괄 검수요청: 필터/검색 변경 시 선택 초기화 — 숨겨진 행이 선택에 남지 않도록.
   useEffect(() => {
@@ -363,25 +367,27 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
     });
   }, [templates, searchType, searchKeyword]);
 
+  // ★ 2026-12-22 C201 ⑤ — 숨긴 것은 「숨긴 것만 보기」에서만 보인다 · 슈퍼관리자는 어느 탭에서나 전부 본다(숨김 표시)
+  const seesHidden = authUser?.userType === 'super_admin';
+  const inTab = (list: Template[], tab: string) =>
+    tab === 'HIDDEN' ? list.filter((t) => !!t.hidden_at)
+      : (seesHidden ? list : pickableTemplates(list)).filter((t) => tab === 'ALL' || (FILTER_MATCH[tab] || [tab]).includes(t.status));
+
   const filtered = useMemo(
-    () =>
-      filter === 'ALL'
-        ? searched
-        : searched.filter((t) => (FILTER_MATCH[filter] || [filter]).includes(t.status)),
+    () => inTab(searched, filter),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [searched, filter],
+    [searched, filter, seesHidden],
   );
+
+  const noTemplates = templates.length === 0 && filter === 'ALL' && !searchKeyword;
 
   /** 상태 탭 옆 건수 — 검색 결과 안에서 센다 */
   const statusCounts = useMemo(() => {
-    const map: Record<string, number> = { ALL: searched.length };
-    for (const s of FILTER_TABS) {
-      if (s === 'ALL') continue;
-      map[s] = searched.filter((t) => (FILTER_MATCH[s] || [s]).includes(t.status)).length;
-    }
+    const map: Record<string, number> = {};
+    for (const s of FILTER_TABS) map[s] = inTab(searched, s).length;
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searched]);
+  }, [searched, seesHidden]);
 
   // 상위 탭 건수는 **전체**를 올린다(검색·필터 결과가 아니라)
   useEffect(() => {
@@ -582,6 +588,20 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
         load();
       },
     });
+  };
+
+  // ★ 2026-12-22 C201 ⑤(서수란 접수) — 숨기기 · 해제(바로 바뀐다 · 확인 창 없이 되돌리기)
+  const setHidden = async (t: Template, hidden: boolean) => {
+    try {
+      const hiddenAt = await saveTemplateHidden(getToken(), t.template_code, hidden);
+      setTemplates((prev) => prev.map((x) => (x.id === t.id ? { ...x, hidden_at: hiddenAt } : x)));
+      setSelectedIds((prev) => { const next = new Set(prev); next.delete(t.id); return next; });   // 안 보이게 된 줄이 일괄 검수요청에 남지 않게
+      const text = hidden ? `'${t.template_name || t.template_code}' 템플릿을 숨겼어요.` : `'${t.template_name || t.template_code}' 숨김을 풀었어요.`;
+      setUndoHide({ t, hidden: !hidden, text });
+      setToast(text);
+    } catch (e: any) {
+      setToast(e.message);
+    }
   };
 
   // ★ 2026-12-01 C170 B — 템플릿 휴면 해제(서버 해제 순서 CT · 결과 = 토스트 · 목록 다시 읽기)
@@ -813,7 +833,7 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
             filter 시 IMC raw + 한줄로 풀네임 양쪽 매칭으로 호환 (filtered useMemo) */}
       <div className={kcx(CUI_SEC_SPLIT, 'flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3')}>
         <div className={CUI_CHIPS}>
-          {FILTER_TABS.map((s) => {
+          {FILTER_TABS.filter((s) => s !== 'HIDDEN' || filter === s || statusCounts[s] > 0).map((s) => {
             const on = filter === s;
             return (
               <button
@@ -822,7 +842,7 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
                 onClick={() => setFilter(s)}
                 className={on ? CUI_CHIP_ON : CUI_CHIP_OFF}
               >
-                {s === 'ALL' ? '전체' : STATUS_LABELS[s]?.label || s}
+                {s === 'ALL' ? '전체' : s === 'HIDDEN' ? '숨긴 것만 보기' : STATUS_LABELS[s]?.label || s}
                 <span className={on ? CUI_CHIP_COUNT_ON : CUI_CHIP_COUNT_OFF}>{statusCounts[s] ?? 0}</span>
               </button>
             );
@@ -938,14 +958,14 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
         <div className="mt-5">
           <EmptyState
             icon={LayoutTemplate}
-            title={filter === 'ALL' && !searchKeyword ? '등록된 알림톡 템플릿이 없습니다' : '조건에 맞는 템플릿이 없습니다'}
+            title={noTemplates ? '등록된 알림톡 템플릿이 없습니다' : '조건에 맞는 템플릿이 없습니다'}
             description={
-              filter === 'ALL' && !searchKeyword
+              noTemplates
                 ? '템플릿을 등록하면 카카오 검수를 거쳐 발송에 사용할 수 있습니다.'
                 : '상태 필터나 검색어를 바꿔보세요.'
             }
-            actionLabel={filter === 'ALL' && !searchKeyword && canManage && canRegisterTemplate ? '첫 템플릿 등록하기' : undefined}
-            onAction={filter === 'ALL' && !searchKeyword && canManage && canRegisterTemplate ? () => setEditing(null) : undefined}
+            actionLabel={noTemplates && canManage && canRegisterTemplate ? '첫 템플릿 등록하기' : undefined}
+            onAction={noTemplates && canManage && canRegisterTemplate ? () => setEditing(null) : undefined}
           />
         </div>
       ) : (
@@ -1052,6 +1072,11 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
                   }
                   rowActions.push(detailAction);
                 }
+                // ★ 2026-12-22 C201 ⑤ — 숨김 보기에서는 해제가 대표 동작(1클릭) · 그 밖은 ⋯ 안
+                if (canEdit) {
+                  const hideAction: RowAction = { label: t.hidden_at ? '숨김 해제' : '숨기기', onClick: () => { void setHidden(t, !t.hidden_at); } };
+                  if (filter === 'HIDDEN') rowActions.unshift(hideAction); else rowActions.push(hideAction);
+                }
                 // ★ D150-2 (2026-05-09): 변경 이력 (슈퍼관리자만, 모든 상태 노출)
                 if (authUser?.userType === 'super_admin') {
                   rowActions.push({
@@ -1118,6 +1143,7 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
                       {t.state_view && t.state_view.code !== 'normal' && (
                         <span className="ml-1 inline-flex"><KakaoStateChip view={t.state_view} /></span>
                       )}
+                      {t.hidden_at && <span className="ml-1 inline-flex"><StatusPill label="숨김" tone="neutral" /></span>}
                     </td>
                     <td className={`${CUI_TD} text-right`}>
                       <span className={CUI_CELL_META}>
@@ -1356,6 +1382,11 @@ export default function AlimtalkManagementSection({ onCount }: Props = {}) {
       {toast && (
         <div className={CUI_TOAST_SUCCESS} role="status" onClick={() => setToast(null)}>
           {toast}
+          {undoHide?.text === toast && (
+            <button type="button" className="ml-3 font-semibold underline underline-offset-4" onClick={(e) => { e.stopPropagation(); void setHidden(undoHide!.t, undoHide!.hidden); }}>
+              되돌리기
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -22,7 +22,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { isApprovedAlimtalkSender, sortByKakaoState, type KakaoStateView } from '../../lib/alimtalk-catalog';
+import { isApprovedAlimtalkSender, pickableTemplates, sortByKakaoState, type KakaoStateView } from '../../lib/alimtalk-catalog';
 import KakaoStateChip from './KakaoStateChip';
 import AlimtalkPreview from './AlimtalkPreview';
 
@@ -53,6 +53,9 @@ export interface AlimtalkTemplate {
   security_flag?: boolean;
   /** ★ 2026-12-01 C170 B — 카카오 쪽 상태(서버가 판정 · 칩만 그린다) */
   state_view?: KakaoStateView | null;
+  /** ★ 2026-12-22 C201 ⑤ 회사가 숨긴 시각(고르는 화면에서만 빠진다 · lib/alimtalk-catalog pickableTemplates) */
+  hidden_at?: string | null;
+  created_by?: string | null;
 }
 
 export type AlimtalkNextType = 'N' | 'S' | 'L' | 'A' | 'B';
@@ -67,6 +70,8 @@ export interface AlimtalkChannelState {
   /** ★ D188 (2026-05-21) 영업팀장 신고 #7-(2): LMS 대체 발송(L/B) 시 LMS 제목.
    *   L=LMS 대체(동일 문구) / B=LMS+문구(별도 문구) 모두 LMS = 제목 필수. S/A=SMS / N=대체 안함 = 무관. */
   nextSubject?: string;
+  /** ★ 2026-12-22 C201 ② 대체 문자를 보내는 번호(utils/alimtalk-next-from.ts 의 값 · 고르는 창 = FallbackPhoneModal) */
+  nextFrom?: string;
 }
 
 export interface Props {
@@ -175,12 +180,12 @@ export function useAlimtalkChannel({
   // ★ 2026-12-01 C170 B — 카카오 쪽 정상 먼저(대기 다음 · 휴면 · 차단 · 중지 뒤)
   const visibleTemplates = useMemo(
     () =>
-      sortByKakaoState(templates.filter(
+      sortByKakaoState(pickableTemplates(templates, value.templateCode).filter(
         (t) =>
           (!value.profileId || t.profile_id === value.profileId) &&
           APPROVED_TEMPLATE_STATUSES.has((t.status || '').toUpperCase()),
       )),
-    [templates, value.profileId],
+    [templates, value.profileId, value.templateCode],
   );
 
   const selectedTemplate = useMemo(
@@ -267,8 +272,8 @@ export function useAlimtalkChannel({
   //   위 낱개 setter 는 그릴 때의 value 를 펼쳐 넘기므로 같은 손짓에서 둘 이상 이어 부르면 뒤의 호출이 앞의 변경을 옛 값으로 덮는다.
   //   1105 C107 D-01 창의 [저장]이 셋을 이어 불러 종류 · 문안이 저장되지 않았다(「원문 그대로」 고정 → LMS 제목 요구로 발송 막힘).
   //   창이 넘긴 값 그대로 넣는다(문안 채우기 = 창의 [본문 가져오기] · 필수 판정 = 창의 [저장] 막기와 validateAlimtalkChannelState).
-  const setNextAll = (next: { nextType: AlimtalkNextType; nextContents: string; nextSubject: string }) => {
-    onChange({ ...value, nextType: next.nextType, nextContents: next.nextContents, nextSubject: next.nextSubject });
+  const setNextAll = (next: { nextType: AlimtalkNextType; nextContents: string; nextSubject: string; nextFrom: string }) => {
+    onChange({ ...value, nextType: next.nextType, nextContents: next.nextContents, nextSubject: next.nextSubject, nextFrom: next.nextFrom });
   };
 
   const requiresNextContents = value.nextType === 'A' || value.nextType === 'B';

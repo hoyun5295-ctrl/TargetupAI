@@ -95,6 +95,8 @@ const TeamProxyDonePage = lazyPage(() => import('./pages/TeamProxyPage').then((m
 const ImageStudioPage = lazyPage(() => import('./pages/ImageStudioPage')); // ★ 2026-07-19 P4 AI 이미지 스튜디오
 const ShortsCfPage = lazyPage(() => import('./pages/ShortsCfPage')); // ★ 2026-12-07 §26-8 이미지 스튜디오 옆 숏츠 CF
 const VideoStudioPage = lazyPage(() => import('./pages/VideoStudioPage')); // ★ 2026-12-08 C182 영상 스튜디오
+const EventPageStudioPage = lazyPage(() => import('./pages/EventPageStudioPage')); // ★ 2026-12-21 C199 행사 페이지 스튜디오
+const SpamFixPage = lazyPage(() => import('./pages/SpamFixPage')); // ★ 2026-12-22 C202 스팸 문안 고치기
 const ViralOrderPage = lazyPage(() => import('./pages/ViralOrderPage')); // ★ 2026-12-07 §26-9 이미지 스튜디오 옆 바이럴 작업지시서
 // ★ D180 (2026-05-19): Email 채널 (SendGrid)
 const EmailCampaignsPage = lazyPage(() => import('./pages/EmailCampaignsPage'));
@@ -667,6 +669,24 @@ function App() {
           element={
             <PrivateRoute allowedTypes={['company_admin', 'company_user']}>
               <PlanGate featureId="video-studio"><VideoStudioPage /></PlanGate>
+            </PrivateRoute>
+          }
+        />
+        {/* ★ 2026-12-21 C199 행사 페이지 스튜디오(설계서 docs/2026-12-21-c199-event-page-studio-design.md · 요금제 = 모바일DM 과 같은 mobile_dm) */}
+        <Route
+          path="/event-page-studio"
+          element={
+            <PrivateRoute allowedTypes={['company_admin', 'company_user']}>
+              <PlanGate featureId="event-page"><EventPageStudioPage /></PlanGate>
+            </PrivateRoute>
+          }
+        />
+        {/* ★ 2026-12-22 C202 스팸 문안 고치기(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md) */}
+        <Route
+          path="/spam-fix"
+          element={
+            <PrivateRoute allowedTypes={['company_admin', 'company_user']}>
+              <PlanGate featureId="spam-fix"><SpamFixPage /></PlanGate>
             </PrivateRoute>
           }
         />

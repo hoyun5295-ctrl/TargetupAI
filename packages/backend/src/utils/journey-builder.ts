@@ -49,7 +49,7 @@ import { applyResumeAdjustments, RESUME_TIMING_REQUIRED_MESSAGE, type ResumeTimi
 import { openExecutionSql } from './journey-safety-filter';   // ★ 2026-11-11 C129 D6 — 미완료 실행(진행 중 + 멈춤) 조각
 // ★ 2026-09-29 V2 (회의론자 0차 검증 2-나) — 생성 경로의 타이밍 필터도 옵션 PATCH 와 같은 정규화를 지난다(AI 가 지은 값 clamp).
 import { normalizeJourneyOptions } from './journey-options-validator';
-import { isUuid } from './normalize';
+import { isUuid, opt080CompanySql } from './normalize';
 import { stepEditPolicy, blockedStepEditGroups, stepEditBlockedMessage, keepsPretestMarkerForStep } from './journey-step-edit-policy';
 import { getCompanyJourneyFacts, getCompanyDataProfile, formatProfileForAiPrompt } from './company-data-profile';   // ★ 2026-11-02 AI 지시문 변수 목록 = 회사 실측(3-13)
 import { journeyNewCopy } from './journey-ai-copy';   // ★ 2026-11-10 여정 생성물 = %변수% 한 가지(출구 가드) · 1111 C126 = 변수 꼴 CT
@@ -535,7 +535,7 @@ async function loadCompanyContext(scope: BrandScope): Promise<CompanyContext> {
        c.company_name,
        c.brand_tone,
        c.business_type,
-       COALESCE(c.reject_number, c.opt_out_080_number) AS reject_number
+       ${opt080CompanySql('c')} AS reject_number
      FROM companies c
      WHERE c.id = $1::uuid`,
     [scope.companyId]

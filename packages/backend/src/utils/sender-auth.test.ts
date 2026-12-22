@@ -611,14 +611,14 @@ describe('감사 기록', () => {
 describe('[소스 스캔] 발송 경로 배선', () => {
   const src = readFileSync(resolve(__dirname, '../routes/campaigns.ts'), 'utf8');
 
-  it('이용자 지시 발송 4경로가 게이트를 부른다', () => {
+  it('이용자 지시 발송 4경로가 게이트를 부른다(확정은 둘 — 공통 번호 + ★ C201 ② 알림톡 실패 문자의 수신자별 번호)', () => {
     const calls = src.match(/checkSenderAuthGate\(/g) || [];
-    expect(calls.length, '게이트 호출 수가 4가 아니다').toBe(4);
+    expect(calls.length, '게이트 호출 수가 5가 아니다').toBe(5);
   });
 
   it('게이트 뒤에는 발송을 세우고 인증 요구를 돌려준다 — 응답도 CT가 만든다', () => {
     const replies = src.match(/senderAuthRejection\(/g) || [];
-    expect(replies.length, '거절 응답 수가 게이트 수와 다르다').toBe(4);
+    expect(replies.length, '거절 응답 수가 게이트 수와 다르다').toBe(5);
     expect(src, '응답 코드를 라우트가 직접 적었다').not.toMatch(/'SENDER_AUTH_REQUIRED'/);
   });
 
@@ -664,14 +664,14 @@ describe('[소스 스캔] 발송 경로 배선', () => {
     expect(src).toMatch(/useIndividualCallback: directIndividualCallback/);
   });
 
-  it('★게이트 호출 4곳이 전부 개별 회신번호 축을 넘긴다', () => {
+  it('★게이트 호출 5곳이 전부 개별 회신번호 축을 넘긴다(다섯째 = C201 ② 알림톡 실패 문자의 수신자별 번호)', () => {
     const calls: string[] = [];
     let at = src.indexOf('checkSenderAuthGate({');
     while (at !== -1) {
       calls.push(src.slice(at, src.indexOf('});', at)));
       at = src.indexOf('checkSenderAuthGate({', at + 1);
     }
-    expect(calls.length, '게이트 호출 수').toBe(4);
+    expect(calls.length, '게이트 호출 수').toBe(5);
     for (const call of calls) {
       expect(call, '개별 회신번호 축을 안 넘기는 게이트 호출이 있다').toMatch(/useIndividualCallback/);
     }

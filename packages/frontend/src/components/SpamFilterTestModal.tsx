@@ -15,7 +15,7 @@ import { AlertTriangle, Ban, Check, ChevronDown, Loader2, Play, RotateCcw, Shiel
 import { useAuthStore } from '../stores/authStore';
 import { formatPhoneNumber, replaceDirectVars, buildAdSubjectFront } from '../utils/formatDate';
 import { carrierLabel, fetchSendCheckStatus, type SendCheckStatus } from '../utils/send-checks';
-import SpamBlockHintCard, { hasPendingDiag, hintMarks, markText, type SpamBlockHints } from './SpamBlockHintCard';
+import SpamBlockHintCard, { hintMarks, markText, type SpamBlockHints } from './SpamBlockHintCard';
 
 interface SpamFilterTestModalProps {
   onClose: () => void;
@@ -30,7 +30,7 @@ interface SpamFilterTestModalProps {
   onEdit?: () => void;
   /** ★ 2026-11-05 C103 F1 — 여정 칸 모드(검사 글 · 결과 = 여정 칸 검사 주소) */
   journeyStep?: { journeyId: string; stepId: string; variantId?: string | null };
-  /** ★ 2026-11-26 C164 — 닿는 글 찾기의 원문(변수 칸 그대로인 작성 칸 글 · 제목) · 넘기는 화면(직접발송 · 타겟 발송)에서만 찾기 · 받기 단추가 보인다 */
+  /** ★ 2026-11-26 C164 — 도착하는 글 찾기의 원문(변수 칸 그대로인 작성 칸 글 · 제목) · 넘기는 화면(직접발송 · 타겟 발송)에서만 찾기 · 받기 단추가 보인다 */
   template?: { body: string; subject: string };
   /** 받기 — 바꾼 글을 작성 칸에 넣고 그 글의 검사 글을 돌려준다 · 단문 길이를 넘으면 null */
   onApplyFix?: (body: string, subject: string | null) => { sms: string; lms: string; subject: string; template: { body: string; subject: string } } | null;
@@ -134,7 +134,7 @@ export default function SpamFilterTestModal({
   const pollSeqRef = useRef(0);
   const appliedSeqRef = useRef(0);
   const [finalBy, setFinalBy] = useState<number | null>(null);
-  // ★ 2026-11-24 막혔을 수 있는 부분(D1 · D2) — 서버 hints 그대로 · 확인 판이 결과를 기다리면 15초 읽기를 이어 간다
+  // ★ 2026-11-24 막혔을 수 있는 부분(D1 · D2) — 서버 hints 그대로 · ★ 1222 C202 도착하는 글 찾기는 카드가 스스로 읽는다
   const [hints, setHints] = useState<SpamBlockHints | null>(null);
   // 서버 시작 시간 기준 타이머용
   const serverCreatedAtRef = useRef<number | null>(null);
@@ -422,7 +422,7 @@ export default function SpamFilterTestModal({
       if (data.test?.created_at) serverTestCreatedRef.current = new Date(data.test.created_at).getTime();
       if (data.test?.status === 'completed') {
         const by = data.finalBy ? Date.parse(data.finalBy) : NaN;
-        const waiting = (Number.isFinite(by) && Date.now() < by) || hasPendingDiag(data.hints);
+        const waiting = Number.isFinite(by) && Date.now() < by;
         setFinalBy(Number.isFinite(by) ? by : null);
         if (waiting) {
           // 확인 중 = 빠른 읽기 · 남은 시간만 멈추고 15초 읽기로 바꾼다(창을 닫아도 서버가 확정한다)
@@ -689,24 +689,17 @@ export default function SpamFilterTestModal({
               </div>
 
               {verdict === 'block' && hints && testId ? (
-                <SpamBlockHintCard testId={testId} token={token} hints={hints} template={journeyStep ? null : template}
-                  onApply={onApplyFix ? (body, sub, smsTooLongText) => {
-                    // 받기 — 작성 칸에 넣고(연 화면) 그 글로 이 창이 다시 검사한다(지금 [다시 검사]와 같은 길 · 요금 같음)
-                    // 이 창이 아직 그 검사를 보고 있을 때만(닫혔거나 「다시 검사」로 바뀐 뒤의 늦은 응답은 작성 칸을 건드리지 않는다 · ★ Codex 구현 1R)
+                <SpamBlockHintCard key={testId} testId={testId} hints={hints} isAd={isAd ?? false} template={journeyStep ? null : template}
+                  onApply={onApplyFix ? (body, sub) => {
+                    // 넣기 — 작성 칸에 넣고(연 화면) 그 글로 이 창이 다시 검사한다(지금 [다시 검사]와 같은 길 · 요금 같음)
                     if (!mountedRef.current || liveIdRef.current !== testId) return null;
                     const next = onApplyFix(body, sub);
-                    if (!next) return smsTooLongText || '바꾼 글을 넣을 수 없어요.';
+                    if (!next) return '바꾼 글이 SMS 길이를 넘어 넣을 수 없어요. 복사해서 써 주세요.';
                     setApplied(next);
                     resetForRetest();
                     setApplySeq((n) => n + 1);
                     return null;
-                  } : undefined}
-                  onSent={() => {
-                  // 판을 보냈다 = 결과가 날 때까지 15초 읽기(창을 닫아도 확인은 서버가 이어 간다) · 그 사이 「다시 검사」로 바뀐 창이면 아무것도 안 함(Codex 3R)
-                  if (liveIdRef.current !== testId) return;
-                  void pollResults(testId);
-                  startSlowPoll();
-                }} />
+                  } : undefined} />
               ) : verdict === 'block' && (
                 <div className="border border-dashed border-rose-200 rounded-xl px-3 py-2.5 text-[12.5px] text-stone-700 leading-relaxed bg-white break-keep">
                   <b className="text-rose-700">이렇게 해 보세요</b> · 막힌 표현을 바꾼 뒤 [다시 검사]를 누르면 이 창에서 바로 비교돼요. 지난 결과는 [지난 검사]에 남아요.

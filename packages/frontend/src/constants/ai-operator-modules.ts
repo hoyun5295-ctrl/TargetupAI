@@ -14,11 +14,13 @@ import {
   CalendarDays,
   Clapperboard,
   ImagePlus,
+  LayoutTemplate,
   LineChart,
   Mail,
   MessageSquare,
   PlugZap,
   Share2,
+  ShieldCheck,
   Smartphone,
   Wand2,
   Workflow,
@@ -39,7 +41,7 @@ export interface SubModuleCard {
    * 아직 안 열린 회사는 이동 대신 그 기능의 안내 창을 받는다(요금제 잠김과 같은 길).
    * ⛔ 숨기지 않는 이유 = 없는 메뉴는 물어볼 수도 없다. 순차 개방 중인 기능은 보이되 설명돼야 한다(Harold 확정).
    */
-  flag?: 'sns';
+  flag?: 'sns' | 'spam-fix';
   /** ★ 2026-09-30 AI 존 대개편: 메뉴 식별자(존 틀 · 탭 · 테스트가 이 값으로 찾는다) */
   id: ZoneModuleId;
   /**
@@ -50,8 +52,8 @@ export interface SubModuleCard {
 }
 
 export type ZoneModuleId =
-  | 'journeys' | 'auto-marketing' | 'planner' | 'dm' | 'email' | 'inapp'
-  | 'make' | 'image-studio' | 'sns' | 'video-studio' | 'cdp' | 'performance' | 'ai-memory';
+  | 'journeys' | 'auto-marketing' | 'planner' | 'spam-fix' | 'dm' | 'email' | 'inapp'
+  | 'make' | 'image-studio' | 'sns' | 'video-studio' | 'event-page' | 'cdp' | 'performance' | 'ai-memory';
 
 /**
  * 이 카드가 이 회사에 **열려 있는가**(= 누르면 화면으로 들어가는가).
@@ -81,6 +83,8 @@ export const SUB_MODULE_CARDS: SubModuleCard[] = [
   // ★ 2026-09-20 NEW 만료 제거(출시 08-12 · 라벨 3단 정책의 4~6주 기한 경과). 이미지 스튜디오(07-19)도 같이 내렸다.
   { icon: CalendarDays, gradient: 'from-violet-400 to-fuchsia-500', label: '마케팅 플래너',  description: '월간 행사 계획 → AI 대행',       path: '/marketing-planner', id: 'planner',
     oneLine: { placeholder: '예: 11월 1일~7일 크림 1+1 행사, 타겟은 크림 산 고객 모두', verb: '행사 담기' } },   // ★ 2026-10-18 D3 개정(자동화 7메뉴 + 플래너 · 회사 스위치 PLANNER_LINE_COMPANY_IDS 열린 회사만 한 줄형)
+  // ★ 2026-12-22 C202 스팸 문안 고치기(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §2-1 · Harold) · 회사 스위치(spam_diag_enabled)로 연다
+  { icon: ShieldCheck,  gradient: 'from-amber-500 to-orange-400',   label: '스팸 문안 고치기', description: '막힌 글 → 도착하는 글',        path: '/spam-fix', flag: 'spam-fix', id: 'spam-fix' },
   // 2행 — 발송 채널
   { icon: Smartphone,   gradient: 'from-amber-400 to-yellow-500',   label: '모바일 DM',      description: '카드형 미디어 메시지 빌더',      path: '/dm-builder', id: 'dm',
     oneLine: { placeholder: '예: 가을 신상 니트 3종, 이번 주말까지 첫 구매 10%', verb: 'DM 만들기' } },
@@ -98,10 +102,12 @@ export const SUB_MODULE_CARDS: SubModuleCard[] = [
   { icon: ImagePlus,    gradient: 'from-orange-400 to-pink-500',    label: '이미지 스튜디오', description: '상품→AI 배경 소재 완성',         path: '/image-studio', id: 'image-studio' },
   // ★ 2026-12-08 C182 영상 스튜디오(설계서 docs/2026-12-08-c182-video-studio-design.md §4-1) · ★1209 Harold = 만드는 도구 둘(이미지 → 영상) 다음에 내보내는 SNS
   { icon: Clapperboard, gradient: 'from-orange-400 to-red-500',     label: '영상 스튜디오',  description: '예시 고르고 빈칸만 → 15초 CF',   path: '/video-studio', id: 'video-studio' },
+  // ★ 2026-12-21 C199 행사 페이지 스튜디오(설계서 docs/2026-12-21-c199-event-page-studio-design.md §2) · 제작 도구 = 이미지 → 영상 → 행사 페이지 → 내보내는 SNS
+  { icon: LayoutTemplate, gradient: 'from-amber-400 to-orange-500', label: '행사 페이지',    description: '블록 조립 → 몰에 올릴 HTML',     path: '/event-page-studio', id: 'event-page' },
   // ★ 2026-09-20 SNS 채널 신설(설계서 docs/2026-09-17-sns-publish-design.md §3-11 · Harold 확정).
   //   3행에 두는 이유 = 만들고(AI 자동제작) 다듬어서(이미지 스튜디오) 내보내는(SNS) 동선이 한 줄로 이어진다.
   //   `flag: 'sns'` = 서버가 준 개방 플래그로 거르는 축. 화면은 ENV 를 다시 계산하지 않는다(§2-16).
-  { icon: Share2,       gradient: 'from-sky-400 to-violet-500',     label: 'SNS 채널',       description: '계정 연결 → 게시·예약',          path: '/sns', flag: 'sns', id: 'sns',
+  { icon: Share2,       gradient: 'from-sky-400 to-violet-500',     label: 'SNS 자동 업로드', description: '계정 연결 → 게시·예약',          path: '/sns', flag: 'sns', id: 'sns',
     oneLine: { placeholder: '예: 가을 신상 입고 소식, 사진 보고 채널별로 글 써줘', verb: '글 만들기' } },
   // 4행 — 고객 이해·분석
   // ★ 2026-09-30 타일 유일화(D9): 여정과 같던 Workflow 아이콘을 PlugZap 으로
@@ -115,13 +121,17 @@ export const SUB_MODULE_CARDS: SubModuleCard[] = [
  * ★ 2026-09-30 AI 존 대개편(허브 목업 1안): 허브 기능 카드의 행 이름표. 행 구성은 위 배열의 행 주석(0718·0812·0920 확정)을 그대로 이름 붙인 것이다.
  * 카드 순서·개수는 SUB_MODULE_CARDS 가 소유하고, 이 표는 "어느 행에 어느 카드를 그리는가"를 가진다.
  * ★ 2026-12-08 C182 = 만들기(make) 카드는 판에서만 빠진다(Harold 1208 · 주소 /quick-campaign · 화면 · 머리 타일 그대로) · 시험이 「make 빼고 전부 한 행」을 본다.
+ * ★ 2026-12-22 C202 = 마케팅 플래너(planner) 카드도 판에서만 빠진다(Harold 1221 「마케팅플래너 빼버리고」 · 주소 /marketing-planner · 담은 행사의 승인 · 발송 그대로).
  */
 export const HUB_CARD_ROWS: { label: string; ids: ZoneModuleId[] }[] = [
-  { label: '자동화', ids: ['journeys', 'auto-marketing', 'planner'] },
+  { label: '자동화', ids: ['journeys', 'auto-marketing', 'spam-fix'] },
   { label: '발송 채널', ids: ['dm', 'email', 'inapp'] },
-  { label: '제작 도구', ids: ['image-studio', 'video-studio', 'sns'] },
+  { label: '제작 도구', ids: ['image-studio', 'video-studio', 'event-page', 'sns'] },
   { label: '고객 이해 · 분석', ids: ['cdp', 'performance', 'ai-memory'] },
 ];
+
+/** 판에 놓인 기능 수(머리 띠 「기능 N개」 · 대시보드 바로가기 문구가 같은 값 · ★1221 C199 숫자를 박지 않고 판에서 센다) */
+export const HUB_FEATURE_COUNT = HUB_CARD_ROWS.reduce((n, r) => n + r.ids.length, 0);
 
 // ★ 2026-09-20 AI 자율 예측 타일 내림(Harold 확정) — **라우트 `/predictive` 와 화면·데이터는 그대로다.**
 //   2026-08-12 세그먼트와 같은 방식(타일만 제거 · 비파괴). 진열장에서 내렸을 뿐이라 주소로는 그대로 들어간다.

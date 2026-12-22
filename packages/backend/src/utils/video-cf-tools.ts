@@ -21,6 +21,7 @@ import { callAIWithFallback } from '../services/ai';
 import { CF_FRAME_SYSTEM, CF_FRAME_WORN_LINE, parseSceneTimes, parseSilences, type CfProbe, type CfWord } from './video-cf';
 // ★ C195 자산 폴더 · 해시 검사 = 모델 표 CT(video-cf-models.ts) 한 곳 · 여기서는 다시 내보냄(지금 import 하는 곳 그대로)
 import { CF_ASSET_DIR, CF_DEFAULT_MODEL, cfAssetOk, type CfAsset } from './video-cf-models';
+import { cfFrameCastSystem } from './video-cf-cast';
 export { CF_ASSET_DIR, cfAssetOk };
 
 /** 진행자 기준 시트 v1(④ · 얼굴 · 머리만 따른다) = 기본 모델(Ms.한줄) 시트 · 모델마다 시트 = video-cf-models.ts */
@@ -131,11 +132,11 @@ export async function cfSilences(abs: string, durationSec: number): Promise<Arra
   return parseSilences(r.stderr, durationSec);
 }
 
-/** 0.5초마다 장(C-5 · 30장 · 폭 360) → JPEG 바이트 */
-export async function cfFrames(abs: string, workDir: string): Promise<Buffer[]> {
+/** 0.5초마다 장(C-5 · 30장 · 폭 360 · ★ C197 출연 = 540 · 4명 단체 컷 얼굴이 작음) → JPEG 바이트 */
+export async function cfFrames(abs: string, workDir: string, width = 360): Promise<Buffer[]> {
   const dir = path.join(workDir, 'frames');
   await fsp.mkdir(dir, { recursive: true });
-  const r = await runTool(ffmpegBin(), ['-hide_banner', '-y', '-i', abs, '-vf', 'fps=2,scale=360:-2', '-frames:v', '30', '-q:v', '4', path.join(dir, 'f%02d.jpg')], 120_000);
+  const r = await runTool(ffmpegBin(), ['-hide_banner', '-y', '-i', abs, '-vf', `fps=2,scale=${width}:-2`, '-frames:v', '30', '-q:v', '4', path.join(dir, 'f%02d.jpg')], 120_000);
   if (r.code !== 0) throw new CfToolError('CF_FRAMES_FAILED', r.stderr.slice(-300));
   const names = (await fsp.readdir(dir)).filter((f) => /^f\d{2}\.jpg$/.test(f)).sort();
   return Promise.all(names.map((f) => fsp.readFile(path.join(dir, f))));
@@ -239,6 +240,21 @@ export async function judgeFramesAI(frames: Buffer[], companyId: string, opts: {
   });
 }
 
+/** ★ C197 출연 화면 판정(C-5) 그림 AI — 시트 N장(사람 순서) + 상품 사진 P장(사진 순서) + 장들 · 글 = cfFrameCastSystem · 판정 = judgeCfCastFrames */
+export async function judgeCastFramesAI(frames: Buffer[], companyId: string, opts: { sheets: CfAsset[]; products: Array<{ mime: string; buf: Buffer }> }): Promise<string> {
+  const sheets = await Promise.all(opts.sheets.map((s) => fsp.readFile(path.join(CF_ASSET_DIR, s.file))));
+  return callAIWithFallback({
+    system: cfFrameCastSystem(opts.sheets.length, opts.products.length),
+    userMessage: `기준 시트 ${opts.sheets.length}장 + 상품 사진 ${opts.products.length}장 + 장 ${frames.length}장(0.5초 간격). 모든 장을 JSON 으로.`,
+    maxTokens: 4000, temperature: 0, companyId, source: 'video-cf-frames', noCache: true,
+    images: [
+      ...sheets.map((b, i) => ({ media_type: opts.sheets[i].mime, data: b.toString('base64') })),
+      ...opts.products.map((p) => ({ media_type: p.mime, data: p.buf.toString('base64') })),
+      ...frames.map((f) => ({ media_type: 'image/jpeg', data: f.toString('base64') })),
+    ],
+  });
+}
+
 // ── 영상 엔진 ─────────────────────────────────────────────────────────────
 
 const engineHeaders = (c: CfEngineConfig, extra: Record<string, string> = {}) => ({ Authorization: `Key ${c.keyId}:${c.secret}`, 'Content-Type': 'application/json', ...extra });
@@ -275,9 +291,15 @@ export type CfEngineMode = 'finalize' | 'once';
 export interface CfEngineProfile { mode: CfEngineMode; draftBody: (prompt: string, imageUrls: string[]) => Record<string, unknown> }
 /**
  * 꼴 표(모델 경로 → 꼴 · 시안 본문) · 표에 없는 모델 = finalize + cfDraftBody = 지금 동작 그대로.
- * ponytail: 해피완 줄은 U-1(공식 API 경로 · 본문 칸 이름) 확인 뒤 한 줄로 넣는다 · 지어낸 칸 이름으로 제출 0.
+ * ★ 1220 해피완(Harold 「해피완으로 바꿔」) = 공식 문서 docs.higgsfield.ai/docs/models/happy-wan/reference-to-video 의 칸 이름 그대로 ·
+ * 문서 꼴 = 칸 밖 이름 거절(additionalProperties false · draft 칸 없음) · once = 1080p 한 번(시안 = 같은 원본 줄인 표시본 · 완성 = 엔진 호출 0).
  */
-export const CF_ENGINE_PROFILES: Record<string, CfEngineProfile> = {};
+export const CF_ENGINE_PROFILES: Record<string, CfEngineProfile> = {
+  'alibaba/happy-wan/reference-to-video': {
+    mode: 'once',
+    draftBody: (prompt, imageUrls) => ({ prompt, image_urls: imageUrls, aspect_ratio: '9:16', duration: 15, resolution: '1080p', generate_audio: true }),
+  },
+};
 export const cfEngineProfile = (model: string): CfEngineProfile => CF_ENGINE_PROFILES[model] ?? { mode: 'finalize', draftBody: cfDraftBody };
 
 export type EngineSubmitOut =

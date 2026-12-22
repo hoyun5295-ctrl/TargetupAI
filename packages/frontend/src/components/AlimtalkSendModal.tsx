@@ -41,6 +41,7 @@ import { normalizePhoneKr } from '../utils/formatDate';
 import FallbackPhoneModal, { type FallbackOption } from './kakao-send/FallbackPhoneModal';
 import DirectTargetFilterModal, { type FieldMeta } from './DirectTargetFilterModal';
 import { fetchTargetExtractionRows, type TargetExtraction } from '../utils/target-extraction';
+import { nextFromColumn, nextFromColumns, rowNextCallback } from '../utils/alimtalk-next-from';
 import { extractionRowsToTable } from '../utils/customerFilterBuild';
 import { validateAlimtalkVariables, extractAlimtalkVariables } from '../utils/alimtalkVars';
 import RecipientDirectInputModal, { type PastePreview, type RowAddResult } from './direct-send/RecipientDirectInputModal';
@@ -60,6 +61,8 @@ export interface AlimtalkSendModalProps {
   // 데이터
   alimtalkSenders: AlimtalkSenderProfile[];
   alimtalkTemplates: AlimtalkTemplate[];
+  /** ★ 2026-12-22 C201 ⑤ 고르기 창에서 숨김이 바뀜(목록 주인 = Dashboard) */
+  onTemplateHidden: (templateId: string, hiddenAt: string | null) => void;
   customerFieldOptions: { key: string; label: string }[];
 
   // 알림톡 채널 state (Dashboard에서 관리)
@@ -76,6 +79,11 @@ export interface AlimtalkSendModalProps {
   /** ★ D188 (2026-05-21) 영업팀장 신고 #7-(2): LMS 대체 제목 (L/B 시 필수). Dashboard 전역 state 관리. */
   alimtalkNextSubject?: string;
   setAlimtalkNextSubject?: (v: string) => void;
+  /** ★ 2026-12-22 C201 ② 대체 문자를 보내는 번호(utils/alimtalk-next-from.ts · Dashboard 전역 state) */
+  alimtalkNextFrom: string;
+  setAlimtalkNextFrom: (v: string) => void;
+  /** 등록 회신번호 — 첫 번호 = 고르지 않았을 때 나가는 번호 */
+  callbackNumbers: Array<{ phone: string; label?: string; is_default?: boolean }>;
 
   // 발송 핸들러 — Dashboard에서 위임받아 SendConfirm 모달 진입
   onSendConfirm: (data: {
@@ -136,6 +144,7 @@ export default function AlimtalkSendModal({
   onClose,
   alimtalkSenders,
   alimtalkTemplates,
+  onTemplateHidden,
   customerFieldOptions,
   alimtalkProfileId,
   setAlimtalkProfileId,
@@ -149,6 +158,9 @@ export default function AlimtalkSendModal({
   setAlimtalkNextContents,
   alimtalkNextSubject,
   setAlimtalkNextSubject,
+  alimtalkNextFrom,
+  setAlimtalkNextFrom,
+  callbackNumbers,
   onSendConfirm,
   setToast,
   initialRecipients,
@@ -216,6 +228,7 @@ export default function AlimtalkSendModal({
       setAlimtalkNextContents('');
       // ★ D188 (2026-05-21) 영업팀장 신고 #7-(2): LMS 대체 제목 state reset.
       if (setAlimtalkNextSubject) setAlimtalkNextSubject('');
+      setAlimtalkNextFrom('');
       // 파일 매핑/입력 state 초기화
       setFileHeaders([]);
       setFileAllData([]);
@@ -330,6 +343,7 @@ export default function AlimtalkSendModal({
       nextContents: alimtalkNextContents,
       // ★ D188 (2026-05-21) 영업팀장 신고 #7-(2): LMS 대체 제목 동기화.
       nextSubject: alimtalkNextSubject || '',
+      nextFrom: alimtalkNextFrom,
     }),
     [
       alimtalkProfileId,
@@ -338,6 +352,7 @@ export default function AlimtalkSendModal({
       alimtalkFallback,
       alimtalkNextContents,
       alimtalkNextSubject,
+      alimtalkNextFrom,
     ],
   );
 
@@ -350,6 +365,7 @@ export default function AlimtalkSendModal({
     setAlimtalkNextContents(v.nextContents);
     // ★ D188 (2026-05-21) 영업팀장 신고 #7-(2): LMS 대체 제목 동기화 setter.
     if (setAlimtalkNextSubject) setAlimtalkNextSubject(v.nextSubject || '');
+    setAlimtalkNextFrom(v.nextFrom || '');
   };
 
   // ★ 2026-09-25 직접입력(공용 창) — 붙여넣기는 지금 명단에 **더한다**(예전 = 명단 통째 교체 · 버튼 이름 "추가"와 달랐다 · Harold 승인).
@@ -650,8 +666,10 @@ export default function AlimtalkSendModal({
         setSending(false);
         return;
       }
+      const nextColumn = nextFromColumn(alimtalkNextFrom);   // ★ C201 ② 실패 문자를 수신자별 번호로 = 준비분 회신번호 칸에 싣는다
       const stageRecipients = sendRecipients.map((r) => {
         const out: Record<string, any> = { phone: r.phone };
+        if (nextColumn) out.callback = rowNextCallback(r, nextColumn);
         for (const [col, slot] of Object.entries(colToSlot)) out[slot] = toStageCell(r[col]);   // ★ C163 — 객체 값 = 지금 서버가 넣던 JSON 글자 그대로
         return out;
       });
@@ -799,6 +817,13 @@ export default function AlimtalkSendModal({
     needsTitle: o.value === 'L' || o.value === 'B',
     reuseBodyWhenEmpty: false,
   }));
+  // ★ 2026-12-22 C201 ② 보내는 번호 — 손대지 않으면 첫 번호(종전) · 수신자별로 고른 뒤 명단이 바뀌어 그 칸이 없어지면 첫 번호로 보인다(발송도 같다)
+  const nextColumns = useMemo(
+    () => (fallbackOpen ? nextFromColumns(recipients, recipientFieldKeys, (k) => FIELD_LABEL_MAP[k] || k) : []),
+    [fallbackOpen, recipients, recipientFieldKeys],
+  );
+  const nextFromNow = (nextFromColumn(alimtalkNextFrom) ? nextColumns.some((c) => c.key === nextFromColumn(alimtalkNextFrom)) : !!alimtalkNextFrom)
+    ? alimtalkNextFrom : callbackNumbers[0]?.phone || '';
   const selectedVarCount = ch.selectedTemplate ? extractVariables(ch.selectedTemplate.content).length : 0;
   const currentSender = ch.approvedSenders.find((s) => s.id === alimtalkProfileId) || null;
   const fallbackLabel = NEXT_TYPE_OPTIONS.find((o) => o.value === alimtalkFallback)?.label || '대체 문자';
@@ -1276,6 +1301,7 @@ export default function AlimtalkSendModal({
         profileId={alimtalkProfileId}
         selectedId={kakaoSelectedTemplate?.id || ''}
         onPick={(t) => ch.handleSelectTemplate(t)}
+        onHidden={onTemplateHidden}
         onClose={() => setPickerOpen(false)}
       />
 
@@ -1311,12 +1337,14 @@ export default function AlimtalkSendModal({
         open={fallbackOpen}
         heading="알림톡이 실패하면"
         options={alimFallbackOptions}
-        value={{ type: channelState.nextType, contents: channelState.nextContents, title: channelState.nextSubject || '' }}
+        value={{ type: channelState.nextType, contents: channelState.nextContents, title: channelState.nextSubject || '', from: nextFromNow }}
         bodyText={ch.selectedTemplate?.content || ''}
         isAd={false}
+        callbackNumbers={callbackNumbers}
+        individual={{ columns: nextColumns, total: recipients.length, common: callbackNumbers[0]?.phone || '' }}
         accent="amber"
         // ★ 2026-11-11 긴급 — [저장] = 한 번의 변경(낱개 setter 셋을 이어 부르면 뒤의 호출이 옛 종류 · 옛 문안으로 덮었다 = 「원문 그대로」 고정)
-        onSave={(v) => ch.setNextAll({ nextType: v.type as (typeof channelState)['nextType'], nextContents: v.contents, nextSubject: v.title })}
+        onSave={(v) => ch.setNextAll({ nextType: v.type as (typeof channelState)['nextType'], nextContents: v.contents, nextSubject: v.title, nextFrom: v.from || '' })}
         onClose={() => setFallbackOpen(false)}
       />
 

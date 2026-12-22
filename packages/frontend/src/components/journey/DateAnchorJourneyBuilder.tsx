@@ -14,6 +14,7 @@ import type { JourneyScheduleView } from '../../utils/journey-map';
 import { CalendarClock, ArrowLeft, Plus, X, Repeat, Sparkles, Loader2, Wand2, Pencil, Check, CalendarDays, Users } from 'lucide-react';
 import { ModalShell, SummaryButton, AudienceModal, buildCustomerConditions, audienceSummary, type AudienceCondition } from './JourneyBuilderUi';
 import { buildAdMessageFront } from '../../utils/formatDate';
+import { OPT080_REQUIRED_TEXT } from '../../constants/opt080';
 
 export interface DateAnchorStep {
   anchorOffsetDays: number;
@@ -153,7 +154,7 @@ function StepEditModal({ step, dataProfileVars, opt080Number, onRefine, onDecora
         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
           <div className="text-[11px] text-emerald-800 font-medium mb-1">발송 미리보기 <span className="text-slate-400 font-normal">실제 발송 형태 (자동 합성)</span></div>
           <p className="text-[11px] text-slate-600 whitespace-pre-wrap leading-relaxed">{buildAdMessageFront(message, 'LMS', true, opt080Number)}</p>
-          {!opt080Number && <p className="text-[10px] text-amber-800 mt-1">무료수신거부 080번호는 발신번호 설정에서 등록하면 함께 표시됩니다.</p>}
+          {!opt080Number && <p className="text-[10px] text-amber-800 mt-1">{OPT080_REQUIRED_TEXT}</p>}
         </div>
       )}
       <div className="p-3 rounded-xl bg-white border border-slate-200">

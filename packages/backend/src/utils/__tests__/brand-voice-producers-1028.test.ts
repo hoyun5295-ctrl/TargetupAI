@@ -24,6 +24,8 @@ const R24_EXEMPT: Record<string, string> = {
   // ★ 1207 §26-9 바이럴 작업지시서 = 외주 업체에게 주는 업무 문서(소비자에게 가는 글 아님) · 체험단 글은 쓰는 사람 말투라 회사 목소리를 싣지 않는다
   'utils/viral-order.ts#planViralOrder': '바이럴 작업지시서(외주 업체 업무 문서 · 체험단 글은 쓰는 사람 말투 · 회사 목소리 아님)',
   'utils/viral-order.ts#viralPlanFor': '바이럴 작업지시서 처리 함수(planViralOrder 를 부름 · 같은 이유)',
+  // ★ 1220 C197 — 효능 도달은 부르는 쪽(admitCfDraft 의 대본 판정)에서 온다 · 이 함수 자체는 글을 쓰지 않는다
+  'utils/video-cf-photo.ts#cfPhotoGate': '영상 상품 사진 판정(얼굴 · 종류 · 누구 것 · 고객에게 가는 글 0 · 대본 글은 planCf · planCfCast 가 목소리 CT 로 쓴다)',
 };
 
 /** 미이관 래칫 — 옛 껍데기 이름을 부르는 단위(묶음 B 끝 = 0 · 껍데기 삭제 · 다시 생기면 실패) */

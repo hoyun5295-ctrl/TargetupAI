@@ -30,7 +30,7 @@ interface ProviderTab { provider: string; label: string; }
 
 const won = (n: number) => `${Math.round(Number(n) || 0).toLocaleString()}원`;
 
-export default function MallProductPickerModal({ open, onClose, onPick, providerFilter, max }: {
+export default function MallProductPickerModal({ open, onClose, onPick, providerFilter, max, confirmLabel = '슬라이드에 추가' }: {
   open: boolean;
   onClose: () => void;
   onPick: (products: PickedMallProduct[]) => void;
@@ -38,6 +38,8 @@ export default function MallProductPickerModal({ open, onClose, onPick, provider
   providerFilter?: (provider: string) => boolean;
   /** ★ 2026-11-02 고를 수 있는 최대 개수(이미지 스튜디오 = 남은 제품 칸) · 다 차면 새로 체크되지 않는다 · 미지정 = 지금 그대로(제한 없음) */
   max?: number;
+  /** ★ C197 확인 단추 글(영상 = 「상품 넣기」 · 미지정 = 지금 글 그대로) */
+  confirmLabel?: string;
 }) {
   const [providers, setProviders] = useState<ProviderTab[]>([]);
   const [provider, setProvider] = useState<string>('');
@@ -230,7 +232,7 @@ export default function MallProductPickerModal({ open, onClose, onPick, provider
               disabled={picked.length === 0}
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold disabled:opacity-30 disabled:cursor-not-allowed"
             >
-              슬라이드에 추가 {picked.length > 0 ? `(${picked.length})` : ''}
+              {confirmLabel} {picked.length > 0 ? `(${picked.length})` : ''}
             </button>
           </div>
         </div>

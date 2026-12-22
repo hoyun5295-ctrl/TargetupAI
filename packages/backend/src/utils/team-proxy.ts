@@ -261,8 +261,10 @@ export const PROXY_RULES: Readonly<Record<string, { label: string; rules: readon
   '/api/manage/scheduled': { label: '예약 관리', rules: [READ] },
   '/api/manage/stats': { label: '통계', rules: [READ] },
   '/api/spam-filter': { label: '스팸 검사', rules: [READ] },
+  '/api/spam-fix': { label: '스팸 문안 고치기', rules: [READ] },   // ★1222 C202(대리 길 = 보기만 · 고치기 = 시험 문자가 나가므로 그 사람 계정)
   // ★ 2026-12-07 §26-8 숏츠 CF · §26-9 바이럴 작업지시서 = 읽기만(시안 · 마무리 = 차감 · 짜기 = AI 호출 · PDF = 내려받기 · 대리 길에서 쓸 데 없음)
   '/api/video-cf': { label: '숏츠 CF', rules: [READ] },
+  '/api/event-pages': { label: '행사 페이지', rules: [READ] },   // ★1221 C199 행사 페이지 스튜디오(대리 길 = 보기만 · 만들기 · 받기 = 그 사람 계정)
   '/api/viral': { label: '바이럴 작업지시서', rules: [READ] },
 };
 
@@ -322,7 +324,7 @@ export const PROXY_SEND_DOORS: Readonly<Record<string, ProxySendDoor>> = {
     other: [
       'stagingId', 'msgType', 'callback', 'sendChannel', 'adEnabled', 'scheduled', 'scheduledAt', 'splitEnabled', 'splitCount',
       'splitIntervalMinutes', 'useIndividualCallback', 'individualCallbackColumn', 'mmsImagePaths', 'dedupEnabled', 'unsubFilterEnabled',
-      'kakaoBubbleType', 'kakaoSenderKey', 'kakaoTargeting', 'kakaoResendType', 'alimtalkNextType', 'signature', 'sendType', 'campaignName',
+      'kakaoBubbleType', 'kakaoSenderKey', 'kakaoTargeting', 'kakaoResendType', 'alimtalkNextType', 'fallbackIndividualCallback', 'signature', 'sendType', 'campaignName',
     ],
     images: 'mmsImagePaths',
     tagField: 'campaignName',

@@ -91,6 +91,13 @@ IMC 등록 payload에 들어가지 않고(리스트 검색 파라미터일 뿐),
 - **템플릿 관리 탭** — `pages/AdminDashboard.tsx`. 헤더 [IMC에서 가져오기] → 같은 모달의 **`templateOnly` 모드**(이미 연결된 프로필을 골라 템플릿만). 이미 연결된 키로 `senders/import`를 부르면 409라 그 단계를 지나지 않는다
 - 목록에 **`채널` 컬럼**(프로필명 + `@채널ID`) — 대행사는 한 회사 밑에 여러 브랜드 채널을 갖는다
 
+### 3-4. 숨기기(회사 단위 · ★ 2026-12-22 C201 ⑤)
+
+- 칸 = `kakao_templates.hidden_at` · `hidden_by`(null = 보임) · 문 = `PATCH /api/alimtalk/templates/:templateCode/hidden`(권한 = 템플릿 수정과 같음 · 수정일시는 DB 트리거 `tr_kakao_templates_updated` 가 바꾼다 · 목록 순서 = 등록 순이라 그대로).
+- **숨긴 것은 고르는 화면과 AI 추천에서만 빠진다.** 목록 API · 발송 · 여정 · 자동발송은 그대로다. 목록 API 에서 빼면 그 템플릿을 쓰는 여정의 알림톡 칸이 빈다.
+- 거르는 함수 = `frontend/src/lib/alimtalk-catalog.ts pickableTemplates(목록, 지금 고른 것)` 하나(고르기 창 · 공용 패널 · 관리 화면) · 저장 = 같은 파일 `saveTemplateHidden` · 추천 = `backend/src/utils/alimtalk-ai-matcher.ts sendableTemplates`.
+- 관리 화면 = 줄 메뉴 [숨기기] / 「숨긴 것만 보기」 탭의 [숨김 해제] · 슈퍼관리자는 어느 탭에서나 전부 보고 「숨김」 표시가 붙는다.
+
 ---
 
 ## §4 이관 절차 (딜러 이관 → 우리 쪽 들여오기)

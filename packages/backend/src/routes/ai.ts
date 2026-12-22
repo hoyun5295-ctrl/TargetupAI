@@ -18,7 +18,7 @@ import { translateAudience } from '../utils/audience-translate';   // ★ 2026-1
 import { validateOperatorInput, isOperatorReactivation, HUMAN_APPROVED_PROPOSAL_SQL } from '../utils/continuous-operator';
 import { operatorCheck } from '../utils/operator-check';   // ★ 2026-11-02 E7-1 자동마케팅 점검 판
 import { isAboutPageViewer } from '../utils/about-page-access';   // ★ 2026-10-07 소개 페이지 숨김(hoyun 전용)
-import { getGenderVariants, isUuid } from '../utils/normalize';
+import { getGenderVariants, isUuid, opt080CompanySql } from '../utils/normalize';
 import { FIELD_MAP, FIELD_DISPLAY_MAP, reverseDisplayValue } from '../utils/standard-field-map';
 import { selectJourneyTargetCustomerIds, findCustomerConditionIssues, describeCustomerConditionIssue } from '../utils/journey-target-extractor';
 import { getStoreScope, getOwnerCustomerScopeSql, getJourneyOwnerScopeSql, resolveHubStoreScope } from '../utils/store-scope';
@@ -44,6 +44,7 @@ import { hasCycleBaseline } from '../utils/operator-cycle-snapshot';
 import { formatDateValue, getOpt080Number } from '../utils/messageUtils';
 import { loadPlanContext, canUseFeature, requirePlanFeature, isAiOperatorAllowed, aiZonePlanBlocked } from '../utils/plan-guard';
 import { snsPublishEnabled } from '../utils/sns-constants';   // ★ 2026-09-20 허브 SNS 플래그(§3-11)
+import { diagEnabledFor } from '../utils/spam-diag-gate';   // ★ 2026-12-22 C202 허브 「스팸 문안 고치기」 플래그
 import { sanitizeLineFacts, pickCopyCVariant, lineBenefitPercents, sanitizeLineReads, oneLineAskEnabled, oneLineIntent, oneLineAskTopic, lineWithoutReads } from '../utils/one-line-facts';   // ★ 2026-10-05 한줄로 시그니처 · ★1010 몰 후보 검색어
 // ★ 2026-10-17 한 줄 단계 모달(설계서 docs/2026-10-17-oneline-steps-modal-design.md §4-1) — 판정 응답에 단계 목록(plan) · 버튼 라벨 금액
 import { buildLineStepsPlan, isLineStepsChannel, lineStepsFp } from '../utils/one-line-steps';
@@ -286,7 +287,7 @@ router.post('/generate-message', requirePlanFeature('ai_messaging'), aiHandlers.
 
     // 회사 정보 조회 (브랜드 정보 포함)
     const companyResult = await query(
-      'SELECT COALESCE(reject_number, opt_out_080_number) as reject_number, brand_slogan, brand_description, brand_tone, customer_schema FROM companies WHERE id = $1',
+      `SELECT ${opt080CompanySql()} as reject_number, brand_slogan, brand_description, brand_tone, customer_schema FROM companies WHERE id = $1`,
       [companyId]
     );
     const companyInfo: any = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190 브랜드명 = 요청 계정 범위
@@ -413,7 +414,7 @@ router.post('/recommend-target', async (req: Request, res: Response) => {
 
     // 회사 정보 조회 (스키마 포함)
     const companyResult = await query(
-      `SELECT company_name, business_type, COALESCE(reject_number, opt_out_080_number) as reject_number, customer_schema FROM companies WHERE id = $1::uuid`,
+      `SELECT company_name, business_type, ${opt080CompanySql()} as reject_number, customer_schema FROM companies WHERE id = $1::uuid`,
       [companyId]
     );
     const companyInfo: any = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
@@ -723,7 +724,7 @@ router.post('/refine-message', requirePlanFeature('ai_messaging'), async (req: R
       ? bodyCompanyName.trim()
       : undefined;
     const companyResult = await query(
-      'SELECT company_name, COALESCE(reject_number, opt_out_080_number) AS reject_number FROM companies WHERE id = $1',
+      `SELECT company_name, ${opt080CompanySql()} AS reject_number FROM companies WHERE id = $1`,
       [companyId],
     );
     const row: any = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
@@ -794,7 +795,7 @@ router.get('/operator/access', async (req: Request, res: Response) => {
       legacyGrandfathered: planCtx.legacyGrandfathered,
       // ★ 2026-09-20 SNS 게시 개방 플래그(설계서 §3-11). **타일보다 먼저 배포한다** —
       //   화면은 ENV 를 다시 계산하지 않고 이 값 하나만 본다(플래그가 없으면 타일이 아예 안 뜬다).
-      features: { sns: snsPublishEnabled(companyId) },
+      features: { sns: snsPublishEnabled(companyId), 'spam-fix': await diagEnabledFor(companyId) },   // ★ 1222 C202 스팸 문안 고치기 = 회사 스위치
     });
   } catch (err: any) {
     console.error('[AI Operator /access] 오류:', err);

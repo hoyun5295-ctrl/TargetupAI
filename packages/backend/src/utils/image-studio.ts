@@ -383,16 +383,18 @@ export function studioProductFingerprint(body: unknown): unknown {
 }
 
 /** /generate 제품 사진 목록 — 새 화면 = cutoutTempIds(0~3) · 옛 화면 = cutoutTempId 하나. 꼴이 어긋나면 null(400). */
-export function readProductTempIds(body: unknown): string[] | null {
+/** ★ C197 opts = 칸 이름 · 상한(영상 = productTempIds · productTempId · 4 · Team = productKeys · productKey · 4) · 기본 = 이미지 스튜디오 그대로 */
+export function readProductTempIds(body: unknown, opts: { many?: string; one?: string; max?: number } = {}): string[] | null {
+  const many = opts.many ?? 'cutoutTempIds';
   let raw: unknown[] | null;
-  if (hasOwn(body, 'cutoutTempIds')) {
-    const v = (body as any).cutoutTempIds;
+  if (hasOwn(body, many)) {
+    const v = (body as any)[many];
     raw = Array.isArray(v) ? v : null;
   } else {
-    const one = (body as any)?.cutoutTempId;
+    const one = (body as any)?.[opts.one ?? 'cutoutTempId'];
     raw = one === undefined || one === null || one === '' ? [] : [one];
   }
-  if (!raw || raw.length > STUDIO_MAX_PRODUCTS) return null;
+  if (!raw || raw.length > (opts.max ?? STUDIO_MAX_PRODUCTS)) return null;
   if (!raw.every((id) => typeof id === 'string' && isValidTempId(id))) return null;
   const ids = raw as string[];
   return new Set(ids).size === ids.length ? ids : null;

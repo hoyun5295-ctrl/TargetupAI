@@ -23,7 +23,7 @@ import { loadPlanContext, canUseFeature, aiZonePlanBlockedFor, type FeatureKey }
 import { studioTrialGate } from './studio-trial';
 import { getCreditCost } from './ai-credit-calc';
 import { getCreditState } from './ai-credit';
-import { addStudioSource, CREDIT_SOURCE, findTempFile, findPermanentByTempId, inappImageLocalPath } from './image-studio';
+import { addStudioSource, CREDIT_SOURCE, findTempFile, findPermanentByTempId, inappImageLocalPath, readProductTempIds } from './image-studio';
 import { listTemplatesPublic } from './image-studio-templates';
 import { SUB_ORDER } from './image-studio-template-subs';
 // ★ §26-7 쓰임 표 · 바탕 그림 다시 올리기(CT utils/studio-design.ts)
@@ -43,8 +43,8 @@ import { emailHandlers, ensureEmailAccess } from '../routes/email';
 import { snsPublishEnabled } from './sns-constants';
 import { eventCampaignHandlers } from '../routes/event-campaigns';
 // ★ §26-8 한빛 숏츠 CF(CT utils/video-cf.ts 규칙 · utils/video-cf-jobs.ts 일)
-import { judgeCfDraft, cfFormOf } from './video-cf';
-import { admitVideoJob, videoCfGate, readVideoJob, videoAnswerOf, VideoCfError, CF_PRICE_KEY, VIDEO_MSG } from './video-cf-jobs';
+import { cfFormOf } from './video-cf';
+import { admitVideoJob, admitCfDraft, videoCfGate, readVideoJob, videoAnswerOf, VideoCfError, CF_PRICE_KEY, VIDEO_MSG } from './video-cf-jobs';
 import { InsufficientCreditError } from './ai-credit';
 // ★ §26-9 누리 업체 발송(CT utils/viral-mail.ts)
 import { runViralSend, viralSendDoor } from './viral-mail';
@@ -395,29 +395,30 @@ async function runVideo(user: BridgeUser, token: string, input: any): Promise<En
   const door = await produceDoor(user, 'video');
   if (door) return { ok: false, code: door.code, message: door.message, status: door.status };
   const bad = (code: string, message: string, status = 400): EngineOut => ({ ok: false, code, message, status });
-  let admit: Parameters<typeof admitVideoJob>[0];
-  if (input?.stage === 'final') {
-    const r = await query(
-      `SELECT result FROM team_produce_attempts WHERE attempt_token = $1 AND company_id = $2 AND kind = 'video' AND state = 'done'`,
-      [String(input?.draftToken ?? ''), user.companyId],
+  // 접수 트랜잭션 안에서 이 시도 줄을 닫는다(일 줄과 함께 커밋)
+  const closeRow = async (client: { query: (text: string, params?: any[]) => Promise<any> }, jobId: string) => {
+    await client.query(
+      `UPDATE team_produce_attempts SET state = 'done', result = $2::jsonb, credits = 0, error_code = NULL, error_text = NULL, ended_at = now(), updated_at = now()
+        WHERE attempt_token = $1 AND state IN ('running', 'unknown')`,
+      [token, JSON.stringify({ videoJobId: jobId })],
     );
-    const draftJobId = String((r.rows[0]?.result as { videoJobId?: unknown } | undefined)?.videoJobId ?? '');
-    if (!draftJobId) return bad('VIDEO_DRAFT_NOT_READY', VIDEO_MSG.DRAFT_NOT_READY, 409);
-    admit = { companyId: user.companyId, userId: user.userId, stage: 'final', attemptKey: token, draftJobId, heard: input?.heard === true };
-  } else {
-    const productKey = typeof input?.productKey === 'string' && input.productKey ? input.productKey : null;
-    const j = judgeCfDraft(input?.brief, input?.plan, !!productKey);
-    if (!j.ok) return bad(j.code, j.message);
-    admit = { companyId: user.companyId, userId: user.userId, stage: 'draft', attemptKey: token, brief: j.brief, plan: j.plan, productTempId: productKey };
-  }
+  };
   try {
-    const { jobId } = await admitVideoJob(admit, async (client, jobId) => {
-      await client.query(
-        `UPDATE team_produce_attempts SET state = 'done', result = $2::jsonb, credits = 0, error_code = NULL, error_text = NULL, ended_at = now(), updated_at = now()
-          WHERE attempt_token = $1 AND state IN ('running', 'unknown')`,
-        [token, JSON.stringify({ videoJobId: jobId })],
+    let jobId: string;
+    if (input?.stage === 'final') {
+      const r = await query(
+        `SELECT result FROM team_produce_attempts WHERE attempt_token = $1 AND company_id = $2 AND kind = 'video' AND state = 'done'`,
+        [String(input?.draftToken ?? ''), user.companyId],
       );
-    });
+      const draftJobId = String((r.rows[0]?.result as { videoJobId?: unknown } | undefined)?.videoJobId ?? '');
+      if (!draftJobId) return bad('VIDEO_DRAFT_NOT_READY', VIDEO_MSG.DRAFT_NOT_READY, 409);
+      ({ jobId } = await admitVideoJob({ companyId: user.companyId, userId: user.userId, stage: 'final', attemptKey: token, draftJobId, heard: input?.heard === true }, closeRow));
+    } else {
+      // ★ C197 시안 = 화면 /draft 와 같은 입구(같은 시도 키 · 대본 판정 · 사진 문 · 뜻 판정) · 사진 = productKeys(출연 1 ~ 4) | productKey(한 명)
+      const productTempIds = readProductTempIds(input, { many: 'productKeys', one: 'productKey', max: 4 });
+      if (!productTempIds) return bad('BAD_INPUT', '사진 꼴이 맞지 않아요.');
+      ({ jobId } = await admitCfDraft({ companyId: user.companyId, userId: user.userId, attemptKey: token, brief: input?.brief, plan: input?.plan, productTempIds }, closeRow));
+    }
     return { ok: true, result: { videoJobId: jobId } };
   } catch (e: any) {
     if (e instanceof VideoCfError) return bad(e.code, e.message, e.status);

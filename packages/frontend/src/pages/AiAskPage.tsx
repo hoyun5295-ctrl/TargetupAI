@@ -32,6 +32,7 @@ import { toMmsImagePaths } from '../utils/mmsImage';
 import AskAnswerTables from '../components/ai-ask/AskAnswerTables';   // ★ 2026-11-22 C155
 import ConfirmModal, { type ConfirmState } from '../components/ConfirmModal';
 import SenderAuthModal from '../components/SenderAuthModal';
+import { OPT080_REQUIRED_TEXT } from '../constants/opt080';
 import {
   ASK_BUDGET_CHIPS, ASK_COL_LABELS, ASK_LINE_MIN, ASK_ROW_LABELS,
   askBenefitMode, askBudgetOf, askBudgetValid, askGroupSendable, askInputFp, askParts, askTakeBlock, fmtNum,
@@ -1239,7 +1240,7 @@ export default function AiAskPage() {
                               {opt080.known ? pickedLocked.footer : adFooterFront(sendChannel, '')} {opt080.known ? '' : <span className="text-[12.5px]">(번호 확인 중)</span>}
                             </p>
                           )}
-                          {opt080.known && !opt080.value && <p className="mt-1 px-3 text-[12.5px] font-semibold text-[#B45309]">수신거부 번호(080)가 없어요. 회사 설정에서 등록해 주세요.</p>}
+                          {opt080.known && !opt080.value && <p className="mt-1 px-3 text-[12.5px] font-semibold text-[#B45309]">{OPT080_REQUIRED_TEXT}</p>}
                           <p className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12px] text-[#636D7A]">
                             <span>한줄로 묻기는 혜택과 방문을 알리는 문자라 늘 광고로 보내요. 회색 글은 보낼 때 붙어요. 수신거부 줄과 한 줄 띄우려면 문안 끝에서 줄을 두 번 바꿔 주세요.</span>
                             <span className={`tabular-nums ${sendBytes(pickedBody, sendChannel, opt080.forBytes) > maxBytesOf(sendChannel) ? 'font-semibold text-[#B91C1C]' : ''}`}>{fmtNum(sendBytes(pickedBody, sendChannel, opt080.forBytes))} / {fmtNum(maxBytesOf(sendChannel))}바이트</span>
@@ -1349,7 +1350,7 @@ export default function AiAskPage() {
                   {sendChannel !== 'SMS' && <p className="mb-1.5 text-[14.5px] font-bold">{buildAdSubjectFront(askSendSubject(sendChannel, pickedSubject), sendChannel, true)}</p>}
                   <pre className="m-0 max-h-[360px] overflow-y-auto whitespace-pre-wrap font-[inherit] text-[14.5px] leading-[1.65]">{buildAdMessageFront(askSendBody(pickedBody), sendChannel, true, opt080.value)}</pre>
                   {!opt080.known && <p className="mt-1.5 text-[12px] text-[#636D7A]">수신거부 번호를 확인하고 있어요.</p>}
-                  {opt080.known && !opt080.value && <p className="mt-1.5 text-[12.5px] font-semibold text-[#B45309]">수신거부 번호(080)가 없어요. 회사 설정에서 등록해 주세요.</p>}
+                  {opt080.known && !opt080.value && <p className="mt-1.5 text-[12.5px] font-semibold text-[#B45309]">{OPT080_REQUIRED_TEXT}</p>}
                   <p className="mt-2.5 text-[12px] text-[#636D7A]">이 모습 그대로 나가요. 칼럼 자리는 받는 분마다 바뀌어요. 고치려면 「이전」으로 돌아가 주세요.</p>
                 </div>
               </div>

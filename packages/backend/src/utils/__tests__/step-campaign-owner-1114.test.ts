@@ -118,9 +118,8 @@ const NON_OWNER_LIFECYCLE_WRITES: Record<string, [number, string]> = {
   // ── 예약 · 취소 · 결과 동기화(원장 §2-3)
   'utils/campaign-lifecycle.ts#9c13fa2dcf': [1, '예약 종결 — 문장 조건 status scheduled'],
   'utils/campaign-lifecycle.ts#eb1c6a4a33': [2, '결과 동기화 — 실행 행이 있는 AI 캠페인 · 발송 종류 direct · operator 집합(여정 행은 둘 다 밖)'],
-  'utils/cancel-settle.ts#fe8cee8f3b': [1, '취소 정산 — 취소 관문 = scheduled · draft · 대행발송 자기 id'],
+  'utils/cancel-settle.ts#b041ad9e6e': [1, '취소 정산 — 취소 관문 = scheduled · draft · 대행발송 자기 id · ★1222 C201 남은 건 멈추기 = 슈퍼관리자 · send_type journey 거절(campaign-stop stopBlockedReason)'],
   'utils/cancel-settle.ts#2da188e230': [1, '취소 — 같은 관문'],
-  'utils/cancel-settle.ts#27fd9edfcc': [1, '취소 — 문장 조건 status scheduled'],
   'utils/refund-pending.ts#36cfe9eba1': [1, '환불 의무 실패 종결 — 부르는 곳 = 자동 · 브랜드 · 직접 · 스위퍼의 적재 0 고착(여정 제외 refund-calc)'],
   // ── 여정 단계 캠페인에 닿는 문장(보호 조건 = 아래 「고정」 + 실 PG 시험)
   'utils/campaign-list-autocomplete.ts#73717a9f3c': [1, '목록 자동 완료 CT — 문장에 NOT_JOURNEY_STEP_SQL(여정 행 제외)'],

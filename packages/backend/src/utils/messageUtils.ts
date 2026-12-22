@@ -13,7 +13,7 @@
 import { VarCatalogEntry, extractVarCatalog } from '../services/ai';
 import { formatNumericLike } from './format-number';
 import { reverseDisplayValue, FIELD_DISPLAY_MAP, renderFieldValue } from './standard-field-map';
-import { cellToString } from './normalize';
+import { cellToString, opt080CompanySql } from './normalize';
 import { query } from '../config/database';
 import { renderLiquid, detectLiquidSyntax, flattenCustomerForLiquid, stripLiquidLeftovers } from './liquid-templating';
 import { applyVarFallback } from './var-fallback';
@@ -384,8 +384,8 @@ export async function getOpt080Number(userId: string | null, companyId: string):
     const userOpt = userResult.rows[0]?.opt_out_080_number;
     if (userOpt) return userOpt;
   }
-  // ★ D123: opt_out_080_number가 비어있으면 reject_number 폴백 (D120 이전 데이터 호환)
-  const compResult = await query(`SELECT COALESCE(NULLIF(opt_out_080_number, ''), reject_number) AS opt080 FROM companies WHERE id = $1`, [companyId]);
+  // ★ D123: opt_out_080_number가 비어있으면 reject_number 폴백 (D120 이전 데이터 호환 · ★ 1222 C201 ④ 조각 한 벌)
+  const compResult = await query(`SELECT ${opt080CompanySql()} AS opt080 FROM companies WHERE id = $1`, [companyId]);
   return compResult.rows[0]?.opt080 || '';
 }
 

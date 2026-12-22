@@ -215,6 +215,9 @@ export const CREDIT_COST_MAP: Record<string, number> = {
   //   ★ 2026-12-08 C182 = Harold 결정 시안 50 · 완성 150(설계서 docs/2026-12-08-c182-video-studio-design.md) · 준비 = 이 값 + ENV 둘 다.
   'video-cf-draft': 50,
   'video-cf-final': 150,
+  // ★ 2026-12-21 C199 행사 페이지 받기(routes/event-pages.ts · 그 페이지 그 행사 기간에 한 번 · 멱등키 event-page-export:{page}:{시작~끝} · 같은 기간 다시 받기 0 · ★1222 Harold 100 → 200)
+  //   한 줄 읽기(event-page-read · 템플릿 고르기만) = 미등록 0 · charge internal(설계서 §6-1 · AI 가 문구를 쓰지 않는다).
+  'event-page-export': 200,
 };
 
 /**

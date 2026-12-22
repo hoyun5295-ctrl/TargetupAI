@@ -46,6 +46,7 @@ import {
   insertBrandQueue, BrandQueueInsertError, type BrandQueueRow, getEtcJsonCapacity,
   bulkInsertSmsQueue, insertAlimtalkQueue, AlimtalkQueueInsertError, toQtmsgType, insertTestSmsQueue
 } from '../utils/sms-queue';
+import { deleteStoppable, splitBitoTables } from '../utils/queue-stoppable';
 // ★ 2026-11-18 C143(뿌리 R68 길이 축) — SMS 90바이트 판정 한 줄 · 안내 문장 · 하한(테스트 발송 차감 앞 · 예약 문안 수정)
 import { eucKrByteLength, smsRowOverLimit, smsTooLongText } from '../utils/message-byte';
 import { smsMinBytesIssue } from '../utils/sms-length';
@@ -2041,6 +2042,7 @@ router.post('/direct-send/commit', singleFlight('direct-send-commit', async (req
       kakaoBubbleType, kakaoSenderKey, kakaoTargeting, kakaoAttachmentJson, kakaoCarouselJson, kakaoResendType,
       alimtalkTemplateCode, alimtalkVariableMap, alimtalkButtonJson,
       alimtalkNextType, alimtalkNextContents, alimtalkNextSubject,
+      fallbackIndividualCallback,   // ★ 2026-12-22 C201 ② 알림톡 실패 문자를 수신자별 회신번호로
       // ★ 2026-11-02 엔진 재설계 E1-4 — AI 한줄로 서버 적재(1만 넘음): 명단 서명(있을 때만 대조) · 출처 · 캠페인명(동기 /direct-send 와 같은 규칙)
       signature, sendType, campaignName,
     } = req.body;
@@ -2097,6 +2099,15 @@ router.post('/direct-send/commit', singleFlight('direct-send-commit', async (req
       recipientCount: Number(stagedCount.rows[0]?.c || 0),
     });
     if (!commitSenderGate.ok) return res.status(403).json(senderAuthRejection(commitSenderGate));
+    // ★ 2026-12-22 C201 ② — 알림톡 실패 문자를 수신자별 번호로 보내면 공통 번호(위)에 더해 계정 축도 본다(번호를 하나로 특정할 수 없다)
+    const commitFallbackIndividual = commitChannel.channel === 'alimtalk' && fallbackIndividualCallback === true && alimtalkNextType !== 'N';
+    if (commitFallbackIndividual) {
+      const rowGate = await checkSenderAuthGate({
+        req, userId: userId!, companyId, callback: null, useIndividualCallback: true,
+        recipientCount: Number(stagedCount.rows[0]?.c || 0),
+      });
+      if (!rowGate.ok) return res.status(403).json(senderAuthRejection(rowGate));
+    }
 
     // 검증 (즉시 피드백) — 제목 / 회신번호 등록 / 알림톡 승인
     const isAlimtalkSend = commitChannel.channel === 'alimtalk';
@@ -2111,8 +2122,8 @@ router.post('/direct-send/commit', singleFlight('direct-send-commit', async (req
     } else if (!isAlimtalkSend && (msgType === 'LMS' || msgType === 'MMS')) {
       if (!subject?.trim()) return res.status(400).json({ success: false, error: 'LMS/MMS 발송 시 제목을 입력해주세요.' });
     }
-    if (!callback && !useIndividualCallback) return res.status(400).json({ success: false, error: '회신번호를 선택해주세요' });
-    if (!useIndividualCallback && callback) {
+    if (!callback && !commitIndividualCallback) return res.status(400).json({ success: false, error: '회신번호를 선택해주세요' });
+    if (!commitIndividualCallback && callback) {
       const nc = normalizePhone(callback);
       // ★1005 회신번호 규격(세칙) 검증(utils/callback-spec.ts)
       const ncSpec = checkCallbackSpec(callback);
@@ -2247,8 +2258,9 @@ router.post('/direct-send/commit', singleFlight('direct-send-commit', async (req
             stagingId, adGateBatchId: adGateMarked ? stagingId : null, campaignName: (typeof campaignName === 'string' && campaignName.trim() ? campaignName.trim().slice(0, 200) : `직접발송 ${new Date().toLocaleString('ko-KR')}`),
             sendType: typeof sendType === 'string' ? sendType : null,   // ★ 1102 E1-4 — 값 판정 = direct-send-spec(isDirectPipelineSendType · 밖이면 'direct')
             msgType: commitMsgResolved.messageType, message, subject, callback, sendChannel: commitChannel.channel, adEnabled, total,
-            scheduled, scheduledAt, splitEnabled, splitCount, splitIntervalMinutes, useIndividualCallback, individualCallbackColumn, mmsImagePaths,
+            scheduled, scheduledAt, splitEnabled, splitCount, splitIntervalMinutes, useIndividualCallback: commitIndividualCallback, individualCallbackColumn, mmsImagePaths,
             callbackFilterUserId: commitCallbackUserId ?? null,
+            fallbackIndividualCallback: commitFallbackIndividual,
             dedupEnabled, unsubFilterEnabled: effectiveUnsubFilter(adEnabled === true, unsubFilterEnabled),
             kakaoBubbleType, kakaoSenderKey, kakaoTargeting, kakaoAttachmentJson, kakaoCarouselJson, kakaoResendType,
             alimtalkTemplateCode, alimtalkVariableMap, alimtalkButtonJson: alimtalkButtonJsonResolved, alimtalkNextType, alimtalkNextContents, alimtalkNextSubject,
@@ -2662,12 +2674,12 @@ router.post('/direct-send', singleFlight('direct-send', async (req: Request, res
       }
     }
 
-    if (!callback && !useIndividualCallback) {
+    if (!callback && !directIndividualCallback) {
       return res.status(400).json({ success: false, error: '회신번호를 선택해주세요' });
     }
 
     // ★ #4: 회신번호 등록 여부 검증 (개별회신번호가 아닌 경우)
-    if (!useIndividualCallback && callback) {
+    if (!directIndividualCallback && callback) {
       const normalizedCallback = normalizePhone(callback);
 
       // ★1005 회신번호 규격(세칙) 검증 — 길이만 보던 것을 세부지침 규격 전체로(utils/callback-spec.ts)
@@ -2691,7 +2703,7 @@ router.post('/direct-send', singleFlight('direct-send', async (req: Request, res
     let callbackSkippedCount = 0;
     let callbackMissingCount = 0;
     let callbackUnregisteredCount = 0;
-    if (useIndividualCallback) {
+    if (directIndividualCallback) {
       // D91: admin/company_admin은 배정 필터 미적용 (전체 번호 사용 가능)
       const cbUserId = callbackAssignmentUserId(userType, userId);
       // ★ D99: direct-send에서는 프론트가 이미 선택된 컬럼값을 callback에 매핑해서 전달하므로
@@ -3838,6 +3850,7 @@ router.delete('/:id/recipients/:idx', async (req: Request, res: Response) => {
           ? await smsCountAll(delTables, `app_etc1 = ? AND dest_no = ? AND status_code = 100 AND (msg_type IS NULL OR msg_type <> 'F')`, [campaignId, phone])
           : phoneRows;
 
+        const delSplit = await splitBitoTables(delTables);   // ★ C201 — 표 가르기(PG 조회)는 환불 전에 끝낸다
         // ② 삭제 뒤 상태 기준 환불 — 축마다 남는 행 = 지금 대기 − 이 번호의 대기
         for (const axis of resolveRefundAxes(campaign.rows[0].send_channel, campaign.rows[0].message_type)) {
           const scopeWhere = axis.scope === 'brand' ? ` AND msg_type = 'F'` : axis.scope === 'nonBrand' ? ` AND (msg_type IS NULL OR msg_type <> 'F')` : '';
@@ -3856,10 +3869,7 @@ router.delete('/:id/recipients/:idx', async (req: Request, res: Response) => {
 
         // ③ 환불이 끝난 뒤에만 지운다. 여기서 실패하면 돌려준 몫의 행이 남아 발송된다(고객 쪽 이득 · 경보로 드러낸다).
         try {
-          await smsExecAll(delTables,
-            `DELETE FROM SMSQ_SEND WHERE app_etc1 = ? AND dest_no = ? AND status_code = 100`,
-            [campaignId, phone]
-          );
+          await deleteStoppable(delTables, campaignId, phone, delSplit);   // ★ C201 — 멈출 수 있는 행만(15분 전 문이라 종전과 같은 행)
         } catch (delErr: any) {
           console.error(`[예약 수신자 삭제] 환불 뒤 큐 삭제 실패 campaign=${campaignId}:`, delErr?.message || delErr);
           void sendSystemAlert({

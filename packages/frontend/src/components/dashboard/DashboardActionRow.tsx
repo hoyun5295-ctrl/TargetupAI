@@ -51,7 +51,7 @@ export default function DashboardActionRow({ actions, enterClass = '' }: { actio
             type="button"
             onClick={a.onClick}
             className={`group relative overflow-hidden rounded-xl ring-1 ring-white/20 shadow-lg hover:shadow-xl transition-all text-left text-white
-              p-3 sm:px-4 sm:py-0 sm:h-[84px] flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3
+              p-3 sm:px-4 sm:py-0 sm:h-[84px] flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-2.5
               ${TONE[a.tone]} ${a.locked ? 'opacity-60' : ''} ${enterClass}`}
             style={{ animationDelay: `${60 + i * 60}ms` }}
           >
@@ -59,10 +59,12 @@ export default function DashboardActionRow({ actions, enterClass = '' }: { actio
             <span className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/15 ring-1 ring-white/25 backdrop-blur-sm flex items-center justify-center shrink-0">
               <Icon className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-white" />
             </span>
+            {/* 좁은 화면(세 칸 · 카드 폭 92px 부터) = 자물쇠는 아이콘 옆 · 이름은 두 줄까지 */}
+            {a.locked && <Lock className="sm:hidden absolute top-3 right-3 w-3.5 h-3.5" aria-label="잠김" />}
             <span className="relative min-w-0 flex-1">
-              <span className="flex items-center gap-1.5 text-[13px] sm:text-[15px] lg:text-[17px] font-bold leading-tight whitespace-nowrap min-w-0">
-                {a.locked && <Lock className="w-3.5 h-3.5 shrink-0" aria-label="잠김" />}
-                <span className="truncate">{a.label}</span>
+              <span className="flex items-center gap-1 text-[13px] sm:text-[15px] lg:text-[17px] font-bold leading-tight break-keep sm:whitespace-nowrap min-w-0">
+                {a.locked && <Lock className="hidden sm:block w-3.5 h-3.5 shrink-0" aria-label="잠김" />}
+                <span className="sm:truncate">{a.label}</span>
               </span>
               {/* ★ 2026-10-19 배지는 설명 줄 자리에(제목 줄에 두면 좁은 폭에서 제목을 밀어내 두 줄로 깨졌다 · Harold 1019 실화면) */}
               {a.badge ? (

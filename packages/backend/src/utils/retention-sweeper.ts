@@ -42,6 +42,8 @@ export const RETENTION_RULES: RetentionRule[] = [
   //   부르는 곳이 없어(정의만) 지웠다.
   { table: 'ad_send_marks', key: 'id', column: 'created_at', days: 3, extraWhere: "(campaign_id IS NULL OR created_at < NOW() - INTERVAL '400 days')" },
   { table: 'ad_gate_failures', key: 'id', column: 'created_at', days: 400 },
+  // ★ 2026-12-22 C201 D1-6 — 남은 건 멈추기의 멈춘 명단(전화번호)
+  { table: 'campaign_stopped_recipients', key: 'id', column: 'stopped_at', days: 90 },
 ];
 
 export const RETENTION_BATCH = 5000;

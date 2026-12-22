@@ -32,6 +32,7 @@ import { loadPlanContext, canUseFeature, resolveMaxAutoCampaigns, type PlanConte
 import { normalizePhone } from '../utils/normalize-phone';
 // ★ D150-3 (2026-05-10) LOW#7: 광고성 자동발송 등록 시 080 무료거부 번호 검증
 import { getOpt080Number, prepareFieldMappings } from '../utils/messageUtils';
+import { OPT080_REQUIRED_TEXT } from '../utils/normalize';
 import { findSendCopyIssue, knownSendVarNames } from '../utils/send-placeholder-gate';   // ★ 2026-11-22 C160 S2 저장 길목
 import { smsTextBlockReason } from '../utils/message-sanitizer';   // ★ 2026-11-06 C109 D6 사람 글 저장 관문(위치)
 
@@ -432,7 +433,7 @@ async function _deprecatedCreateAutoCampaign(req: Request, res: Response) {
       const opt080 = await getOpt080Number(userId, companyId);
       if (!opt080) {
         return res.status(400).json({
-          error: '광고성 자동발송은 080 무료거부 번호가 등록된 계정에서만 등록 가능합니다. 관리자 페이지에서 080 번호를 먼저 등록해주세요.',
+          error: OPT080_REQUIRED_TEXT,
           code: 'OPT080_REQUIRED',
         });
       }
@@ -693,7 +694,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       const opt080 = await getOpt080Number(userId, companyId);
       if (!opt080) {
         return res.status(400).json({
-          error: '광고성 자동발송은 080 무료거부 번호가 등록된 계정에서만 사용 가능합니다. 관리자 페이지에서 080 번호를 먼저 등록해주세요.',
+          error: OPT080_REQUIRED_TEXT,
           code: 'OPT080_REQUIRED',
         });
       }

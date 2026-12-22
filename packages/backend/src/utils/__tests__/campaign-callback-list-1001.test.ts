@@ -46,7 +46,7 @@ describe('API — 수신자별 여부 칸 · 목록 API 권한', () => {
   it('수신자별 판정 = 실제 발송 판정과 같다 — AI(D100: 컬럼 AND 칸) OR 직접발송 배관 send_config(문자열 true)', () => {
     expect(INDIVIDUAL_CALLBACK_SELECT_EXPR).toBe(
       "((COALESCE(c.use_individual_callback, false) AND COALESCE(c.individual_callback_column, '') <> '')"
-      + " OR (c.send_config->>'useIndividualCallback') = 'true') AS individual_callback",
+      + " OR (c.send_config->>'useIndividualCallback') = 'true' OR (c.send_config->>'fallbackIndividualCallback') = 'true') AS individual_callback",
     );
     // 발송 쪽 규칙이 바뀌면 이 표시도 같이 봐야 한다 — 두 규칙을 한 테스트로 묶는다(Codex 1001 R1)
     const campaigns = read(resolve(SRC, 'routes/campaigns.ts'));

@@ -218,6 +218,19 @@ export function isJourneySendType(sendType: string | null | undefined): boolean 
   return String(sendType || '').trim() === 'journey';
 }
 
+/**
+ * ★ 2026-12-22 C201 D3 캠페인 상태 이름 · 색 — 필터와 배지가 이 표 하나로 만들어진다(전에는 필터 목록이 따로라 「실패」로 거를 수 없었다).
+ *   값 = campaigns.status 에 실제로 적히는 값 전부. 새 상태가 생기면 계약 시험(c201-status-filter)이 알린다.
+ */
+export const CAMPAIGN_STATUS: Record<string, { label: string; tone: 'green' | 'amber' | 'blue' | 'rose' | 'gray' }> = {
+  draft: { label: '임시저장', tone: 'gray' },
+  scheduled: { label: '예약', tone: 'blue' },
+  sending: { label: '발송중', tone: 'amber' },
+  completed: { label: '완료', tone: 'green' },
+  failed: { label: '실패', tone: 'rose' },
+  cancelled: { label: '취소', tone: 'rose' },
+};
+
 /** 발송결과 유형 필터 값 — `'all'`은 무필터 */
 export const SEND_TYPE_FILTERS = ['all', 'direct', 'ai', 'auto', 'journey', 'operator'] as const;
 export type SendTypeFilter = (typeof SEND_TYPE_FILTERS)[number];

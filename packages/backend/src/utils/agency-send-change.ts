@@ -24,7 +24,7 @@ import type { SpellIssue } from './spell-check';
 import { agencySmsBytesOver, agencySmsBytesOverText } from './agency-send-preview';   // ★ 2026-11-17 C142 SMS 길이(뿌리 R68 길이 축)
 import { diagHoldOf } from './agency-spam-diag';
 import { spamOverrideOf } from './agency-send-actions';   // ★ 2026-11-24 그대로 보내기 판정(순수 · 화면 actions 와 같은 함수)
-import { closeDiagnosis } from './spam-diag';   // ★ 2026-11-24 문안 수정 = 옛 문안 진단 닫기(설계서 §6-2-2)
+import { closeAgencyFix } from './spam-fix/fix-run';   // ★ 2026-12-22 C202 문안 수정 = 옛 문안의 고치기 일감 닫기(설계서 §7-2)
 import { agencySenderAuthGate } from './agency-send-approve';   // ★ 2026-11-24 그대로 보내기 = 승인과 같은 발신 인증 관문
 import { agencyManagerPhones } from './agency-send-link';   // ★ 2026-11-27 C167-C 링크 주체 = 번호가 지금도 담당자
 import { findAgencyBlanks, agencyBlankAckError } from './agency-send-blanks';   // ★ 2026-11-27 C167-C 승인과 같은 빈 자리 확인
@@ -215,8 +215,8 @@ export async function editAgencyContentTx(input: {
         ...(input.change.kind === 'spell' ? { spellFixed: input.change.issueIds.length } : {}),
         ...(input.actor || {}),
       });
-      // ★ 2026-11-24 옛 문안의 진단(확인 판)을 같은 트랜잭션에서 닫는다(설계서 §6-2-2 · 남은 판 · 확인 문자 적재 0 · 잠금 순서 = 접수 행 → 진단 잠금)
-      if (openDiag) await closeDiagnosis(openDiag.parentTestId, q);
+      // ★ 2026-11-24 옛 문안의 고치기 일감을 같은 트랜잭션에서 닫는다(그 뒤 새 시험 문자 0 · 잠금 순서 = 접수 행 → 일감 행)
+      if (openDiag) await closeAgencyFix(input.requestId, openDiag.version, q);
     }
     await client.query('COMMIT'); committed = true;
   } finally {

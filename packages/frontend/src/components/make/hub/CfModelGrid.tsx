@@ -4,37 +4,52 @@
  *   카드 글 · 그림 = 서버 /api/video-cf/quote form.models(공개 칸만) · 그림 주소 = cfModelImg.
  */
 import { useEffect, useState } from 'react';
-import { ArrowRight, Check, Users } from 'lucide-react';
+import { ArrowRight, Check, Maximize2, Users } from 'lucide-react';
 import { cfModelImg, type CfModelCard } from '../../../lib/video-cf';
 import '../../../styles/make-hub.css';
 
 const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-/** 얼굴 카드 격자(여러 열 · 고른 카드 = 주황 테두리 + 체크 · 막힌 카드 = 흐리게 + 까닭 한 줄) */
-export function CfModelGrid({ models, value, onPick, blocked, compact }: {
-  models: CfModelCard[]; value: string | null; onPick: (id: string) => void;
+/** ★ C197 얼굴 누름 = 넣기 · 빼기(R5) · 한 명까지면 바꿔 끼움 · 다 찼으면 그대로 */
+export function cfTogglePick(picks: string[], id: string, max: number): string[] {
+  if (picks.includes(id)) return picks.filter((x) => x !== id);
+  if (max <= 1) return [id];
+  return picks.length < max ? [...picks, id] : picks;
+}
+
+/**
+ * 얼굴 카드 격자(여러 열 · 고른 카드 = 주황 테두리 + 체크(한 명) · 주황 번호(여러 명 = 단체 컷 서는 순서) · 막힌 카드 = 흐리게 + 까닭 한 줄)
+ * ★ C197 누름 = onToggle(넣기 · 빼기) · 모서리 「크게 보기」 = onView · 여러 명이 다 차면 나머지 카드 흐림(R5)
+ */
+export function CfModelGrid({ models, picks, max, onToggle, onView, blocked, compact }: {
+  models: CfModelCard[]; picks: string[]; max: number; onToggle: (id: string) => void;
+  onView?: (id: string) => void;
   /** 고를 수 없는 카드의 까닭(예: 피부과 × 미성년) · 없으면 null */
   blocked?: (m: CfModelCard) => string | null;
   compact?: boolean;
 }) {
+  const full = max > 1 && picks.length >= max;
   return (
     <div className={`mh-mgrid${compact ? ' sm' : ''}`} role="list">
       {models.map((m, i) => {
-        const why = blocked?.(m) ?? null;
-        const on = value === m.id;
+        const at = picks.indexOf(m.id);
+        const on = at >= 0;
+        const why = blocked?.(m) ?? (full && !on ? `${max}명까지 함께 나올 수 있어요` : null);
         return (
-          <button key={m.id} type="button" role="listitem" className={`mh-mcard${on ? ' on' : ''}${why ? ' off' : ''}`} style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
-            aria-pressed={on} aria-disabled={!!why} title={why ?? undefined} onClick={() => { if (!why) onPick(m.id); }}>
-            <span className="mh-mim">
-              <img src={cfModelImg(m, 'card')} alt="" loading="lazy" />
-              {on && <span className="mh-mok" aria-hidden="true"><Check className="w-3.5 h-3.5" strokeWidth={3} /></span>}
-              {m.isDefault && <span className="mh-mdef">기본</span>}
-            </span>
-            <span className="mh-min">
-              <b>{m.name}</b>
-              <span>{why ?? m.tag}</span>
-            </span>
-          </button>
+          <div key={m.id} role="listitem" className={`mh-mcard${on ? ' on' : ''}${why ? ' off' : ''}`} style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
+            <button type="button" className="mh-mhit" aria-pressed={on} aria-disabled={!!why} title={why ?? undefined} onClick={() => { if (!why || on) onToggle(m.id); }}>
+              <span className="mh-mim">
+                <img src={cfModelImg(m, 'card')} alt="" loading="lazy" />
+                {on && <span className="mh-mok" aria-hidden="true">{max > 1 ? at + 1 : <Check className="w-3.5 h-3.5" strokeWidth={3} />}</span>}
+                {m.isDefault && <span className="mh-mdef">기본</span>}
+              </span>
+              <span className="mh-min">
+                <b>{m.name}</b>
+                <span>{why ?? m.tag}</span>
+              </span>
+            </button>
+            {onView && <button type="button" className="mh-mbig2" onClick={() => onView(m.id)} aria-label={`${m.name} 크게 보기`} title="크게 보기"><Maximize2 className="w-3.5 h-3.5" /></button>}
+          </div>
         );
       })}
     </div>

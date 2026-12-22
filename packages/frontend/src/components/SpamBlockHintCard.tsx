@@ -1,36 +1,22 @@
 /**
- * SpamBlockHintCard — 스팸 검사가 막혔을 때 「막혔을 수 있는 부분」 + 「닿는 글 찾기」 카드
- *   (★2026-11-24 · 설계서 docs/2026-11-23-spam-block-cause-hint-design.md §8-1 · ★2026-11-26 C164 재작성 · 설계서 docs/2026-11-25-spam-diag-rewrite-design.md §10-1)
+ * SpamBlockHintCard — 스팸 검사가 막혔을 때 「막혔을 수 있는 부분」 + 「도착하는 글 찾기」 카드
+ *   (★2026-11-24 · 설계서 docs/2026-11-23-spam-block-cause-hint-design.md §8-1 · ★2026-12-22 C202 찾기 = 스팸 문안 고치기 엔진 · 설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §7-1)
  *
- * 서버 GET /api/spam-filter/tests/:id 의 hints 를 그대로 그린다 — 문장은 전부 서버가 만든다(화면이 따로 짓지 않는다).
- *   의심 부분(기록으로 좁힌 조각) · 찾기 단추 · 판마다 한 줄(이름 · 바꾼 곳 · 상태) · 주소 물음 · 찾은 글(바꿈 목록 + 받기) · 정직한 끝.
- *   주소와 혜택을 「빼라」고 하지 않는다 — 표현을 바꾼 글 · 같은 곳으로 가는 짧은 주소를 막힌 통신사로 보내 닿는지 확인하고, 닿은 글을 한 번에 받는다.
- * 단추 = POST /tests/:id/rewrite · /rewrite/next · /fix-apply. 찾기 · 받기는 검사 창을 연 화면이 원문(template)과 받기(onApply)를 넘길 때만 보인다.
- * ⛔ 추정과 확인을 섞지 않는다 — 의심 = 「막혔을 수 있는 부분」 · 확인 = 「닿았어요」 · 「막혔어요」.
- * ⛔ 검사 방식 낱말 · 모델명 · 우리 쪽 원인 단정 0 · 색 = 흰 바탕 · 검정 · 주황 하나.
+ * 의심 부분 = 서버 GET /api/spam-filter/tests/:id 의 hints 그대로(기록으로 좁힌 조각). 찾기 = /api/spam-fix(진행 · 물음 · 결과 부품 = SpamFixView · 화면 /spam-fix 와 같은 것).
+ * 찾기 단추 · [작성 칸에 넣기] = 검사 창을 연 화면이 원문(template)과 받기(onApply)를 넘길 때만.
+ * ⛔ 추정과 확인을 섞지 않는다 — 의심 = 「막혔을 수 있는 부분」 · 확인 = 「도착했어요」 · 「막는 부분」.
+ * ⛔ 모델명 · 우리 쪽 원인 단정 0 · 색 = 흰 바탕 · 검정 · 주황 하나.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { carrierLabel } from '../utils/send-checks';
+import { studioPost } from '../lib/studio-api';
+import SpamFixView, { useFixRun, FIX_PRIMARY } from './spam-fix/SpamFixView';
 
 export interface SpamHintSuspect { token: string; kind: 'url' | 'new_vs_passed' | 'rule' | 'other'; line: number; demoted?: boolean }
 export interface SpamHintCarrier { carrier: string; suspects: SpamHintSuspect[]; baseline: { at: string } | null }
-/** 찾기 카드(서버 spam-diag RewriteCard 와 같은 꼴) */
-export interface SpamRewriteCard {
-  state: 'hidden' | 'idle' | 'working' | 'ask_url' | 'found' | 'end';
-  start: { label: string; note: string } | null;
-  reasonText: string;
-  plates: Array<{ name: string; change: string; stateText: string; tone: 'wait' | 'ok' | 'no' | 'unknown' }>;
-  ask: { text: string; note: string; options: Array<{ choice: 'url' | 'rewrite'; label: string }> } | null;
-  found: { title: string; note: string; keepLine: string; urlLine: string; fixes: Array<{ before: string; after: string }>; applyLabel: string } | null;
-  endText: string;
-}
-export interface SpamBlockHints { sendable: boolean; carriers: SpamHintCarrier[]; rewrite?: SpamRewriteCard }
-
-/** 찾는 중인가(서버가 이어 돌린다 · 창이 다시 읽기를 이어 간다) */
-export function hasPendingDiag(h: SpamBlockHints | null | undefined): boolean {
-  return h?.rewrite?.state === 'working';
-}
+/** fix = 이 창에서 찾기를 할 수 있는가(회사 스위치 · 사람이 건 검사) · 이 검사에서 시작한 찾기 */
+export interface SpamBlockHints { sendable: boolean; carriers: SpamHintCarrier[]; fix?: { can: boolean; runId: string | null } }
 
 /** 미리 보기 글에 칠할 조각 — 앞으로 둔 의심 조각(sus) · 뒤로 민 조각(dem) */
 export function hintMarks(h: SpamBlockHints | null | undefined): { sus: string[]; dem: string[] } {
@@ -74,25 +60,24 @@ function Codes({ items }: { items: string[] }) {
 
 interface Props {
   testId: string;
-  token: string | null;
   hints: SpamBlockHints;
-  /** 원문(변수 칸 그대로인 지금 작성 칸 글 · 제목) — 검사 창을 연 화면이 넘길 때만 찾기 · 받기 단추가 보인다 */
+  isAd: boolean;
+  /** 원문(변수 칸 그대로인 지금 작성 칸 글 · 제목) — 검사 창을 연 화면이 넘길 때만 찾기 · 넣기 단추가 보인다 */
   template?: { body: string; subject: string } | null;
-  /** 받기 — 바꾼 글을 작성 칸에 넣고 그 글로 다시 검사한다 · 못 넣으면 사유 문장을 돌려준다(없으면 null) */
-  onApply?: (body: string, subject: string | null, smsTooLongText: string) => string | null;
-  /** 판을 보냈다(창이 다시 읽기를 이어 간다) */
-  onSent: () => void;
+  /** 넣기 — 고친 글을 작성 칸에 넣고 그 글로 다시 검사한다 · 못 넣으면 사유 문장을 돌려준다(없으면 null) */
+  onApply?: (body: string, subject: string | null) => string | null;
 }
+/** 서버가 일감에 담는 꼴(줄 끝 · 글 끝 빈칸) — 작성 칸 글이 시작한 글과 같은지 볼 때 */
+const plain = (t: string) => t.replace(/\r\n?/g, '\n').replace(/\s+$/, '');
 
-export default function SpamBlockHintCard({ testId, token, hints, template, onApply, onSent }: Props) {
-  const [busy, setBusy] = useState<string | null>(null);
+export default function SpamBlockHintCard({ testId, hints, isAd, template, onApply }: Props) {
+  const [started, setStarted] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  // 창이 닫힌 뒤(카드가 사라진 뒤) 늦게 온 응답은 버린다 — 닫고 나서 고친 작성 칸 글을 받기가 덮어쓰지 않게(★ Codex 구현 1R)
-  const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  if (!hints?.carriers?.length) return null;
-  const rw = hints.rewrite;
   const canAct = !!template && !!onApply;
+  const runId = canAct ? started ?? hints?.fix?.runId ?? null : null;
+  const { run, gone, again } = useFixRun(runId);
+  if (!hints?.carriers?.length) return null;
 
   // 의심 부분(A) — 막힌 통신사 전부에서 모은다(같은 조각은 한 번)
   const live = hints.carriers.flatMap((c) => c.suspects.filter((s) => !s.demoted));
@@ -106,38 +91,20 @@ export default function SpamBlockHintCard({ testId, token, hints, template, onAp
   if (fresh.length && base?.baseline) rows.push({ title: `지난 ${kstMonthDay(base.baseline.at)} ${carrierLabel(base.carrier)}에 도착한 글에는 없던 부분이에요`, codes: fresh });
   if (rules.length) rows.push({ title: '등록된 차단정보와 같은 부분이에요', codes: rules });
 
-  const post = async (path: string, payload: Record<string, unknown>, key: string): Promise<any | null> => {
-    if (busy) return null;
-    setBusy(key); setErr('');
-    try {
-      const res = await fetch(`/api/spam-filter/tests/${testId}/${path}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!alive.current) return null;
-      if (!res.ok || !data?.ok) { setErr(data?.error || '지금은 다시 확인할 수 없어요.'); return null; }
-      return data;
-    } catch { if (alive.current) setErr('지금은 다시 확인할 수 없어요.'); return null; }
-    finally { if (alive.current) setBusy(null); }
+  const start = async () => {
+    if (!template || busy) return;
+    setBusy(true); setErr('');
+    const r = await studioPost('/api/spam-fix/runs', { testId, body: template.body, subject: template.subject, isAd });
+    setBusy(false);
+    if (r.ok) setStarted(r.data.id); else setErr(r.data.error || '지금은 찾을 수 없어요. 잠시 뒤 다시 해 주세요.');
   };
-  const start = async () => { if (template && await post('rewrite', { body: template.body, subject: template.subject }, 'start')) onSent(); };
-  const answer = async (choice: 'url' | 'rewrite') => { if (await post('rewrite/next', { choice }, choice)) onSent(); };
-  const apply = async () => {
-    if (!template || !onApply) return;
-    const data = await post('fix-apply', { body: template.body, subject: template.subject }, 'apply');
-    if (!data) return;
-    const failed = onApply(String(data.body ?? ''), typeof data.subject === 'string' ? data.subject : null, String(data.smsTooLongText || ''));
-    if (failed) setErr(failed);
+  const canPut = !!hints.fix?.can && run?.end?.kind === 'found';
+  const apply = () => {
+    if (!run?.end?.body || !template || !onApply) return;
+    // 시작한 글과 지금 작성 칸 글이 다르면 넣지 않는다(그 사이 고친 글을 덮지 않는다)
+    const same = plain(template.body) === run.source.body && (!run.source.subject || template.subject.replace(/\s+/g, ' ').trim() === run.source.subject);
+    setErr(same ? onApply(run.end.body, run.end.subject === run.source.subject ? null : run.end.subject) ?? '' : '글이 바뀌어 넣을 수 없어요. 복사해서 써 주세요.');
   };
-
-  const state = rw?.state ?? 'hidden';
-  const plates = rw?.plates ?? [];
-  const ended = state === 'end';
-  const btn = 'min-h-[40px] px-3.5 py-2 rounded-[10px] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 text-center';
-  const primary = `${btn} bg-amber-500 hover:bg-amber-600 text-white`;
-  const ghost = `${btn} border border-stone-300 bg-white hover:bg-stone-50 text-stone-800`;
 
   return (
     <div className="rounded-[14px] border border-stone-200 bg-white p-3.5 break-keep">
@@ -172,73 +139,22 @@ export default function SpamBlockHintCard({ testId, token, hints, template, onAp
         </p>
       )}
 
-      {/* 찾기 전 — 단추 + 설명(자격이 될 때 · 검사 창을 연 화면이 원문을 넘겼을 때만) */}
-      {state === 'idle' && rw?.start && canAct && (
+      {/* 도착하는 글 찾기 — 시작 전 · 다시 찾기(답을 못 준 끝) */}
+      {canAct && hints.fix?.can && (run ? run.end?.body === null : !runId || !!gone) && (
         <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 flex flex-col gap-2">
-          <button type="button" onClick={start} disabled={!!busy} className={`${primary} w-full`}>
-            {busy === 'start' && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}{rw.start.label}
+          {run?.end && <p className="text-[12.5px] font-semibold text-stone-800 leading-relaxed">{run.end.text}</p>}
+          <button type="button" onClick={() => void start()} disabled={busy} className={`${FIX_PRIMARY} w-full`}>
+            {busy && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}{run ? '다시 찾기' : '도착하는 글 찾기'}
           </button>
-          <p className="text-[12px] text-stone-600 leading-relaxed">{rw.start.note}</p>
+          <p className="text-[12px] text-stone-600 leading-relaxed">막는 부분을 찾아 그 부분만 바꾸고, 세 통신사에 도착하는지 확인해요. 보통 10분 안팎 걸리고 요금은 받지 않아요.</p>
         </div>
       )}
-      {state === 'idle' && rw?.reasonText && canAct && <p className="mt-3 text-[12px] text-stone-500">{rw.reasonText}</p>}
-
-      {/* 진행 · 끝 — 판마다 한 줄(이름 · 바꾼 곳 · 상태) · 끝이면 해 본 것으로 줄을 긋는다 */}
-      {plates.length > 0 && state !== 'found' && (
-        <ul className="mt-3 flex flex-col gap-1.5">
-          {plates.map((p, i) => (
-            <li key={`${p.name}-${i}`} className="rounded-[10px] border border-stone-200 px-3 py-2 flex items-center gap-2 flex-wrap">
-              {p.tone === 'wait' && <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin shrink-0" />}
-              <b className={`text-[12.5px] font-bold text-stone-900 ${ended ? 'line-through decoration-stone-400' : ''}`}>{p.name}</b>
-              {p.change && <span className="text-[11.5px] text-stone-500">{p.change}</span>}
-              <span className={`ml-auto text-[12px] font-semibold ${p.tone === 'ok' ? 'text-amber-700' : 'text-stone-700'}`}>{p.stateText}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {state === 'working' && <p className="mt-2 text-[12px] text-stone-500">창을 닫아도 계속 찾아요.</p>}
-
-      {/* 주소 물음 — 주소 바꾸기는 고객이 누를 때만 */}
-      {state === 'ask_url' && rw?.ask && (
-        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-3">
-          <p className="text-[12.5px] text-stone-800 leading-relaxed break-words">{rw.ask.text}</p>
-          {canAct && (
-            <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {rw.ask.options.map((o) => (
-                <button key={o.choice} type="button" onClick={() => answer(o.choice)} disabled={!!busy} className={o.choice === 'url' ? primary : ghost}>
-                  {busy === o.choice && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}{o.label}
-                </button>
-              ))}
-            </div>
-          )}
-          <p className="mt-2 text-[11.5px] text-stone-500 leading-relaxed">{rw.ask.note}</p>
+      {run && run.end?.body !== null && (
+        <div className="mt-3 rounded-xl border border-stone-200 px-3 py-3">
+          <SpamFixView run={run} again={again} quietCopy={canPut} actions={canPut && <button type="button" onClick={apply} className={FIX_PRIMARY}>작성 칸에 넣고 다시 검사</button>} />
         </div>
       )}
 
-      {/* 찾음 — 바꿈 목록(원래 → 바꾼) + 받기 */}
-      {state === 'found' && rw?.found && (
-        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-3">
-          <b className="block text-[13.5px] font-extrabold text-stone-900">{rw.found.title}</b>
-          <ul className="mt-2 flex flex-col gap-1.5">
-            {rw.found.fixes.map((f, i) => (
-              <li key={i} className="rounded-[10px] border border-stone-200 bg-white px-3 py-2 text-[12.5px] leading-relaxed break-words">
-                <s className="block text-stone-400 decoration-stone-300">{f.before}</s>
-                <span className="block text-stone-900 font-semibold">{f.after}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-[12px] text-stone-700 leading-relaxed">{rw.found.keepLine}</p>
-          {rw.found.urlLine && <p className="mt-1 text-[12px] text-stone-700 leading-relaxed">{rw.found.urlLine}</p>}
-          {canAct && rw.found.applyLabel && (
-            <button type="button" onClick={apply} disabled={!!busy} className={`${primary} w-full mt-2.5`}>
-              {busy === 'apply' && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}{rw.found.applyLabel}
-            </button>
-          )}
-          <p className="mt-2 text-[11.5px] text-stone-500 leading-relaxed">{rw.found.note}</p>
-        </div>
-      )}
-
-      {ended && rw?.endText && <p className="mt-2.5 text-[12.5px] font-semibold text-stone-800 leading-relaxed">{rw.endText}</p>}
       {err && <p className="mt-2 text-[12px] text-rose-600">{err}</p>}
     </div>
   );

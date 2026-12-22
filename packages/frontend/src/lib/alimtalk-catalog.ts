@@ -31,6 +31,27 @@ export function sortByKakaoState<T extends { state_view?: KakaoStateView | null 
   return [...list].sort((a, b) => (a.state_view?.rank ?? 0) - (b.state_view?.rank ?? 0));
 }
 
+/**
+ * ★ 2026-12-22 C201 ⑤(서수란 접수) — 고르는 화면에 보일 템플릿 = 회사가 숨기지 않은 것 + 지금 골라져 있는 것(id 또는 템플릿 코드).
+ *   목록 API 는 숨긴 것도 준다: 거기서 빼면 그 템플릿을 쓰는 여정의 알림톡 칸이 빈다(alimtalkStateOfStep). 거르는 곳은 고르기 창 · 공용 패널뿐이다.
+ */
+export function pickableTemplates<T extends { id: string; template_code: string; hidden_at?: string | null }>(list: T[], chosen?: string | null): T[] {
+  return list.filter((t) => !t.hidden_at || (!!chosen && (t.id === chosen || t.template_code === chosen)));
+}
+
+/** 템플릿 숨기기 · 해제 저장(관리 화면 · 고르기 창 같은 문) — 성공 = 저장된 숨긴 시각(해제 = null) · 실패 = 사용자 문장으로 던진다 */
+export async function saveTemplateHidden(token: string, templateCode: string, hidden: boolean): Promise<string | null> {
+  const failText = hidden ? '템플릿을 숨기지 못했어요. 잠시 뒤 다시 눌러 주세요.' : '숨김을 풀지 못했어요. 잠시 뒤 다시 눌러 주세요.';
+  const res = await fetch(`/api/alimtalk/templates/${encodeURIComponent(templateCode)}/hidden`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ hidden }),
+  }).catch(() => null);
+  const data = await res?.json().catch(() => null);
+  if (!res?.ok || !data?.success) throw new Error(res && res.status < 500 && data?.error ? data.error : failText);
+  return data.hidden_at ?? null;
+}
+
 export interface AlimtalkCatalog {
   senders: AlimtalkSenderProfile[];
   templates: AlimtalkTemplate[];

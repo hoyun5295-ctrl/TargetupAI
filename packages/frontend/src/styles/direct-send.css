@@ -2235,6 +2235,14 @@ p.ds-warn-good { margin: 0; display: flex; gap: 7px; align-items: center; paddin
 .ks-card:hover:not(:disabled) { border-color: var(--ds-stone-300); box-shadow: 0 4px 14px -6px rgb(0 0 0 / .18); }
 .ks-card:disabled { cursor: not-allowed; opacity: .5; }
 .ks-card.on { box-shadow: 0 0 0 2px var(--ks-accent, var(--ds-amber-500)); border-color: transparent; }
+/* ★ 2026-12-22 C201 ⑤ 카드 + 숨기기 단추(단추 안 단추 금지 = 형제로 겹친다) */
+.ks-cardbox { position: relative; display: grid; min-width: 0; }
+.ks-cardbox .ks-card { min-width: 0; }
+.ks-cardbox__hide { position: absolute; top: 8px; right: 8px; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--ds-stone-200); border-radius: 999px; background: #FFFFFF; font-size: 12px; font-weight: 600; color: var(--ds-stone-600); cursor: pointer; font-family: inherit; }
+.ks-cardbox__hide:hover:not(:disabled) { color: var(--ds-stone-900); border-color: var(--ds-stone-400); }
+.ks-cardbox__hide:focus-visible, .ks-note__undo:focus-visible { outline: 2px solid var(--ks-accent, var(--ds-amber-500)); outline-offset: 2px; }
+.ks-cardbox__hide:disabled { opacity: .5; cursor: default; }
+.ks-note__undo { margin-left: 8px; padding: 0; border: 0; background: transparent; font: inherit; font-weight: 700; color: var(--ds-stone-900); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .ks-card__view { height: 280px; overflow: hidden; position: relative; background: #F1F5F9; padding: 10px; }
 .ks-card__view::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 36px; background: linear-gradient(to bottom, rgb(241 245 249 / 0), #F1F5F9); pointer-events: none; }
 .ks-card__meta { padding: 10px 12px 12px; border-top: 1px solid var(--ds-stone-100); }

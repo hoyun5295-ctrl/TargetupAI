@@ -31,7 +31,7 @@ describe('예약 수신자 개별 삭제', () => {
   it('환불(keepCount · NOT_LOADED)이 큐 삭제보다 먼저이고, 환불 실패면 지우지 않고 503', () => {
     const iRefund = route.indexOf('keepCount: kept');
     const iFail = route.indexOf('res.status(503)');
-    const iDelete = route.indexOf('DELETE FROM SMSQ_SEND WHERE app_etc1 = ? AND dest_no = ?');
+    const iDelete = route.indexOf('await deleteStoppable(delTables, campaignId, phone, delSplit)');
     expect(iRefund).toBeGreaterThan(-1);
     expect(route).toContain('refundKey: REFUND_KEYS.NOT_LOADED, keepCount: kept');
     expect(iFail).toBeGreaterThan(iRefund);

@@ -46,6 +46,7 @@ import { brandImageHint } from './brand-send/brandImageSpec';
 import { useBrandImageGuard } from './brand-send/useBrandImageGuard';
 import type { PreviewRich } from './BrandMessagePreview';
 import { format080Input, isValid080Number, buildAdMessageFront, calculateSmsBytes } from '../utils/formatDate';
+import { OPT080_LOCKED_TEXT } from '../constants/opt080';
 import FallbackPhoneModal, { type FallbackOption } from './kakao-send/FallbackPhoneModal';
 
 /**
@@ -740,7 +741,7 @@ export default function BrandMessageEditor({ profiles, onSend, sending, accent =
             {showUnsub && (
               <p className="text-[11px] text-slate-500 mt-1.5 px-1">
                 {lockedUnsub
-                  ? '설정에 등록된 080 번호를 그대로 씁니다. 번호는 설정의 「080 수신거부번호」에서 바꿀 수 있습니다.'
+                  ? `등록된 080 번호를 그대로 씁니다. ${OPT080_LOCKED_TEXT}`
                   : '숫자만 입력하면 하이픈이 자동으로 들어갑니다. 예) 0807198700 → 080-719-8700'}
               </p>
             )}

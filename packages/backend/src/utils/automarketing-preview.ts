@@ -43,7 +43,7 @@ import { lineBenefitFragments } from './one-line-facts';
 import { listSegmentAvailability } from './operator-audience';
 import { getOpt080Number } from './messageUtils';
 import { isDemoCompany } from './demo-company';
-import { isUuid } from './normalize';
+import { isUuid, OPT080_REQUIRED_TEXT } from './normalize';
 
 /** 요청 본문 → 등록 입력(축 제외 · POST /operator/continuous 에서 그대로 옮김 · 등록 · 미리보기 공용) */
 export function createOperatorInputFromBody(companyId: string, userId: string, body: any): Omit<CreateOperatorInput, 'segmentKey' | 'segmentParams'> {
@@ -537,7 +537,7 @@ async function settleQuestions(e: PreviewEntry): Promise<PreviewBlock | null> {
   if (!renewal) {
     const demo = await isDemoCompany(e.companyId);   // 시연 회사 = 실제로 보내지 않는다(발송 경로와 같은 판정)
     if (!demo && !(await getOpt080Number(owner, e.companyId))) {
-      block = { code: 'OPT080_MISSING', reason: '광고 문자 끝에 넣을 무료거부 번호(080)가 없어 시작할 수 없어요. 설정에서 080 번호를 등록하면 바로 시작할 수 있어요.' };
+      block = { code: 'OPT080_MISSING', reason: OPT080_REQUIRED_TEXT };
     }
     if (!block && !demo && !e.input.callback) {
       const ch = await listOperatorCallbackChoices(e.companyId, owner);

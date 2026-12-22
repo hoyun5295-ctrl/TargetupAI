@@ -875,7 +875,7 @@ export default function ContinuousOperatorPage() {
         onBenefit={(benefit) => editPreview(preview?.mode === 'new' ? { benefit, regenerate: true } : { benefit }, preview?.mode === 'new' ? '문안을 만들고 있어요' : undefined)}
         onSchedule={(patch) => editPreview(patch)}
         onSendVia={(patch) => editPreview(patch)}
-        onBlockAction={(code) => (code === 'GRADE_ORDER' ? setGradeOrderOpen(true) : navigate(code === 'OPT080_MISSING' ? '/settings' : '/manage'))}
+        onBlockAction={(code) => (code === 'GRADE_ORDER' ? setGradeOrderOpen(true) : navigate('/manage'))}
         onCharge={() => navigate('/pricing')}
       />
     </ZoneFrame>

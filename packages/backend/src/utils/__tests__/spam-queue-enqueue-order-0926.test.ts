@@ -48,6 +48,7 @@ vi.mock('../../config/database', () => ({
   mysqlQuery: (...a: any[]) => (mysqlMock as any)(...a),
 }));
 vi.mock('../messageUtils', () => ({
+  getOpt080Number: async () => '',   // ★ 1222 C201 ④ 080 읽기 = 발송과 같은 함수
   prepareFieldMappings: async () => ({}),
   replaceVariables: (t: string) => t,
   enrichWithCustomFields: (x: any) => x,

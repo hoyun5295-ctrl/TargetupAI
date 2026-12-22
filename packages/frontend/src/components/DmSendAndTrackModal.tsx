@@ -27,6 +27,7 @@ import CreditConfirmModal from './credit/CreditConfirmModal';
 import { DateTimeField, isoToLocalInput, localInputToIso } from './DateTimeField';
 // 광고 제목 합성은 화면마다 다시 쓰지 않는다 — 발송 CT(백엔드 buildAdSubject)와 같은 판정의 프론트 CT.
 import { buildAdSubjectFront, buildAdMessageFront, stripAdPartsDeepFront } from '../utils/formatDate';
+import { OPT080_REQUIRED_TEXT } from '../constants/opt080';
 
 /** 발신번호 select 특수값 — 고객별 등록매장 번호(개별 회신) */
 const INDIVIDUAL_CB = '__individual__';
@@ -416,7 +417,7 @@ export default function DmSendAndTrackModal({ dmId, dmTitle, show, onClose, init
     //   ★ 2026-09-12 제목도 함께 본다 — 제목만 못 보내는 글자여도 발송이 반려된다.
     if (hasUnsupportedSmsChars(messageText, subject)) { toast.warning(SMS_CHARSET_BLOCK_MESSAGE); return; }
     if (!callback) { toast.warning('발신번호를 선택해주세요. (발신번호 관리에서 등록)'); return; }
-    if (isAd && opt080Loaded && !opt080) { toast.warning('광고성 발송은 무료수신거부(080) 번호가 필요합니다. 수신거부번호 설정에서 등록해주세요.'); return; }
+    if (isAd && opt080Loaded && !opt080) { toast.warning(OPT080_REQUIRED_TEXT); return; }
     const scheduledAtVal = scheduleMode === 'immediate' ? null : scheduledAt;
     if (scheduleMode !== 'immediate' && !scheduledAtVal) { toast.warning('예약 시각을 선택해주세요.'); return; }
     // ★ 2026-07-12 D-2: 야간 광고 발송 제한 사전 안내 — 백엔드 공통 가드(NIGHT_AD_RESTRICTED)가 최종 차단

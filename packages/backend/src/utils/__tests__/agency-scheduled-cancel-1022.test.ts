@@ -3,98 +3,39 @@
  *
  * 경로(실측 10/19 · 10/20 담당자 링크 취소 2건): 예약 대행 캠페인은 예약 시각까지 'scheduled' →
  *   대행 취소 = 캠페인 취소 CT queueOnly(큐만 지우고 상태는 둔다) → 예약 시각 +10분 예약 정리가 큐 0건을 'failed'로 굳혔다.
- * 처방: queueOnly 가 실제로 막은 예약(지운 대기 > 0 · 픽업 0 · 대기를 떠난 행 0)이면 정산 CT confirmQueueOnlyCancel 이
- *   캠페인을 'cancelled'로 확정한다(상태만 · 돈은 건수 환불이 끝냈다).
+ * 처방: 아무것도 안 나갔으면 취소로 확정한다. ★ 2026-12-22 C201 D1-2 — 대행만의 확정 함수(confirmQueueOnlyCancel)를 없애고
+ *   모든 취소가 정산 CT settleCancelOutcome 한 길로 간다(확정 · 환불 · 상태 보존을 한 곳이 정한다).
+ *   결말의 값은 실 PG 시험 c201-cancel-one-way-1222.pg.test.ts 가 본다(대행 예약 · 즉시 대행 · 일부 나감).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-vi.mock('../../config/database', () => ({ query: vi.fn(), pool: { connect: vi.fn() } }));
-vi.mock('../sms-queue', () => ({
-  getCampaignSmsTables: vi.fn(async () => ['SMSQ_SEND_1']),
-  smsCampaignCountsSafe: vi.fn(),
-  smsCountAll: vi.fn(),
-}));
-vi.mock('../prepaid', () => ({ prepaidRefund: vi.fn(), REFUND_KEYS: { CANCEL: 'cancel' } }));
-vi.mock('../system-alert', () => ({ sendSystemAlert: vi.fn() }));
+const lifecycle = readFileSync(join(__dirname, '..', 'campaign-lifecycle.ts'), 'utf8');
+const settle = readFileSync(join(__dirname, '..', 'cancel-settle.ts'), 'utf8');
+const body = lifecycle.slice(lifecycle.indexOf('export async function cancelCampaign('), lifecycle.indexOf('// ===== 결과 동기화 ====='));
 
-import { query } from '../../config/database';
-import { smsCountAll } from '../sms-queue';
-import { confirmQueueOnlyCancel } from '../cancel-settle';
-
-const q = query as unknown as ReturnType<typeof vi.fn>;
-const started = smsCountAll as unknown as ReturnType<typeof vi.fn>;
-
-const camp = (status: string) => ({ id: 'c1', company_id: 'co1', created_by: 'u1', status, created_at: '2026-10-20T05:08:00Z', scheduled_at: '2026-10-20T06:10:00Z' });
-const cancel = { cancelledBy: null, cancelledByType: 'agency_link', reason: null };
-const updates = () => q.mock.calls.map((c: any[]) => String(c[0]));
-
-beforeEach(() => {
-  q.mockReset();
-  started.mockReset();
-});
-
-describe('confirmQueueOnlyCancel — 막은 예약 = 취소 확정(상태만)', () => {
-  it('scheduled · 대기를 떠난 행 0 → cancelled 로 확정하고 실행 행도 취소한다', async () => {
-    started.mockResolvedValue(0);
-    q.mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 1 });
-    expect(await confirmQueueOnlyCancel({ camp: camp('scheduled'), liveTables: ['SMSQ_SEND_1'], refDates: [new Date()], cancel })).toBe(true);
-    const [upd, runs] = updates();
-    expect(upd).toContain("SET status = 'cancelled'");
-    expect(upd).toContain("WHERE id = $4 AND status = 'scheduled'");
-    expect(q.mock.calls[0][1]).toEqual([null, 'agency_link', null, 'c1']);
-    expect(runs).toContain("UPDATE campaign_runs SET status = 'cancelled'");
+describe('대행 예약 취소의 확정 = 정산 CT 한 곳', () => {
+  it('대행만의 확정 함수 · 건수 환불이 남아 있지 않다', () => {
+    expect(lifecycle + settle).not.toContain('confirmQueueOnlyCancel');
+    expect(body).not.toContain('prepaidRefund(');
   });
 
-  it('대기를 떠난 행이 있으면(발송 시작) 바꾸지 않는다 — 예약 정리가 completed 로 넘겨 청구가 남는다', async () => {
-    started.mockResolvedValue(2);
-    expect(await confirmQueueOnlyCancel({ camp: camp('scheduled'), liveTables: [], refDates: [new Date()], cancel })).toBe(false);
-    expect(q).not.toHaveBeenCalled();
+  it('정산을 부른 뒤에 대행 답을 돌려준다 · 멈춘 수 = 실제로 지운 수', () => {
+    const iSettle = body.indexOf('await settleCancelOutcome({');
+    const iReply = body.indexOf('if (queueOnly) {', iSettle);
+    expect(iSettle).toBeGreaterThan(-1);
+    expect(iReply).toBeGreaterThan(iSettle);
+    expect(body.slice(iReply, body.indexOf("if (settled.outcome === 'sent')", iReply))).toContain('cancelledCount: deleted,');
   });
 
-  it('completed(즉시 발송 대행)는 건드리지 않는다 — 청구 축', async () => {
-    expect(await confirmQueueOnlyCancel({ camp: camp('completed'), liveTables: [], refDates: [new Date()], cancel })).toBe(false);
-    expect(started).not.toHaveBeenCalled();
-    expect(q).not.toHaveBeenCalled();
+  it('취소 확정은 실행 행까지 함께 · 이미 취소된 캠페인은 다시 쓰지 않는다', () => {
+    const fn = settle.slice(settle.indexOf("UPDATE campaigns SET status = 'cancelled',"));
+    expect(fn).toContain("WHERE id = $4 AND status <> 'cancelled'");
+    expect(fn).toContain("UPDATE campaign_runs SET status = 'cancelled' WHERE campaign_id = $1 AND status IN ('scheduled', 'sending')");
   });
 
-  it('그 사이 상태가 바뀌었으면(갱신 0행) 실행 행을 건드리지 않는다', async () => {
-    started.mockResolvedValue(0);
-    q.mockResolvedValueOnce({ rowCount: 0 });
-    expect(await confirmQueueOnlyCancel({ camp: camp('scheduled'), liveTables: [], refDates: [new Date()], cancel })).toBe(false);
-    expect(q).toHaveBeenCalledTimes(1);
-  });
-
-  it('돈을 움직이지 않는다 — 환불 함수를 부르지 않는다', async () => {
-    const src = readFileSync(join(__dirname, '..', 'cancel-settle.ts'), 'utf8');
-    const fn = src.slice(src.indexOf('export async function confirmQueueOnlyCancel('));
-    expect(fn).not.toContain('prepaidRefund');
-    expect(fn).not.toContain('settleCancelledLoadRefund');
-  });
-});
-
-describe('취소 CT — queueOnly 끝에서만 · 실제로 막았을 때만 부른다', () => {
-  const src = readFileSync(join(__dirname, '..', 'campaign-lifecycle.ts'), 'utf8');
-  const body = src.slice(src.indexOf('export async function cancelCampaign('), src.indexOf('// ===== 결과 동기화 ====='));
-  const qo = body.slice(body.indexOf('if (queueOnly) {\r') >= 0 ? body.indexOf('if (queueOnly) {\r') : body.indexOf('if (queueOnly) {\n'));
-
-  it('조건 = 적재 중 아님 · 앞선 표식 없음 · 지운 대기 > 0 · 픽업 0', () => {
-    expect(qo).toContain('if (!loadStopped && !stoppedEarlier && totalCancelCount > 0 && alreadyPickedUp === 0) {');
-    expect(qo).toContain('await confirmQueueOnlyCancel({ camp, liveTables: cancelTables, refDates, cancel: { cancelledBy, cancelledByType, reason } });');
-  });
-
-  it('환불 뒤 · 응답 앞이고 실패해도 취소 응답을 깨지 않는다(try/catch)', () => {
-    const iRefund = qo.indexOf('prepaidRefund(');
-    const iConfirm = qo.indexOf('confirmQueueOnlyCancel(');
-    const iReturn = qo.indexOf('return {');
-    expect(iRefund).toBeGreaterThan(-1);
-    expect(iConfirm).toBeGreaterThan(iRefund);
-    expect(iReturn).toBeGreaterThan(iConfirm);
-    expect(qo.slice(qo.indexOf('try {', iConfirm - 200), iReturn)).toContain('} catch (confirmErr');
-  });
-
-  it('취소 함수 본문에 취소 UPDATE 를 직접 쓰지 않는다(확정은 정산 CT 한 곳)', () => {
+  it('취소 함수 본문에 취소 UPDATE 를 직접 쓰지 않는다', () => {
     expect(body).not.toMatch(/UPDATE campaigns SET\s+status = 'cancelled'/);
   });
 });

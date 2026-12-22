@@ -38,7 +38,7 @@ describe('C-10 적재 중·적재 전 취소', () => {
 
   it('종결의 취소 분기 = 큐 삭제 → 캠페인 전체 기준 정산 → 성공해야만 sent 표시(실패면 processing 유지 · recover 재정산)', () => {
     const branch = between('if (fin.rowCount === 0) {', '// ★ 2026-07-27 (B-0727-1): 환불 미완료 표시');
-    const iDel = branch.indexOf('DELETE FROM SMSQ_SEND');
+    const iDel = branch.indexOf('await deleteStoppable(companyTables, campaignId)');
     const iSettle = branch.indexOf('settleCancelledLoadRefund(');
     const iSent = branch.indexOf("send_phase = 'sent'");
     const iFail = branch.indexOf('if (!settled) {');
@@ -61,7 +61,7 @@ describe('C-10 적재 중·적재 전 취소', () => {
     const branch = between('if (fin.rowCount === 0) {', '// ★ 2026-07-27 (B-0727-1): 환불 미완료 표시');
     const iTry = branch.indexOf('try {');
     expect(iTry).toBeGreaterThan(-1);
-    expect(iTry).toBeLessThan(branch.indexOf('DELETE FROM SMSQ_SEND'));
+    expect(iTry).toBeLessThan(branch.indexOf('deleteStoppable('));
     expect(branch).toContain('} catch (settleErr: any) {');
     // 바깥 최후 안전망은 어떤 캠페인도 failed로 바꾸지 않는다(★0926 F02·F37 — recover가 다시 봐야 한다)
     // ★ 2026-11-02 §16 G6 — 바깥 최후 안전망 = 줄 실행(runLane)의 catch(옛 due 루프 catch 본문 그대로)

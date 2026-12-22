@@ -1,7 +1,7 @@
 /**
  * 막힌 부분 짚어 보기 배포 2(★2026-11-24 · 설계서 docs/2026-11-23-spam-block-cause-hint-design.md §7 · §8 · §11)
  *   정본 문구(조사까지 · 두 말투) · 진단 대기 칸 · 담당자 문자 · 배선(워커 A 만 진단 · 문안 수정 = 같은 트랜잭션 닫기 · 메일 틱 · 화면) · 고객 문구 금지 낱말.
- *   ★ 2026-11-26 C164(설계서 docs/2026-11-25-spam-diag-rewrite-design.md) — 판 = 「뺀 글」에서 「목적을 지킨 채 바꾼 글」로 · 4a 없앰 · 찾은 글 이어받기(diagFix) · 새 화면 입구 셋. 옛 판 문구 · 4a 계약은 새 계약으로 바꿨다.
+ *   ★ 2026-12-22 C202(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §7) — 확인 판을 없애고 찾기 = 스팸 문안 고치기 엔진(spam-fix-1222.test.ts). 여기 = 의심 부분 · 진단 대기 · 문자 · 회사 스위치 · 검사 창 다시 읽기.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
@@ -9,49 +9,32 @@ import { join } from 'path';
 
 vi.mock('../../config/database', () => ({ default: { connect: vi.fn(), query: vi.fn() }, query: vi.fn(async () => ({ rows: [] })), mysqlQuery: vi.fn() }));
 
-import { plateName, plateStateText, triedPlatesLine, diagReasonText, markedTemplateLines, assemblerLegalLine, screenRenderer, SPAM_FIX_TEXT, type SpamBlockHints, type Plate } from '../spam-diag';
-import { editableLines } from '../spam-block-hint';
-import { buildAdMessage } from '../messageUtils';
+import { markedTemplateLines, spamHintLine, type SpamBlockHints } from '../spam-diag';
 import { diagHoldOf, diagHoldJson, diagFixOf, agencyFixLines } from '../agency-spam-diag';
 import { buildTestFailedNotify } from '../agency-send-notify';
 
 const SRC = join(__dirname, '..', '..');
 const read = (p: string) => readFileSync(join(SRC, p), 'utf8');
 
-describe('정본 문구(설계서 §8-4)', () => {
-  const plate = (kind: Plate['plan']['kind'], results: Plate['results']): Plate => ({ testId: 't', n: 1, userId: 'u', plan: { kind } as any, text: '', subject: null, createdAt: '', results });
-  it('판 이름 넷 · 판 상태 = 확인 중 · 닿음(보낸 통신사 전부) · 막힘(막은 통신사만) · 확인 못 함 · 화면 = 해요체 · 문자 · 메일 = 합니다체 · 통신사 표시명(LG U+)', () => {
-    expect([plateName('w1'), plateName('w1u'), plateName('w2'), plateName('w2u')]).toEqual(['표현을 바꾼 글', '주소도 바꾼 글', '글을 새로 쓴 글', '새로 쓴 글에 주소도 바꾼 글']);
-    expect(plateStateText(plate('w1', [{ carrier: 'KT', state: 'checking' }, { carrier: 'LGU', state: 'arrived' }]))).toBe('확인하고 있어요');
-    expect(plateStateText(plate('w1', [{ carrier: 'KT', state: 'arrived' }, { carrier: 'LGU', state: 'arrived' }]))).toBe('KT, LG U+에 닿았어요');
-    expect(plateStateText(plate('w1', [{ carrier: 'KT', state: 'blocked' }, { carrier: 'LGU', state: 'arrived' }]))).toBe('KT에서 막혔어요');
-    expect(plateStateText(plate('w1', [{ carrier: 'KT', state: 'blocked' }, { carrier: 'LGU', state: 'unknown' }]))).toBe('확인을 마치지 못했어요');
-    expect(plateStateText(plate('w1', [{ carrier: 'KT', state: 'blocked' }]), true)).toBe('KT에서 막혔습니다');
-    expect(plateStateText(plate('w1', [{ carrier: 'SKT', state: 'arrived' }]), true)).toBe('SKT에 닿았습니다');
+describe('의심 부분 · 한 줄 요약', () => {
+  const hints = (fix: any = null): SpamBlockHints => ({ parent: {} as any, sentText: '', sendable: true, fix, carriers: [{
+    carrier: 'KT', baseline: null,
+    suspects: [{ token: 'https://a.example/x', kind: 'url', line: 1 }, { token: '단독', kind: 'other', line: 2 }, { token: '혜택', kind: 'rule', line: 2, demoted: true }],
+  }] });
+  const ended = (kind: string, exprs: string[] = []) => ({ state: { end: { kind, carriers: ['KT'], exprs } } });
+  it('회신 메일 원문 = 의심 조각이 든 줄 앞 ▶ · 뒤로 민 조각 · 그 밖 조각은 표시 0 · 찾기가 가려낸 부분이 있으면 그것만', () => {
+    const t = '(광고) 하늘몰\n>https://a.example/x\n단독 혜택';
+    expect(markedTemplateLines(t, hints())).toEqual(['(광고) 하늘몰', '▶ >https://a.example/x', '단독 혜택']);
+    expect(markedTemplateLines(t, hints(ended('not_found', ['혜택'])))).toEqual(['(광고) 하늘몰', '>https://a.example/x', '▶ 단독 혜택']);
+    expect(markedTemplateLines(t, null)).toEqual(t.split('\n'));
   });
-  it('해 본 것 한 줄 = 결과가 정해진 판만(확인 중은 뺀다) · 받기 실패 문장 둘', () => {
-    const plates = [plate('w1', [{ carrier: 'KT', state: 'blocked' }]), plate('w1u', [{ carrier: 'KT', state: 'checking' }])];
-    expect(triedPlatesLine(plates, true)).toBe('표현을 바꾼 글: KT에서 막혔습니다.');
-    expect(triedPlatesLine([plates[1]])).toBe('');
-    expect(SPAM_FIX_TEXT).toEqual({ changed: '글이 바뀌어 넣을 수 없어요. 지금 글로 다시 검사해 주세요.', smsTooLong: '바꾼 글이 SMS 길이를 넘어 넣을 수 없어요.' });
-  });
-  it('자격 사유 = 정본 셋', () => {
-    expect(diagReasonText('permission')).toBe('이 발신번호로는 다시 확인할 수 없어요.');
-    expect(diagReasonText('cap')).toBe('오늘은 더 확인할 수 없어요. 내일 다시 해 주세요.');
-    expect(diagReasonText('off')).toBe('지금은 다시 확인할 수 없어요.');
-    expect(diagReasonText('not_sendable')).toBe('지금은 다시 확인할 수 없어요.');
-    // ★ 1126 C164 — 새 사유 둘(고칠 줄 없음 · 주소를 못 바꿈) · 소유 · 닫힘은 같은 문장
-    expect(diagReasonText('no_editable')).toBe('이 글은 바꿔 볼 줄이 없어요.');
-    expect(diagReasonText('url')).toBe('주소는 바꾸지 못했어요.');
-    expect(diagReasonText('owned')).toBe('지금은 다시 확인할 수 없어요.');
-    expect(diagReasonText('closed')).toBe('지금은 다시 확인할 수 없어요.');
-  });
-  it('회신 메일 원문 = 의심 조각이 든 줄 앞 ▶ · 뒤로 민 조각 · 그 밖 조각은 표시 0', () => {
-    const h: SpamBlockHints = { parent: {} as any, sentText: '', sendable: true, plates: [], carriers: [{
-      carrier: 'KT', baseline: null,
-      suspects: [{ token: 'https://a.example/x', kind: 'url', line: 1 }, { token: '단독', kind: 'other', line: 2 }, { token: '혜택', kind: 'rule', line: 2, demoted: true }],
-    }] };
-    expect(markedTemplateLines('(광고) 하늘몰\n>https://a.example/x\n단독 혜택', h)).toEqual(['(광고) 하늘몰', '▶ >https://a.example/x', '단독 혜택']);
+  it('한 줄 = 끝난 찾기의 문장(화면 = 해요체 · 문자 = 합니다체) · 진행 중 · 멈춤 = 의심 부분 · 막힌 건을 알리는 문자에는 「찾았다」를 싣지 않는다', () => {
+    const nf = hints(ended('not_found', ['혜택']));
+    expect(spamHintLine(nf)).toBe('KT에 도착하는 글을 찾지 못했어요. 막는 부분: ‘혜택’');
+    expect(spamHintLine(nf, true)).toBe('KT에 도착하는 글을 찾지 못했습니다. 막는 부분: ‘혜택’');
+    for (const h of [hints(), hints({ state: { end: null } }), hints(ended('stopped'))]) expect(spamHintLine(h, true)).toBe('막혔을 수 있는 부분: 글 속 주소');
+    expect(spamHintLine(hints(ended('found')))).toBe('도착하는 글을 찾았어요.');
+    expect(spamHintLine(hints(ended('found')), true)).toBe('막혔을 수 있는 부분: 글 속 주소');
   });
 });
 
@@ -68,7 +51,7 @@ describe('진단 대기 칸(last_test_result.diagHold)', () => {
   });
   it('★ 1126 C164 찾은 글(diagFix) = 대기를 지우는 같은 값에 얹는다 · 지금 문안 버전만 · 그 뒤 대기를 지워도(장애 재시도) 남는다', () => {
     const hold = { parentTestId: 't1', version: 3, content: '글', rounds: 1, startedAt: '2026-11-26T00:00:00Z' };
-    const fix = { version: 3, content: '바꾼 글', plateTestId: 'p1', rounds: 1 };
+    const fix = { version: 3, content: '바꾼 글', rounds: 1 };
     const on = JSON.parse(diagHoldJson({ last_test_result: { diagHold: hold, other: 1 } }, null, fix)!);
     expect(on).toEqual({ other: 1, diagFix: fix });
     expect(diagFixOf({ content_version: 3, last_test_result: on })).toEqual(fix);
@@ -125,84 +108,24 @@ describe('배선(소스 계약)', () => {
     expect(worker).toContain("const sameDaySend = detail?.resumedFrom !== 'diag' && isSameKstDay(passedAt, new Date(row.requested_at));");
     expect(worker).toContain("testIds: [opts.resume.preferTestId], resumedFrom: 'diag'");
   });
-  it('★ 배포 2 Codex 2R · ★ 1126 C164 — 화면 입구 셋 = 사람 검사(소유 확인 CT · DB 정본 id) · 대행 소유 진단 0(앞 확인 + 등록 트랜잭션 guard) · 옛 /diagnose 0', () => {
-    const route = read('routes/spam-filter.ts');
-    expect(route).not.toContain("'/tests/:id/diagnose'");
-    for (const path of ["router.post('/tests/:id/rewrite', authenticate, demoBlock,", "router.post('/tests/:id/rewrite/next', authenticate, demoBlock,", "router.post('/tests/:id/fix-apply', authenticate,"]) {
-      const a = route.indexOf(path);
-      expect(a, path).toBeGreaterThan(-1);
-      const body = route.slice(a, route.indexOf('\nrouter.', a + 10));
-      // 소유 확인 뒤는 DB 정본 id 만(요청의 대문자 id 로 대행 소유 · 잠금 키가 어긋나지 않게)
-      expect(body).toContain("const parentId = await ownManualSpamTestId((req as any).user.companyId, String(req.params.id || ''), resolveOwnerScope(req));");
-      expect(body).toContain('parentTestId: parentId');
-      expect(body).not.toMatch(/parentTestId: (?!parentId)/);
-      expect(body).toContain("migrationPendingBody('spam_filter_tests ALTER(diag_plan)')");
-    }
-    const sd = read('utils/spam-diag.ts');
-    const own = sd.slice(sd.indexOf('export async function ownManualSpamTestId('), sd.indexOf('\n}\n', sd.indexOf('export async function ownManualSpamTestId(')));
-    expect(own).toContain("${spamCustomerTestSql('t')} AND ${notAutoSpamSourceSql('t.source')}");
-    expect(own).toContain('return own.rows[0] ? String(own.rows[0].id) : null;');
-    // 화면 등록 = 대행 소유를 앞에서 보고 · 등록 트랜잭션의 부모 진단 잠금 아래에서 한 번 더(screenGuard)
-    const start = sd.slice(sd.indexOf('export async function startScreenRewrite('), sd.indexOf('export async function nextScreenRewrite('));
-    expect(start).toContain("if (await agencyOwnsDiag(h.parent.id)) return { ok: false, reason: 'owned' };");
-    expect(start).toContain('guard: screenGuard(h.parent.id)');
-    expect(sd).toContain('const screenGuard = (parentTestId: string) => async (run: SqlRun) => !(await agencyOwnsDiag(parentTestId, run));');
-    const next = sd.slice(sd.indexOf('export async function nextScreenRewrite('), sd.indexOf('export async function applyScreenFix('));
-    expect(next).toContain('guard: screenGuard(h.parent.id)');
-    // 자격(스위치 · 소유 · 닫힘 · 발신번호 권한) = 판을 만드는 길 전부가 지나는 한 곳
-    const adv = sd.slice(sd.indexOf('export async function advanceRewrite('), sd.indexOf('// ─────────────── 화면 소유(직접발송)'));
-    expect(adv.indexOf('await rewriteEligibility({ hint: i.hint, owner: i.owner, actorUserId: i.actorUserId })')).toBeGreaterThan(-1);
-    expect(adv.indexOf('await rewriteEligibility(')).toBeLessThan(adv.indexOf('await buildPlate('));
-    expect((sd.match(/await registerPlate\(/g) || []).length).toBe(1);   // 등록은 advanceRewrite 안 한 곳
-  });
-  it('★ 1126 C164 Codex 구현 1R — 화면 입구 셋 · 판 만들기 = 판 칸 준비를 맨 먼저 본다(없으면 칸 없음으로 던져 503 · 판 상태 충돌로 보이지 않는다) · 새 링크는 주소 판에서만 · 닫힌 창의 늦은 받기 응답은 버린다', () => {
-    const sd = read('utils/spam-diag.ts');
-    for (const [fn, end] of [['export async function startScreenRewrite(', 'export async function nextScreenRewrite('], ['export async function nextScreenRewrite(', 'export async function applyScreenFix('], ['export async function applyScreenFix(', 'let rewriteCycleRunning']] as const) {
-      const body = sd.slice(sd.indexOf(fn), sd.indexOf(end));
-      const first = body.slice(body.indexOf('{\n') + 2).trimStart();
-      expect(first.startsWith('await requirePlanColumn();'), fn).toBe(true);
-    }
-    const adv = sd.slice(sd.indexOf('export async function advanceRewrite('), sd.indexOf('// ─────────────── 화면 소유(직접발송)'));
-    expect(adv.indexOf('await requirePlanColumn();')).toBeGreaterThan(-1);
-    expect(adv.indexOf('await requirePlanColumn();')).toBeLessThan(adv.indexOf('await buildPlate('));
-    expect(sd).toContain("if (!(await hasDiagColumn()) || !(await hasPlanColumn())) throw Object.assign(new Error('column diag_plan does not exist'), { code: '42703' });");
-    // 새 링크 = 주소 판(w1u · w2u)에서만 · 그 밖의 판은 앞에서 만든 링크만
-    expect(sd).toContain("create: i.kind === 'w1u' || i.kind === 'w2u'");
-    expect(read('utils/spam-link-swap.ts')).toContain('if (!i.create) return null;');
-    // 받기 = 회사 스위치를 본다 · 카드의 받기 단추도 자격이 될 때만
-    const apply = sd.slice(sd.indexOf('export async function applyScreenFix('), sd.indexOf('let rewriteCycleRunning'));
-    expect(apply).toContain("if (!parent || !(await diagEnabledFor(parent.companyId))) return { ok: false, reason: 'not_found' };");
-    expect(sd).toContain("applyLabel: auto || !el.ok ? '' : '이 글로 바꾸고 다시 검사',");
-    // 화면 — 카드가 사라진 뒤 온 응답은 버리고 · 검사 창은 그 검사를 아직 보고 있을 때만 작성 칸에 넣는다
-    const FE = join(SRC, '..', '..', 'frontend', 'src');
-    const card = readFileSync(join(FE, 'components', 'SpamBlockHintCard.tsx'), 'utf8').replace(/\r\n/g, '\n');
-    const post = card.slice(card.indexOf('const post = async ('), card.indexOf('const start = async ()'));
-    expect(post.indexOf('if (!alive.current) return null;')).toBeGreaterThan(post.indexOf('await res.json()'));
-    expect(post.indexOf('if (!alive.current) return null;')).toBeLessThan(post.indexOf('return data;'));
-    expect(card).toContain('useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);');
-    const modal = readFileSync(join(FE, 'components', 'SpamFilterTestModal.tsx'), 'utf8').replace(/\r\n/g, '\n');
-    const on = modal.slice(modal.indexOf('onApply={onApplyFix ? (body, sub, smsTooLongText) => {'));
-    expect(on.indexOf('if (!mountedRef.current || liveIdRef.current !== testId) return null;')).toBeGreaterThan(-1);
-    expect(on.indexOf('if (!mountedRef.current || liveIdRef.current !== testId) return null;')).toBeLessThan(on.indexOf('const next = onApplyFix(body, sub);'));
-  });
   it('★ 배포 2 Codex 3R — 재개 첫 회차가 T 를 이어 본 통과도 진단 재개 표시(당일 검사 0)', () => {
     const a = worker.indexOf('const resumedT = ');
     const mark = worker.indexOf("if (resumedT) detail.resumedFrom = 'diag';");
     expect(mark).toBeGreaterThan(a);
     expect(mark).toBeLessThan(worker.indexOf("if (verdict === 'pass') return { verdict, passed: true, finalContent: content, rounds, detail, firstTest: firstTest ?? null };", a));   // ★ C167 통과에도 첫 회차
   });
-  it('★ 1126 C164 — 찾음 = 진단을 닫는 같은 트랜잭션에 찾은 글(diagFix) · 같은 row 에 얹어 이 주기의 검사 · 보류 저장이 본다 · 찾은 글은 이어 보기(resume)가 아니라 새 3사 검사 · 4a 0', () => {
+  it('★ 1126 C164 · ★ 1222 C202 — 찾음 = 일감을 닫는 같은 트랜잭션에 찾은 글(diagFix) · 같은 row 에 얹어 이 주기의 검사 · 보류 저장이 본다 · 찾은 글은 이어 보기(resume)가 아니라 새 3사 검사 · 4a 0', () => {
     const diag = read('utils/agency-spam-diag.ts');
-    expect(diag).not.toMatch(/settleAgencyDiag4a|kind: '4a'|kind: '4b'/);
     const rel = diag.slice(diag.indexOf('export async function releaseAgencyDiag('), diag.indexOf('export async function agencyBlockSummary('));
     const upd = rel.indexOf('UPDATE agency_send_requests SET last_test_result = $3::jsonb');
-    const close = rel.indexOf('await closeDiagnosis(hold.parentTestId, run);');
+    const close = rel.indexOf('await closeAgencyFix(String(row.id), hold.version, run);');
     expect(upd).toBeGreaterThan(-1);
     expect(close).toBeGreaterThan(upd);
-    expect(close).toBeLessThan(rel.indexOf("await client.query('COMMIT');"));
+    expect(rel).toContain('return withTransaction(async (run) => {');
+    expect(rel.indexOf('if ((upd.rowCount ?? 0) === 0) return false;')).toBeLessThan(close);   // 접수를 놓쳤으면 남의 일감을 닫지 않는다
     const a = worker.indexOf('const hold = diagHoldOf(row) ?? await recoverAgencyHold(row).catch(() => null);');
     const blk = worker.slice(a, worker.indexOf('await runSpamRound(row, 0, { diag: true, resume });', a));
-    expect(blk).toContain("const fix: DiagFix | null = step.kind === 'found' ? { version: hold.version, content: step.content, plateTestId: step.plateTestId, rounds: hold.rounds } : null;");
+    expect(blk).toContain("const fix: DiagFix | null = step.kind === 'found' ? { version: hold.version, content: step.content, rounds: hold.rounds } : null;");
     expect(blk).toContain('await releaseAgencyDiag(row, token, hold, diagHoldJson(row, null, fix))');
     expect(blk).toContain("row.last_test_result = { ...(row.last_test_result && typeof row.last_test_result === 'object' ? row.last_test_result : {}), diagHold: undefined, ...(fix ? { diagFix: fix } : {}) };");
     expect(blk).toContain("else resume = { content: hold.content, rounds: hold.rounds, preferTestId: hold.parentTestId, passed: step.kind === 'pass' };");
@@ -221,7 +144,7 @@ describe('배선(소스 계약)', () => {
     expect(worker).toContain('const linkRow = { ...((await freshLinkFields(row.id)) || row), content_version: savedVersion };');
     expect(worker).toContain("const fixLines = viaFix ? agencyFixLines(String(row.original_content || ''), finalContent) : [];");
   });
-  it('★ 배포 2 Codex 5R 구조 — 확인 문자 · 결과 행을 쓰는 문장(서버 전수) = 한 줄 키(id = $n) · 여러 줄은 판 행을 먼저 잠근 진단 닫기와 한 단말 한 줄 보고뿐', () => {
+  it('★ 배포 2 Codex 5R 구조 — 확인 문자 · 결과 행을 쓰는 문장(서버 전수) = 한 줄 키(id = $n) · 여러 줄은 한 단말 한 줄 보고뿐', () => {
     const walk = (dir: string): string[] => readdirSync(join(SRC, dir), { withFileTypes: true }).flatMap((d) =>
       d.isDirectory() ? (d.name === '__tests__' ? [] : walk(`${dir}/${d.name}`)) : d.name.endsWith('.ts') ? [`${dir}/${d.name}`] : []);
     const multi: string[] = [];
@@ -236,9 +159,6 @@ describe('배선(소스 계약)', () => {
       'routes/spam-filter.ts WHERE test_id = $1 AND carrier = $2 AND message_type = $3 AN',
       // 확인 문자 한 줄 닫기 = 부르는 쪽이 한 줄 키(id · 유일 키 message_hash)를 넘긴다(아래 시험)
       'utils/spam-probe.ts WHERE ${oneRowWhere}',
-      // 진단 닫기 = lockDiagResultRows 가 판 행을 먼저 다 잠근 뒤(아래 시험)
-      "utils/spam-diag.ts WHERE status IN ('claimed', 'sent')",
-      "utils/spam-diag.ts WHERE (result IS NULL OR result = 'unconfirmed')",
       // 늦은 보고 표시 = 한 단말의 한 줄
       'utils/spam-test-queue.ts WHERE test_id = $1 AND phone = $2 AND carrier = $3 AND messa',
     ].sort());
@@ -253,32 +173,10 @@ describe('배선(소스 계약)', () => {
     expect(probe).toContain("WHERE t.id = $3 AND p.result_id = t.id AND p.status IN ('received', 'expired')");
     expect(probe).toContain("WHERE p.id = $1 AND p.result_id = r.id AND p.status = 'claimed'");
     expect(read('utils/spam-test-queue.ts')).toContain('WHERE id = $1 AND received = false AND result IS NULL');
-    // 등록 = 부모의 대상 통신사 결과 행 전부를 id 순으로(★ 1126 C164 판 하나를 막힌 통신사 전부에)
-    expect(read('utils/spam-test-queue.ts')).toContain('SELECT carrier, result FROM spam_filter_test_results WHERE test_id = $1::uuid AND carrier = ANY($2::text[]) ORDER BY id FOR UPDATE');
   });
-  it('★ 배포 2 Codex 3R · 4R 구조 — 판 행 잠금 순서 = lockDiagResultRows 한 곳(진단 잠금 → 확인 문자 → 결과 행 · 기한 처리와 같은 순) · 진단 닫기 · 4a 확정이 그것만 거친다', () => {
-    const sd = read('utils/spam-diag.ts');
-    const lk = sd.slice(sd.indexOf('export async function lockDiagResultRows('), sd.indexOf('export async function closeDiagnosis('));
-    expect(lk.indexOf('DIAG_LOCK_SQL')).toBeGreaterThan(-1);
-    expect(lk.indexOf('FROM spam_test_probes p')).toBeGreaterThan(lk.indexOf('DIAG_LOCK_SQL'));
-    expect(lk.indexOf('FOR UPDATE OF r')).toBeGreaterThan(lk.indexOf('FROM spam_test_probes p'));
-    const fn = sd.slice(sd.indexOf('export async function closeDiagnosis('), sd.indexOf('// ─────────────── 보이는 문장'));
-    const firstWrite = Math.min(...['UPDATE spam_test_probes', 'UPDATE spam_filter_test_results', 'UPDATE spam_filter_tests'].map((k) => fn.indexOf(k)).filter((i) => i >= 0));
-    expect(fn.indexOf('await lockDiagResultRows(parentTestId, run)')).toBeGreaterThan(-1);
-    expect(fn.indexOf('await lockDiagResultRows(parentTestId, run)')).toBeLessThan(firstWrite);
-    expect(fn).not.toContain('DIAG_LOCK_SQL');   // 진단 잠금도 그 함수가 잡는다
-    // 판 결과 행을 직접 잠그는 자리는 그 함수뿐 · 닫힘 표시(diag_plan.closed)도 그 잠금 뒤 같은 닫기 안
-    expect((sd.match(/FOR UPDATE OF r/g) || []).length).toBe(1);
-    expect(fn.indexOf("jsonb_set(diag_plan, '{closed}', 'true'::jsonb)")).toBeGreaterThan(fn.indexOf('await lockDiagResultRows(parentTestId, run)'));
-    expect(read('utils/agency-spam-diag.ts')).not.toMatch(/spam_test_probes|FOR UPDATE/);
-    const probe2 = read('utils/spam-probe.ts');
-    const cp = probe2.slice(probe2.indexOf('async function closeProbes('));
-    expect(cp.indexOf('UPDATE spam_test_probes')).toBeLessThan(cp.indexOf('UPDATE spam_filter_test_results'));
-  });
-
   it('문안 수정 = 잠근 행에서 진단 대기를 읽고 같은 트랜잭션 COMMIT 앞에서 닫는다', () => {
     const lock = change.indexOf('const openDiag = lockedRow.rows[0] ? diagHoldOf(lockedRow.rows[0]) : null;');
-    const close = change.indexOf('if (openDiag) await closeDiagnosis(openDiag.parentTestId, q);');
+    const close = change.indexOf('if (openDiag) await closeAgencyFix(input.requestId, openDiag.version, q);');
     expect(lock).toBeGreaterThan(-1);
     expect(close).toBeGreaterThan(lock);
     expect(close).toBeLessThan(change.indexOf("await client.query('COMMIT'); committed = true;"));
@@ -300,7 +198,7 @@ describe('배선(소스 계약)', () => {
     const FE = join(SRC, '..', '..', 'frontend', 'src');
     const card = readFileSync(join(FE, 'components', 'SpamBlockHintCard.tsx'), 'utf8');
     const strings = (src: string) => (src.match(/'[^'\n]*'|`[^`\n]*`/g) || []).join('\n');
-    for (const s of [strings(card), strings(read('utils/spam-diag.ts')), strings(read('utils/agency-spam-diag.ts'))]) {
+    for (const s of [strings(card), strings(read('utils/spam-diag.ts')), strings(read('utils/agency-spam-diag.ts')), strings(read('utils/spam-fix/fix-plan.ts')), strings(read('routes/spam-fix.ts'))]) {
       expect(s).not.toMatch(/테스트폰|시험 폰|시험폰|실제 휴대폰|장비 문제|Claude|Anthropic|GPT|Sonnet|Opus|Haiku|—/);
     }
   });
@@ -314,20 +212,8 @@ describe('★ 1124 회사 스위치(슈퍼관리자 · companies.spam_diag_enabl
       d.isDirectory() ? (d.name === '__tests__' ? [] : walk(`${dir}/${d.name}`)) : d.name.endsWith('.ts') ? [`${dir}/${d.name}`] : []);
     const all = ['utils', 'routes', 'services', 'config'].flatMap(walk);
     expect(all.filter((f) => /SPAM_DIAG_SENDS|diagSendsOn/.test(read(f)))).toEqual([]);
-    expect(all.filter((f) => /diagEnabledFor\(/.test(read(f))).sort()).toEqual(['utils/spam-diag-gate.ts', 'utils/spam-diag.ts', 'utils/spam-probe.ts', 'utils/spam-test-queue.ts']);
+    expect(all.filter((f) => /diagEnabledFor\(/.test(read(f))).sort()).toEqual(['routes/ai.ts', 'utils/spam-diag-gate.ts', 'utils/spam-diag.ts', 'utils/spam-fix/fix-run.ts']);
     expect(read('utils/spam-diag-gate.ts')).toContain("(to_jsonb(c) ->> 'spam_diag_enabled') = 'true' AS on FROM companies c WHERE c.id = $1::uuid");
-  });
-  it('소비처 셋 = 그 판의 회사 id · 발송 관문 둘은 잠금 아래 같은 연결 · 저장점 안(권한보다 먼저)', () => {
-    expect(read('utils/spam-diag.ts')).toContain('if (!(await diagEnabledFor(parent.companyId))) return { ok: false, reason: \'off\' };');
-    for (const [f, who] of [['utils/spam-probe.ts', 'k'], ['utils/spam-test-queue.ts', 'p']] as const) {
-      const s = read(f);
-      const sp = s.indexOf("await client.query('SAVEPOINT diag_gate');");
-      const on = s.indexOf(`switchOn = await diagEnabledFor(${who}.companyId, run);`);
-      const cb = s.indexOf(`if (switchOn) callbackAllowed = await diagCallbackAllowed(${who}.companyId,`);
-      expect(sp).toBeGreaterThan(-1);
-      expect(on).toBeGreaterThan(sp);
-      expect(cb).toBeGreaterThan(on);
-    }
   });
   it('슈퍼관리자 API = GET · PATCH /companies/:id/spam-diag · 슈퍼관리자 · uuid · boolean 필수 · 칸 없음 503', () => {
     const admin = read('routes/admin.ts');
@@ -352,7 +238,7 @@ describe('★ 1124 회사 스위치(슈퍼관리자 · companies.spam_diag_enabl
     expect(json).toBeGreaterThan(-1);
     expect(guard).toBeGreaterThan(json);
     for (const apply of ['setResults(', 'setHints(', 'setFinalBy(', 'setStatus(', 'startSlowPoll()']) expect(body.indexOf(apply)).toBeGreaterThan(guard);
-    // ★ Codex 3R 구조 — 15초 다시 읽기 타이머 = startSlowPoll 한 곳 · 틱마다 지금 검사(liveIdRef)를 읽는다(옛 id 를 붙잡지 않음) · 카드 onSent = 지금 검사가 아니면 아무것도 안 함
+    // ★ Codex 3R 구조 — 15초 다시 읽기 타이머 = startSlowPoll 한 곳 · 틱마다 지금 검사(liveIdRef)를 읽는다(옛 id 를 붙잡지 않음)
     expect((modal.match(/slowRef\.current = setInterval\(/g) || []).length).toBe(1);
     // ★ Codex 4R — 지금 검사가 없으면 걸지 않음 · 틱에서 없으면 스스로 끔 · 닫힘(언마운트) = 지금 검사를 먼저 비우고 타이머 끔(두 갈래)
     expect(modal).toContain('if (!mountedRef.current || slowRef.current || !liveIdRef.current) return;');
@@ -368,11 +254,6 @@ describe('★ 1124 회사 스위치(슈퍼관리자 · companies.spam_diag_enabl
       expect(seg, fn).toMatch(/if \(!mountedRef\.current[^)]*\) return;/);
     }
     expect(modal).toContain('    mountedRef.current = true;\n    if (journeyStep)');
-    const onSent = modal.slice(modal.indexOf('<SpamBlockHintCard testId={testId}'));
-    const sentBody = onSent.slice(0, onSent.indexOf('}} />'));
-    expect(sentBody.indexOf('if (liveIdRef.current !== testId) return;')).toBeGreaterThan(-1);
-    expect(sentBody.indexOf('if (liveIdRef.current !== testId) return;')).toBeLessThan(sentBody.indexOf('void pollResults(testId);'));
-    expect(sentBody).toContain('startSlowPoll();');
     expect(modal).toContain('const resetForRetest = useCallback(() => {');
     expect(modal.slice(modal.indexOf('const resetForRetest'))).toMatch(/^[\s\S]{0,600}liveIdRef\.current = null;/);
   });
@@ -382,60 +263,13 @@ describe('★ 1124 회사 스위치(슈퍼관리자 · companies.spam_diag_enabl
     expect(sw).toContain('fetch(`/api/admin/companies/${companyId}/spam-diag`, { headers');
     expect(sw).toContain("method: 'PATCH'");
     expect(sw).not.toMatch(/window\.(alert|confirm)|\balert\(|confirm\(/);
-    // ★ 1126 C164 뒤 — 스위치 설명 글 = 지금 동작(표현을 바꾼 글로 닿는 글 찾기) · 옛 동작(의심 부분을 뺀 글 · 원인 좁히기) 문구 0
-    expect(sw).toContain('표현을 바꾼 글을 막힌 통신사로 보내 닿는 글을 찾습니다');
+    // ★ 1222 C202 — 스위치 이름 · 설명 = 지금 동작 · 꺼진 회사 = 찾기 칸째 숨김(서버의 fix.can)
+    expect(sw).toContain('스팸 문안 고치기');
     expect(sw).not.toMatch(/뺀 글|원인을 좁힙/);
     const card = fe('components/SpamBlockHintCard.tsx');
-    // ★ 1126 C164 — 꺼진 회사 = 서버가 hidden 으로(단추 · 사유 줄 0) · 카드는 idle + start + 원문을 받은 창일 때만 찾기 단추
-    expect(read('utils/spam-diag.ts')).toContain("card.state = el.reason === 'off' ? 'hidden' : 'idle';");
-    expect(card).toContain("{state === 'idle' && rw?.start && canAct && (");
+    expect(read('utils/spam-diag.ts')).toContain('can: !isAutoSpamSource(h.parent.source) && await diagEnabledFor(h.parent.companyId)');
+    expect(card).toContain('{canAct && hints.fix?.can && (');
     expect(card).toContain('const canAct = !!template && !!onApply;');
     expect(card).not.toMatch(/\/diagnose|주소 빼고|줄 빼고|빼니 도착|빼도 /);
-  });
-});
-
-describe('★ Codex 구현 3R — 발송 조립기가 법정 줄로 인정하는 줄은 고칠 줄이 아니다(조립기의 판정 그대로)', () => {
-  const HEADS = ['(광고) 매장 소식', '( 광고 ) 매장 소식', '（광고）매장 소식', '  (광고)매장 소식'];
-  const FOOTS = ['무료수신거부 080-000-0000', '무료 수신 거부 080-000-0000', '무료거부0800000000', '무료 거부 080'];
-  const PLAIN = ['매장 소식', '광고 문의는 매장으로', '수신 설정 안내'];
-
-  it('조립기가 머리말 · 꼬리말을 더 붙이지 않는 꼴 = 법정 줄 · 붙이는 꼴 = 아님(기대값 = 조립기의 실제 결과)', () => {
-    for (const l of HEADS) {
-      expect(buildAdMessage(l, 'LMS', true, '080-000-0000').startsWith(l)).toBe(true);   // 독립 출처 = 조립기가 머리말을 더 붙이지 않는다
-      expect(assemblerLegalLine(l)).toBe(true);
-    }
-    for (const l of FOOTS) {
-      expect(buildAdMessage(`행사\n${l}`, 'LMS', true, '080-000-0000')).toBe(`(광고) 행사\n${l}`);   // 꼬리말을 더 붙이지 않는다
-      expect(assemblerLegalLine(l)).toBe(true);
-    }
-    for (const l of PLAIN) {
-      expect(buildAdMessage(l, 'LMS', true, '080-000-0000')).toBe(`(광고) ${l}\n무료수신거부 080-000-0000`);
-      expect(assemblerLegalLine(l)).toBe(false);
-    }
-  });
-
-  it('원문에 직접 쓴 띄어 쓴 머리말 · 단문 꼬리말 줄은 고정(고칠 줄 = 본문 줄만)', () => {
-    const t = '( 광고 ) 매장 소식\n겨울 행사 안내\n무료거부0800000000';
-    expect(editableLines(t, t, assemblerLegalLine)).toEqual([{ sentLine: 1, tplLine: 1 }]);
-    const u = '（광고）매장 소식\n겨울 행사 안내\n무료 수신 거부 080-000-0000';
-    expect(editableLines(u, u, assemblerLegalLine)).toEqual([{ sentLine: 1, tplLine: 1 }]);
-  });
-});
-
-describe('★ Codex 구현 4R — 원문을 검사 글로 조립하는 조합이 여럿이면 전부가 같은 글을 낼 때만 그 글(어느 조합이 그 화면의 것인지 모른다)', () => {
-  // 머리말 · 꼬리말을 이미 가진 글 = 광고 표기를 켜도 끄도 원문 그대로 나온다(맞는 조합이 여럿)
-  const T = '(광고\n) 하늘몰\n■ 최대 35% 할인\n무료 수신거부 080-000-0000';
-  const parent = { companyId: '00000000-0000-0000-0000-0000000000aa', userId: '00000000-0000-0000-0000-0000000000ab', messageType: 'LMS', callback: '0212345678', firstRecipient: null } as any;
-
-  it('표기를 그대로 둔 바꿈 = 어느 조합이든 같은 글 → 그 글 · 머리말이 깨진 바꿈 = 켬(머리말을 새로 붙임) 과 끔(그대로)이 다른 글 → null', async () => {
-    const render = await screenRenderer({ parent, sentText: T }, T);
-    expect(render(T)).toBe(T);
-    expect(render(T.replace('할인', '세일'))).toBe(T.replace('할인', '세일'));
-    expect(render('(광고\n하늘몰 소식\n■ 최대 35% 할인\n무료 수신거부 080-000-0000')).toBeNull();
-  });
-
-  it('어느 조합으로도 검사 글이 안 나오면 늘 null', async () => {
-    const render = await screenRenderer({ parent, sentText: T + ' ' }, T);
-    expect(render(T)).toBeNull();
   });
 });

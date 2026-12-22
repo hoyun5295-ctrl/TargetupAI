@@ -334,7 +334,7 @@ export function useSendPrecheck(input: SendPrecheckInput): SendPrecheck {
     const { smsMsg, lmsMsg, firstR } = buildSpamTestContent();
     setSpamFilterData({
       sms: smsMsg, lms: lmsMsg, callback: cb, msgType: msgType, subject: subject || '', isAd: adTextEnabled, firstRecipient: firstR || undefined,
-      // ★ 2026-11-26 C164(설계서 docs/2026-11-25-spam-diag-rewrite-design.md §6-1 · §9-1) — 닿는 글 찾기의 원문(변수 칸 그대로인 지금 작성 칸 글 · 제목)
+      // ★ 2026-11-26 C164(설계서 docs/2026-11-25-spam-diag-rewrite-design.md §6-1 · §9-1) — 도착하는 글 찾기의 원문(변수 칸 그대로인 지금 작성 칸 글 · 제목)
       template: { body: message, subject: subject || '' },
       // 받기 — 바꾼 글을 작성 칸 · 제목에 넣고 그 글의 검사 글을 돌려준다(검사 창이 그 글로 다시 검사) · 단문 길이를 넘으면 null(넣지 않는다)
       onApplyFix: (body: string, nextSubject: string | null) => {

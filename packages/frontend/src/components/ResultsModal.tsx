@@ -837,7 +837,7 @@ export default function ResultsModal({ onClose, token, customerDbEnabled, onFeat
                             {c.created_by_name && <span className="text-neutral-400 ml-auto">{c.created_by_name}</span>}
                           </div>
                           {split && kakaoFallbackRows(split).map((f) => (
-                            <div key={f.type} className="mt-1.5 text-xs text-neutral-500">↳ {kakaoFailLabel(c)} · 대체 {f.type} <span className="font-medium text-neutral-700">{f.total.toLocaleString()}</span> · 성공 <span className="font-medium text-emerald-600">{f.success.toLocaleString()}</span></div>
+                            <div key={f.type} className="mt-1.5 text-xs text-neutral-500">↳ {kakaoFailLabel(c)} · 대체 {f.type} <span className="font-medium text-neutral-700">{f.total.toLocaleString()}</span> · 성공 <span className="font-medium text-emerald-600">{f.success.toLocaleString()}</span> · 실패 <span className="font-medium text-rose-600">{f.fail.toLocaleString()}</span> · 대기 <span className="font-medium text-amber-500">{f.pending.toLocaleString()}</span></div>
                           ))}
                         </div>
                       );

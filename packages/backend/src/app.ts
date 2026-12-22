@@ -135,7 +135,8 @@ import { startAutoCampaignScheduler } from './utils/auto-campaign-worker';
 import { ensureMonthlyLogTables } from './utils/sms-queue';
 import { startSpamTestQueueWorker } from './utils/spam-test-queue';
 import { startSpamProbeWorker } from './utils/spam-probe';
-import { startSpamRewriteWorker } from './utils/spam-diag';   // ★ 2026-11-26 C164 닿는 글 찾기 이어 돌리기
+import { startSpamFixWorker } from './utils/spam-fix/fix-run';   // ★ 2026-12-22 C202 스팸 문안 고치기(시험 글 묶음 · 이어 돌리기)
+import spamFixRoutes from './routes/spam-fix';
 import { startAlimtalkScheduler } from './utils/alimtalk-jobs';
 // ★ D218+ (2026-05-26) 여정 발송 2시간 전 담당자 알림 + 7일 KPI 학습 worker
 import { startJourneyPretestNotifierWorker } from './utils/journey-pretest-notifier-worker';
@@ -243,6 +244,7 @@ import { assetsRouter } from './routes/assets';
 // ★ 2026-07-19 P4 AI 이미지 스튜디오 — 상품 누끼 → AI 배경 → 서버 합성 → 라이브러리
 import imageStudioRouter from './routes/image-studio';
 import videoCfRouter from './routes/video-cf';   // ★ 2026-12-07 §26-8 숏츠 CF
+import eventPagesRouter from './routes/event-pages';   // ★ 2026-12-21 C199 행사 페이지 스튜디오
 import { startVideoCfWorker } from './utils/video-cf-jobs';
 import { viralRouter, viralAdminRouter } from './routes/viral';   // ★ 2026-12-07 §26-9 바이럴 작업지시서 · 업체 원장
 import { startViralMailWorker } from './utils/viral-mail';
@@ -627,6 +629,8 @@ app.use('/api/assets', assetsRouter); // ★ 2026-07-18 P3 에셋 라이브러�
 app.use('/api/image-studio', imageStudioRouter); // ★ 2026-07-19 P4 AI 이미지 스튜디오
 app.use('/api/viral', viralRouter); // ★ 2026-12-07 §26-9 바이럴 작업지시서(AI 존 문 · PDF 내려받기)
 app.use('/api/video-cf', videoCfRouter); // ★ 2026-12-07 §26-8 숏츠 CF(엔진 꺼짐 = 준비 중 · 일꾼은 살아 있는 줄만)
+app.use('/api/spam-fix', spamFixRoutes);   // ★ 2026-12-22 C202 스팸 문안 고치기
+app.use('/api/event-pages', eventPagesRouter); // ★ 2026-12-21 C199 행사 페이지(자산 · 내 영상 서명 주소 = 인증 앞 · 그 밖 = 인증 · 요금제 mobile_dm)
 
 // 공용 관리 라우트 (슈퍼관리자 + 고객사관리자)
 app.use('/api/manage/users', manageUsersRoutes);
@@ -686,7 +690,7 @@ app.listen(PORT, () => {
   // ★ D78: 스팸테스트 큐 워커 시작 (3초 간격)
   startSpamTestQueueWorker();
   startSpamProbeWorker();   // ★ 2026-11-01 B1-4 — 확인 문자 주기 + 하루 측정(R36)
-  startSpamRewriteWorker();   // ★ 2026-11-26 C164 — 막힌 글의 다음 표현 판(화면 소유 · 30초 · 주소 판은 사람이 눌러야 만든다)
+  startSpamFixWorker();   // ★ 2026-12-22 C202 — 스팸 문안 고치기 일감 이어 돌리기(5초 · 묶음의 차례 = 스팸 검사 줄)
 
   // ★ D130: 알림톡 배치 스케줄러 (카테고리=매일 03:00 KST, 템플릿상태=5분, 발신프로필=1시간)
   startAlimtalkScheduler();

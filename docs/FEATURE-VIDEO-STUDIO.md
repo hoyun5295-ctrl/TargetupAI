@@ -96,10 +96,10 @@ ENV(이름만 · 값은 서버) = `VIDEO_CF_ENGINE_MODEL` · `VIDEO_CF_ENGINE_KE
 ## §6 남은 것 (착수 원장)
 
 엔진을 켜는 길(순서대로 · 첫 실패에서 멈춤 · 설계서 §9).
-1. **U-1 · U-2**(Harold 콘솔) — 해피완 공식 API 유무 · 경로 · 본문 칸 · 달러 단가 · 플랫폼 크레딧 원화 값. 미검증.
-2. **실측 ③**(유료 · Harold 「해」 뒤에만) — 해피완 1080p 한 번 · 오후담 1편 → 원본 해상도 · 받아쓰기 둘 · 컷 · 화면 판정 · 시간 · Harold 귀 확인 → 통과하면 하루곁 · 소요웨어(모든 컷에서 니트를 입고 있어야 합격).
-3. **D-1 엔진 결정**(추천 = 해피완 `once` · 조건 = U-1 + 실측 ③ 통과 · 아니면 시드댄스 `finalize` 그대로) → 해피완이면 `CF_ENGINE_PROFILES` 에 한 줄(확인 전에는 지어낸 칸 이름으로 제출 0).
-4. **ENV 넣기 → 배포 뒤 1건 실측**(Harold 회사 · 오후담 예시 시안 50 → 완성 150 · 1080×1920 · 15초).
+1. **U-1** 닫힘(1220 · 공식 문서 docs.higgsfield.ai/docs/models/happy-wan/reference-to-video) — 경로 `alibaba/happy-wan/reference-to-video` · 칸 = prompt · image_urls(1 ~ 50) · duration(2 ~ 45) · resolution(기본 1080p) · aspect_ratio · generate_audio · 칸 밖 이름 거절 · 1080p = 0.20달러/초(15초 = 3달러 · 플랫폼 60 크레딧). **U-2**(플랫폼 크레딧 원화 값) = 미검증.
+2. **실측 ③**(유료 · Harold 「해」 뒤에만 · 1220 C197 U1 에서 해피완 480p 여섯 편으로 대사 · 컷 · 짝 실측 · 1080p 한 번은 배포 뒤 1건으로) — 해피완 1080p 한 번 · 오후담 1편 → 원본 해상도 · 받아쓰기 둘 · 컷 · 화면 판정 · 시간 · Harold 귀 확인 → 통과하면 하루곁 · 소요웨어(모든 컷에서 니트를 입고 있어야 합격).
+3. **D-1 엔진 결정** 닫힘(1220 Harold 「해피완으로 바꿔」) → `CF_ENGINE_PROFILES` 에 해피완 줄(`once` · 문서 칸 그대로 · Codex 1R approve).
+4. **ENV 넣기(`VIDEO_CF_ENGINE_MODEL=alibaba/happy-wan/reference-to-video` · 결과 파일 호스트는 첫 1건에서 확인) → 배포 뒤 1건 실측**(Harold 회사 · 오후담 예시 시안 50 → 완성 150 · 1080×1920 · 15초).
 
 기록만(착수 = Harold).
 - 어려운 낱말 `CF_RISKY_WORDS` 에 1208 받아쓰기 엇갈린 낱말(울 · 소요웨어 · 꼬인)을 넣을지(넣으면 대사 표현이 바뀜).

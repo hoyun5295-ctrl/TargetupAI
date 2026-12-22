@@ -20,10 +20,10 @@ export const STUDIO_REQUEST_TIMEOUT_MS = 300_000;
 
 export interface StudioResponse { status: number; ok: boolean; data: any }
 
-/** 인증 · 시간 제한을 붙인 요청. 연결 실패·시간 초과는 status 0 과 사람말 오류로 돌려준다(던지지 않는다). */
-export async function studioFetch(url: string, init: RequestInit = {}): Promise<StudioResponse> {
+/** 인증 · 시간 제한을 붙인 요청. 연결 실패·시간 초과는 status 0 과 사람말 오류로 돌려준다(던지지 않는다). waitMs = 읽기만 하는 요청을 더 짧게 */
+export async function studioFetch(url: string, init: RequestInit = {}, waitMs = STUDIO_REQUEST_TIMEOUT_MS): Promise<StudioResponse> {
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), STUDIO_REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ac.abort(), waitMs);
   try {
     const r = await fetch(url, { ...init, headers: { ...(init.headers || {}), ...authHeader() }, signal: ac.signal });
     const data = await r.json().catch(() => ({}));

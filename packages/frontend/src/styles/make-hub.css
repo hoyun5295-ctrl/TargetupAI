@@ -819,6 +819,59 @@
 .mh-mpick img{width:22px;height:22px;border-radius:999px;object-fit:cover;object-position:50% 12%}
 .mh-mrow button:hover,.mh-mpick:hover{background:var(--mh-wash2);border-color:var(--mh-line2)}
 .mh-mrow button:focus-visible,.mh-mpick:focus-visible{outline:3px solid var(--mh-accRing);outline-offset:2px}
+/* ★ C197 카드 = 누름 칸(넣기 · 빼기) + 모서리 「크게 보기」(그림 오른쪽 아래 · 카드 폭 기준) */
+.mh-mcard{container-type:inline-size}
+.mh-mhit{display:flex;flex-direction:column;width:100%;text-align:left;background:none;border:0;padding:0;color:inherit;cursor:pointer}
+.mh-mcard.off .mh-mhit{cursor:not-allowed}
+.mh-mcard.on .mh-mhit{cursor:pointer}
+.mh-mcard:focus-within{border-color:var(--mh-line2)}
+.mh-mhit:focus-visible{outline:3px solid var(--mh-accRing);outline-offset:-3px;border-radius:16px}
+.mh-mok{font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
+.mh-mbig2{position:absolute;right:8px;top:calc(125cqw - 36px);width:28px;height:28px;border-radius:999px;background:rgba(255,255,255,.92);color:var(--mh-ink);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px -4px rgba(15,23,42,.45);border:1px solid rgba(15,23,42,.08);transition:background .2s}
+.mh-mbig2:hover{background:#fff}
+.mh-mbig2:focus-visible{outline:3px solid var(--mh-accRing);outline-offset:2px}
+
+/* ★ C197 출연 판(사람 줄 · 상품 줄 · 짝 칩) */
+.mh-cast{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:16px;border:1px solid var(--mh-line);background:var(--mh-wash2)}
+.mh-chead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.mh-chead b{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:800}
+.mh-chead span{font-size:12px;color:var(--mh-mute);word-break:keep-all}
+.mh-chead button{margin-left:auto;height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--mh-line);background:#fff;font-size:12.5px;font-weight:700;color:var(--mh-ink2)}
+.mh-chead button:hover:not(:disabled){background:var(--mh-wash2);border-color:var(--mh-line2)}
+.mh-cppl,.mh-cprods{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.mh-cppl li,.mh-cprods li{position:relative;display:flex;align-items:flex-start;gap:10px;padding:10px;border-radius:14px;border:1px solid var(--mh-line);background:#fff;min-width:0}
+.mh-cprods li.lock{border-color:#fecdd3;background:#fff1f2}
+.mh-cno{flex-shrink:0;width:22px;height:22px;border-radius:999px;background:var(--mh-acc);color:#fff;font-size:11.5px;font-weight:800;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+.mh-cppl img,.mh-cimg{width:44px;height:52px;border-radius:10px;object-fit:cover;object-position:50% 12%;flex-shrink:0;background:var(--mh-wash)}
+.mh-ctx{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.mh-ctx b{font-size:13.5px;font-weight:800}
+.mh-ctx > span{font-size:11.5px;color:var(--mh-mute);word-break:keep-all}
+.mh-ctx select{height:32px;padding:0 8px;border-radius:9px;border:1px solid var(--mh-line);background:#fff;color:var(--mh-ink);font-size:12.5px;font-weight:700;max-width:140px}
+.mh-ctx select:focus-visible{outline:3px solid var(--mh-accRing);outline-offset:1px}
+.mh-cprods .mh-th{position:relative;width:56px;height:56px;border-radius:10px;background:#fff center/cover no-repeat;border:1px solid var(--mh-line);flex-shrink:0;display:flex;align-items:center;justify-content:center;color:var(--mh-faint)}
+.mh-cprods .mh-th i{position:absolute;left:-6px;top:-6px;width:20px;height:20px;border-radius:999px;background:var(--mh-ink);color:#fff;font-style:normal;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.mh-cown{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px 0 4px;border-radius:999px;border:1px solid var(--mh-accLine);background:var(--mh-accWash);color:var(--mh-accInk);font-size:12px;font-weight:700;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mh-cown:not(:has(img)){padding-left:10px}
+.mh-cown img{width:22px;height:22px;border-radius:999px;object-fit:cover;object-position:50% 12%}
+.mh-cown em{display:inline-flex;align-items:center;gap:2px;font-style:normal;font-size:10.5px;font-weight:800;color:var(--mh-mute)}
+.mh-cown:disabled{opacity:.55}
+.mh-copts{display:flex;flex-wrap:wrap;gap:6px}
+.mh-copts button{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px 0 4px;border-radius:999px;border:1px solid var(--mh-line);background:#fff;font-size:12px;font-weight:700;color:var(--mh-ink2)}
+.mh-copts button:last-child{padding-left:10px}
+.mh-copts button[aria-pressed="true"]{border-color:var(--mh-acc);color:var(--mh-accInk);background:var(--mh-accWash)}
+.mh-copts img{width:22px;height:22px;border-radius:999px;object-fit:cover;object-position:50% 12%}
+.mh-cx{flex-shrink:0;width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--mh-faint)}
+.mh-cx:hover:not(:disabled){background:var(--mh-wash);color:var(--mh-ink)}
+.mh-cadd{border-style:dashed !important;border-color:var(--mh-line2) !important;background:transparent !important;flex-wrap:wrap;align-items:center !important}
+.mh-cadd button{height:34px;padding:0 12px;border-radius:10px;border:1px solid var(--mh-line);background:#fff;font-size:12.5px;font-weight:700;color:var(--mh-ink2);display:inline-flex;align-items:center;gap:5px}
+.mh-cadd button:hover:not(:disabled){background:var(--mh-wash2);border-color:var(--mh-line2)}
+.mh-cadd button:disabled{opacity:.4}
+.mh-cbusy{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mh-mute)}
+.mh-cown:focus-visible,.mh-copts button:focus-visible,.mh-cx:focus-visible,.mh-cadd button:focus-visible,.mh-chead button:focus-visible{outline:3px solid var(--mh-accRing);outline-offset:2px}
+.mh-vc.ex[aria-disabled="true"]{cursor:not-allowed}
+.mh-vc.ex[aria-disabled="true"] .mh-im,.mh-vc.ex[aria-disabled="true"] .mh-in{opacity:.45;filter:grayscale(.5)}
+.mh-vc.ex .mh-off{padding:0 12px 12px;margin-top:-6px;font-size:11.5px;color:#be123c;word-break:keep-all}
+@media (max-width:480px){.mh-cppl,.mh-cprods{grid-template-columns:1fr}}
 @media (max-width:1100px){.mh-mgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:900px){.mh-mview{grid-template-columns:1fr}}
 @media (max-width:760px){.mh-mgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}

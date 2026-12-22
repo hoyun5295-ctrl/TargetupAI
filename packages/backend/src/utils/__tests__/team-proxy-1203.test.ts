@@ -69,7 +69,7 @@ describe('계약 — 발송 문 몸 칸 ↔ PROXY_SEND_DOORS', () => {
       'splitCount', 'splitIntervalMinutes', 'useIndividualCallback', 'individualCallbackColumn', 'mmsImagePaths', 'dedupEnabled',
       'unsubFilterEnabled', 'kakaoBubbleType', 'kakaoSenderKey', 'kakaoTargeting', 'kakaoAttachmentJson', 'kakaoCarouselJson',
       'kakaoResendType', 'alimtalkTemplateCode', 'alimtalkVariableMap', 'alimtalkButtonJson', 'alimtalkNextType', 'alimtalkNextContents',
-      'alimtalkNextSubject', 'signature', 'sendType', 'campaignName',
+      'alimtalkNextSubject', 'fallbackIndividualCallback', 'signature', 'sendType', 'campaignName',
     ]));
   });
 });

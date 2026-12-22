@@ -258,7 +258,7 @@ describe('4. 고르기 창', () => {
   it('알림톡 — 승인 템플릿만 고를 수 있다(공용 판정 한 벌) · 포털 · ESC · 배경 클릭 닫힘 없음', () => {
     const t = read('components/alimtalk/AlimtalkTemplatePickerModal.tsx');
     expect(t).toContain('disabled={!ok}');
-    expect(t).toContain('const ok = isApprovedAlimtalkTemplate(t);');
+    expect(t).toContain("const ok = isApprovedAlimtalkTemplate(t) && tab !== 'hidden';");   // ★ 1222 C201 ⑤ 숨긴 것 보기에서는 고를 수 없다
     expect(t).toContain('document.body,');
     expect(t).not.toMatch(/ks-picker-back[^>]*onClick/);
   });

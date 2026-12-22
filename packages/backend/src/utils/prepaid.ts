@@ -78,6 +78,24 @@ async function loadDeductLedger(
 }
 
 /**
+ * ★ 2026-12-22 C201 D1-2 — 이 캠페인 · 유형에 그 원인으로 이미 나간 환불이 몇 건 몫인가(금액 ÷ 차감 당시 단가).
+ * 차감 원장을 되읽지 못하면 던진다(추측으로 적재 수 · 돈을 움직이지 않는다 · 호출측 의무가 남아 다시 온다).
+ */
+export async function refundedCountByKey(companyId: string, messageType: string, campaignId: string, refundKey: string): Promise<number> {
+  const r = await query(
+    `SELECT COALESCE(SUM(amount), 0) AS amt FROM balance_transactions
+      WHERE company_id = $1 AND type = 'refund' AND reference_type = 'campaign' AND reference_id = $2 AND refund_key = $4
+        AND ${ledgerMessageTypeSql(messageType, '$3')}`,
+    [companyId, campaignId, messageType, refundKey],
+  );
+  const amount = Number(r.rows[0]?.amt) || 0;
+  if (amount <= 0) return 0;
+  const { unitPrice } = await loadDeductLedger({ query }, companyId, 'campaign', campaignId, messageType);
+  if (!unitPrice || unitPrice <= 0) throw new Error(`차감 단가를 되읽지 못했습니다 campaign=${campaignId} ${messageType}`);
+  return Math.round(amount / unitPrice);
+}
+
+/**
  * 되읽기 실패를 드러낸다. (★ 2026-07-26 Codex #6 — 현재 단가 폴백 폐기)
  *
  * 정산을 멈추는 쪽이 안전한 이유: 환불 함수는 idempotent하고 sweeper가 30초마다 다시 부르므로,
@@ -567,7 +585,11 @@ export async function prepaidRefund(
     const countedRefunded = Number(existing.rows[0].counted);
     const totalDeducted = ledger.totalDeducted;
     // 키 계산 적용 조건 = 키를 넘겼고, 이 캠페인에 키 없는 옛 환불이 없을 것.
-    const useKeyedPot = !keepMode && !netMode && !!opts.refundKey && (amountMode || opts.forceKeyedPot === true || unkeyedRefunded <= 0);
+    // ★ 2026-12-22 C201 D1-2 — keepCount 와 forceKeyedPot 을 **함께** 넘기면 목표는 「차감 + 무료 − 남는 건」 그대로, 비교는 그 키 항아리와 한다
+    //   (나간 행이 있는 취소의 멈춘 몫 = 미적재 항아리 · 앞서 나간 실패 환불에 먹히지 않게). keepCount 만 넘기면 종전 그대로 모든 원인과 비교.
+    const useKeyedPot = keepMode
+      ? !!opts.refundKey && opts.forceKeyedPot === true
+      : !netMode && !!opts.refundKey && (amountMode || opts.forceKeyedPot === true || unkeyedRefunded <= 0);
     // ★ 2026-09-26 순환불 비교 모드 — 회수('환불 reverse' admin_deduct)를 뺀 값으로 비교·상한을 잡는다(잠근 뒤에 읽는다).
     let netCounted = 0;
     let netAll = 0;

@@ -33,6 +33,7 @@ import { storeMembershipClause } from './store-scope';
 import { resolveConsentScope, consentSql, brandConsentOption } from './mall-consent';
 import { query } from '../config/database';
 import { buildFilterQueryCompat, filterConditionIssues, filterConditionIssueMessage } from './customer-filter';
+import { opt080CompanySql } from './normalize';   // ★ 1222 C201 ④ 회사 080 읽는 순서 한 벌
 import { getOpt080Number, prepareFieldMappings, prepareSendMessage, composeSpamCheckText, kakaoFallbackSpamItems } from './messageUtils';
 import { checkSpamBlockBeforeCharge } from './spam-block';
 import { fillAlimtalkVarMap } from './alimtalk-vars';
@@ -209,7 +210,7 @@ async function generateMessageForAutoCampaign(ac: any): Promise<void> {
     // 회사 정보 조회 (AI 생성에 필요)
     const companyResult = await query(
       `SELECT company_name, brand_tone, brand_description, brand_slogan,
-              COALESCE(reject_number, opt_out_080_number) as reject_number, customer_schema
+              ${opt080CompanySql()} as reject_number, customer_schema
        FROM companies WHERE id = $1`,
       [ac.company_id]
     );
@@ -1468,7 +1469,7 @@ async function executePreSendSpamTest(ac: any): Promise<void> {
           // 1단계와 동일 패턴: 회사 정보 조회 + extraContext 구성 + generateMessages 호출
           const companyResult = await query(
             `SELECT company_name, brand_tone, brand_description, brand_slogan,
-                    COALESCE(reject_number, opt_out_080_number) as reject_number, customer_schema
+                    ${opt080CompanySql()} as reject_number, customer_schema
              FROM companies WHERE id = $1`,
             [ac.company_id]
           );

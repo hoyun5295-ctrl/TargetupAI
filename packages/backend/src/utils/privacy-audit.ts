@@ -22,6 +22,7 @@ export type PrivacyExportKind =
   | 'customers'          // 고객 DB 엑셀
   | 'send_results'       // 발송 결과(수신번호 포함)
   | 'send_detail'        // 캠페인 발송내역 CSV
+  | 'stopped_recipients' // ★ 2026-12-22 C201 남은 건 멈추기 — 멈춘 명단 CSV
   | 'unsubscribes'       // 수신거부 목록
   | 'address_book'       // 주소록
   | 'agent_stats';       // 에이전트 발송통계

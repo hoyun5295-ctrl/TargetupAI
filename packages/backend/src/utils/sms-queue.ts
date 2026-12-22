@@ -729,11 +729,34 @@ export async function smsCampaignRowsAfter(
   return await withBoundedMysql(CAMPAIGN_ROWS_QUERY_MS, (run) => run(sql, [campaignId, Math.max(0, Math.floor(Number(afterSeq) || 0))])) as any[];
 }
 
-/** DELETE/UPDATE: 해당 테이블 모두 실행 */
-export async function smsExecAll(tables: string[], sqlTemplate: string, params: any[]): Promise<void> {
+/** DELETE/UPDATE: 해당 테이블 모두 실행 · ★ 2026-12-22 C201 — 실제로 바뀐 행 수(affectedRows 합)를 돌려준다 */
+export async function smsExecAll(tables: string[], sqlTemplate: string, params: any[]): Promise<number> {
+  let affected = 0;
   for (const t of tables) {
-    await mysqlQuery(sqlTemplate.replace(/SMSQ_SEND/g, t), params);
+    const r = await mysqlQuery(sqlTemplate.replace(/SMSQ_SEND/g, t), params) as any;
+    affected += Number(r?.affectedRows) || 0;
   }
+  return affected;
+}
+
+/**
+ * ★ 2026-12-22 C201 D1-2 — 캠페인의 행이 지금 몇 개 남아 있나(상태 무관 · 통신사에 넘어가 결과를 기다리는 행 포함).
+ *   발송 표와 그 표의 이력 표를 행 번호 **합집합**으로 센다 — 옮기기는 복사 뒤 삭제라 옮기는 중인 행은 두 표에 같이 있다.
+ *   smsCampaignCountsSafe 는 결과 집계라 QTmsg 라이브의 결과 대기 행을 세지 않는다 → 「몇 건이 적재돼 남아 있나」에는 이 함수를 쓴다.
+ */
+export async function smsCampaignRowCount(tables: string[], campaignId: string, scope: SmsRowScope = 'all'): Promise<number> {
+  if (tables.length === 0) return 0;
+  const byLive = new Map<string, string[]>();
+  for (const t of new Set(tables)) {
+    const live = t.replace(/^(SMSQ_SEND_\d+)_\d{6}$/, '$1');
+    byLive.set(live, [...(byLive.get(live) || []), t]);
+  }
+  const extra = smsMsgTypeScopeSql(scope);
+  const groups = [...byLive.values()].map((g, i) =>
+    `SELECT COUNT(*) AS n FROM (${g.map((t) => `SELECT seqno FROM ${t} WHERE app_etc1 = ?${extra ? ` AND ${extra}` : ''}`).join(' UNION ')}) AS _g${i}`);
+  const rows = await mysqlQuery(`SELECT SUM(n) AS total FROM (${groups.join(' UNION ALL ')}) AS _u`,
+    [...byLive.values()].flat().map(() => campaignId)) as any[];
+  return Number(rows[0]?.total || 0);
 }
 
 // ===== 로그 테이블 포함 조회 (결과 집계용) =====

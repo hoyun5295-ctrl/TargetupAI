@@ -56,6 +56,8 @@ export interface SendChunkParams {
   subject: string;
   callback: string;
   useIndividualCallback: boolean;
+  /** ★ 2026-12-22 C201 ② — 알림톡 실패 문자를 수신자별 번호로(워커가 등록 안 된 번호를 비워 넘긴다 · 비면 공통 번호) */
+  fallbackIndividualCallback?: boolean;
   finalIsAd: boolean;
   /** ★ 2026-11-13 C132 — 표기 끔 표식(false = 광고여도 (광고) · 무료수신거부를 붙이지 않음 · 비우면 종전) · 판정 = adTextOn(finalIsAd, adText) · 피로도 · 브랜드 광고 표식은 finalIsAd */
   adText?: boolean;
@@ -327,7 +329,7 @@ export async function processSendChunk(p: SendChunkParams): Promise<SendChunkRes
       if (alimFallback.downgradedToNone) alimDowngradedCount++;
       return {
         phone: cleanPhone,
-        callback: normalizePhone(p.callback),
+        callback: resolveCustomerCallback(recipient, p.fallbackIndividualCallback === true, p.callback),
         message: finalMessage,
         templateCode: p.alimtalkTemplateCode as string,
         nextType: alimFallback.nextType,

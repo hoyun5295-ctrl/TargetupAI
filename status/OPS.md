@@ -697,9 +697,9 @@ C:\Users\ceo\projects\targetup\  (로컬)
 ### 6-3. 라인그룹 배정 구조
 | 그룹 | 타입 | 테이블 | 용도 |
 |------|------|--------|------|
-| 대량발송(1) | bulk | SMSQ_SEND_1,2,3 | 고객사 A 전용 |
-| 대량발송(2) | bulk | SMSQ_SEND_4,5,6 | 고객사 B 전용 |
-| 대량발송(3) | bulk | SMSQ_SEND_7,8,9 | 고객사 C 전용 |
+| 대량발송(1) | bulk | SMSQ_SEND_1,2,3 | ⛔ QTmsg 에이전트 꺼짐(아래 ★1216) · 옛 용도 = 고객사 A 전용 |
+| 대량발송(2) | bulk | SMSQ_SEND_4,5,6 | ⛔ QTmsg 에이전트 꺼짐(아래 ★1216) · 옛 용도 = 고객사 B 전용 |
+| 대량발송(3) | bulk | SMSQ_SEND_7,8,9 | ⛔ QTmsg 에이전트 꺼짐(아래 ★1216) · 옛 용도 = 고객사 C 전용 |
 | 테스트발송 | test | SMSQ_SEND_16,10 | 테스트 전용 (격리) · ★2026-09-23 첫 테이블 16(hanjul-04) = 적재(`getTestSendTable` · 로그인 인증 문자·스팸테스트·담당자 테스트·시스템 알림) · 10 = 이력·정산 연속용 |
 | 슈퍼관리자인증 | auth | SMSQ_SEND_16 | 2FA 인증번호 전용 · ★2026-09-23 11 → 16(안내 문자) |
 | 비토게이트웨이 1(13) | bito | SMSQ_SEND_13 | (★2026-07-17 개명 — 옛 이름 '비토테스트(13)') 자체 게이트웨이(Bito) 연동 — Bito Agent **v1.0.8**(2026-07-05 교체; 1.0.5→1.0.7→1.0.8) 라이브 = `/opt/bito-agent` systemd `bito-agent.service`(enabled), agentID `hanjul01`, journal `/opt/bito-agent/data/`. **v1.0.8=MMS 이미지 첨부** — agent-config `mms:`(allowed_base_dirs=`/home/administrator/mms-images`·max_file_bytes 1MB·on_error:fail) 추가, Agent가 file_name1~5 로컬파일을 읽어 gRPC 바이트 전송, **Gateway v135(media_data inline base64)와 짝** — 둘 다 반영돼야 MMS 이미지 전달(E2E 실측 대기). 발송/집계/드롭다운 `bulk+bito` 포함. Gateway **58.227.193.65:9090**(★2026-08-14 실측 — 하나로호스팅 이전, 옛 클라우드 139.150.81.213 폐기. use_tls:false, 12자 구형 토큰 신 GW 수용 확인), MySQL=smsuser, agent_id/token=비토 발급. 교체 절차=바이너리 `sudo install`+(v1.0.8은 config `mms:` append 동반)+systemd restart. (`~/bito-install`=6/16 옛 스테이징 사본, 미실행) |
@@ -708,6 +708,7 @@ C:\Users\ceo\projects\targetup\  (로컬)
 | 비토게이트웨이_4 | bito | SMSQ_SEND_16 | ★2026-09-23 신설 — 한줄로 시스템 발송 전용 Agent `hanjul-04`(.62 `/opt/bito-agent-hanjul-04` · `LIKE SMSQ_SEND_13`). 인증 카카오(`SYSTEM_ALIMTALK_LINE_GROUP` · bito 유형이라 발신프로필 키가 붙는다). 고객사·사용자에게 배정하지 않는다. 기록 = bito-gateway `status/STATUS.md` 2026-09-23. |
 - **★ 2026-07-17 라인 14·15 신설 요지:** MySQL 테이블은 13과 완전 동일(컬럼 29 · 인덱스 3 = PK `seqno`+`idx_app_etc1_status`+`idx_app_etc1_sendreq` · InnoDB · utf8mb4_0900_ai_ci). **권한 별도 GRANT 불요** — `smsuser@%`가 `smsdb.*` 스키마 단위 보유라 신규 테이블 자동 상속. 단 smsuser는 CREATE 권한이 없어 **DDL은 root로**. 비토 라인은 `.env` `SMS_TABLES`(1~11)에 넣지 않는다 — 라우팅은 `sms_line_groups`가 전담하고, env에 넣는 순간 라인 미할당 고객사의 일반 발송이 비토로 샌다(`BULK_ONLY_TABLES` 격리는 2차 방어선).
 - **★2026-08-14 게이트웨이 이전·Agent 전환 트랙:** 비토 게이트웨이 = 하나로호스팅 `58.227.193.65:9090`(01·02·03 라이브 연결 실측 확정). Agent 3대 실측 = 01 `/opt/bito-agent`(`bito-agent.service`, v1.0.8) · 02 `/opt/bito-agent-hanjul02`(`bito-agent-hanjul02.service`, v1.0.12, 토큰 64자) · 03 `/var/lib/bito-agent-bootstrap/hanjul03`(bootstrap 관리형 = 원격 업그레이드형, 0812 설치). 01·02는 구형이라 원격 업그레이드 미지원 → **v1.0.21(bootstrap v1.0.27 동봉) 보호 전환 진행 중** — 02 doctor FAIL 0·config/유닛 `.bak-20260814` 백업 완료, 발급물(installer config·release_id·nonce) 대기. 전환은 기존 config·토큰·서비스 정체성 보존. 상세 = memory `project_2026_0814_bito_agent_v1021_conversion`.
+- **★2026-12-16 대량발송(1) ~ (3) = 배정 금지(QTmsg 에이전트 꺼짐):** .62 agent1 ~ 3 마지막 로그 = 2026-11-24 23:31:52 「프로그램 종료!!!!」 · qtmsg 프로세스 0 · 세 그룹 배정 회사 · 사용자 0(1216 Harold 출력). 그런데 is_active = t 라 고객사 편집 드롭다운에 그대로 뜬다 → 1216 11:08 경동축산유통이 대량발송(1) 로 배정되어 직접발송 MMS 550건(11:14 · 11:15 · 12:03 세 캠페인)이 SMSQ_SEND_1 ~ 3 에 대기(100)로만 쌓임 → 「발송 큐 정체」 경보로 발견 → 12:33 비토게이트웨이_1 로 되돌림 · 12:47 550행 status_code 4000 닫기(S1 184 · S2 183 · S3 183 · 대기 0) · 선불 환불 돎(Harold 확인). 판정 = 코드 결함 아님(배정 실수 · Harold 「서팀장이 실수했나본데」). 남은 = 이 화면에서 대량발송(1)(2)(3) 끄기(Harold) · 리스크 = RISKS.md R40.
 - **라인그룹 관리 화면 (★2026-07-17 신설):** 슈퍼관리자 `시스템 → 발송 라인 설정`. **쓰기(생성/수정/삭제)는 `LINE_GROUP_ADMIN_USERS`(기본 `ceo,admin`)만** — Harold 명시. 조회는 슈퍼관리자 공용(고객사/사용자 편집 모달의 발송 라인 드롭다운이 같은 API를 쓰므로 막으면 그 화면이 깨진다). 판정 CT = `utils/audit-log.ts` `isLineGroupAdmin`. 저장 시 `findMissingSmsTables`가 MySQL 실존까지 검증(패턴만 맞는 오타 테이블이 라인에 들어가면 그 라인의 적재·집계·정산 UNION이 전부 SQL 에러).
 - **사용자별 라인그룹 배정 (D60, 2026-03-08):** users.line_group_id (nullable uuid FK → sms_line_groups.id). 발송 시 사용자 개별 라인그룹 우선 → null이면 회사 라인그룹 fallback. 슈퍼관리자 사용자 편집 모달에서 설정. **배정 자체는 슈퍼관리자 공용 — 위 라인그룹 쓰기 게이트와 별개.**
 - 고객사별 라인그룹 할당: 고객사 수정 → 기본정보 탭 → 발송 라인 드롭다운

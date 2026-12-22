@@ -319,6 +319,20 @@ export function normalizeOpt080Input(raw: any): string | null {
   return s === '' ? null : s;
 }
 
+/**
+ * ★ 2026-12-22 C201 ④ — 080 읽는 순서 한 벌(계정 → 회사 opt_out_080_number → 회사 reject_number · 발송이 붙이는 번호 = messageUtils getOpt080Number 와 같다).
+ *   옛: 화면 · 문안 · 수신거부 매칭이 저마다 다른 순서 · 다른 칸으로 읽어, 회사 두 칸이 다르면 발송과 다른 번호가 보였다. 새로 읽는 자리도 이 조각만 쓴다.
+ */
+export function opt080CompanySql(companyAlias = ''): string {
+  const c = companyAlias ? `${companyAlias}.` : '';
+  return `COALESCE(NULLIF(${c}opt_out_080_number, ''), ${c}reject_number)`;
+}
+export function opt080AppliedSql(userAlias: string, companyAlias: string): string {
+  return `COALESCE(NULLIF(${userAlias}.opt_out_080_number, ''), ${opt080CompanySql(companyAlias)})`;
+}
+/** ★ 2026-12-22 C201 ④ — 080 이 없어 광고를 못 보낼 때의 안내 한 벌(고객사 화면에는 넣는 칸이 없다 · 화면 쪽 같은 글 = frontend constants/opt080.ts) */
+export const OPT080_REQUIRED_TEXT = '광고 문자에는 무료수신거부 번호(080)가 필요해요. 번호 등록은 한줄로 담당자에게 요청해 주세요.';
+
 // ★ 2026-09-20 `utils/billing-080.ts`에서 옮겨 왔다(본문 무변경 · 그쪽은 여기 것을 다시 내보낸다).
 //   소비처 = 080 청구(billing-080·routes/billing) + 브랜드메시지 조립기(수신거부 번호 하이픈 형식).
 export function normalize080Number(v: any): string {

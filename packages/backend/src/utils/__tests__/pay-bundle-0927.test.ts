@@ -299,9 +299,9 @@ describe('배선', () => {
     expect(route2).toMatch(/\} finally \{\s*client\?\.release\(\);\s*\}/);
   });
 
-  it('원장 유형 판정은 CT 하나 — prepaid 4곳 · 스위퍼', () => {
+  it('원장 유형 판정은 CT 하나 — prepaid 5곳(★ 1222 C201 refundedCountByKey) · 스위퍼', () => {
     expect(prepaid).not.toContain('AND (message_type = $3 OR message_type IS NULL)');
-    expect(prepaid.split('${ledgerMessageTypeSql(messageType').length - 1).toBe(4);
+    expect(prepaid.split('${ledgerMessageTypeSql(messageType').length - 1).toBe(5);
     expect(sweeper).toContain('ledgerMessageTypeSql(axisType,');
   });
 

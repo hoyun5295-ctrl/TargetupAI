@@ -92,7 +92,7 @@ export const PLAN_FEATURE_INTROS: PlanFeatureIntro[] = [
       { title: '광고 규정 자동', text: '광고 문자는 (광고) 표기와 무료수신거부 번호를 붙이고, 밤 9시부터 다음 날 오전 8시까지는 보내지 않습니다. 할인 같은 광고는 알림톡 대신 문자로 만들도록 안내합니다.' },
     ],
   },
-  // ★ 2026-11-21 C151 한 줄로 묻기 — 대시보드 「한 줄로 묻기」 카드의 소개 창(미가입 회사 · Harold 「미가입도 보이게 하고 클릭하면 메뉴 설명」)
+  // ★ 2026-11-21 C151 한 줄로 묻기 — 소개 화면 · 관심 표시가 쓴다(★ 2026-12-22 대시보드 카드를 뺀 뒤 대시보드에서는 열지 않는다)
   //   문장 근거 = utils/ask-segments.ts(묶음 · 예산 · 순서 · 질문 판정) · services/ask-answer.ts(답 · 표) · pages/AiAskPage.tsx(시작 줄 셋 · 도착 확인 · 가져가기) · 허브 카드가 아니라 path 없음
   {
     id: 'ask-entry', title: '한 줄로 묻기', icon: 'Users', gradient: 'from-sky-400 to-indigo-500',
@@ -416,6 +416,60 @@ export const PLAN_FEATURE_INTROS: PlanFeatureIntro[] = [
     ],
     costNote: '대본 쓰기와 다시 쓰기는 크레딧이 들지 않습니다',
   },
+  // ★ 2026-12-22 C202 스팸 문안 고치기(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md · 허브 카드 /spam-fix)
+  {
+    id: 'spam-fix', path: '/spam-fix', title: '스팸 문안 고치기', icon: 'ShieldCheck', gradient: 'from-amber-500 to-orange-400',
+    summary: '스팸으로 막힌 문안을 붙여 넣으면 막는 부분을 찾아 그 부분만 바꾸고, 세 통신사에 도착한 글을 돌려줍니다.',
+    video: { src: '/videos/plan-feature/spam-fix.mp4', poster: '/videos/plan-feature/spam-fix.jpg' },
+    steps: [
+      { icon: 'PenLine', title: '붙여 넣기', text: '막힌 문안을 붙여 넣고 발신번호를 고릅니다. 광고 표기는 확인할 때만 붙입니다.' },
+      { icon: 'Target', title: '막는 부분 찾기', text: '글을 나눠 통신사마다 다시 확인해 어느 말이 어느 통신사에서 막히는지 가려냅니다.' },
+      { icon: 'Workflow', title: '그 부분만 바꾸기', text: '막는 말만 바꿔 도착하는 말을 찾습니다. 혜택, 숫자, 날짜는 그대로 둡니다.' },
+      { icon: 'ListChecks', title: '확인하고 복사', text: '완성된 글이 세 통신사에 모두 도착한 것을 확인한 뒤에 보여 드립니다. 복사해서 바로 씁니다.' },
+    ],
+    options: [
+      { title: '발신번호', text: '실제로 보낼 번호로 확인합니다. 막힌 말은 번호마다 따로 기억합니다.' },
+      { title: '광고 문자', text: '켜면 (광고)와 무료수신거부 번호를 붙여 확인합니다.' },
+      { title: '글 속 주소', text: '주소가 막으면 같은 곳으로 가는 한줄로 짧은 주소로 바꿀지 먼저 묻습니다.' },
+      { title: '최근에 고친 글', text: '고친 글은 남아 있어 언제든 다시 열어 복사합니다.' },
+    ],
+    safeguards: [
+      { title: '뜻은 그대로', text: '혜택, 숫자, 날짜, 상호를 바꾸거나 없던 내용을 넣은 후보는 버립니다.' },
+      { title: '도착한 글만', text: '세 통신사에 모두 도착한 글만 보여 줍니다. 못 찾으면 못 찾았다고 알립니다.' },
+      { title: '고객에게 안 나감', text: '확인하는 동안 고객에게는 한 통도 나가지 않습니다.' },
+      { title: '고쳐 주지 않는 글', text: '대출, 도박, 성인 내용이나 등록된 차단정보에 걸리는 글은 고치지 않습니다.' },
+    ],
+    costs: [],
+    costNote: '크레딧이 들지 않습니다',
+  },
+  // ★ 2026-12-21 C199 행사 페이지 스튜디오(설계서 docs/2026-12-21-c199-event-page-studio-design.md · 허브 카드 /event-page-studio)
+  {
+    id: 'event-page', path: '/event-page-studio', title: '행사 페이지', icon: 'LayoutTemplate', gradient: 'from-amber-400 to-orange-500',
+    summary: '템플릿 블록을 끄고 켜고 옮겨 우리 행사 페이지를 조립하고, 자사몰에 바로 올릴 HTML 압축 파일로 받습니다.',
+    video: { src: '/videos/plan-feature/event-page.mp4', poster: '/videos/plan-feature/event-page.jpg' },
+    steps: [
+      { icon: 'PenLine', title: '한 줄 적기', text: '"겨울 빅세일, 12월 31일까지"처럼 적으면 어울리는 템플릿 셋을 보여 줍니다. 바로 골라도 됩니다.' },
+      { icon: 'Workflow', title: '블록 조립', text: '첫 그림, 쿠폰, 남은 시간, 상품, 순위, 영상 블록을 끄고 켜고 옮깁니다. 몰 상품을 그대로 불러옵니다.' },
+      { icon: 'ListChecks', title: '확인하기', text: '템플릿 글과 예시 상품은 우리 것으로 바꾸거나 "이대로 쓸게요"를 눌러야 받을 수 있습니다.' },
+      { icon: 'Upload', title: '받고 올리기', text: 'HTML, 그림, 안내가 든 압축 파일을 받아 몰에 올리고, 올린 주소로 그림이 보이는지 확인합니다.' },
+    ],
+    options: [
+      { title: '템플릿', text: '빅세일, 신상 공개, 1+1, 고급 혜택, 화보, 시즌 오프, 순위, 회원 혜택' },
+      { title: '분위기', text: '템플릿마다 어울리는 색 셋 중에서 고릅니다.' },
+      { title: '모양', text: '한 단, 위 탭, 두 단, 가운데 중에서 고르면 블록이 그 틀에 맞춰 놓입니다.' },
+      { title: '몰', text: '카페24는 그림 경로를 자동으로 맞추고, 그 밖의 몰은 그림 주소 앞부분을 한 번 적습니다.' },
+      { title: '영상', text: '영상 스튜디오에서 만든 우리 영상을 한 편 넣을 수 있습니다.', wide: true },
+    ],
+    safeguards: [
+      { title: 'AI 가 문구를 쓰지 않음', text: '할인율, 기간, 쿠폰 금액은 사람이 정하거나 확인한 값만 페이지에 나갑니다.' },
+      { title: '예시는 못 나감', text: '예시 상품, 예시 영상, 가상 브랜드 이름이 남아 있으면 받을 수 없습니다.' },
+      { title: '스크립트 0', text: '받는 HTML 에는 스크립트와 외부 불러오기가 없어 몰 편집기에 그대로 붙여 넣을 수 있습니다.' },
+    ],
+    costs: [
+      { label: '받기(같은 행사 기간은 한 번만)', source: 'event-page-export' },
+    ],
+    costNote: '한 줄 읽기, 조립, 미리보기와 같은 행사 기간의 다시 받기는 크레딧이 들지 않습니다',
+  },
   {
     id: 'ai-memory', path: '/ai-memory', title: 'AI 메모리', icon: 'Brain', gradient: 'from-emerald-400 to-teal-500',
     summary: 'AI가 우리 회사에 대해 배운 것을 보고, 꼭 알아야 할 사실을 직접 더하거나 낡은 것을 지웁니다.',
@@ -437,7 +491,7 @@ export const PLAN_FEATURE_INTROS: PlanFeatureIntro[] = [
     costs: [{ label: '질문', source: 'ai-memory-search' }],
   },
   {
-    id: 'sns', path: '/sns', title: 'SNS 채널', icon: 'Share2', gradient: 'from-sky-400 to-violet-500',
+    id: 'sns', path: '/sns', title: 'SNS 자동 업로드', icon: 'Share2', gradient: 'from-sky-400 to-violet-500',
     summary: '사진·영상과 글을 한 번 쓰면, 연결한 SNS 채널마다 그 채널 규격에 맞춰 올리거나 예약합니다.',
     video: { src: '/videos/plan-feature/sns.mp4', poster: '/videos/plan-feature/sns.jpg' },
     steps: [

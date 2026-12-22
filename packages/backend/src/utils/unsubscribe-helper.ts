@@ -10,6 +10,7 @@
 import { query, type TxRun } from '../config/database';
 import { normalizePhone } from './normalize-phone';
 import { mallConsentCodeAmong } from './mall-consent';
+import { opt080AppliedSql, opt080CompanySql } from './normalize';
 
 // ============================================================
 // 수신거부 필터 SQL 생성
@@ -354,7 +355,7 @@ export async function getUnsubscribedPhones(userId: string, phones: string[]): P
 
 /**
  * 080번호로 사용자 매칭 (나래인터넷 콜백에서 사용).
- * users.opt_out_080_number 매칭 + companies.opt_out_080_number 매칭의 합집합 (2026-07-06 Harold 룰 —
+ * users.opt_out_080_number 매칭 + 회사 080(opt080CompanySql · ★ 1222 C201 ④ 옛: 한 칸만 봐서 다른 칸에만 번호가 있는 회사가 빠졌다) 매칭의 합집합 (2026-07-06 Harold 룰 —
  * 같은 080번호는 계정 간 공유 가능, 매칭 전원 등록).
  *
  * @param opt080Number - 나래인터넷에서 전달한 080번호 (숫자만)
@@ -395,7 +396,7 @@ export async function findUserBy080Number(opt080Number: string): Promise<{
   //   LIMIT 1(정렬 없음)을 차지하면 true 회사까지 통째로 매칭 실패하던 결함(psy5868/0807196700 실측).
   const companyResult = await query(
     `SELECT id, company_name FROM companies
-     WHERE REPLACE(REPLACE(opt_out_080_number, '-', ''), ' ', '') = $1
+     WHERE REPLACE(REPLACE(${opt080CompanySql()}, '-', ''), ' ', '') = $1
        AND opt_out_auto_sync = true
        AND status = 'active'`,
     [opt080Number]
@@ -422,7 +423,7 @@ export async function findUserBy080Number(opt080Number: string): Promise<{
          UNION ALL
          SELECT 'company', c.company_name, c.opt_out_auto_sync::text, (c.status = 'active')::text
            FROM companies c
-          WHERE REPLACE(REPLACE(c.opt_out_080_number, '-', ''), ' ', '') = $1`,
+          WHERE REPLACE(REPLACE(${opt080CompanySql('c')}, '-', ''), ' ', '') = $1`,
         [opt080Number]
       );
       if (nearMiss.rows.length > 0) {
@@ -629,9 +630,8 @@ export async function exportUserUnsubscribes(userId: string): Promise<{ phone: s
 // "(광고)+080번호"를 정확히 부착하려면 캠페인 응답에 사용자/회사의
 // opt_out_080_number가 함께 내려가야 한다.
 //
-// 매칭 우선순위 (CT-03 080 콜백 매칭과 동일):
-//   1) users.opt_out_auto_sync = true 인 경우 → users.opt_out_080_number
-//   2) 그 외 → companies.opt_out_080_number (fallback)
+// 순서 = 발송이 붙이는 번호와 같다(getOpt080Number · normalize opt080AppliedSql). ★ 1222 C201 ④ — 옛: 자동연동을 켠 계정의 번호만
+//   읽어, 자동연동이 꺼진 계정은 발송에 붙은 번호와 다른 회사 번호가 결과 화면에 보였다.
 //
 // 사용 위치 (전부 동일 패턴):
 //   - results.ts (캠페인 목록/상세)
@@ -649,10 +649,7 @@ export async function exportUserUnsubscribes(userId: string): Promise<{ phone: s
  * 캠페인 SELECT 절에 추가할 opt_out_080_number 표현식.
  * 주의: 끝 콤마/공백 없음 — 호출부에서 콤마와 함께 삽입.
  */
-export const CAMPAIGN_OPT080_SELECT_EXPR = `COALESCE(
-  CASE WHEN opt_user.opt_out_auto_sync = true THEN opt_user.opt_out_080_number END,
-  opt_co.opt_out_080_number
-) AS opt_out_080_number`;
+export const CAMPAIGN_OPT080_SELECT_EXPR = `${opt080AppliedSql('opt_user', 'opt_co')} AS opt_out_080_number`;
 
 /**
  * 캠페인 FROM 절 뒤에 추가할 LEFT JOIN — alias/컬럼 가변 빌더.

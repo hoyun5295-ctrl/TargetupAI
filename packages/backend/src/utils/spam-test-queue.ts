@@ -14,10 +14,10 @@
 
 import { isDemoCompany } from './demo-company';   // ★ 2026-10-09 시연 회사 = 검사 발송 0
 import { createHash } from 'crypto';
-import pool, { mysqlQuery, query } from '../config/database';
+import pool, { mysqlQuery, query, type TxRun } from '../config/database';
 import { TIMEOUTS } from '../config/defaults';
 import { extractVarCatalog } from '../services/ai';
-import { replaceVariables, enrichWithCustomFields, buildAdMessage, buildAdSubject, prepareFieldMappings } from '../utils/messageUtils';
+import { replaceVariables, enrichWithCustomFields, buildAdMessage, buildAdSubject, prepareFieldMappings, getOpt080Number } from '../utils/messageUtils';
 import { eucKrByteLength, smsRowOverLimit, smsTooLongText } from './message-byte';   // ★ 2026-11-18 C143 E3 — SMS 90바이트 판정 한 줄
 import { getTestSmsTables, toQtmsgType, insertTestSmsQueue } from './sms-queue';
 import { unsupportedSmsCharCodes } from './sms-charset';
@@ -28,10 +28,9 @@ import { sendSystemAlert } from './system-alert';
 import { getSampleCustomerScope } from './store-scope';
 import { KST_TODAY_START_SQL } from './stats-aggregation';
 // ★ 2026-09-26 한줄로 V2 F49 — 무료 자동 검사 표시값·자동 판정(청구 제외 판정 CT와 한 벌)
-import { SPAM_AUTO_FREE_SOURCE, SPAM_DIAG_SOURCE, isAutoSpamSource, notAutoSpamSourceSql, spamCustomerTestSql } from './spam-trial';
+import { SPAM_AUTO_FREE_SOURCE, isAutoSpamSource, notAutoSpamSourceSql, spamCustomerTestSql } from './spam-trial';
 import { getRegisteredCallbackSet } from './callback-filter';   // ★ 2026-11-05 C103 F1 수동 검사 수락 규칙(배정 발신번호)
 import { normalizePhone } from './normalize-phone';
-import { DIAG_LOCK_SQL, DIAG_CAP_LOCK_KEY, diagLockKey, diagEnabledFor, isDiagTest, judgeDiagTestSend, diagCallbackAllowed, type DiagGate } from './spam-diag-gate';   // ★ 1124 확인 판 발송 관문
 
 // ============================================================
 // 상수
@@ -76,7 +75,7 @@ export interface SpamTestEnqueueParams {
   messageType: 'SMS' | 'LMS' | 'MMS';
   subject?: string;
   firstRecipient?: Record<string, any>;
-  source: 'manual' | 'auto_ai' | typeof SPAM_DIAG_SOURCE;   // 적재 표시값은 enqueueSpamTest가 정한다(차감 건너뛴 자동 = SPAM_AUTO_FREE_SOURCE · 확인 판 = spam_diag · diag 인자와 함께)
+  source: 'manual' | 'auto_ai';   // 적재 표시값은 enqueueSpamTest가 정한다(차감 건너뛴 자동 = SPAM_AUTO_FREE_SOURCE)
   variantId?: string;
   batchId?: string;
   skipPrepaid?: boolean;
@@ -97,29 +96,13 @@ export interface SpamTestEnqueueParams {
    *   여정 칸 「지금 스팸 검사」가 쓴다(수동 검사 주소와 같은 규칙 · manualSpamInProgressInTx). 진행 중이 있으면 errorCode MANUAL_IN_PROGRESS.
    */
   manualAdmission?: { userId: string };
+  /** ★ 2026-12-22 C202 — 등록 트랜잭션 맨 앞의 관문(그 연결로 부르는 쪽의 행을 잠그고 본다) · 거짓이면 검사 행 0 · errorCode NOT_ADMITTED */
+  admit?: (run: TxRun) => Promise<boolean>;
   /**
    * ★ 2026-11-06 C109(Codex 설계 4R) — 렌더가 끝난 글(여정 · 대행 표본). 참이면 지문 · 글자 판정 · 워커 발송이 받은 글을 그대로 쓴다(치환 0).
    *   옛: 렌더된 글을 큐가 다시 치환해 고객 값 속 템플릿 글(`{{ 'Å' | downcase }}`)이 두 번째 치환에서 풀렸다.
    */
   rendered?: boolean;
-  /**
-   * ★ 2026-11-24 확인 판 등록(설계서 docs/2026-11-23-spam-block-cause-hint-design.md §6-3) — 부모 검사 · 하루 상한.
-   * ★ 2026-11-26 C164(설계서 docs/2026-11-25-spam-diag-rewrite-design.md §5-2 · §7 · §8) — 판 하나를 막힌 통신사 전부에 · 판 계획(diag_plan) 저장 · 등록 직전 링크 만들기.
-   *   있으면: 출처 spam_diag · 차감 0(skipPrepaid 와 함께) · 한 트랜잭션에서
-   *   부모의 그 통신사 결과 행 FOR UPDATE(id 순) → 부모 진단 잠금 → 대상 = 지금도 막힘인 통신사(0 이면 등록 0 = DIAG_NOT_BLOCKED) → guard →
-   *   고정 키 잠금 → 같은 판이 있으면 그 판(상한 소모 0) → 상한 셈(발신번호 · 전체 · 한국 날짜) → prepare(판 글 · 계획 확정 · 주소 판의 링크) →
-   *   INSERT … ON CONFLICT (diag_of, variant_id) DO NOTHING(유일 부분 인덱스 · 무효면 오류 = 판 없음) → 결과 행 = 대상 통신사마다 단말 한 대.
-   *   상한 = errorCode DIAG_CAP · error 'callback' | 'total'. 어디서 멈추든 같은 ROLLBACK 이라 prepare 가 만든 링크도 함께 사라진다.
-   */
-  diag?: {
-    parentTestId: string; carriers: string[]; capPerCallback: number; capTotal: number;
-    /** 판 계획(소유 · 종류 · 원문 · 고칠 줄 · 바꿈 목록 …) — 등록이 targets(실제 보낸 통신사)를 채워 diag_plan 칸에 저장한다 */
-    plan: Record<string, any>;
-    /** ★ 배포 2 Codex 1R — 부모 진단 잠금 아래에서 부르는 쪽 조건(소유 · 닫힘 · 직전 판 상태 · 대행 = 접수 토큰 · 문안 버전 · 진단 대기) · 거짓 = 등록 0(DIAG_CLOSED) */
-    guard?: (run: SqlRun) => Promise<boolean>;
-    /** 잠금 · 상한을 지난 뒤 INSERT 직전 — 이 연결로 판 글 · 계획을 확정한다(주소 판 = 짧은 주소 만들기) · null = 등록 0(DIAG_PREPARE) */
-    prepare?: (run: SqlRun) => Promise<{ text: string; plan: Record<string, any> } | null>;
-  };
 }
 
 export interface SpamTestEnqueueResult {
@@ -439,12 +422,9 @@ export function resetSpamStampCache(value?: boolean): void {
  *   칸이 있으면 처음 판정(first_result)과 최종 확정 시각(decided_at · 확인 중은 최종이 아니다)을 함께 남긴다 — 늦은 보고 · 확인 문자가
  *   뒤에 덮어써도 「처음에 확인 중이었다」가 남는다(오탐률 측정 R36).
  */
-/** ★ 2026-11-24 run = 확인 판 관문이 잠금을 쥔 트랜잭션 연결로 쓸 때(같은 행을 다른 연결로 쓰면 스스로 막힌다) · 기본 = 지금 그대로 */
-type SqlWrite = (sql: string, params?: any[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
-export async function decideSpamResult(result: string, rowId: string, run: SqlWrite = query, stampedKnown?: boolean): Promise<number> {
-  // stampedKnown = 잠금 앞에서 미리 정한 도장 칸 유무(잠금 안에서 같은 풀을 다시 쓰지 않게 · ★Codex 구현 2R) · 없으면 지금처럼 읽는다
-  const stamped = stampedKnown ?? await spamStampReady().catch(() => false);
-  const r = await run(
+export async function decideSpamResult(result: string, rowId: string): Promise<number> {
+  const stamped = await spamStampReady().catch(() => false);
+  const r = await query(
     stamped
       ? `UPDATE spam_filter_test_results
             SET result = $1::varchar, first_result = $1::varchar,
@@ -469,9 +449,9 @@ export async function noteAfterDecidedReport(testId: string, phone: string, carr
   );
 }
 
-export async function decideUnconfirmed(resultId: string, final: 'blocked' | 'error', run: SqlWrite = query, stampedKnown?: boolean): Promise<number> {
-  const stamped = stampedKnown ?? await spamStampReady().catch(() => false);
-  const r = await run(
+export async function decideUnconfirmed(resultId: string, final: 'blocked' | 'error'): Promise<number> {
+  const stamped = await spamStampReady().catch(() => false);
+  const r = await query(
     `UPDATE spam_filter_test_results SET result = $2${stamped ? ', decided_at = NOW()' : ''}
       WHERE id = $1 AND result = '${SPAM_RESULT.UNCONFIRMED}'`,
     [resultId, final],
@@ -695,12 +675,8 @@ export async function enqueueSpamTest(params: SpamTestEnqueueParams): Promise<Sp
   const {
     companyId, userId, callbackNumber,
     messageContentSms, messageContentLms, messageType, subject,
-    source = 'manual', variantId, batchId, skipPrepaid = false, reuseSameDay = false, reuseDays, manualAdmission, rendered = false, preferTestId, diag,
+    source = 'manual', variantId, batchId, skipPrepaid = false, reuseSameDay = false, reuseDays, manualAdmission, rendered = false, preferTestId,
   } = params;
-  // ★ 1124 확인 판 = 출처 · 차감 · 이어 보기가 정해진 값이어야 한다(부르는 쪽 실수로 청구 · 이어 보기가 섞이지 않게)
-  if (diag && (source !== SPAM_DIAG_SOURCE || !skipPrepaid || reuseSameDay || manualAdmission || !variantId || !rendered || diag.carriers.length === 0)) {
-    return { ok: false, errorCode: 'ENQUEUE_FAILED', error: '스팸 검사를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.' };
-  }
 
   try {
     const hashed = await spamHashInputsOf(params);
@@ -730,12 +706,8 @@ export async function enqueueSpamTest(params: SpamTestEnqueueParams): Promise<Sp
     }
 
     // 2) 디바이스 조회 + 발송 건수 계산
-    // ★ 1124 확인 판 = 그 통신사 단말만(결과 행 · 발송 건수가 같은 목록에서 나온다 · 설계서 §6-3)
-    const devices = diag
-      ? await query(`SELECT DISTINCT ON (carrier) id, carrier, phone FROM spam_filter_devices WHERE is_active = true AND carrier = ANY($1::text[]) ORDER BY carrier, id`, [diag.carriers])   // ★ 배포 2 Codex 1R — 통신사마다 단말 한 대(결과 행 · 적재 · 판정 하나)
-      : await query(`SELECT id, carrier, phone FROM spam_filter_devices WHERE is_active = true ORDER BY carrier`);
-    // 확인 판 = 보내려는 통신사 전부에 단말이 있어야 한다(한 곳이라도 못 보내면 그 판으로 「전부 도착」을 확인할 수 없다)
-    if (devices.rows.length === 0 || (diag && diag.carriers.some((c) => !devices.rows.some((d: any) => d.carrier === c)))) {
+    const devices = await query(`SELECT id, carrier, phone FROM spam_filter_devices WHERE is_active = true ORDER BY carrier`);
+    if (devices.rows.length === 0) {
       return { ok: false, error: '지금은 스팸 검사를 할 수 없습니다. 관리자에게 문의하세요.', errorCode: 'NO_TEST_DEVICE' };
     }
 
@@ -779,13 +751,7 @@ export async function enqueueSpamTest(params: SpamTestEnqueueParams): Promise<Sp
     }
 
     // 2-1) 고객사 080 수신거부번호 조회 (users 우선 → companies fallback)
-    const opt080Result = await query(
-      `SELECT u.opt_out_080_number AS user_080, c.opt_out_080_number AS company_080
-       FROM users u JOIN companies c ON u.company_id = c.id
-       WHERE u.id = $1`,
-      [userId]
-    );
-    const spamCheckNumber = opt080Result.rows[0]?.user_080 || opt080Result.rows[0]?.company_080 || null;
+    const spamCheckNumber = await getOpt080Number(userId, companyId) || null;   // ★ 1222 C201 ④ 발송과 같은 함수
 
     // 3) 테스트 레코드 + 결과 행 + 차감 — ★ 2026-09-26 한줄로 V2 m001·m002(SQ).
     //   옛 순서: 검사 행을 'queued'로 **먼저 커밋** → 차감 → 결과 행. 3초 워커가 그 사이 행을 집어 차감 전에 보낼 수 있었고
@@ -796,14 +762,15 @@ export async function enqueueSpamTest(params: SpamTestEnqueueParams): Promise<Sp
     //   회사 행을 맨 먼저 잠근다: 검사 행 INSERT의 회사 FK가 KEY SHARE를 잡은 뒤 차감이 FOR UPDATE로 올리면
     //   같은 회사의 동시 등록 둘이 서로의 KEY SHARE를 기다린다(교착). 먼저 잠그면 뒤 등록은 앞 등록의 커밋을 기다린다.
     // ★ 2026-09-26 한줄로 V2 F49 — 차감을 건너뛴 자동 검사는 청구 제외 표시값으로 남긴다(후불 정산·비용 표시가 이 값으로 뺀다).
-    const storedSource = diag ? SPAM_DIAG_SOURCE : source === 'auto_ai' && skipPrepaid ? SPAM_AUTO_FREE_SOURCE : source;
+    const storedSource = source === 'auto_ai' && skipPrepaid ? SPAM_AUTO_FREE_SOURCE : source;
     const client = await pool.connect();
     let testId = '';
-    let diagTargets: string[] = [];
-    let diagText: string | null = null;
-    let diagPlan: Record<string, any> = diag ? diag.plan : {};
     try {
       await client.query('BEGIN');
+      if (params.admit && !(await params.admit((sql, p) => client.query(sql, p)))) {
+        await client.query('ROLLBACK');
+        return { ok: false, errorCode: 'NOT_ADMITTED', error: '검사를 걸지 않았습니다.' };
+      }
       // ★ 2026-11-05 C103 F1 — 사람이 누른 검사 = 사용자 잠금 → 진행 중 1건 확인(키 잠금 · 회사 잠금보다 먼저 · 이 길만 사용자 잠금을 잡는다)
       if (manualAdmission) {
         const busy = await manualSpamInProgressInTx((sql, p) => client.query(sql, p), manualAdmission.userId);
@@ -824,88 +791,24 @@ export async function enqueueSpamTest(params: SpamTestEnqueueParams): Promise<Sp
         }
       }
       if (!skipPrepaid) await client.query('SELECT id FROM companies WHERE id = $1 FOR UPDATE', [companyId]);
-      // ★ 1124 확인 판 — 고정 키 잠금(확인 판 등록 전부가 줄 선다) → 같은 판이면 그 판 → 상한 셈(잠금 아래 · 동시 등록 둘이 마지막 한 자리를 함께 못 쓴다)
-      //   ponytail: 전역 잠금 = 하루 몇 통이라 충분 · 늘면 발신번호 키로
-      if (diag) {
-        // ★ 배포 2 Codex 1R — 부모 진단 잠금(진단 닫기와 같은 잠금) 아래에서 다시 본다:
-        //   부모의 그 통신사가 아직 막혔나 · 부르는 쪽 조건(대행 = 접수 토큰 · 문안 버전) — 닫기가 먼저면 등록 0, 등록이 먼저면 닫기가 이 판까지 닫는다
-        //   ★ 배포 2 Codex 2R — 부모의 그 통신사 결과 행을 먼저 잠근다(늦은 보고 갱신과 직렬화 · 순서 = 부모 결과 행 → 진단 잠금 → 고정 키 = 대행 4a 확정과 같은 순서 · 교착 0)
-        const still = await client.query(
-          `SELECT carrier, result FROM spam_filter_test_results WHERE test_id = $1::uuid AND carrier = ANY($2::text[]) ORDER BY id FOR UPDATE`,
-          [diag.parentTestId, diag.carriers],
-        );
-        await client.query(DIAG_LOCK_SQL, [diagLockKey(diag.parentTestId)]);
-        // ★ 1126 C164 §5-2 — 대상 = 잠금 아래 부모가 아직 막힘인 통신사 전부(늦은 보고로 통과가 된 통신사는 빠진다 · 0 이면 등록 0)
-        diagTargets = diag.carriers.filter((c) => still.rows.some((r: any) => r.carrier === c && r.result === SPAM_RESULT.BLOCKED));
-        if (diagTargets.length === 0) { await client.query('ROLLBACK'); return { ok: false, errorCode: 'DIAG_NOT_BLOCKED', error: 'not_blocked' }; }
-        if (diag.guard && !(await diag.guard((sql, params) => client.query(sql, params)))) {
-          await client.query('ROLLBACK');
-          return { ok: false, errorCode: 'DIAG_CLOSED', error: 'closed' };
-        }
-        await client.query(DIAG_LOCK_SQL, [DIAG_CAP_LOCK_KEY]);
-        const same = await client.query(`SELECT id FROM spam_filter_tests WHERE diag_of = $1::uuid AND variant_id = $2`, [diag.parentTestId, variantId]);
-        if (same.rows[0]) {
-          await client.query('ROLLBACK');
-          return { ok: true, testId: String(same.rows[0].id), reused: true };
-        }
-        const cnt = await client.query(
-          `SELECT COUNT(*) FILTER (WHERE REPLACE(callback_number, '-', '') = $1)::int AS cb, COUNT(*)::int AS total
-             FROM spam_filter_tests WHERE source = '${SPAM_DIAG_SOURCE}' AND created_at >= ${KST_TODAY_START_SQL}`,
-          [String(callbackNumber || '').replace(/\D/g, '')],
-        );
-        const over = Number(cnt.rows[0]?.total || 0) >= diag.capTotal ? 'total' : Number(cnt.rows[0]?.cb || 0) >= diag.capPerCallback ? 'callback' : null;
-        if (over) {
-          await client.query('ROLLBACK');
-          return { ok: false, errorCode: 'DIAG_CAP', error: over };
-        }
-        // ★ 1126 C164 §7 — 판 글 · 계획 확정(주소 판의 링크는 여기서 · 이 연결로 만든다 → 아래 INSERT 가 충돌 · 실패하면 같은 되돌림으로 링크도 사라진다)
-        if (diag.prepare) {
-          const ready = await diag.prepare((sql, params) => client.query(sql, params));
-          if (!ready) { await client.query('ROLLBACK'); return { ok: false, errorCode: 'DIAG_PREPARE', error: 'prepare' }; }
-          if (!isLmsType && smsRowOverLimit('S', ready.text)) { await client.query('ROLLBACK'); return { ok: false, errorCode: 'SMS_TOO_LONG', error: smsTooLongText(eucKrByteLength(ready.text)) }; }
-          diagText = ready.text;
-          diagPlan = ready.plan;
-        }
-      }
-      // 확인 판 = 렌더가 끝난 글 → prepare 가 글을 바꿨으면 지문도 그 글의 것(수신 보고가 이 지문으로 판을 찾는다)
-      const bodySms = diagText !== null && !isLmsType ? diagText : messageContentSms;
-      const bodyLms = diagText !== null && isLmsType ? diagText : messageContentLms;
       const insertValues = [companyId, userId, callbackNumber,
-         bodySms || null, bodyLms || null,
-         (diagText !== null ? computeMessageHash(diagText) : messageHash) || null, spamCheckNumber,
+         messageContentSms || null, messageContentLms || null,
+         messageHash || null, spamCheckNumber,
          storedSource, variantId || null, batchId || null, subject || null,
          // ★ 2026-11-06 C109 — 렌더가 끝난 글 = 표식(워커가 다시 치환하지 않는다) · 그 밖 = 표본 고객(정리된 사본)
          rendered ? JSON.stringify({ [RENDERED_SAMPLE_MARK]: true }) : (firstCustomer && Object.keys(firstCustomer).length > 0 ? JSON.stringify(firstCustomer) : null)];
-      // ★ 1124 확인 판 = diag_of 를 싣고 유일 부분 인덱스로 충돌을 가린다(행이 안 돌아오면 이미 있음 · 인덱스가 무효면 충돌 판정 자리를 못 찾아 오류 = 판 없음)
-      //   일반 검사 문장은 그대로(새 칸 0 · 배포 1 · DDL 앞에서도 무변경)
-      const testResult = diag
-        ? await client.query(
-          `INSERT INTO spam_filter_tests
-           (company_id, user_id, callback_number, message_content_sms, message_content_lms,
-            message_hash, spam_check_number, status, source, variant_id, batch_id, subject, first_recipient, diag_of, diag_plan)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'queued', $8, $9, $10, $11, $12, $13::uuid, $14::jsonb)
-           ON CONFLICT (diag_of, variant_id) WHERE diag_of IS NOT NULL DO NOTHING
-           RETURNING id, created_at`,
-          [...insertValues, diag.parentTestId, JSON.stringify({ ...diagPlan, targets: diagTargets })],
-        )
-        : await client.query(
-          `INSERT INTO spam_filter_tests
-           (company_id, user_id, callback_number, message_content_sms, message_content_lms,
-            message_hash, spam_check_number, status, source, variant_id, batch_id, subject, first_recipient)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'queued', $8, $9, $10, $11, $12)
-           RETURNING id, created_at`,
-          insertValues,
-        );
-      if (diag && testResult.rows.length === 0) {
-        await client.query('ROLLBACK');
-        const again = await query(`SELECT id FROM spam_filter_tests WHERE diag_of = $1::uuid AND variant_id = $2`, [diag.parentTestId, variantId]);
-        return again.rows[0] ? { ok: true, testId: String(again.rows[0].id), reused: true } : { ok: false, errorCode: 'ENQUEUE_FAILED', error: '스팸 검사를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.' };
-      }
+      const testResult = await client.query(
+        `INSERT INTO spam_filter_tests
+         (company_id, user_id, callback_number, message_content_sms, message_content_lms,
+          message_hash, spam_check_number, status, source, variant_id, batch_id, subject, first_recipient)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'queued', $8, $9, $10, $11, $12)
+         RETURNING id`,
+        insertValues,
+      );
       testId = testResult.rows[0].id;
 
       // 결과 행 — 커밋 전이라 워커가 이 검사를 집을 때는 늘 전부 있다
       for (const device of devices.rows) {
-        if (diag && !diagTargets.includes(device.carrier)) continue;
         for (const msgType of messageTypes) {
           await client.query(
             `INSERT INTO spam_filter_test_results (test_id, carrier, message_type, phone)
@@ -1119,7 +1022,7 @@ export async function cleanupStaleActiveTests(thresholdMs: number): Promise<numb
  *   ② 줄 안 = 회전 커서(마지막으로 꺼낸 회사 다음 회사 · 회사 id 순 · 끝이면 처음)의 가장 오래된 검사 · 커서 = 줄마다 하나.
  *   heads = (줄 · 회사)마다 가장 오래된 queued 한 건.
  */
-export interface SpamQueueHead { id: string; companyId: string; lane: 0 | 1 }
+export interface SpamQueueHead { id: string; companyId: string; lane: 0 | 1; atMs?: number; /** ★ 1222 C202 — 스팸 문안 고치기의 일감(검사 행이 아니다) */ fix?: boolean }
 export interface SpamQueueCursor { lastCompany: [string | null, string | null]; humanStreak: number }
 export const SPAM_HUMAN_STREAK_MAX = 3;
 export function pickNextSpamTest(heads: readonly SpamQueueHead[], cursor: SpamQueueCursor): { pick: SpamQueueHead | null; cursor: SpamQueueCursor } {
@@ -1137,14 +1040,31 @@ export function pickNextSpamTest(heads: readonly SpamQueueHead[], cursor: SpamQu
 /** (줄 · 회사)마다 가장 오래된 queued 한 건 */
 export async function spamQueueHeads(): Promise<SpamQueueHead[]> {
   const r = await query(
-    `SELECT DISTINCT ON (lane, company_id) id, company_id, lane
+    // ★ 2026-12-22 C202 — 스팸 문안 고치기의 마지막 확인(FIX1 ~ · 화면 앞에서 기다리는 사람) = 사람 줄
+    `SELECT DISTINCT ON (lane, company_id) id, company_id, lane, created_at
        FROM (SELECT id, company_id, created_at,
-                    CASE WHEN source IN ('manual', 'trial') THEN 0 ELSE 1 END AS lane
+                    CASE WHEN source IN ('manual', 'trial') OR variant_id LIKE 'FIX%' THEN 0 ELSE 1 END AS lane
                FROM spam_filter_tests WHERE status = 'queued') q
       ORDER BY lane, company_id, created_at ASC, id ASC`
   );
-  return r.rows.map((x: any) => ({ id: String(x.id), companyId: String(x.company_id), lane: Number(x.lane) === 0 ? 0 : 1 }));
+  return r.rows.map((x: any) => ({ id: String(x.id), companyId: String(x.company_id), lane: Number(x.lane) === 0 ? 0 : 1, atMs: new Date(x.created_at).getTime() }));
 }
+
+/**
+ * ★ 2026-12-22 C202 스팸 문안 고치기(utils/spam-fix/fix-run) — 시험 글 묶음도 이 줄에서 차례를 받는다(시험폰 = 한 번에 한 일).
+ *   heads = 차례를 기다리는 일감 · busy = 묶음이 도는 중(그동안 다른 검사를 꺼내지 않는다) · open = 차례가 온 일감의 묶음 보내기.
+ *   저쪽이 이 파일을 import 하므로 자리만 두고 일꾼 시작 때 등록받는다(순환 0). 저쪽이 던져도 일반 검사는 그대로 돈다.
+ */
+export interface SpamFixLane { heads: () => Promise<Array<{ id: string; companyId: string; lane: 0 | 1; atMs: number }>>; busy: () => Promise<boolean>; open: (id: string) => Promise<unknown> }
+let _fixLane: SpamFixLane | null = null;
+export function registerSpamFixLane(lane: SpamFixLane | null): void { _fixLane = lane; }
+/** (순수) 검사와 일감을 한 줄로 — 같은 줄 · 같은 회사면 더 오래 기다린 것 하나(고르기 = pickNextSpamTest 그대로) */
+export function mergeSpamHeads(tests: readonly SpamQueueHead[], fixes: readonly SpamQueueHead[]): SpamQueueHead[] {
+  const best = new Map<string, SpamQueueHead>();
+  for (const h of [...tests, ...fixes]) { const k = `${h.lane}|${h.companyId}`; const had = best.get(k); if (!had || (h.atMs ?? 0) < (had.atMs ?? 0)) best.set(k, h); }
+  return [...best.values()];
+}
+const laneSafe = async <T>(work: Promise<T>, fallback: T): Promise<T> => work.catch((e: any) => { console.error('[SpamTestQueue] 문안 고치기 줄 오류(일반 검사는 그대로):', e?.message || e); return fallback; });
 /** 큐 워커 커서(워커 한 곳 · 재시작 = 처음부터 · 굶김 아님) */
 let _spamQueueCursor: SpamQueueCursor = { lastCompany: [null, null], humanStreak: 0 };
 /** 시험 전용. */
@@ -1187,8 +1107,12 @@ export async function processSpamTestQueue(): Promise<void> {
     }
 
     // ★ 2026-11-02 엔진 재설계 E2-4 — 다음 검사 = 줄 + 회사 돌아가며(옛: created_at FIFO 한 줄 · 한 회사 1,000건 뒤에 다른 회사 1건이 줄 섰다)
-    const picked = pickNextSpamTest(await spamQueueHeads(), _spamQueueCursor);
+    // ★ 2026-12-22 C202 — 시험 글 묶음이 도는 동안은 꺼내지 않는다 · 기다리는 일감도 같은 줄에
+    if (_fixLane && await laneSafe(_fixLane.busy(), false)) return;
+    const fixes = _fixLane ? (await laneSafe(_fixLane.heads(), [])).map((h) => ({ ...h, fix: true })) : [];
+    const picked = pickNextSpamTest(mergeSpamHeads(await spamQueueHeads(), fixes), _spamQueueCursor);
     if (!picked.pick) return; // 큐 비어있음
+    if (picked.pick.fix) { _spamQueueCursor = picked.cursor; await laneSafe(_fixLane!.open(picked.pick.id), null); return; }
     const nextTest = await query(
       `SELECT id, company_id, user_id, callback_number,
               message_content_sms, message_content_lms, source
@@ -1212,7 +1136,7 @@ export async function processSpamTestQueue(): Promise<void> {
     console.log(`[SpamTestQueue] 테스트 실행 시작 — testId=${test.id}, source=${test.source}`);
 
     // 테스트 실행
-    await executeSpamTest(test.id, isAutoSpamSource(test.source), test.company_id, test.source);
+    await executeSpamTest(test.id, isAutoSpamSource(test.source), test.company_id);
   } catch (err) {
     console.error('[SpamTestQueue] 큐 워커 오류:', err);
   } finally {
@@ -1220,89 +1144,10 @@ export async function processSpamTestQueue(): Promise<void> {
   }
 }
 
-/**
- * ★ 2026-11-24 확인 판 검사 문자 한 통 = 관문 아래 적재(설계서 docs/2026-11-23-spam-block-cause-hint-design.md §6-2-1).
- *   ★ Codex 구현 2R 구조(1R H1 과 같은 부류 두 번째 = PG 잠금을 쥔 채 바깥 시스템(MySQL)을 기다린 것) —
- *     잠금 아래에서는 「판정」까지만 하고 커밋(잠금 풀림)한 뒤 **MySQL 적재는 잠금 밖**에서 한다. 잠금이 MySQL 지연을 기다리지 않는다.
- *     「닫힌 뒤 새로 판정을 통과하는 적재」는 여전히 0(진단 닫기와 같은 잠금) · 판정을 통과한 그 한 통은 닫기 뒤에 나갈 수 있다(그 결과는 판정에 쓰지 않는다).
- *     검사 문자의 「보내기로 정함」 표시 = 판이 active 이고 결과가 NULL 인 그 상태 자체(한 판의 실행기는 대기열이 하나만 띄운다).
- *   순서 = 도장 칸 값(잠금 앞) → BEGIN → 부모 진단 잠금 → 판 · 결과 행 FOR UPDATE → 저장점 → 권한(같은 연결 · 엄격) → 관문 → 커밋 → 적재.
- *   내 것 아님 = 결과 쓰기 0(단 판이 active 인데 미결 결과가 없으면 = 진단 닫기가 먼저 닫은 판 → 판만 completed · 대기열이 멈추지 않게) ·
- *   거부 = 결과가 아직 NULL 이면 error + 판 completed(열린 값만). 돌려줌 = 적재했는가.
- *   적재가 던지면 위로 올린다(판은 active · 결과 NULL 로 남아 멈춘 검사 정리가 timeout 으로 닫는다 · 부르는 쪽이 공통 완료로 보내지 않는다).
- */
-export async function sendDiagTestRow(p: {
-  testId: string; parentTestId: string | null; companyId: string; userId: string; callback: string;
-  rowId: string; phone: string; messageType: string; content: string; title: string;
-}): Promise<boolean> {
-  const stamped = await spamStampReady().catch(() => false);   // 잠금 안 거부 쓰기가 같은 풀을 다시 쓰지 않게 값으로 넘긴다
-  const client = await pool.connect();
-  const run: SqlWrite = (sql, params) => client.query(sql, params);
-  let switchOn = false;   // ★ 2026-11-24 회사 스위치 = 잠금 아래 같은 연결로(저장점 안 · 조회 오류 = 꺼짐)
-  let decided: DiagGate = 'reject';
-  try {
-    await client.query('BEGIN');
-    await client.query(DIAG_LOCK_SQL, [diagLockKey(p.parentTestId || p.testId)]);
-    const cur = await client.query(
-      `SELECT t.status, t.created_at, r.result
-         FROM spam_filter_tests t JOIN spam_filter_test_results r ON r.test_id = t.id
-        WHERE t.id = $1 AND r.id = $2
-        FOR UPDATE OF t, r`,
-      [p.testId, p.rowId],
-    );
-    const c = cur.rows[0];
-    const mine = !!c && c.status === 'active' && c.result === null;
-    // 권한 = 잠금 아래 같은 연결로(엄격) · 조회 오류면 이 트랜잭션은 실패 상태 → 저장점으로 되돌리고 거부
-    let callbackAllowed = false;
-    await client.query('SAVEPOINT diag_gate');
-    if (mine && p.parentTestId) {
-      try {
-        switchOn = await diagEnabledFor(p.companyId, run);
-        if (switchOn) callbackAllowed = await diagCallbackAllowed(p.companyId, p.userId, p.callback, run);
-      } catch (err: any) {
-        await client.query('ROLLBACK TO SAVEPOINT diag_gate');
-        console.warn(`[SpamTestQueue] 확인 판 권한 조회 실패 — 보내지 않고 닫는다 testId=${p.testId}:`, err?.message || err);
-      }
-    }
-    decided = judgeDiagTestSend({
-      switchOn, status: c ? String(c.status) : '', result: c ? (c.result ?? null) : 'gone',
-      createdAtMs: c ? new Date(c.created_at).getTime() : NaN, nowMs: Date.now(), hasParent: !!p.parentTestId, callbackAllowed,
-    });
-    if (decided === 'not_mine') {
-      if (c && c.status === 'active') {
-        await client.query(
-          `UPDATE spam_filter_tests SET status = 'completed', completed_at = NOW()
-            WHERE id = $1 AND status = 'active' AND NOT EXISTS (SELECT 1 FROM spam_filter_test_results WHERE test_id = $1 AND result IS NULL)`,
-          [p.testId],
-        );
-      }
-    } else if (decided === 'reject') {
-      await decideSpamResult(SPAM_RESULT.ERROR, p.rowId, run, stamped);
-      // ★ 1126 C164(Codex 구현 1R) — 판 하나에 통신사 여럿: 이 행의 거부로 판을 닫는 것은 열린 행이 더 없을 때만(나머지 행은 자기 관문을 지나 닫히거나 나간다 · 빈 채 남는 결과 0)
-      await client.query(
-        `UPDATE spam_filter_tests SET status = 'completed', completed_at = NOW()
-          WHERE id = $1 AND status = 'active' AND NOT EXISTS (SELECT 1 FROM spam_filter_test_results WHERE test_id = $1 AND result IS NULL)`,
-        [p.testId],
-      );
-      console.log(`[SpamTestQueue] 확인 판 관문 거부 — 보내지 않고 닫음 testId=${p.testId} parent=${p.parentTestId || '-'}`);
-    }
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
-  if (decided !== 'pass') return false;
-  // 잠금 밖 적재(위 판정을 통과한 한 통)
-  await insertTestSmsQueue(p.phone, p.callback, p.content, p.messageType, p.testId, p.title);
-  return true;
-}
-
 // ============================================================
 // [3] 테스트 실행: QTmsg INSERT + 폴링
 // ============================================================
-async function executeSpamTest(testId: string, isAuto: boolean, companyId: string, source?: string | null): Promise<void> {
+async function executeSpamTest(testId: string, isAuto: boolean, companyId: string): Promise<void> {
   // ★ 2026-09-26 한줄로 V2 F30 — 적재에 성공한 건수. 예외면 나간 만큼만 남기고 선불을 되돌린다(catch).
   //   환불 대상 회사는 호출부가 이미 읽은 값으로 시작한다(Codex 1R high: 첫 조회가 실패해도 환불을 건너뛰지 않게).
   let sentCount = 0;
@@ -1347,22 +1192,9 @@ async function executeSpamTest(testId: string, isAuto: boolean, companyId: strin
       // ★ 2026-11-06 C109 — 렌더가 끝난 검사 = 받은 글 그대로(재치환 0 · 지문 · 입구 판정과 같은 글)
       const content = isRenderedSample(test.first_recipient) ? (rawContent || '') : replaceVariables(rawContent || '', firstCustomer, fieldMappings, testAddressBookFields);
       const titleStr = (row.message_type === 'LMS' || row.message_type === 'MMS') ? (test.subject || '') : '';
-      // ★ 2026-11-24 확인 판 = 관문 아래 적재(§6-2-1) · 못 보냈으면(닫힘 · 내 것 아님) 폴링 없이 끝(판은 이미 닫혀 있거나 다른 손 것)
-      //   diag_of 는 t.* 로만 읽는다(DDL 전에도 일반 검사 문장에 새 칸 0 · 확인 판 행은 DDL 뒤에만 생긴다)
-      if (isDiagTest(test.source)) {
-        // 예외는 이 함수의 catch 가 확인 판이면 active 로 둔다(멈춘 검사 정리가 timeout 으로 닫는다 · 공통 완료로 가지 않는다)
-        const sent = await sendDiagTestRow({
-          testId, parentTestId: test.diag_of ? String(test.diag_of) : null, companyId: String(test.company_id), userId: String(test.user_id),
-          callback: String(test.callback_number || ''), rowId: String(row.id), phone: row.phone, messageType: row.message_type, content, title: titleStr,
-        });
-        // ★ 1126 C164 — 판 하나에 통신사 여럿: 한 행이 관문에서 멈춰도(닫힘 · 내 것 아님) 나머지 행은 자기 판정을 지난다(열린 채 남는 행 0)
-        if (sent) sentCount += 1;
-        continue;
-      }
       await insertTestSmsQueue(row.phone, test.callback_number, content, row.message_type, testId, titleStr);
       sentCount += 1;
     }
-    if (isDiagTest(test.source) && sentCount === 0) return;
 
     // grace period 결정
     const graceMs = isAuto ? AUTO_GRACE_MS : MANUAL_GRACE_MS;
@@ -1485,9 +1317,6 @@ async function executeSpamTest(testId: string, isAuto: boolean, companyId: strin
 
   } catch (err) {
     console.error('[SpamTestQueue] 테스트 실행 오류:', err);
-    // ★ 2026-11-24 확인 판(Codex 구현 2R) — 관문 앞 조회(검사 정보 · 결과 행) 실패도 공통 완료(completed + 결과 NULL)로 보내지 않는다.
-    //   active 로 두면 멈춘 검사 정리(cleanupStaleActiveTests)가 NULL 결과를 timeout 으로 닫는다 · 확인 판은 차감 0 이라 환불할 것도 없다.
-    if (isDiagTest(source)) return;
     // ★ 2026-09-26 한줄로 V2 F30 — 등록 때 차감한 선불을 **나간 건수만 남기고** 되돌린다(keepCount = 적재 성공 건수).
     //   종전엔 completed만 적어 한 통도 안 나가도 차감이 남았다. 차감이 없던 검사(skipPrepaid·후불)는 prepaidRefund가 0원으로 돌아온다.
     //   유형은 결과 행의 유형 = 등록 때의 차감 유형(단일 유형)이다.

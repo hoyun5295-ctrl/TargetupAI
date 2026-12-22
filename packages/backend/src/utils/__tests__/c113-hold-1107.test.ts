@@ -288,9 +288,9 @@ describe('#1 · #2 · #6 · #7 · #9 자리', () => {
   });
   it('#7 설정 저장 = 요금제 조건을 단 문장(0 행 = 403) · 다른 칸 저장보다 먼저 · 따로 읽는 요금제 확인 0', () => {
     const c = code('routes/companies.ts');
-    // ★ 1216 C190 — 저장 본문 = PUT /settings/v2(옛 주소 = 409) · 브랜드명은 CT 저장으로 빠져 다른 칸 UPDATE 의 첫 칸 = reject_number
+    // ★ 1216 C190 — 저장 본문 = PUT /settings/v2(옛 주소 = 409) · 브랜드명은 CT 저장으로 · 080 은 슈퍼관리자 전용(★ 1222 C201 ④)으로 빠져 다른 칸 UPDATE 의 첫 칸 = manager_phone
     const put = c.slice(c.indexOf("router.put('/settings/v2'"));
-    const other = put.indexOf('reject_number = COALESCE($1, reject_number)');
+    const other = put.indexOf('manager_phone = COALESCE($1, manager_phone)');
     const save = put.indexOf('saved = await saveAdGateSettings(companyId,');
     expect(save).toBeGreaterThan(0);
     expect(save).toBeLessThan(other);

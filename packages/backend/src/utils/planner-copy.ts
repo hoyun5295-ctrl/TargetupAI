@@ -24,6 +24,7 @@ import { buildSpamRegeneratePrompt } from './continuous-operator-policy';
 import { autoSpamTestWithRegenerate, spamVerdictOf, isSpamHold, spamRejectionOf, type SpamVerdict, spamRejectionPlaces, isCharsRejection, spamSendRejectionReason } from './spam-test-queue';
 import { smsTextBlockReason } from './message-sanitizer';   // ★ 2026-11-06 C109 사람 글 저장 관문(위치 문장)
 import { applyBenefitToBody, hasUneditedBenefitPlaceholder } from './autosend-policy';
+import { opt080CompanySql } from './normalize';   // ★ 1222 C201 ④ 회사 080 읽는 순서 한 벌
 import { getOpt080Number } from './messageUtils';
 import { runInCreditBundle } from './ai-credit-context';
 import { tryAcquireInflight, releaseInflight } from './inflight-lock';
@@ -44,7 +45,7 @@ export async function loadPlannerCompanyContext(scope: BrandScope): Promise<Plan
   const ctxRes = await query(
     `SELECT c.company_name, c.business_type, c.brand_slogan,
             c.brand_description, c.brand_tone, c.customer_schema,
-            COALESCE(c.reject_number, c.opt_out_080_number) AS reject_number,
+            ${opt080CompanySql('c')} AS reject_number,
             c.cost_per_sms, c.cost_per_lms, c.cost_per_mms, c.cost_per_kakao, c.unit_price_basis
        FROM companies c WHERE c.id = $1::uuid`,
     [companyId],

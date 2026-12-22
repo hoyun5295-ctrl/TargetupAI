@@ -99,9 +99,6 @@ const MONEY_ROUTE_EXEMPT: Record<string, string> = {
   'campaigns.ts POST /direct-send/commit': '직접 발송 축 = 전 요금제 기본 기능 · 통제 = 선불 잔액',
   'campaigns.ts POST /brand-send': '직접 발송 축(브랜드 메시지) = 요금제 문 대상 아님 · 통제 = 선불 잔액 · 채널 등록',
   'spam-filter.ts POST /test': '스팸 검사 = 요금제 칸 OR 대행 스위치(plan-guard SPAM_FILTER_OPEN_SQL · ★1026)를 주소 안에서 판정 · 닫힌 회사 = 체험 횟수',
-  // ★ 2026-11-26 C164 — 옛 /diagnose(의심 부분을 뺀 글)를 이은 두 입구 · 같은 성격: 이미 요금제 칸 · 체험으로 허락돼 사람이 건 막힌 검사의 부가 확인(고객 무료 · 차감 0)
-  'spam-filter.ts POST /tests/:id/rewrite': '닿는 글 찾기 시작 = 고객 무료(차감 0) · 사람이 건 막힌 검사에만(소유 확인 CT) · 문 = 회사 스위치(슈퍼관리자 · 기본 꺼짐) · 글당 3판 · 발신번호 하루 10판 · 전체 하루 100판 · 엄격 발신번호 권한(spam-diag advanceRewrite · 재작성 설계서 §5-3 · §13)',
-  'spam-filter.ts POST /tests/:id/rewrite/next': '주소 물음의 답(같은 찾기의 다음 판) = 위와 같은 문 · 짧은 주소는 「내 단축 주소」 CT 의 회사 하루 상한 안(라우트를 거치지 않아 크레딧 0 · 재작성 설계서 §7)',
   'event-campaigns.ts POST /extract-image': '사진 판독 = 입력칸 공용(AI 한줄로 · DM · 이메일 · 인앱) · 크레딧 확인 뒤 성공 때만 걷는다(원장 §4-G 결함 아님)',
   'event-campaigns.ts POST /materials/quote': '견적 = 금액 계산 · 잔액 읽기만(돈을 쓰지 않는다)',
   'mall-products.ts POST /cards': '몰 상품 조회만(AI 0 · 차감 0) · 기계 추적이 같은 이름(lookupMall)을 돈 함수로 본다',
@@ -797,6 +794,12 @@ const R13_PAIR_EXEMPT: Record<string, string> = {
 const R13_AI_NOT_COPY: Record<string, string> = {
   'utils/video-cf.ts#writeCfPrompt': '영상 엔진에 넘기는 숨은 영어 프롬프트(대사 = 판정 통과한 대본 글자 그대로 · cfLineCheck 가 한 글자라도 다르면 던짐 · 고객 글 아님 · §26-8 B-3)',
   'utils/video-cf-tools.ts#judgeFramesAI': '영상 화면 판정(장면마다 걸린 꼴 목록 · 글을 쓰지 않는다 · §26-8 C-5)',
+  // ★ C197 출연(여러 명) 짝 = 위 둘과 같은 까닭 · 사진 읽기 = 닫힌 칸(얼굴 · 종류 · 누구 것 · 길이 · 영어 낱말 · 생김새) · 생김새 = 엔진 글에만 들어감
+  'utils/video-cf.ts#writeCfCastPrompt': '출연 영상 엔진에 넘기는 숨은 영어 프롬프트(대사 = 판정 통과한 대본 글자 그대로 · cfCastLineCheck 가 한 글자 · 말하는 사람이라도 다르면 던짐 · 고객 글 아님 · C197 §3-7)',
+  'utils/video-cf-tools.ts#judgeCastFramesAI': '출연 영상 화면 판정(장마다 사람 번호 · 상품 번호 · 걸린 꼴 목록 · 글을 쓰지 않는다 · C197 §3-8)',
+  'utils/event-page/ep-ai.ts#readEpLine': '행사 페이지 템플릿 고르기(답 = 원장 템플릿 id 셋 · 목록 밖 id 버림 · 글을 쓰지 않는다 · 할인 · 기간 = 사람 칸 · C199 §6-1)',
+  'utils/video-cf-photo.ts#readCfPhoto': '상품 사진 읽기(닫힌 칸 답 · 표 밖 값 · 한글 · 숫자 · 혜택 말 = 버림 · 생김새 영어 = 엔진 글에만 · 고객 글 아님 · C197 §3-3)',
+  'utils/video-cf-photo.ts#cfReadPhotos': '사진 읽기 답(readCfPhoto) → 사진 칸 표시용 닫힌 칸 · 짝 먼저 채우기 · 글을 쓰지 않는다 · C197 §3-3',
   'utils/studio-design.ts#writeDesignScene': '의뢰서 장면 · 서체 줄(그림 엔진에 넘기는 숨은 프롬프트 · 그림 속 글 = 사람이 확인한 문구 칸 셋만 · 고객 글 아님 · §26-7 A-3)',
   'routes/ai-memory.ts#POST /search-natural': '회사 메모리 검색 답(관리 화면)',
   'routes/ai-memory.ts#POST /brand-voice/extract-guideline': '브랜드 보이스 지침 추출(설정 값 · 고객 글 아님)',
@@ -1448,6 +1451,8 @@ const ONE_LINE_ROUTERS = new Set([
   'team-proxy.ts',   // ★ 2026-12-03 Team 대신 작업 입장 · 띠 상태 · 소재 · 넘어온 명단(한줄로AI 화면 쪽 문) — 같은 시험을 받는다
   'video-cf.ts',   // ★ 2026-12-07 §26-8 이미지 스튜디오 옆 숏츠 CF — 같은 시험을 받는다
   'viral.ts',   // ★ 2026-12-07 §26-9 이미지 스튜디오 옆 바이럴 작업지시서(+ 슈퍼관리자 업체 원장) — 같은 시험을 받는다
+  'event-pages.ts',   // ★ 2026-12-21 C199 행사 페이지 스튜디오(이미지 · 영상 스튜디오 옆 제작 도구) — 같은 시험을 받는다
+  'spam-fix.ts',   // ★ 2026-12-22 C202 스팸 문안 고치기(AI 오퍼레이터 자동화 카드 · 검사 창) — 같은 시험을 받는다
 ]);
 const OUT_OF_AXIS = (reason: string, files: string[]) => Object.fromEntries(files.map((f) => [f, reason]));
 const OUT_OF_AXIS_ROUTERS: Record<string, string> = {
@@ -1822,6 +1827,9 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   "utils/sms-queue.ts|연결 번호 없음": "적재 단위 내부 실패(문장을 보내기 전 = 안 들어감 확정 · 재시도 · ★1102)",
   "utils/sms-queue.ts|MySQL 적재 상한을 넘겨 적재하지 않음(": "내부 적재 상한(★1124 확인 판 확인 문자 · 문장을 내기 전 = 안 들어감 확정 · 부르는 쪽 로그만 · 고객 노출 0)",
   "utils/journey-step-campaign.ts|단계 캠페인을 정하지 못했다 journey=": "묶음 발송 내부 불변식(★1102)",
+  "utils/spam-fix/fix-plan.ts|fix-plan: 상태가 나아가지 않습니다": "계산 멈춤 방지(도달하지 않는 자리 · 로그만 · 일감은 한 시간 상한에 닫힌다)",
+  "utils/spam-fix/fix-run.ts|번호표 앞 글자를 고르지 못했습니다": "내부 처리 실패(로그 · 화면 = 라우트 공용 500 한 문장)",
+  "utils/spam-fix/fix-run.ts|접수를 찾지 못했습니다": "일꾼 안(지워진 대행 접수) · 로그만 · 일감은 한 시간 상한에 닫힌다",
   "utils/spam-test-queue.ts|환불 미완(… …건)": "내부 처리 실패(로그 · 경보 · 고객에게는 라우트 안내 문장)",
   "utils/spam-test-queue.ts|환불 미완(…)": "내부 처리 실패(로그 · 경보 · 고객에게는 라우트 안내 문장)",
   "utils/staging-sweeper.ts|JWT_SECRET 미설정: 발송 준비 보관": "서버 설정 누락(운영 설정 · 고객에게는 라우트 안내 문장)",
@@ -1862,6 +1870,8 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   "utils/inapp-bake.ts|장 넘김 실패(… → …)": "내부 굽기 일꾼 실패(★C116 · 로그만 · 10분 쉼 · 고객 노출 0 · 옛 앱은 대체 서빙)",
   "utils/inapp-bake.ts|틀 상자 없음": "내부 굽기 일꾼 실패(★C116 · 로그만 · 10분 쉼 · 고객 노출 0 · 옛 앱은 대체 서빙)",
   "utils/inapp-bake.ts|받은 바이트 상한 넘음": "내부 굽기 일꾼 실패(★C116 · 로그만 · 10분 쉼 · 고객 노출 0 · 옛 앱은 대체 서빙)",
+  // ★1222 C201 — 취소 정산(settleCancelOutcome)이 추측으로 적재 수 · 돈을 움직이지 않게 멈춘다
+  "utils/prepaid.ts|차감 단가를 되읽지 못했습니다 campaig": "내부 처리 실패(정산 의무 refundPendingCancel 이 남아 일꾼이 다시 정산 · 라우트 catch = 공용 응답이라 원문은 로그만)",
   // ★1203 Team 다리 묶음 2 — 부르는 쪽 = Team 서버(사람 화면 0)
   "utils/team-billing.ts|달 꼴은 YYYY-MM": "코드 잘못 방어(다리 문 /v1/billing 이 isTeamBillingMonth 로 먼저 400 · 이 줄은 라우트를 거치지 않은 호출만)",
   "utils/team-notice.ts|Team 안내 문자 적재 0건": "내부 처리 실패(상한 기록은 남김 · 다리 문 500 · Team 문자 일꾼이 다시 보냄 · 고객 응답 길 0)",
@@ -2110,6 +2120,8 @@ const R15_EXTERNAL: Record<string, string> = {
   'dm.ts GET /fonts/:file': 'DM 뷰어 · 메일 글꼴(fonts.css 의 @font-face 가 부른다)', 'dm.ts GET /s/:code': '받은 사람이 여는 DM 단축 주소',
   'dm.ts POST /:code/track': 'DM 뷰어 열람 기록(뷰어 HTML 스크립트 TRACK_URL)', 'dm.ts GET /ab/:code': '받은 사람이 여는 A/B DM 주소(화면은 주소를 보여 줄 뿐)',
   'dm.ts POST /ab/:code/track': 'A/B DM 뷰어 열람 기록(뷰어 HTML 스크립트)', 'dm.ts POST /:code/event-response': 'DM 뷰어 참여 응답(뷰어 HTML 스크립트)',
+  // ★ 1222 C199 — 서버가 그린 행사 페이지 미리보기 · 템플릿 그림 HTML 이 부른다(ep-render.ts · 화면 소스에 글자가 없다)
+  'event-pages.ts GET /assets/:name': '미리보기 HTML 의 예시 그림 · 영상', 'event-pages.ts GET /media/:token': '미리보기 HTML 의 고객 영상(서명 주소)',
   // ★ 1216 C190 — 지금 화면은 /v2 를 부른다 · 옛 주소 = 배포 전에 열어 둔 옛 화면(옛 번들)이 부른다(읽기 = 회사 값 · 저장 = 409 다시 불러오기 · 설계서 §5-4)
   'email.ts GET /brand-frame': '옛 화면(배포 전에 열어 둔 메일 편집기) 읽기 · 회사 값', 'email.ts PUT /brand-frame': '옛 화면 저장 = 409 다시 불러오기(쓰기 0)',
 };
@@ -3413,7 +3425,8 @@ describe('R25 넓힘(1028 Codex R1) 회사 null = 이유 있는 목록 — 회�
     'utils/journey-selfcheck-set.ts `journey-set-${kind}:${companyId}:${def.key}:${def.rev}`': '합성 회사 여정 세트 워커 = 대상이 사내 합성 회사뿐 · 글이 검사에 걸림 · 검증 횟수를 다 씀 = 코드를 고쳐야 풀리는 신호 · 거름을 타면 경보 0(★1115 C134 S3)',
     "utils/journey-trigger-watcher.ts 'journey-watcher-budget'": '진입 감시 회차 예산 초과 = 플랫폼 원인 하나(★1102 E9 ②)',
     "utils/spam-test-queue.ts 'spam-queue-lag'": '스팸 검사 줄 밀림 = 시험 폰 · 큐 원인 하나(★1102 E9 ③)',
-    'utils/spam-diag.ts `spam-diag-cap:${kstDay}`': '확인 판 전체 하루 상한 = 여러 회사 판을 센 상한 하나(★1124 설계서 §6-2 6 · 회사 무관)',
+    'utils/spam-fix/fix-run.ts `spam-probe-device:${x.carrier}:${x.phone}`': '스팸 검사 단말 = 우리 장비(회사 무관 · 확인 문자와 같은 키 = 한 기기에 경보 하나)',
+    'utils/spam-fix/fix-run.ts `spam-fix-cap:${kstDateTag(new Date())}`': '스팸 문안 고치기 전체 하루 상한 = 여러 회사 일감을 센 상한 하나(★1222 C202 §4-4 · 회사 무관)',
     "utils/direct-send-worker.ts 'direct-send-queue-lag'": '대량 직접발송 줄 밀림 = 워커 처리량 원인 하나(★1102 §16 G3)',
     "utils/operator-lag.ts 'operator-send-lag'": '자동마케팅 발송 패스 밀림 = 패스 처리량 원인 하나(★1102 §16 G3)',
     "utils/operator-lag.ts 'operator-generate-lag'": '자동마케팅 제안 생성 밀림 = 생성 처리량 원인 하나(★1102 §16 G3)',
@@ -4267,7 +4280,6 @@ describe('R33 혜택 판정 = 값 · 종류 짝 한 벌 · 글자 대조는 AI �
 //   (0914 0건 · 0926 라인 재배정과 같은 뿌리 · 앞 두 번은 증상별로 막았다). 규칙 = 늘기만 하는 수는 읽기로 내리지 않는다.
 const R37_PLAIN_SENT_EXEMPT: Record<string, string> = {
   'routes/campaigns.ts': '적재 경로가 적재 결과로 쓴다(실행 행 · 즉시 직접발송 = INSERT 성공 수) · 이 파일의 MySQL 읽기는 예약 큐 작업(수신자 삭제 = 지운 수 빼기)',
-  'utils/direct-send-worker.ts': '적재 끝 = 워커가 넣은 행 수 · 이 파일의 MySQL 읽기는 적재 중단 뒤 결말(취소 정산 CT 위임)',
   'utils/cancel-settle.ts': '취소 정산 = 대기 행을 지운 사건 뒤 남은 행(지운 수를 따로 들고 있지 않음 · 설계서 §8 추가 과제) · 같은 문장에서 정산 기준 readHigh 를 지운다',
 };
 // ── R36 스팸 판정 정확도(★ 2026-11-01 B1-4 · B-1101-3) ──
@@ -4358,7 +4370,7 @@ describe('R37 적재 기준은 읽기로 내리지 않는다 · 정산은 늘기
     expect(firstPersist).toBeLessThan(s.indexOf('await prepaidRefund('));
     expect(s).toMatch(/WHERE id = \$1 AND \$\{READ_HIGH_GEN_SQL\} = \$10::int/);   // ★1106 C107F 세대 = $10
     expect(s).toMatch(/AND \$\{READ_HIGH_GEN_SQL\} = \$5::int/);
-    expect(stripComments(be('utils/cancel-settle.ts'))).toMatch(/- 'readHigh', '\{readHighGen\}',\s*to_jsonb\(COALESCE\(NULLIF\(send_config->>'readHighGen', ''\), '0'\)::int \+ 1\)\)/);
+    expect(stripComments(be('utils/cancel-settle.ts'))).toMatch(/- 'readHigh'\) \|\| \$5::jsonb, '\{readHighGen\}',\s*to_jsonb\(COALESCE\(NULLIF\(send_config->>'readHighGen', ''\), '0'\)::int \+ 1\)\)/);
   });
 });
 
@@ -5172,6 +5184,7 @@ describe('R108 받는 값을 칸에 넣는 자리는 칸 폭을 본다 — 번�
     'utils/agency-send-worker.ts|campaign_send_staging': [1, '대행 명단 표(agency_send_recipients = 접수 코어 판정 뒤) 복사'],
     'utils/ask-segments.ts|campaign_send_staging': [1, '고객 표에서 고른 수신자'],
     'utils/bito-sender-sync.ts|bito_sender_sync': [1, '회사 등록 발신번호 표(varchar(20)) 번호'],
+    'utils/campaign-stop.ts|campaign_stopped_recipients': [1, '발송 큐 행 번호(dest_no = varchar(20)) 복사'],
     'utils/campaign-split.ts|campaign_send_staging': [1, '나눠 보내기 고정 명단(고객 표 번호)'],
     'utils/campaign-split.ts|campaign_split_members': [1, '고객 표에서 고른 수신자'],
     'utils/dm/dm-interaction.ts|dm_winners': [1, '한 건(응답 한 줄) · 여러 행 아님(INSERT … SELECT 매개변수 · 한 건 자리 목록 = 설계서 §8)'],
@@ -5227,8 +5240,9 @@ describe('R108 받는 값을 칸에 넣는 자리는 칸 폭을 본다 — 번�
     'routes/dm.ts': [1, 'DM 테스트 = 10 ~ 11자 번호만'],
     'routes/spam-filter.ts': [1, '스팸 검사 기기 번호 표'],
     'utils/agency-send-worker.ts': [1, '대행 담당자(접수 코어 판정) · 대행 명단 표'],
-    'utils/spam-probe.ts': [2, '스팸 검사 기기 번호 표'],
-    'utils/spam-test-queue.ts': [2, '스팸 검사 기기 번호 표'],
+    'utils/spam-probe.ts': [1, '스팸 검사 기기 번호 표'],
+    'utils/spam-test-queue.ts': [1, '스팸 검사 기기 번호 표'],
+    'utils/spam-fix/fix-run.ts': [1, '스팸 검사 기기 번호 표'],
     'utils/brand-message.ts': [2, '브랜드 입구 판정(R108-3)을 거친 번호'],
     'utils/direct-send-processor.ts': [3, '적재 표(R108-3 판정 · 칸 폭 안)'],
     'utils/auto-campaign-worker.ts': [2, '고객 표'],

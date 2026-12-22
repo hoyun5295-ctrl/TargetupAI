@@ -20,20 +20,24 @@ import { pool, query } from '../config/database';
 import { getCreditCost } from './ai-credit-calc';
 import { checkCredit, settleCreditInTx, InsufficientCreditError } from './ai-credit';
 import { alertPassFailures, type PassFailure } from './system-alert';
-import { findTempFile } from './image-studio';
+import { findTempFile, isStudioTempFull, writeTempBuffer, StudioError } from './image-studio';
 import { probeSnsVideoFile } from './sns-video-probe';
 import { aiZonePlanBlockedFor } from './plan-guard';
 import { UserFacingError } from './http-error';
 import type { Response } from 'express';
 import {
-  writeCfPrompt, checkCfFile, judgeCfCuts, judgeCfSpeech, judgeCfFrames, cfFailMessage, cfProductMode, sha256, type CfBrief, type CfPlan, type CfCheck,
+  writeCfPrompt, writeCfCastPrompt, checkCfFile, judgeCfCuts, judgeCfSpeech, judgeCfFrames, judgeCfDraft, judgeCfMinorContent, cfFailMessage, cfProductMode, jsonOf, sha256,
+  type CfBrief, type CfPlan, type CfCheck,
 } from './video-cf';
 import {
   CF_SHEET, CF_MARK, CF_ASSET_DIR, cfAssetOk, cfEngineConfig, cfSttModels, cfToolsOk, probeCf, cfSceneTimes, cfSilences, cfFrames, cfAudio,
-  normalizeCfMp4, transcribeCf, judgeFramesAI, engineUpload, engineSubmit, engineStatus, engineDownload, cfEngineProfile, cfFinalBody, CfToolError, type CfEngineMode,
+  normalizeCfMp4, transcribeCf, judgeFramesAI, judgeCastFramesAI, engineUpload, engineSubmit, engineStatus, engineDownload, cfEngineProfile, cfFinalBody, CfToolError, type CfEngineMode,
 } from './video-cf-tools';
 import { recipeOf } from './video-cf-recipes';
 import { cfModelOf } from './video-cf-models';
+// ★ C197 출연 규칙(CT) · 사진 읽기 문
+import { cfCastHasMinor, cfCastModels, judgeCfCastFrames, withCfReads } from './video-cf-cast';
+import { cfPhotoGate } from './video-cf-photo';
 
 export type VideoStage = 'draft' | 'final';
 export type VideoState = 'queued' | 'submitting' | 'submitted' | 'checking' | 'finishing' | 'saved' | 'failed';
@@ -127,19 +131,34 @@ export const cfFinalNote = (engine: CfJobEngine): string => (engine.mode === 'on
   ? '이 시안과 같은 영상을 1080p 로 저장해요. 바로 끝나요.'
   : '시안과 같은 대본 · 컷으로 1080p 영상을 만들어요. 몇 분 걸리고, 저장된 영상에만 차감돼요.');
 const PRODUCT_EXTS = ['png', 'jpg', 'jpeg', 'webp'];
-function productFileOf(companyId: string, jobId: string): { abs: string; mime: 'image/png' | 'image/jpeg' | 'image/webp' } | null {
+type ProductFile = { abs: string; ext: string; mime: 'image/png' | 'image/jpeg' | 'image/webp' };
+/** 일 폴더의 사진 하나(base = product · ★ C197 출연 = product-1 ~ product-4) */
+function productFileOf(companyId: string, jobId: string, base = 'product'): ProductFile | null {
   for (const ext of PRODUCT_EXTS) {
-    const abs = path.join(jobDir(companyId, jobId), `product.${ext}`);
-    if (fs.existsSync(abs)) return { abs, mime: ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg' };
+    const abs = path.join(jobDir(companyId, jobId), `${base}.${ext}`);
+    if (fs.existsSync(abs)) return { abs, ext, mime: ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg' };
   }
   return null;
+}
+/** ★ C197 일 폴더의 사진 전부(사진 순서 · 한 명 = product.* 하나 · 출연 = product-1 부터 빠짐 없이 이어진 것까지) */
+function productFilesOf(companyId: string, jobId: string): ProductFile[] {
+  const one = productFileOf(companyId, jobId);
+  if (one) return [one];
+  const out: ProductFile[] = [];
+  for (let i = 1; i <= 4; i++) {
+    const f = productFileOf(companyId, jobId, `product-${i}`);
+    if (!f) break;
+    out.push(f);
+  }
+  return out;
 }
 
 // ── 접수(B-1 · D-1) ──────────────────────────────────────────────────────
 
 export interface AdmitInput {
   companyId: string; userId: string | null; stage: VideoStage; attemptKey: string;
-  brief?: CfBrief; plan?: CfPlan; productTempId?: string | null; draftJobId?: string; heard?: boolean;
+  /** productTempIds = ★ C197 출연 사진(사진 순서 · product-1 ~) · 한 명 = productTempId */
+  brief?: CfBrief; plan?: CfPlan; productTempId?: string | null; productTempIds?: string[]; draftJobId?: string; heard?: boolean;
 }
 type TxClient = { query: (text: string, params?: any[]) => Promise<any> };
 
@@ -184,16 +203,21 @@ export async function admitVideoJob(input: AdmitInput, inTx?: (client: TxClient,
       if (deadline === null || deadline <= Date.now()) throw new VideoCfError(409, 'VIDEO_DRAFT_EXPIRED', VIDEO_MSG.DRAFT_EXPIRED);
       parentId = String(draft.id);
     }
-    // ★ C195 고른 모델 시트 해시가 맞아야 시안 접수(차감 0 · 화면 · Team 같은 문 · 완성 = 부모 시안이 이미 통과)
-    if (input.stage === 'draft' && !cfAssetOk(cfModelOf(input.brief?.model).sheet)) throw new VideoCfError(403, 'VIDEO_NOT_READY', VIDEO_MSG.NOT_READY);
+    // ★ C195 고른 모델 시트 해시가 맞아야 시안 접수(차감 0 · 화면 · Team 같은 문 · 완성 = 부모 시안이 이미 통과) · ★ C197 출연 = 사람마다
+    const sheets = input.brief?.cast ? cfCastModels(input.brief.cast).map((m) => m.sheet) : [cfModelOf(input.brief?.model).sheet];
+    if (input.stage === 'draft' && !sheets.every(cfAssetOk)) throw new VideoCfError(403, 'VIDEO_NOT_READY', VIDEO_MSG.NOT_READY);
     await checkCredit(input.companyId, getCreditCost(CF_PRICE_KEY[input.stage]), CF_PRICE_KEY[input.stage]);
-    if (input.stage === 'draft' && input.productTempId) {
-      const src = findTempFile(input.companyId, input.productTempId);
+    // 사진 복사(한 명 = product.ext · 출연 = product-1.ext ~ · 사진 순서)
+    const photos: Array<[string, string]> = input.stage !== 'draft' ? []
+      : input.productTempIds?.length ? input.productTempIds.map((id, i) => [id, `product-${i + 1}`])
+        : input.productTempId ? [[input.productTempId, 'product']] : [];
+    for (const [id, base] of photos) {
+      const src = findTempFile(input.companyId, id);
       if (!src) throw new VideoCfError(404, 'PRODUCT_GONE', '제품 사진을 찾지 못했어요. 다시 올려 주세요.');
       const ext = PRODUCT_EXTS.includes(src.ext) ? src.ext : 'jpg';
       await fsp.mkdir(jobDir(input.companyId, jobId), { recursive: true });
       copied = jobDir(input.companyId, jobId);
-      await fsp.copyFile(src.absPath, path.join(copied, `product.${ext}`));
+      await fsp.copyFile(src.absPath, path.join(copied, `${base}.${ext}`));
     }
     await client.query(
       `INSERT INTO ai_video_jobs (id, company_id, user_id, stage, parent_id, attempt_key, state, brief, plan, engine_corr_key)
@@ -212,6 +236,78 @@ export async function admitVideoJob(input: AdmitInput, inTx?: (client: TxClient,
   } finally {
     client.release();
   }
+}
+
+/** ★ C197 같은 시도 키의 일(회사 무관 · 다른 회사 키 = admitVideoJob 이 TOKEN_MISMATCH) */
+export async function videoJobByAttempt(attemptKey: string): Promise<{ id: string; company_id: string } | null> {
+  const r = await query(`SELECT id, company_id FROM ai_video_jobs WHERE attempt_key = $1`, [attemptKey]);
+  return (r.rows[0] as { id: string; company_id: string }) || null;
+}
+
+export interface AdmitDraftInput { companyId: string; userId: string | null; attemptKey: string; brief: unknown; plan: unknown; productTempIds: string[] }
+type TxHook = (client: TxClient, jobId: string) => Promise<void>;
+/** 처리 중인 시안 접수(회사 · 시도 키 → 그 처리) · ponytail: 프로세스 안 표 = 한 프로세스(pm2 fork 하나 · 이미지 스튜디오 생성 잠금과 같은 전제) · 여러 프로세스로 늘리면 시도 키 advisory 잠금으로 옮김 */
+const draftsInFlight = new Map<string, Promise<{ jobId: string; existing: boolean }>>();
+
+/**
+ * ★ C197 시안 접수 입구 하나(§3-8 · 라우트 /draft · Team runVideo 가 같이 부름) — 같은 시도 키 = 한 번만 처리(처리 중 = 그 결과 · 커밋됨 = 그 일) →
+ * 대본 판정 → 사진 수 = 출연 상품 수 → 사진 문(AI · 트랜잭션 밖) → 출연이면 서버가 사진 읽기 답을 붙임 · 사진 수 기록 → 미성년 출연 = 뜻 판정 → 접수 트랜잭션.
+ * 거절 = VideoCfError(차감 0).
+ */
+export function admitCfDraft(input: AdmitDraftInput, inTx?: TxHook): Promise<{ jobId: string; existing: boolean }> {
+  const key = `${input.companyId}:${input.attemptKey}`;
+  const running = draftsInFlight.get(key);
+  if (running) return running;
+  const p = admitCfDraftOnce(input, inTx).finally(() => draftsInFlight.delete(key));
+  draftsInFlight.set(key, p);
+  return p;
+}
+
+async function admitCfDraftOnce(input: AdmitDraftInput, inTx?: TxHook): Promise<{ jobId: string; existing: boolean }> {
+  const base = { companyId: input.companyId, userId: input.userId, stage: 'draft' as const, attemptKey: input.attemptKey };
+  // 이미 커밋된 같은 시도 = 그 일(사진 판정 0 · 임시 사진이 지워진 뒤의 다시 보내기도 같은 일 · 다른 회사 키 · Team 시도 줄 닫기 = admitVideoJob 그대로)
+  if (await videoJobByAttempt(input.attemptKey)) return admitVideoJob(base, inTx);
+  const ids = input.productTempIds;
+  const j = judgeCfDraft(input.brief, input.plan, ids.length > 0);
+  if (!j.ok) throw new VideoCfError(400, j.code, j.message);
+  const cast = j.brief.cast;
+  if (cast ? ids.length !== cast.products.length : ids.length > 1) throw new VideoCfError(400, 'BAD_INPUT', '상품 사진 수가 출연 상품 수와 달라요.');
+  const gate = await cfPhotoGate(input.companyId, ids, j.brief);
+  if (!gate.ok) throw new VideoCfError(gate.status, gate.code, gate.message);
+  const brief: CfBrief = { ...withCfReads(j.brief, cast ? gate.reads : []), photoCount: ids.length };
+  if (cast && cfCastHasMinor(cast)) {
+    const v = await judgeCfMinorContent(j.plan, brief, { companyId: input.companyId, userId: input.userId });
+    if (!v.ok) throw new VideoCfError(400, v.code, v.message);
+  }
+  return admitVideoJob({ ...base, brief, plan: j.plan, ...(cast ? { productTempIds: ids } : { productTempId: ids[0] ?? null }) }, inTx);
+}
+
+// ── ★ C197 다시 만들기 사진 되살리기(§3-9 · R10) ───────────────────────────────
+
+export type ReuseOut = { photos: Array<{ tempId: string }>; brief: CfBrief | null; photosUnknown?: true };
+/**
+ * 그 일(완성 = 부모 시안)의 사진을 회사 임시 폴더로 다시 복사 — 사진 수 근거 = 기록만(photoCount → 일 폴더 파일 → 시안 본문 image_urls − 시트 수 → 모름) ·
+ * 0 = 사진 없음 · 있어야 하는데 파일 없음 = 410 PRODUCT_EXPIRED(+ brief) · 모름 = photosUnknown · 읽기 답은 옮기지 않음(화면이 다시 읽음).
+ */
+export async function reuseVideoJob(companyId: string, jobId: string): Promise<ReuseOut> {
+  const job = await readVideoJob(companyId, jobId);
+  if (!job) throw new VideoCfError(404, 'NOT_FOUND', '영상을 찾지 못했어요.');
+  const src = job.stage === 'final' && job.parent_id ? await readVideoJob(companyId, job.parent_id) : job;
+  if (!src) throw new VideoCfError(404, 'NOT_FOUND', '영상을 찾지 못했어요.');
+  const brief = src.brief;
+  const files = productFilesOf(companyId, src.id);
+  const urls = src.submit_check?.body?.image_urls;
+  const sheetCount = brief?.cast ? brief.cast.people.length : 1;
+  const count = typeof brief?.photoCount === 'number' ? brief.photoCount
+    : files.length ? files.length
+      : Array.isArray(urls) ? Math.max(0, urls.length - sheetCount) : null;
+  if (count === null) return { photos: [], brief, photosUnknown: true };
+  if (count === 0) return { photos: [], brief };
+  if (files.length < count) throw new VideoCfError(410, 'PRODUCT_EXPIRED', '사진 보관 기간이 지났어요. 다시 올려 주세요.', { brief });
+  if (isStudioTempFull(companyId)) { const e = new StudioError('TEMP_FULL', 409); throw new VideoCfError(409, e.code, e.userMessage); }
+  const photos: Array<{ tempId: string }> = [];
+  for (const f of files.slice(0, count)) photos.push({ tempId: writeTempBuffer(companyId, await fsp.readFile(f.abs), { kind: 'source', ext: f.ext, mime: f.mime, width: null, height: null }) });
+  return { photos, brief };
 }
 
 // ── 읽기 · 답 ────────────────────────────────────────────────────────────
@@ -238,6 +334,9 @@ export function videoChecksView(job: VideoJobRow) {
   return job.checks ? { gates: job.checks.gates.map((g) => ({ gate: g.gate, ok: g.ok, notes: g.notes, at: g.at ?? [] })), lastCutSec: job.checks.lastCutSec, ear: job.checks.ear } : null;
 }
 
+/** ★ C197 Codex 구현 1R #8 — 출연 시안인가(판정 자리 하나 · 화면 줄 · 다리 답이 같이 씀 · 귀 확인에 「누가 무슨 말 · 짝」 을 붙이는 기준 · 시안 줄 = 자기 brief) */
+export const isCastDraft = (job: Pick<VideoJobRow, 'stage' | 'brief'>): boolean => job.stage === 'draft' && !!job.brief?.cast;
+
 /** 다리 답(B · videoAnswerOf) — 살아 있음 = running · saved = done + 파일 자리 · failed = 코드 · 문장 · 0 */
 export function videoAnswerOf(job: VideoJobRow | null): Record<string, unknown> {
   if (!job) return { state: 'failed', code: 'VIDEO_GONE', message: '영상 일을 찾지 못했어요.', credits: 0 };
@@ -248,6 +347,7 @@ export function videoAnswerOf(job: VideoJobRow | null): Record<string, unknown> 
     result: {
       stage: job.stage, videoJobId: job.id, fileUrl: `/v1/produce/video/${job.id}/file`, sha256: job.file_sha256, bytes: Number(job.bytes) || 0, seconds: Number(job.seconds) || 0, checks: videoChecksView(job),
       ...(job.stage === 'draft' ? { finalNote: cfFinalNote(draftEngineOf(job)) } : {}),
+      ...(isCastDraft(job) ? { cast: true } : {}),
     },
   };
 }
@@ -256,7 +356,7 @@ export function videoAnswerOf(job: VideoJobRow | null): Record<string, unknown> 
 export function videoJobView(job: VideoJobRow) {
   return {
     id: job.id, stage: job.stage, parentId: job.parent_id, state: job.state, step: VIDEO_STEP_TEXT[job.state],
-    brief: job.brief, plan: job.plan, checks: videoChecksView(job), credits: Number(job.credits) || 0,
+    brief: job.brief, plan: job.plan, checks: videoChecksView(job), credits: Number(job.credits) || 0, cast: isCastDraft(job),
     bytes: job.bytes ? Number(job.bytes) : null, seconds: job.seconds ? Number(job.seconds) : null, sha256: job.file_sha256,
     hasFile: job.state === 'saved' && !!job.file_path,
     /** 검사에서 떨어진 시안 = 화면에서만 다시 보기(걸린 시각으로 옮김) */
@@ -370,15 +470,28 @@ export async function stepVideoJob(job: VideoJobRow, holder = HOLDER, now = new 
         engine = { model: cfg.model, mode: cfEngineProfile(cfg.model).mode };
         const plan = job.plan as CfPlan;
         const brief = job.brief as CfBrief;
-        const product = productFileOf(job.company_id, job.id);
-        const productBuf = product ? await fsp.readFile(product.abs) : null;
-        const m = cfModelOf(brief.model);   // ★ C195 고른 모델(없음 = 기본 = 지금 시트 · 글)
-        const p = await writeCfPrompt({ plan, industry: brief.industry, productImage: product && productBuf ? { media_type: product.mime, data: productBuf.toString('base64') } : null, companyId: job.company_id, recipe: recipeOf(brief.recipeId), model: m });
-        if (!p.ok) { await fail(job, holder, p.code, p.message); return; }
-        const urls = [await engineUpload(cfg, await fsp.readFile(path.join(CF_ASSET_DIR, m.sheet.file)), m.sheet.mime)];
-        if (product && productBuf) urls.push(await engineUpload(cfg, productBuf, product.mime));
-        body = cfEngineProfile(engine.model).draftBody(p.prompt, urls);
-        promptSha = p.sha256;
+        if (brief.cast) {
+          // ★ C197 출연 = 글 AI 한 번(저장 brief 의 사진 읽기 답) · 참조 = 시트 N(사람 순서) → 상품 사진 P(사진 순서)
+          const files = productFilesOf(job.company_id, job.id);
+          if (files.length !== brief.cast.products.length) { await fail(job, holder, 'PRODUCT_GONE', '제품 사진을 찾지 못했어요. 다시 만들어 주세요.'); return; }
+          const p = await writeCfCastPrompt({ plan, brief, companyId: job.company_id, recipe: recipeOf(brief.recipeId) });
+          if (!p.ok) { await fail(job, holder, p.code, p.message); return; }
+          const urls: string[] = [];
+          for (const m of cfCastModels(brief.cast)) urls.push(await engineUpload(cfg, await fsp.readFile(path.join(CF_ASSET_DIR, m.sheet.file)), m.sheet.mime));
+          for (const f of files) urls.push(await engineUpload(cfg, await fsp.readFile(f.abs), f.mime));
+          body = cfEngineProfile(engine.model).draftBody(p.prompt, urls);
+          promptSha = p.sha256;
+        } else {
+          const product = productFileOf(job.company_id, job.id);
+          const productBuf = product ? await fsp.readFile(product.abs) : null;
+          const m = cfModelOf(brief.model);   // ★ C195 고른 모델(없음 = 기본 = 지금 시트 · 글)
+          const p = await writeCfPrompt({ plan, industry: brief.industry, productImage: product && productBuf ? { media_type: product.mime, data: productBuf.toString('base64') } : null, companyId: job.company_id, recipe: recipeOf(brief.recipeId), model: m });
+          if (!p.ok) { await fail(job, holder, p.code, p.message); return; }
+          const urls = [await engineUpload(cfg, await fsp.readFile(path.join(CF_ASSET_DIR, m.sheet.file)), m.sheet.mime)];
+          if (product && productBuf) urls.push(await engineUpload(cfg, productBuf, product.mime));
+          body = cfEngineProfile(engine.model).draftBody(p.prompt, urls);
+          promptSha = p.sha256;
+        }
       } else {
         const parent = (await query(`SELECT engine_request_id, submit_check, checks FROM ai_video_jobs WHERE id = $1 AND company_id = $2`, [job.parent_id, job.company_id])).rows[0];
         engine = draftEngineOf(parent);
@@ -484,9 +597,19 @@ export async function runCfGates(job: VideoJobRow, file: string, dir: string, pl
   if (!models) throw new CfToolError('CF_STT_OFF');
   const transcripts = await transcribeCf(wav, models);
   const speech = judgeCfSpeech({ script: plan.script.map((s) => s.line), transcripts, silences, lastCutStart: cuts.lastCutStart, names: [brief.brand, brief.product.name] });
-  const frames = await cfFrames(file, dir);
-  // ★ C195 얼굴 대조 = 그 일 의뢰의 모델 시트(완성 = 부모 brief · briefOf)
-  const frameCheck = judgeCfFrames(await judgeFramesAI(frames, job.company_id, { worn: cfProductMode(plan) === 'worn', sheet: cfModelOf(brief.model).sheet }), frames.length);
+  let frameCheck: CfCheck;
+  if (brief.cast) {
+    // ★ C197 출연 = 장 폭 540 · 시트 N + 상품 사진 P(완성 = 부모 시안 폴더) · 컷에 기대는 판정 = 실제 장면 바뀜 시각(C-4 의 scenes)
+    const frames = await cfFrames(file, dir, 540);
+    const products = await Promise.all(productFilesOf(job.company_id, job.stage === 'final' && job.parent_id ? job.parent_id : job.id).map(async (f) => ({ mime: f.mime, buf: await fsp.readFile(f.abs) })));
+    if (products.length !== brief.cast.products.length) throw new CfToolError('CF_PRODUCT_FILES');
+    const ai = await judgeCastFramesAI(frames, job.company_id, { sheets: cfCastModels(brief.cast).map((m) => m.sheet), products });
+    frameCheck = judgeCfCastFrames(jsonOf(ai), { frameCount: frames.length, plan, cast: brief.cast, sceneTimes: scenes, durationSec: probe.durationSec });
+  } else {
+    const frames = await cfFrames(file, dir);
+    // ★ C195 얼굴 대조 = 그 일 의뢰의 모델 시트(완성 = 부모 brief · briefOf)
+    frameCheck = judgeCfFrames(await judgeFramesAI(frames, job.company_id, { worn: cfProductMode(plan) === 'worn', sheet: cfModelOf(brief.model).sheet }), frames.length);
+  }
   const gates: CfCheck[] = [lineCheck, fileCheck, { gate: 'C-3', ok: speech.ok, notes: speech.notes, at: speech.at }, { gate: 'C-4', ok: cuts.ok, notes: cuts.notes, at: cuts.at }, frameCheck];
   return { pass: gates.every((g) => g.ok), checks: { gates, lastCutSec: cuts.lastCutSec, ear: speech.ear } };
 }

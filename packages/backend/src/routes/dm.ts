@@ -74,7 +74,7 @@ import { resolveAdGateMode, AdGateMode, gateStaging, sendSpanOf, AdHold } from '
 import { adGateNotice, AdGateCounts } from '../utils/ad-send-gate-core';
 import { DirectSendError } from '../utils/direct-send-spec';
 import { getOpt080Number, stripAdPartsDeep } from '../utils/messageUtils';
-import { isUuid } from '../utils/normalize';
+import { isUuid, OPT080_REQUIRED_TEXT } from '../utils/normalize';
 import { canAccessDm, canAccessEveryDm, requireDmAccess, requireAbTestAccess, isDmControlRequest } from '../utils/dm-access';
 import { resolveOwnerScope } from '../utils/owner-scope';
 // ★ 2026-09-27 한줄로 V2 S5-04 — 고객 범위 SQL CT
@@ -1348,7 +1348,7 @@ dmRouter.post('/:id/send-to-target', requireDmAccess, demoBlock, singleFlight('d
     // 광고 가드 — 광고성이면 무료수신거부(080) 필수 (정보통신망법)
     if (isAd) {
       const opt080 = await getOpt080Number(userId || null, companyId);
-      if (!opt080) return res.status(400).json({ error: '광고성 발송은 무료수신거부(080) 번호 등록이 필요합니다.', code: 'NO_OPT080' });
+      if (!opt080) return res.status(400).json({ error: OPT080_REQUIRED_TEXT, code: 'NO_OPT080' });
     }
 
     // 발신번호 — 선택값(회사 등록 번호인지 검증) 우선, 미전달 시 기본 등록 번호.

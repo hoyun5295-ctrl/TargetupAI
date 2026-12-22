@@ -4,11 +4,12 @@
  */
 import type { Dispatch, SetStateAction } from 'react';
 import { readKakaoSplit, kakaoFallbackRows, kakaoFailLabel } from '../../../utils/kakao-split';
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { formatDateTimeShort } from '../../../utils/formatDate';
-import { resolveSendTypeChipClass, resolveSendTypeLabel, resolveChannelLabel } from '../../../utils/campaign-axis';
+import { CAMPAIGN_STATUS, isJourneySendType, resolveSendTypeChipClass, resolveSendTypeLabel, resolveChannelLabel } from '../../../utils/campaign-axis';
+import StopRemainingModal, { downloadStoppedList } from '../modals/StopRemainingModal'; // ★ 2026-12-22 C201 남은 건 멈추기
 import type { Company } from '../admin-types';
-import { ADMIN_TABLE_ONELINE, AdminLongText } from '../ui/admin-ui'; // ★ 2026-10-20 표 칸 한 줄 · 긴 글 = 말줄임 + 전문
+import { ADMIN_TABLE_ONELINE, AdminLongText, AdminPill } from '../ui/admin-ui'; // ★ 2026-10-20 표 칸 한 줄 · 긴 글 = 말줄임 + 전문
 
 export interface AllCampaignsTabProps {
   allCampaigns: any[];
@@ -27,10 +28,12 @@ export interface AllCampaignsTabProps {
   setAllCampaignsSearch: Dispatch<SetStateAction<string>>;
   setAllCampaignsStartDate: Dispatch<SetStateAction<string>>;
   setAllCampaignsStatus: Dispatch<SetStateAction<string>>;
+  showAlert: (title: string, message: string, variant?: 'success' | 'error' | 'warning' | 'info') => void;
 }
 
 export default function AllCampaignsTab(props: AllCampaignsTabProps) {
-  const { allCampaigns, allCampaignsCompany, allCampaignsEndDate, allCampaignsPage, allCampaignsSearch, allCampaignsStartDate, allCampaignsStatus, allCampaignsTotal, companies, loadAllCampaigns, openSmsDetail, setAllCampaignsCompany, setAllCampaignsEndDate, setAllCampaignsSearch, setAllCampaignsStartDate, setAllCampaignsStatus } = props;
+  const { allCampaigns, allCampaignsCompany, allCampaignsEndDate, allCampaignsPage, allCampaignsSearch, allCampaignsStartDate, allCampaignsStatus, allCampaignsTotal, companies, loadAllCampaigns, openSmsDetail, setAllCampaignsCompany, setAllCampaignsEndDate, setAllCampaignsSearch, setAllCampaignsStartDate, setAllCampaignsStatus, showAlert } = props;
+  const [stopTarget, setStopTarget] = useState<{ id: string; name: string } | null>(null);
   return (
     <>
     {(
@@ -45,11 +48,7 @@ export default function AllCampaignsTab(props: AllCampaignsTabProps) {
                 <select value={allCampaignsStatus} onChange={(e) => setAllCampaignsStatus(e.target.value)}
                   className="px-3 py-1.5 border border-gray-200 rounded-lg text-[13px]">
                   <option value="">전체 상태</option>
-                  <option value="draft">임시저장</option>
-                  <option value="scheduled">예약</option>
-                  <option value="sending">발송중</option>
-                  <option value="completed">완료</option>
-                  <option value="cancelled">취소</option>
+                  {Object.entries(CAMPAIGN_STATUS).map(([value, s]) => <option key={value} value={value}>{s.label}</option>)}
                 </select>
                 <input type="date" value={allCampaignsStartDate} onChange={(e) => setAllCampaignsStartDate(e.target.value)}
                   className="px-3 py-1.5 border border-gray-200 rounded-lg text-[13px]" />
@@ -120,20 +119,20 @@ export default function AllCampaignsTab(props: AllCampaignsTabProps) {
                       <td className="px-3 py-2 text-center text-red-600">{fail.toLocaleString()}</td>
                       <td className="px-3 py-2 text-center text-amber-600">{pending.toLocaleString()}</td>
                       <td className="px-3 py-2 text-center">
-                        <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                          c.status === 'completed' ? 'bg-green-100 text-green-700' :
-                          c.status === 'sending' ? 'bg-amber-100 text-amber-700' :
-                          c.status === 'scheduled' ? 'bg-blue-100 text-blue-700' :
-                          c.status === 'cancelled' ? 'bg-red-100 text-red-700' :
-                          'bg-gray-100 text-gray-700'
-                        }`}>
-                          {c.status === 'completed' ? '완료' : c.status === 'sending' ? '발송중' : c.status === 'scheduled' ? '예약' : c.status === 'cancelled' ? '취소' : c.status === 'draft' ? '임시' : c.status}
-                        </span>
+                        <AdminPill tone={CAMPAIGN_STATUS[c.status]?.tone}>{CAMPAIGN_STATUS[c.status]?.label ?? c.status}</AdminPill>
                       </td>
                       <td className="px-3 py-2 text-center">
                         {c.status !== 'draft' && (
                           <button onClick={() => openSmsDetail(c.id)}
                             className="whitespace-nowrap text-emerald-700 hover:text-emerald-800 text-xs font-medium">[조회]</button>
+                        )}
+                        {pending > 0 && !isJourneySendType(c.send_type) && (c.status === 'completed' || (c.status === 'scheduled' && new Date(c.scheduled_at) <= new Date())) && (
+                          <button onClick={() => setStopTarget({ id: c.id, name: c.name })}
+                            className="whitespace-nowrap ml-2 text-rose-600 hover:text-rose-700 text-xs font-medium">[남은 건 멈추기]</button>
+                        )}
+                        {c.has_stopped_list && (
+                          <button onClick={() => downloadStoppedList(c.id, c.name, (m) => showAlert('오류', m, 'error'))}
+                            className="whitespace-nowrap ml-2 text-gray-600 hover:text-gray-900 text-xs font-medium">[멈춘 명단]</button>
                         )}
                       </td>
                     </tr>
@@ -176,6 +175,9 @@ export default function AllCampaignsTab(props: AllCampaignsTabProps) {
             )}
           </div>
         )}
+    {stopTarget && (
+      <StopRemainingModal target={stopTarget} onClose={() => setStopTarget(null)} onStopped={() => loadAllCampaigns(allCampaignsPage)} />
+    )}
     </>
   );
 }

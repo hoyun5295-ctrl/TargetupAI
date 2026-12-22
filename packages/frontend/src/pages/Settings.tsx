@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AD_BRANCHES, AD_BRANCH_LABEL, AdBranch } from '../utils/ad-branch';   // ★ 2026-11-06 C110 광고 갈래(서버 사본)
 import { useAuthStore } from '../stores/authStore';
 import { formatPhoneNumber, formatDate } from '../utils/formatDate';
+import { OPT080_LOCKED_TEXT } from '../constants/opt080';
 import IdentityVerifyModal from '../components/IdentityVerifyModal';
 import { POLICY_ENFORCE_DATE_TEXT, isPolicyEnforced } from '../constants/sendAuthPolicy';
 import { COMPANY_PHONE } from '../constants/company';
@@ -174,8 +175,8 @@ export default function Settings() {
         // ★ 2026-11-06 C110 — 서버 칸이 준비 전이면 광고 관문 묶음을 보내지 않는다(보내면 503) · 읽기 전용 칸은 빼고 보낸다
         //   ★ 2026-12-16 C190 브랜드명 · 업종 = 몸 바로 아래에서 빼고 불러온 값에서 바뀐 칸만 brand_changes 로(바꿀 수 있는 칸 안)
         body: JSON.stringify((() => {
-          const { ad_gate_ready, ad_gate_allowed, global_holdout_since, global_holdout_pct, campaign_holdout_pct, send_priority_order, brand_name, business_type, ...rest } = settings;
-          void global_holdout_since;
+          const { ad_gate_ready, ad_gate_allowed, global_holdout_since, global_holdout_pct, campaign_holdout_pct, reject_number, send_priority_order, brand_name, business_type, ...rest } = settings;
+          void global_holdout_since; void reject_number;
           const brandChanges = pickChanged(brandBase, { brand_name, business_type }, (k) => brandEditable.includes(k));
           const body: Record<string, unknown> = ad_gate_ready && ad_gate_allowed ? { ...rest, global_holdout_pct, campaign_holdout_pct, send_priority_order } : { ...rest };
           if (Object.keys(brandChanges).length) body.brand_changes = brandChanges;
@@ -308,7 +309,9 @@ export default function Settings() {
               </div>
               <div className="sm:col-span-2">
                 <label className={labelCls}>080 수신거부번호</label>
-                <input type="text" value={settings.reject_number || ''} onChange={(e) => setSettings({ ...settings, reject_number: e.target.value })} className={inputCls} placeholder="예: 080-123-4567" />
+                {/* ★ 2026-12-22 C201 ④ 임은지 접수 — 080 은 한줄로 슈퍼관리자만 넣는다(수신거부 전화가 이 번호로 매칭) · 보이는 값 = 이 계정 발송에 붙는 번호 */}
+                <div className={`${disabledInputCls} tabular-nums`}>{settings.reject_number ? formatPhoneNumber(settings.reject_number) : '등록된 번호 없음'}</div>
+                <p className="mt-1 text-[11px] text-neutral-400 break-keep">{OPT080_LOCKED_TEXT}</p>
               </div>
             </div>
           </section>

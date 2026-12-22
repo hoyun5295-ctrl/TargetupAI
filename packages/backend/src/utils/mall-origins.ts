@@ -90,3 +90,17 @@ export async function listMallAutoOrigins(companyId: string): Promise<string[]> 
   );
   return r.rows.map((row: any) => String(row.x));
 }
+
+/**
+ * ★ 2026-12-21 C199 — 몰 하나(목록 키 mall-providers listMallProviders 의 provider · 'cafe24' | 'woocommerce:{mallId}')의 연동 행이 넣은 도메인.
+ *   행사 페이지 링크 허용 = 고른 몰 것만(다른 몰 도메인 0 · 설계 docs/2026-12-21-c199-event-page-studio-design.md §4-1).
+ */
+export async function listMallAutoOriginsOf(companyId: string, providerKey: string): Promise<string[]> {
+  const [provider, mallId] = String(providerKey).split(':');
+  const r = await query(
+    `SELECT DISTINCT x FROM company_integrations ci, jsonb_array_elements_text(COALESCE(ci.meta->'auto_origins', '[]'::jsonb)) x
+      WHERE ci.company_id = $1::uuid AND ci.status <> 'revoked' AND ci.provider = $2 AND ($3::text IS NULL OR ci.mall_id = $3) ORDER BY x`,
+    [companyId, provider, mallId || null],
+  );
+  return r.rows.map((row: any) => String(row.x));
+}

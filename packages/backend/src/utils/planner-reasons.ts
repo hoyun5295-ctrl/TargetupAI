@@ -10,11 +10,12 @@
 import { PLANNER_APPROVAL_DEADLINE_HOUR } from './planner-deadline';
 import { nightRangeKo } from './send-time-util';
 import { findAiFillPlaceholder } from './copy-benefit-detector';
+import { OPT080_REQUIRED_TEXT } from './normalize';
 
 /** 채널 준비 판정 코드 → 고객 문장 · 설정으로 가는 길 */
 export const READINESS_REASON = {
   NO_DEFAULT_CALLBACK: { text: '기본 발신번호가 없습니다. 발신번호를 등록하고 기본으로 지정해 주세요.', path: '/manage?tab=callbacks' },
-  NO_080: { text: '광고 문자에 필요한 무료거부 번호(080)가 없습니다. 080 번호를 등록해 주세요.', path: '/settings' },
+  NO_080: { text: OPT080_REQUIRED_TEXT, path: null },
   DM_PLAN: { text: '모바일 DM은 지금 요금제에서 제공되지 않습니다.', path: null },
   EMAIL_PLAN: { text: '메일은 유료 요금제에서 열립니다.', path: null },
   NO_EMAIL_CUSTOMERS: { text: '이메일이 등록된 고객이 없습니다. 고객 데이터에 이메일이 있어야 보낼 수 있습니다.', path: null },

@@ -22,7 +22,7 @@ import { buildFilterQueryCompat } from './customer-filter';
 import { hasCompanyLineGroup, toKoreaTimeStr } from './sms-queue';
 import { checkCallbackSpec } from './callback-spec';
 import { isCallbackRegistered } from './callback-filter';
-import { normalizePhone, findLinkDefectInText } from './normalize';
+import { normalizePhone, findLinkDefectInText, OPT080_REQUIRED_TEXT } from './normalize';
 import { validateScheduledAt } from './campaign-validation';
 import { nightAdRestrictionMessage } from './autosend-policy';
 import { sendWindowStateFor } from './send-time-util';
@@ -207,7 +207,7 @@ export async function planSplit(ctx: SplitCtx, input: SplitStartInput, now: Date
   const isAd = input.isAd === true;
   const opt080 = isAd ? String((await getOpt080Number(ctx.userId, ctx.companyId)) || '') : '';
   if (isAd && !opt080) {
-    throw reject('SPLIT_OPT080', '광고 발송을 위해 수신거부번호(080) 설정이 필요합니다. 설정 > 발신번호 관리에서 등록해주세요.');
+    throw reject('SPLIT_OPT080', OPT080_REQUIRED_TEXT);
   }
   // 받는 글의 바이트 — 줄인 주소와 같은 길이의 대역으로 잰다(시작 때 실제로 줄인 글로 한 번 더 잰다)
   for (let i = 0; i < variants.length; i += 1) {

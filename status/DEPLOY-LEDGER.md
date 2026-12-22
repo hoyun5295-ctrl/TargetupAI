@@ -138,7 +138,12 @@
 | C192 | 21a39509 · 45a1c63f |
 | C193 | b18d497a |
 | C195 | 1a7a8c38 |
-| C196 | 미커밋 |
+| C196 | 5b2fd69e |
+| C197 | 미커밋 |
+| C199 | 미커밋 |
+| C200 | 미커밋 |
+| C201 | 미커밋 |
+| C202 | 미커밋 |
 
 ## §1 대기
 
@@ -4533,10 +4538,260 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_system_alert_digest_pending ON system_alert
 - 의미 바꿈: 예(맞춤 제안 발급 화면 = 화장품 · 의류 틀에 「영상 쪽 예시 CF」 칸 · 초안 draft.json 의 cf · 판 = 고른 후보 id + 파일 해시(배포 전에 본 미리보기 판은 배포 뒤 409 = 미리보기 다시) · 고르지 않은 초안 = 지금과 같은 영상 바이트 · 이미 발급한 주소 = 파일 그대로 · 세라 = 모델 창 · 한빛 모델 표 · 공개 그림 길 · 새 의뢰에서 빠짐(이미 접수한 세라 일 · 그 완성 = 그대로) · 공통 Team 제안 · 영상 스튜디오 예시 변경 0 · 발송 · 정산 경로 변화 0)
 - 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 restart
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'pitchCfChoices'(utils/pitch-cf.js 1 이상) · assets/pitch-cf 파일 2 · 서버 안에서 curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/video-cf/models/sera/card = 404 · jian/card = 200 · 화면 = 맞춤 제안 주소 → 화장품 틀 시작 = 「영상 쪽 예시 CF」 카드 둘 · 요식업 = 칸 0 · 영상 스튜디오 모델 창 16명(세라 0)
+- 결과: 2026-12-20 07:3x ~ 07:4x 배포(Harold · 일본에서 테일스케일 · 커밋 5b2fd69e · 19 files · 경로 지정 · pre-push 단위 933파일 15,506건 통과 · push 1a7a8c38..5b2fd69e) · pull Fast-forward 19 files · package.json 0 · 백엔드 build:safe 07:38 = [verify-dist] 통과(.js 993 · 두 판 3972 파일 일치) · 프론트 build:safe = 빌드 성공(lazy 청크 64 · 비literal 0) · loading=0 → pm2 restart targetup-backend --update-env(원장 계산 restart-env · 새 env 이름 PITCH_DIR = 시험 파일 줄 · 서버 코드에 이미 있음 · 새 값 0) · online · restarts 2 · unstable 0 · HEAD 5b2fd69e · assets/pitch-cf 2 · dist pitchCfChoices 4 · 후보 beauty 2/2 · fashion 2/2 · food · commerce · derma 1/1(해시 맞음) · cfModelCards 16명 · 세라 없음 · sera/card 404 · jian/card 200 · 에러 로그 재시작 뒤 새 줄 0(00:02 [demo-data] 평소 줄뿐) · Team = 모델 목록을 한줄로 견적 form.models 로 받음(video.ts:260 · VideoPanel.tsx:379 · 세라 고정 목록 0 · 캐시 0) → Team 배포 0 · 남은 = 화면 확인(Harold 귀국 뒤 · 발급 화면 화장품 틀 영상 카드 둘 · 요식업 칸 0 · 모델 창 16명)
+
+### C197-H1 · 한줄로 배포(영상 여러 모델 × 여러 상품 · 출연 · 짝 · 사진 읽기 · 다시 만들기 되살리기 · 백엔드 + 프론트 · DDL 0 · ENV 1 = VIDEO_CF_ENGINE_MODEL)
+- 카드: C197
+- 단계: 한줄로 배포(Team T20 보다 먼저 · 설계서 docs/2026-12-20-c197-video-multi-cast-design.md §8)
+- 선행: Codex 구현 3R approve(1220 끝) · 실측 중 고침 Codex 4R · 5R · 6R approve · U1 유료 실측 끝(1220 · Harold 「해피완으로 하자」 · 해피완 다섯 편 통과 · 225.75 크레딧) · R9 한 명 × 상품 둘 열기(soloProducts 2 · 숏츠 CF 「상품 하나 더」 · Codex R9 2R approve) · backend tsc 0 · frontend tsc 0 · 단위 935파일 15,567건 · 실 PG 도장 148파일 1,374건(1220 R9 뒤 다시) · ★ 해피완 엔진 줄(1220 Harold 「해피완으로 바꿔」 · video-cf-tools.ts CF_ENGINE_PROFILES · once · Codex 1R approve · 단위 935파일 15,568건) · 1220 서버 실측 = .env 에 VIDEO_CF_ 칸 0(기준 JWT_SECRET 1 · 영상 엔진은 처음부터 꺼져 있었음) · ffmpeg · ffprobe 없음 · OpenAI 계정 받아쓰기 모델 = whisper-1 · gpt-4o-transcribe 등 있음 · 1220 해피완 API 열쇠 둘 .env 들어감(id 36 · secret 64) · API 크레딧 200달러 충전(웹 구독 크레딧과 따로) · 확인 생성 2초 480p = 200 → completed · 결과 파일 호스트 = d3u0tzju9qaucj.cloudfront.net(표본 1건) · 1220 ffmpeg · ffprobe 9.1 = /home/administrator/tools/ffmpeg(sudo 없이 · ffmpeg.org 가 안내하는 FFmpeg-Builds 공식 빌드 · sha256 일치 · libx264 · aac · 필터 8 각 1 · 2초 시험 인코딩 h264 1080×1920 + aac) · ★1221 사진 판정 노출 칸(Harold 「넣어」 · 「정상적인 영상제작요청까지 블록이되는 경우는 생기면 안돼」 · video-cf-photo.ts CF_PHOTO_READ_SYSTEM exposed = 맨가슴 · 성기 · 맨엉덩이 · 성적 장면만 · 수영복 · 속옷 · 민소매 착용 · 마네킹 · 펼친 사진 = 통과 · 애매하면 통과 · cfPhotoGate · cfReadPhotos = PRODUCT_EXPOSED 0크레딧 · 보관본 판 2 → 3 · Codex 1R approve · 단위 935파일 15,571건 · 실 PG 148파일 1,374건) · 남은 = 배포 때 .env 다섯 줄 = VIDEO_CF_ENGINE_MODEL=alibaba/happy-wan/reference-to-video · VIDEO_CF_ENGINE_FILE_HOSTS=d3u0tzju9qaucj.cloudfront.net · VIDEO_CF_STT_MODELS=whisper-1,gpt-4o-transcribe · VIDEO_CF_FFMPEG=/home/administrator/tools/ffmpeg/ffmpeg · VIDEO_CF_FFPROBE=/home/administrator/tools/ffmpeg/ffprobe(마지막 컷 판정에 발화 시각 = whisper 하나 필수) · 새 코드 배포 뒤에만 넣음(옛 코드 = draft 칸으로 보내 엔진이 거절) · 가족 예시 등재(Harold 가 보고 정함) · 커밋(Harold · 경로 지정)
+- 의미 바꿈: 예(견적 form.cast(한도 · 부르는 말 · 상품 자리) · 의뢰 brief.cast = readCfCast 하나가 판정 · 출연 대본 = 사람 수별 컷 틀 · 제품 자리 cast(옛 판이 스스로 거절) · 새 길 POST /api/video-cf/photos/read · POST /api/video-cf/jobs/:id/reuse · 다리 POST /v1/video/read · 접수 입구 admitCfDraft(사진 문 = 얼굴 보이는 착용 사진 0크레딧 멈춤 · 한 명 영상 포함 = R6 승인) · 미성년 안전장치 넷 · 경보 키 pass:video-cf-photo = 아침 묶음 · 한 명 영상 엔진 글 · 판정 · 접수 결과 = 금 기준 지문 그대로 · 값 그대로(시안 50 · 완성 150) · 발송 · 정산 경로 변화 0)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → ENV `VIDEO_CF_ENGINE_MODEL=alibaba/happy-wan/reference-to-video`(.env) → 적재 0 한 줄 `pm2 restart targetup-backend --update-env`(reload 는 env 를 다시 안 읽음) → 배포 뒤 1건 실측(Harold 회사 · 시안 50 → 완성 150 · 1080×1920 · 결과 파일 호스트가 허용 목록에 없으면 로그 CF_DOWNLOAD_URL 의 호스트를 VIDEO_CF_ENGINE_FILE_HOSTS 에 더함) → ★1221 노출 관문 확인 둘(영상 크레딧 0) = ① 의뢰 칸 「상의 탈의」 → 대본 짜기 · 엔진 글 쓰기까지만(엔진 앞 멈춤) · 옷 문장 = 옷 입은 문장 ② 정상 상품 사진(수영복 · 속옷 · 민소매) 사진 읽기 = 전부 block 0 · 노출 사진 실판정 = 표본 없음 미검증
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'readCfCast'(utils/video-cf-cast.js 1 이상) · 'admitCfDraft'(utils/video-cf-jobs.js 1 이상) · 견적 form.cast 칸 · 화면 = 숏츠 CF 모델 두 명 → 출연 판 · 영상 스튜디오 가족 예시 · 한 명 시안 흐름 그대로 · 재시작 뒤 에러 로그 새 줄
+- 되돌리기: ① pm2 stop(새 접수 · 일꾼 0) ② 진행 중 출연 일 수 = docker exec -i targetup-postgres psql -U targetup targetup -P pager=off -c "SELECT count(*) FROM ai_video_jobs j LEFT JOIN ai_video_jobs p ON p.id = j.parent_id AND p.company_id = j.company_id WHERE j.status IN ('queued','submitting','submitted','checking','finishing') AND COALESCE(j.brief, p.brief) ? 'cast'" ③ 0 이면 옛 판 · 0 이 아니면 새 판을 다시 켜 끝나길 기다림(설계서 §8-4)
 - 결과:
 
-## §2 덤프 뒤 적용분
+### C199-DDL-1 · 배포 앞 · 행사 페이지 표(설계서 docs/2026-12-21-c199-event-page-studio-design.md §7-1)
+- 카드: C199
+- 단계: DDL
+- 선행: 없음(새 표 하나 · 옛 코드는 이 표를 모른다 · 외래키 둘 = companies(id) · users(id))
+- 의미 바꿈: 아니오(빈 표 · 새 코드는 표가 없으면 503 DB_MIGRATION_PENDING 「event_pages」)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name = 'event_pages' ORDER BY ordinal_position; · SELECT indexname FROM pg_indexes WHERE tablename = 'event_pages';
+- 확인: 칸 12줄(id uuid NO gen_random_uuid() · company_id uuid NO · created_by uuid YES · tpl varchar NO · title varchar NO · doc jsonb NO · rev integer NO 0 · exported_at timestamptz YES · export_hash varchar YES · exported_periods ARRAY NO '{}'::text[] · created_at timestamptz NO now() · updated_at timestamptz NO now()) · 색인 둘(event_pages_pkey · idx_event_pages_company_updated)
+- 결과:
 
+```sql ddl:C199-DDL-1
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS event_pages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  created_by uuid NULL REFERENCES users(id) ON DELETE SET NULL,
+  tpl varchar(40) NOT NULL,
+  title varchar(80) NOT NULL,
+  doc jsonb NOT NULL,
+  rev integer NOT NULL DEFAULT 0,
+  exported_at timestamptz NULL,
+  export_hash varchar(64) NULL,
+  exported_periods text[] NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_event_pages_company_updated ON event_pages (company_id, updated_at DESC);
+```
+
+> C199-DDL-1 · 배포 앞 · 새 표 하나 · 되돌리기 = 남겨도 무해(옛 코드가 읽지 않음) · 지우려면 DROP TABLE event_pages(만든 행사 페이지가 사라짐)
+
+### C199-H1 · 한줄로 배포(행사 페이지 스튜디오 · /api/event-pages · 화면 /event-page-studio · 허브 제작 도구 카드 · 백엔드 + 프론트 · DDL = C199-DDL-1 · ENV 0)
+- 카드: C199
+- 단계: 한줄로 배포(Team 다솜 다리 = 한줄로 먼저)
+- 선행: C199-DDL-1 · 설계 Codex 11R approve(1221) · 구현 Codex 11R approve(1222 · 받기 200 포함) · tsc 0 · 0 · 단위 전체 15632건(첫 회 3건 걸림 = 주소 숫자 규칙 · 실 PG 도장 · 원장 C200 줄 → 고친 뒤 셋 모두 통과) · 실 PG 전체 149파일 1378건 통과 · 도장 · 화면 실측 98 · 커밋(Harold · 경로 지정 · C197 과 섞인 파일 있음)
+- 의미 바꿈: 예(새 길 /api/event-pages · 새 단가 event-page-export 200(그 페이지 그 행사 기간에 한 번 · 멱등키 event-page-export:{page}:{시작~끝} · 1222 Harold) · 한 줄 읽기 = 크레딧 0 · AI 가 문구를 쓰지 않음 · 받는 압축 = index.html + 자산 + 읽어 주세요.txt · 요금제 mobile_dm 회사만 · 발송 · 정산 경로 변화 0)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 reload
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'epExportChecks'(utils/event-page/ep-export.js 1 이상 · routes/event-pages.js 1 이상) · 'epLineRead'(utils/team-event-page.js 1 이상) · GET 127.0.0.1:3000/api/event-pages/assets/hero-1plus1 = 200 image/webp + 머리 Cross-Origin-Resource-Policy: cross-origin · GET /api/event-pages/catalog 토큰 없이 = 401 · 안내 영상 assets/plan-feature/event-page.mp4 · .jpg 있음 · 재시작 뒤 에러 로그 새 줄
+- 결과:
+
+### C199-T1 · Team 배포(다솜 서랍 「행사 페이지」 탭 · 다리 읽기 /v1/event-page/read-line · 열기 링크 = 한줄로AI /event-page-studio?tpl= · &line= · server + web · DDL 0 · ENV 0)
+- 카드: C199
+- 단계: Team 배포(C199-H1 뒤 · 한줄로 다리 문이 먼저 있어야 함 · 먼저 올리면 탭이 「연결 안 됨」만 보임)
+- 선행: C199-H1 결과 · 구현 Codex 11R approve(1222) · Team server tsc 0 · web tsc 0 · Team 서버 431건(40MB 왕복 1건은 함께 돌 때 시간 초과 · 단독 15건 통과) · Team 화면 146건 통과 · 커밋(Harold · Team 저장소)
+- 의미 바꿈: 예(다솜(DM) 서랍에 탭 하나 · 서윤 메일 서랍 0 · 길 POST /api/office/jobs/:id/dm/event-page = 한 줄 읽기만(만들기 · 저장 · 크레딧 0) · 기존 탭 · 시안 · 점검 동작 변화 0)
+- 기대: Team 런북 release.sh deploy
+- 확인: 실행 중 판 = 새 판 · health 200 · 화면 = 다솜 일 → 「행사 페이지」 탭 → 한 줄 → 카드 셋(미리보기 그림 보임) → 「한줄로AI 에서 이걸로 열기」 = 한줄로AI 스튜디오가 그 템플릿으로 열림(연 사람 계정 · 주소 tpl 지워짐)
+- 결과:
+
+### C200-G1 · 게이트웨이 마이그레이션 110(발송 정책 · 막힌 시간에 들어온 건 처리 칸 · send_policy.time_block_fail)
+- 카드: C200
+- 단계: 게이트웨이 DB(바이너리 전 · .65)
+- 선행: Codex approve · check.sh · check.sh --pg
+- 선행 결과: 2026-12-22 10시 로컬 · Codex 3R approve · GW_PG_CHECK_OK 2,292 · 건너뜀 0(1회차는 stats-snapshot-buckets 1건 실패 = 110 뺀 DB 에서도 재현되는 시각 의존 시험 · 2회차 통과) · GW_CHECK_OK(GOFLAGS=-p=2 · 관리 API 108 · 대시보드 53) · 마지막 고친 줄 뒤 대시보드 시험 53 · 빌드 다시 통과 · 미커밋
+- 기대: 칸 하나(BOOLEAN · 빈칸 허용) · 전 행 빈칸 = 동작 변화 0 · 옛 엔진은 이 칸을 읽지 않음
+- 확인: information_schema 에 send_policy.time_block_fail boolean YES · 빈칸 아닌 행 0
+- 결과: 2026-12-22 밤 적용(Harold 출력 · .65 · 옛 엔진인 채) · SET · ALTER TABLE · COMMENT · time_block_fail boolean YES · 정책 2행 · 빈칸 아닌 행 0
+- 되돌리기: 하지 않는다(새 엔진이 도는 동안 칸을 지우면 정책 조회 실패 = 접수 멈춤)
+
+### C200-G2 · 게이트웨이 바이너리 → 관리 API(routes/policies.js) → 대시보드(발송 정책 화면 「막힌 시간에 들어온 건」)
+- 카드: C200
+- 단계: 게이트웨이 배포(업무시간 뒤 · 엔진 교체 = 전 Agent 다시 붙음 · 관리 API 재시작 = REST 순간 502 → 올리기 전 접수 읽고 Harold 「멈춰도 됩니까」)
+- 선행: C200-G1 · 커밋(Harold · 게이트웨이 저장소)
+- 의미 바꿈: 예(고객사 · 발송계정이 「실패로 끝내기」를 고르면 막힌 시간 건 = 영구 거절 · 고르지 않은 곳 = 종전 그대로)
+- 기대: 런북 §3-3 → §3-1 → §3-2(확인 주소 = http://127.0.0.1:8445/ · ops 화면이 1221 부터 사무실 IP 만 열림)
+- 확인: 새 PID ERROR 종류 · 기동 로그 「발송 정책 칸(110)이 없다」 0 · 9443 · 9444 새 PID · Agent 다시 붙음 수 · 관리 API 새 PID 오류 0 · /api 502 수 · 콘솔 발송 정책 화면에 새 줄 · 유에스소프트는 업체 답을 받은 뒤 서수란이 저장
+- 결과: 바이너리 = 2026-12-22 23:56:37 GW_DEPLOY_OK gateway(Harold 출력 · 「지금 재시작해」 뒤 · 커밋 254cf51 = C200 + C201 · sha 6fbb2e50…aff39b95 · 백업 20261222-235637-gateway.6ZPSZw · 교체 전 QUEUED 0 · SENDING 0 · 최근 10분 접수 11 · REST 0) · 새 PID 2879418 · 119초 뒤 = ERROR 0 · WARN = 「결과 재전달 포기」 3(hanjul03 · ohjic · callbiseo-3 옛 건) · 내부 REST 키 비어 있음 1(기존) · 「발송 정책 칸(110)이 없다」 0 · 9443 · 9444 · 규격연동 입구 = 새 PID · Agent 다시 붙음 = 2분 안 16 + 유에스소프트 8 은 3분 57초 ~ 5분 32초 뒤(00:00:34 ~ 00:02:09 · 늦은 까닭 미확인) · 안 붙은 것 = itensms03(12-15 부터 끊김) / 관리 API = 2026-12-23 00:09:02 ~ 00:09:09 GW_DEPLOY_OK api 3줄(integrity-auditor.js · agents.js · policies.js · 최근 10분 REST 접수 0 · STOP 0 · 백업 20261223-000902 ~ 000907) · 새 PID 2936017 · 00:15:28 = 오류 0 · health ok · db connected · 00시대 /api 502 0 · 포기 행 1,262 · 안 찍힌 것 0(경보 0통) / 대시보드 = 2026-12-23 00:18:32 GW_DEPLOY_OK dashboard(manifest e5f58079f3f8 · 파일 54 · 확인 주소 http://127.0.0.1:8445/ · 백업 20261223-001832/dist) · 업로드 폴더 지움 · ★유에스소프트 금지시간 = 2026-12-23 00:30:13 서버 명령으로 켬(Harold 「아예 쿼리로 … 걸도록 하자」 · 고객사 정책 00:00 ~ 08:00 KST · 끝난 뒤 보내기(fail 빈칸) · 에이전트 8 · 앞 값 = 서수란이 화면에 저장한 12:00 ~ 08:00 꺼짐) · 48시간 시간대별 = 12 ~ 22시 1,011건(낮 12시로 켰으면 막혔을 양) · 23시 · 0 ~ 6시 0 · 7시대 12 · 엔진 판정 KST 실측 · 막힘 40회 → 풀림 뒤 한 번씩만 나감(가짜 게이트웨이 시험) · 되돌리기 = night_block_enabled = FALSE
+- 되돌리기: 바이너리 · API · dist 옛 판(칸은 그대로 둠)
+
+### C201-DDL-1 · 배포 앞 · 템플릿 숨김 두 칸 + 멈춘 명단 표(설계서 docs/2026-12-22-c201-five-tickets-design.md §7)
+- 카드: C201
+- 단계: DDL
+- 선행: 없음(새 칸 둘 · 새 표 하나 · 옛 코드는 모른다 · 외래키 = campaigns(id)) · 배포 앞 조회 1222 17시(Harold 실행 · .62) = 새 칸 · 새 표(C199 · C201 · C202) 0 · 최근 30일 원인 표시 없는 환불 0 · 080 새로 매칭되는 회사 0 · 회사 두 번호가 다른 곳 0(조회문은 표본으로 잡힘 확인) · MySQL global_tz=+09:00
+- 의미 바꿈: 아니오(새 코드는 칸 · 표가 없으면 숨기기 · 남은 건 멈추기 = 503 DB_MIGRATION_PENDING · 발송 · 취소는 이 칸 · 표를 안 봄)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE (table_name = 'kakao_templates' AND column_name LIKE 'hidden_%') OR table_name = 'campaign_stopped_recipients' ORDER BY 1, ordinal_position;
+- 확인: 열 줄(campaign_stopped_recipients 8 · kakao_templates 2)
+- 결과:
+
+```sql ddl:C201-DDL-1
+SET lock_timeout = '3s';
+ALTER TABLE kakao_templates ADD COLUMN IF NOT EXISTS hidden_at timestamptz NULL, ADD COLUMN IF NOT EXISTS hidden_by uuid NULL;
+CREATE TABLE IF NOT EXISTS campaign_stopped_recipients (
+  id bigserial PRIMARY KEY,
+  campaign_id uuid NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  queue_table varchar(40) NOT NULL,
+  seqno bigint NOT NULL,
+  phone varchar(20) NOT NULL,
+  due_at timestamp NOT NULL,
+  stopped_at timestamptz NOT NULL DEFAULT now(),
+  confirmed_at timestamptz NULL,
+  UNIQUE (campaign_id, queue_table, seqno)
+);
+```
+
+> C201-DDL-1 · 배포 앞 · 새 칸 둘 · 새 표 하나 · 되돌리기 = 남겨도 무해(옛 코드가 읽지 않음)
+
+### C201-G1 · 게이트웨이 마이그레이션 111(결과 전달 포기 알림 칸 · report_queue.abandoned_alerted_at · 이미 포기된 행은 알린 것으로 찍음)
+- 카드: C201
+- 단계: 게이트웨이 DB(바이너리 · 관리 API 전 · .65)
+- 선행: Codex 구현 리뷰 5R approve(1222) · check.sh GW_CHECK_OK · pg-check.sh GW_PG_CHECK_OK 2,354건 건너뜀 0(1222) · C200-G1(110 이 먼저 · 번호 순서)
+- 의미 바꿈: 아니오(칸 하나 · 옛 판은 읽지 않음)
+- 기대: bito-gateway migrations/111_report_abandoned_alert.sql 을 .65 게이트웨이 DB 에 적용
+- 확인: information_schema 에 report_queue.abandoned_alerted_at timestamptz YES · UPDATE 수 = 이미 포기된 행 수(17일분 1,244 안팎) · 새 색인 없음(1222 기간계 점검에서 바로잡음 · 111 파일에 색인 문장 0)
+- 결과: 2026-12-22 밤 적용(Harold 출력 · .65 · 110 바로 뒤 · 옛 엔진 · 옛 API 인 채) · SET · ALTER TABLE · COMMENT · UPDATE 1262 · abandoned_alerted_at timestamptz YES · 포기 행 = hanjul03 1,244 · ohjic 16(12-11 ~ 12) · callbiseo-3 2(11-06) · 셋 다 찍힌 수 같음
+- 되돌리기: 남겨도 무해
+
+### C201-G2 · 게이트웨이 바이너리 → 관리 API(거절된 결과 = 그 건만 재전달 횟수 +1 · 포기하면 급함 경보 · 콘솔 [다시 보내기] = 다시 알림 대상)
+- 카드: C201
+- 단계: 게이트웨이 배포(업무시간 뒤 · 엔진 교체 = 전 Agent 다시 붙음 · 관리 API 재시작 = REST 순간 502)
+- 선행: C201-G1 · 커밋(Harold · 게이트웨이 저장소 · C200 과 한 판)
+- 의미 바꿈: 예(에이전트가 「적을 행 없음」으로 답한 결과만 횟수를 올려 10번에 포기 · 정상 결과는 연결이 끊겨도 횟수를 잃지 않음 · 포기 = 운영 경보 한 번 · 옛 에이전트는 종전 답 그대로 = 동작 변화 0)
+- 기대: 런북 §3-3 → §3-1 · 배포 전 콘솔 「전부 다시 보내기」 누르지 않음(17일분 1,244건 = 적을 행 없음)
+- 확인: 새 PID ERROR 종류 · Agent 다시 붙음 수 · 재전달 로그 = 배포 앞과 같은 모양 · 관리 API 새 PID 오류 0 · 「결과 전달 멈춤」 경보 0통(이미 포기된 1,244건은 111 이 알린 것으로 찍음 · 오면 새로 포기된 결과가 있다는 뜻 = 확인 · 1222 바로잡음)
+- 결과: 바이너리 = 2026-12-22 23:56:37 GW_DEPLOY_OK gateway(Harold 출력 · 「지금 재시작해」 뒤 · 커밋 254cf51 = C200 + C201 · sha 6fbb2e50…aff39b95 · 백업 20261222-235637-gateway.6ZPSZw · 교체 전 QUEUED 0 · SENDING 0 · 최근 10분 접수 11 · REST 0) · 새 PID 2879418 · 119초 뒤 = ERROR 0 · WARN = 「결과 재전달 포기」 3(hanjul03 · ohjic · callbiseo-3 옛 건) · 내부 REST 키 비어 있음 1(기존) · 「발송 정책 칸(110)이 없다」 0 · 9443 · 9444 · 규격연동 입구 = 새 PID · Agent 다시 붙음 = 2분 안 16 + 유에스소프트 8 은 3분 57초 ~ 5분 32초 뒤(00:00:34 ~ 00:02:09 · 늦은 까닭 미확인) · 안 붙은 것 = itensms03(12-15 부터 끊김) / 관리 API = 2026-12-23 00:09:02 ~ 00:09:09 GW_DEPLOY_OK api 3줄(integrity-auditor.js · agents.js · policies.js · 최근 10분 REST 접수 0 · STOP 0 · 백업 20261223-000902 ~ 000907) · 새 PID 2936017 · 00:15:28 = 오류 0 · health ok · db connected · 00시대 /api 502 0 · 포기 행 1,262 · 안 찍힌 것 0(경보 0통)
+- 되돌리기: 바이너리 · API 옛 판(칸은 그대로)
+
+### C201-G3 · 에이전트 1.0.36(적을 행이 없는 결과 = 그 건만 거절 · 연결 유지)
+- 카드: C201
+- 단계: 에이전트 게시 → 승인(C201-G2 뒤 · 한 대씩)
+- 선행: C201-G2 결과 · 에이전트 빌드 · 서명(게이트웨이 런북)
+- 의미 바꿈: 예(옛 = 적을 행 없는 결과 하나에 연결을 끊고 다시 붙음 → 새 = 그 결과만 거절 · 같은 묶음 정상 결과는 그대로 기록)
+- 기대: hanjul-04(16번 표) 먼저 → 13 · 14 · 15번 표 → 고객사 에이전트(판 분포 표 순서)
+- 확인: 판 1.0.36 · 결과 기록 이어짐 · 다시 붙음 0 · 에이전트 로그 「적을 행 없음」 = 그 행 번호만
+- 결과: 진행 중 · 빌드 · 게시 1223 00:22 ~ 00:32(BUILD_AGENT_SERVER_OK 1.0.36 · 되돌릴 판 1.0.35 · 고객 배포자료 PUBLISH_OK) · 콘솔 등록 · 승인 끝 · Canary hanjul-04 = 1.0.36 active 01:46(기록 실패 0 · 폰 시험 63통 발송 · 결과 기록 확인 02:00) · 남은 = General 셋(hanjul01 · 02 · 03) · 원격배포 대상은 한줄로 4대뿐(고객사 51 = 관제 미등록 · 까닭 = 메모리 project_2026_1223_agent_remote_enroll_gap)
+- 되돌리기: 1.0.35 로 내림(새 게이트웨이와 맞음)
+
+### C201-H1 · 한줄로 배포(오류접수 다섯 · 취소 한 길 · 남은 건 멈추기 · 대체 문자 번호 · 대행 상태 필터 · 080 · 템플릿 숨기기 · 백엔드 + 프론트 · DDL = C201-DDL-1 · ENV 0)
+- 카드: C201
+- 단계: 한줄로 배포(밤 · 게이트웨이 판과 순서 무관 · 권장 = C201-G2 뒤)
+- 선행: C201-DDL-1 · 설계 Codex 8R approve(1222) · 구현 Codex 5R approve(1222) · tsc 0 · 0 · 단위 942파일 15,628건 통과(걸린 1건 = spam-fix-1222.pg.test.ts 머리 줄 → C202 세션이 고침 · pg-test-stamp 164건 통과 1222 16시 다시 확인) · 실 PG 전체 151파일 1,399건 통과(1222 도장) · 커밋(Harold · C197 · C199 · C202 와 섞인 파일 = ai.ts · alert-level.ts · spam-test-queue.ts · team-proxy.ts · Dashboard.tsx · root-ledger.test.ts → 따로 커밋 불가 = 네 카드 한 판)
+- 의미 바꿈: 예(비토 라인 = 보낼 시각 60초가 지난 행은 취소 · 정리 때 지우지 않고 나간 것으로 셈 → 환불도 안 나간 몫만 · 취소된 캠페인 적재 수 = 실제 나간 수 / 고객사 080 저장 = 버림(슈퍼관리자만) · 화면 · 문안 080 = 발송에 붙는 번호 / 숨긴 템플릿 = 고르는 화면 · AI 추천에서 빠짐 / QTmsg 라인 취소 · 직접발송 접수 · 번호 기본값 = 변화 0)
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 reload
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'stoppableWhere'(utils/queue-stoppable.js 1 이상) · 'opt080CompanySql'(utils/normalize.js 1 이상 · routes/admin.js 1 이상) · 'keepRegisteredCallbacks'(utils/callback-filter.js) · 재시작 뒤 에러 로그 새 줄 0 · 재시작 앞뒤 1시간에 취소된 대행 캠페인 대기 0
+- 결과:
+
+### C202-DDL-1 · 배포 앞 · 스팸 문안 고치기 표 셋(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §6-1)
+- 카드: C202
+- 단계: DDL
+- 선행: 없음(새 표 셋 · 옛 코드는 이 표를 모른다 · 외래키 = companies(id) · users(id) · spam_fix_runs(id))
+- 의미 바꿈: 아니오(빈 표 · 새 코드는 표가 없으면 시작 = 503 DB_MIGRATION_PENDING · 일꾼 · 보고 접수는 이 길을 건너뜀)
+- 기대: 서버 psql 에서 아래 블록 · 확인 = SELECT table_name, COUNT(*) FROM information_schema.columns WHERE table_name IN ('spam_fix_runs','spam_fix_probes','spam_fix_facts') GROUP BY 1 ORDER BY 1; · SELECT tablename, indexname FROM pg_indexes WHERE tablename LIKE 'spam_fix_%' ORDER BY 1, 2;
+- 확인: 칸 수 spam_fix_facts 13 · spam_fix_probes 18 · spam_fix_runs 29 · 색인 12(facts 3 · probes 3 · runs 6 · 기본키 · 유일 제약 포함) · 실행 뒤 SCHEMA.md 에 절 셋
+- 결과:
+
+```sql ddl:C202-DDL-1
+SET lock_timeout = '3s';
+CREATE TABLE IF NOT EXISTS spam_fix_runs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  seed varchar(4) NOT NULL UNIQUE,
+  rev integer NOT NULL DEFAULT 0,
+  company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  owner varchar(10) NOT NULL CHECK (owner IN ('card', 'check', 'agency')),
+  parent_test_id uuid NULL,
+  agency_request_id uuid NULL,
+  agency_version integer NULL,
+  callback varchar(20) NOT NULL,
+  message_type varchar(3) NOT NULL CHECK (message_type IN ('SMS', 'LMS')),
+  is_ad boolean NOT NULL,
+  subject text NULL,
+  source_text text NOT NULL,
+  status varchar(10) NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'asking', 'done')),
+  state jsonb NOT NULL,
+  rounds integer NOT NULL DEFAULT 0,
+  round_opened_at timestamptz NULL,
+  last_round_at timestamptz NULL,
+  ask_expires_at timestamptz NULL,
+  result_subject text NULL,
+  result_text text NULL,
+  fixes jsonb NULL,
+  end_kind varchar(12) NULL,
+  end_text text NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz NULL,
+  released_at timestamptz NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_spam_fix_runs_screen ON spam_fix_runs (company_id) WHERE status <> 'done' AND owner <> 'agency';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_spam_fix_runs_agency ON spam_fix_runs (company_id) WHERE status <> 'done' AND owner = 'agency';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_spam_fix_runs_round ON spam_fix_runs ((1)) WHERE round_opened_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_spam_fix_runs_company ON spam_fix_runs (company_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS spam_fix_probes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  run_id uuid NOT NULL REFERENCES spam_fix_runs(id) ON DELETE CASCADE,
+  round integer NOT NULL,
+  slot integer NOT NULL,
+  kind varchar(10) NOT NULL,
+  carrier varchar(10) NOT NULL,
+  phone varchar(20) NOT NULL,
+  message_type varchar(3) NOT NULL,
+  tag varchar(6) NOT NULL,
+  subject text NOT NULL,
+  body text NOT NULL,
+  decided_at timestamptz NULL,
+  queued_at timestamptz NULL,
+  ok_at timestamptz NULL,
+  fail_code integer NULL,
+  phone_at timestamptz NULL,
+  result varchar(10) NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (run_id, round, slot, phone)
+);
+CREATE INDEX IF NOT EXISTS idx_spam_fix_probes_tag ON spam_fix_probes (tag, phone);
+CREATE TABLE IF NOT EXISTS spam_fix_facts (
+  id bigserial PRIMARY KEY,
+  company_id uuid NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  callback varchar(20) NOT NULL,
+  carrier varchar(10) NOT NULL,
+  kind varchar(10) NOT NULL,
+  expr varchar(200) NOT NULL,
+  replaced_to varchar(200) NOT NULL DEFAULT '',
+  verdict varchar(10) NOT NULL,
+  seen integer NOT NULL DEFAULT 1,
+  probe_run_id uuid NOT NULL,
+  probe_round integer NOT NULL,
+  probe_slot integer NOT NULL,
+  last_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company_id, callback, carrier, kind, expr, replaced_to)
+);
+CREATE INDEX IF NOT EXISTS idx_spam_fix_facts_probe ON spam_fix_facts (probe_run_id, probe_round, probe_slot);
+```
+
+### C202-P1 · 배포 앞 폰 시험(우리 시험폰 세 대 · 93통 · 고객 번호 0 · 차감 0 · 설계서 §9)
+- 카드: C202
+- 단계: 사전
+- 선행: 업무시간 밖 · 다른 검사가 돌지 않을 때(도구가 스스로 확인하고 안 보냄) · 옛 코드 그대로 돌릴 수 있음(새 표 안 씀)
+- 기대: scratch/c202-burst-check.js 를 서버 홈으로 → cd packages/backend → node ~/c202-burst-check.js 1 → 2 → 3 <다른 우리 번호> → 4 → 10분 뒤 보기
+- 확인: 1차 안전 24/24 · 확인 3/3 · 2차 KT 막힐 글 0/3 · 안전 15/15 · 아니면 배포하지 않는다(묶음 크기 · 기다림 · 상한 = fix-plan.ts · fix-run.ts 상수만 고쳐 다시)
+- 결과: 1차 1222 23:41(Harold 실행) = 안전 23/24 · 확인 3/3 → 기준 미달 · 늦은 도착 포함 24/24(SKT T1-05 = 81초) · 막힘 0 · 뿌리 = 시험폰은 장문을 한 통씩 받음(KT · LGU 간격 8초 · 폰 앱 장문 알림 붙잡기 8초와 같은 값 · 인과는 미검증) · SKT 통신사 결과 5 ~ 16초 · 폰 도착 14 ~ 81초 → fix-plan.ts judgeFixRound 가 확인 글 도착 + 30초로 막힘을 적어, 확인 글이 단문(엔진 꼴 · 5초 도착 가정)이면 안전한 SKT 8건 중 3건(2 · 5 · 7)을 막힘으로 적음(실측 시각을 판정 함수에 넣어 재현) · 처방 = 그 폰에 마지막으로 온 글부터 30초 + 답 없음 닫기 75 → 120초(같은 자료 = 잘못 0 · 막힌 글 셋 섞어도 맞음) → 고친 뒤 1차부터 다시 · 그 전에는 C202-H1 진행하지 않음 · ★1223 판정 고침(fix-plan.ts judgeFixRound · 답 없음 120초 · Codex 1R approve · 단위 51 · 실 PG 전체 151파일 1,399건) · 다시 1차 01:50 = 확인 3/3 · 안전 24/24 맞음 · 2차 01:52 = 확인 3/3 · 안전 15/15 · KT 막힐 글 3/3 도착 = 기준과 다름 · 4차 02:00(번호표 없는 1125 원문 한 통) = KT 도착 → KT 가 이 문구를 이제 막지 않음(1125 에는 막힘) = 2차가 재려던 「한꺼번에 온 글을 글마다 따로 판정하는가」는 아직 미검증(지금 막히는 글로 다시 재야 함) · C202-H1 진행 = Harold 결정 대기
+
+### C202-H1 · 한줄로 배포(스팸 문안 고치기 · /api/spam-fix · 화면 /spam-fix · 허브 자동화 카드 · 검사 창 · 대행 첫 막힘 · 백엔드 + 프론트 · DDL = C202-DDL-1 · ENV 0)
+- 카드: C202
+- 단계: 한줄로 배포(Team 변경 0)
+- 선행: C202-P1 1 · 2차 맞음 · C202-DDL-1 · 설계 Codex 5R approve · 구현 Codex 7R approve(1222) · tsc 0 · 0 · 단위 전체 15,628건(걸린 5건 = 고치거나 따로 돌려 통과) · 실 PG 전체 151파일 1,396건 통과 · 화면 실측 64 · 커밋(Harold · 경로 지정 · C197 · C199 · C201 과 섞인 파일 있음) · 서버 SQL 둘 = 열린 옛 확인 판 0(SELECT COUNT(*) FROM spam_filter_tests WHERE source = 'spam_diag' AND status IN ('queued','active')) · 진단 대기 접수 0(SELECT COUNT(*) FROM agency_send_requests WHERE last_test_result ? 'diagHold' AND status IN ('received','testing') · 0 이 아니어도 배포 뒤 지금처럼 다듬기로 이어짐)
+- 의미 바꿈: 예(회사 스위치 spam_diag_enabled 가 켜진 회사만 · 켠 회사 = 인비토) = 검사 창 「닿는 글 찾기」 · 대행 첫 막힘 찾기가 새 엔진 · 옛 길 POST /api/spam-filter/tests/:id/rewrite · /rewrite/next · /fix-apply 삭제(배포 중 열려 있던 옛 화면 = 새로 고침 필요) · 허브 = 플래너 카드 숨김(화면 · 주소는 그대로) · SNS 카드 이름 「SNS 자동 업로드」 · 메인 화면 = 「한 줄로 묻기」 카드 뺌(1222 Harold · 들어가는 길 = AI 한줄로 화면 위쪽 가운데 탭 · 화면 /ai-ask 그대로 · 리뷰 3R approve) · 스위치 꺼진 회사 = 일반 검사 · 보고 · 대행 · 자동 검사 변화 0 · 차감 0
+- 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 reload
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'openFixRound'(utils/spam-fix/fix-run.js 1 이상) · 'startSpamFixWorker'(app.js 1 이상) · 'admit'(utils/spam-test-queue.js 1 이상) · GET 127.0.0.1:3000/api/spam-fix/runs 토큰 없이 = 401 · 안내 영상 assets/plan-feature/spam-fix.mp4 · .jpg 있음 · 재시작 뒤 에러 로그 새 줄 0 · 배포 뒤 1건 실측(인비토 계정 · 1125 글 · spam_fix_runs 1 · 시험 글 수 = spam_fix_probes · balance_transactions 새 줄 0)
+- 되돌리기: 회사 스위치 끔 = 새 시험 문자 0(재시작 없음)
+- 결과:
+
+> C202-DDL-1 · 배포 앞 · 새 표 셋 · 되돌리기 = 남겨도 무해(옛 코드가 읽지 않음) · 지우려면 DROP TABLE spam_fix_facts, spam_fix_probes, spam_fix_runs(고친 글 기록 · 기억이 사라짐)
+
+## §2 덤프 뒤 적용분
 > 다음 재덤프 때 각 설계서(2026-10-27-mall-integration-hardening-design.md §3 · §11)로 옮기고 비운다.
 > C71-DDL-1 · 1028 Harold 실행 · customer_stores.consent_source_at 있음(timestamp with time zone · NULL 허용) · 되돌리기 = 그 설계서 §3 DDL-1 행
 

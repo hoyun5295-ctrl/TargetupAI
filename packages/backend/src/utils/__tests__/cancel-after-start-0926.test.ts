@@ -10,8 +10,8 @@
  *   2. 상태를 바꾸는 취소는 건수 대신 "사실로 다시 정산하라"는 의무를 남긴다(삭제 전).
  *   3. 대기 삭제·잔존 0 검증 **뒤에** 공용 CT(settleCancelOutcome)가 결말을 가른다 — 나간 행이 있으면 발송 캠페인으로 넘기고 거절 응답,
  *      없으면 CT가 취소 확정 + 전체 기준 환불. 이 함수 안에 무조건 cancelled로 바꾸는 UPDATE가 남아 있으면 안 된다.
- *   4. 대행(queueOnly)은 상태를 안 바꾸므로 종전 그대로(건수 의무 · 건수 환불).
- *   5. 재시도 워커는 새 의무를 같은 CT로 정산한다(옛 건수 의무는 종전 그대로).
+ *   4. ★ 2026-12-22 C201 D1-2 — 대행(queueOnly)도 같은 길이다. 건수 의무 · 건수 환불은 없다(지우기 전에 센 수는 사실이 아니다).
+ *   5. 재시도 워커는 의무 형식을 보지 않고 같은 CT로 정산한다(배포 전 건수 의무도 같은 길 · 값 = c201-cancel-one-way-1222.pg).
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
@@ -26,52 +26,44 @@ describe('사용자 사전 거절', () => {
     const i = body.indexOf('if (!skipTimeCheck && !queueOnly && scheduledPassed && isLoadingSendPhase(camp.send_phase)) {');
     expect(i).toBeGreaterThan(-1);
     expect(body.slice(i, i + 300)).toMatch(/return \{ success: false, error: '[^']+', tooLate: true, cancelledCount: 0, refundedAmount: 0 \};/);
-    expect(i).toBeLessThan(body.indexOf("'{refundPendingCancel}'"));
+    expect(i).toBeLessThan(body.indexOf('refundPendingCancel: {'));
   });
 
-  it('상태를 바꾸는 취소는 기존 의무(배포 전 건수형 포함)가 있어도 정산 모드로 덮는다 · 최초 건수 보존은 대행만 (Codex 4차 4R)', () => {
-    const iUpd = body.indexOf("'{refundPendingCancel}'");
-    const blk = body.slice(body.lastIndexOf('const setObligation', iUpd), body.indexOf('} catch (obligationErr', iUpd));
-    expect(blk).toMatch(/const setObligation = queueOnly\s*\?/);
-    // 대행 = CASE로 기존 의무 보존 · 상태를 바꾸는 취소 = 그대로 덮기
-    expect(blk).toContain("CASE WHEN send_config ? 'refundPendingCancel'");
-    expect(blk).toContain("`jsonb_set(COALESCE(send_config, '{}'::jsonb), '{refundPendingCancel}', $2::jsonb)`");
-  });
-
-  it('상태를 바꾸는 취소의 적재 중단 표식은 정산 의무와 같은 UPDATE(워커가 표식을 보면 반드시 의무 표시도 본다 · Codex 4차 3R)', () => {
-    expect(body).toContain('const markLoadStop = !queueOnly && isLoadingSendPhase(camp.send_phase);');
-    const iUpd = body.indexOf("'{refundPendingCancel}'");
-    const upd = body.slice(body.lastIndexOf('await query(', iUpd), body.indexOf('} catch (obligationErr', iUpd));
-    expect(upd).toContain("markLoadStop ? `jsonb_set(${setObligation}, '{${LOAD_CANCEL_FLAG}}', 'true'::jsonb)` : setObligation");
-    expect(body).toMatch(/if \(markLoadStop\) loadStopped = true;/);
+  it('취소 의무는 한 형식(정산하라)으로 기존 의무를 덮고, 적재 중단 표식은 같은 UPDATE에 싣는다(워커가 표식을 보면 반드시 의무도 본다 · Codex 4차 3R · 4R)', () => {
+    const w = body.slice(body.indexOf('const writeObligation = async'), body.indexOf('const notStarted ='));
+    expect(w).toContain('refundPendingCancel: { mode: CANCEL_SETTLE_MODE, at: new Date().toISOString() },');
+    expect(w).toContain('...(loading ? { [LOAD_CANCEL_FLAG]: true } : {}),');
+    expect(w).toContain("SET send_config = COALESCE(send_config, '{}'::jsonb) || $2::jsonb");
+    expect(w.match(/UPDATE campaigns/g)).toHaveLength(1);
+    expect(w).toContain('if (loading) loadStopped = true;');
+    // 지우기 전에 센 수를 의무에 적지 않는다
+    expect(w).not.toMatch(/count|messageType/);
   });
 
   it('예약 시각이 지났고 대기를 떠난 행(이력 포함)이 있으면 tooLate', () => {
     const i = body.indexOf('if (!skipTimeCheck && !queueOnly && scheduledPassed) {');
     expect(i).toBeGreaterThan(-1);
-    const guard = body.slice(i, body.indexOf('// ★ 2026-07-27 (B-0727-2): 환불 의무를', i));
+    const guard = body.slice(i, body.indexOf('const markPicked = async', i));
     expect(guard).toContain('countCampaignStartedRows(companyId, camp.created_by || \'\', campaignId, cancelTables, refDates)');
     expect(guard).toMatch(/return \{ success: false, error: '[^']+', tooLate: true, cancelledCount: 0, refundedAmount: 0 \};/);
   });
 
   it('거절은 큐를 건드리기 전(환불 의무 기록·DELETE보다 앞)', () => {
     const iGuard = body.indexOf('if (!skipTimeCheck && !queueOnly && scheduledPassed) {');
-    expect(iGuard).toBeLessThan(body.indexOf("'{refundPendingCancel}'"));
-    expect(iGuard).toBeLessThan(body.indexOf('DELETE FROM SMSQ_SEND WHERE app_etc1 = ? AND status_code = 100'));
+    expect(iGuard).toBeLessThan(body.indexOf('await writeObligation(false)'));
+    expect(iGuard).toBeLessThan(body.indexOf('await deleteStoppable('));
   });
 });
 
 describe('상태를 바꾸는 취소의 결말', () => {
-  it('의무는 삭제 전에 남긴다 — 상태를 바꾸는 취소 = 정산 모드 · 대행 = 종전 건수', () => {
-    const iObl = body.indexOf("'{refundPendingCancel}'");
-    expect(iObl).toBeLessThan(body.indexOf('DELETE FROM SMSQ_SEND WHERE app_etc1 = ? AND status_code = 100'));
-    expect(body).toContain('const writeObligation = !queueOnly || totalCancelCount > 0;');
-    expect(body).toMatch(/queueOnly\s*\?\s*\{\s*state: 'prepared',\s*sms: \{ count: cancelCount, messageType: camp\.message_type \}/);
-    expect(body).toContain("{ state: 'prepared', mode: CANCEL_SETTLE_MODE, at: new Date().toISOString() }");
+  it('의무는 삭제 전에 남긴다 — 못 남기면 아무것도 지우지 않는다', () => {
+    const iObl = body.indexOf('if (!loadStopped && !(await writeObligation(false))) return notStarted();');
+    expect(iObl).toBeGreaterThan(-1);
+    expect(iObl).toBeLessThan(body.indexOf('await deleteStoppable('));
   });
 
   it('대기 삭제·잔존 0 검증 뒤에 공용 CT가 가른다 · 나간 행이 있으면 거절 응답', () => {
-    const iVerify = body.indexOf("const remainingPending = await smsCountAll(cancelTables, 'app_etc1 = ? AND status_code = 100', [campaignId]);");
+    const iVerify = body.indexOf('const remaining = await countStoppable(cancelTables, campaignId);');
     const iSettle = body.indexOf('await settleCancelOutcome({');
     expect(iVerify).toBeGreaterThan(-1);
     expect(iSettle).toBeGreaterThan(iVerify);
@@ -85,21 +77,15 @@ describe('상태를 바꾸는 취소의 결말', () => {
     expect(body).not.toMatch(/UPDATE campaign_runs SET\s+status = 'cancelled'/);
   });
 
-  it('대행(queueOnly)의 건수 환불은 대행 분기 안에서만', () => {
-    const iQ = body.indexOf('if (queueOnly) {', body.indexOf('const remainingPending'));
-    const iSettle = body.indexOf('await settleCancelOutcome({');
-    expect(iQ).toBeGreaterThan(-1);
-    expect(iQ).toBeLessThan(iSettle);
-    const q = body.slice(iQ, iSettle);
-    expect(q).toContain("'예약 취소 환불', 'campaign',");
-    expect(q).toContain('alreadySent:');
+  it('이 함수는 돈을 직접 움직이지 않는다(대행 포함 · 환불은 정산 CT만)', () => {
+    expect(body).not.toContain('prepaidRefund(');
   });
 });
 
 describe('적재 중 취소의 결말은 적재 주체(워커)가 정한다 (Codex 4차 2R high)', () => {
-  it('적재 중이고 예약 시각이 지났거나 슈퍼관리자 취소면 결말 판정 전에 위임 응답(대기 삭제·의무 승격 뒤)', () => {
-    const iDefer = body.indexOf('if (loadStopped && (scheduledPassed || skipTimeCheck)) {');
-    expect(iDefer).toBeGreaterThan(body.indexOf('const remainingPending'));
+  it('적재 중이고 예약 시각이 지났거나 슈퍼관리자 · 대행 취소면 결말 판정 전에 위임 응답(대기 삭제·의무 승격 뒤)', () => {
+    const iDefer = body.indexOf('if (loadStopped && (queueOnly || scheduledPassed || skipTimeCheck)) {');
+    expect(iDefer).toBeGreaterThan(body.indexOf('const remaining = await countStoppable('));
     expect(iDefer).toBeLessThan(body.indexOf('await settleCancelOutcome({'));
     expect(body.slice(iDefer, iDefer + 400)).toContain('deferred: true');
   });
@@ -112,7 +98,8 @@ describe('적재 중 취소의 결말은 적재 주체(워커)가 정한다 (Cod
     expect(branch).toContain('settleCancelOutcome({ camp: freshCamp, liveTables: companyTables, refDates })');
     expect(branch).toContain('settleCancelledLoadRefund({');
     // 대기 삭제가 결말 판정보다 먼저
-    expect(branch.indexOf('DELETE FROM SMSQ_SEND')).toBeLessThan(branch.indexOf('settleCancelOutcome('));
+    expect(branch.indexOf('deleteStoppable(')).toBeGreaterThan(-1);
+    expect(branch.indexOf('deleteStoppable(')).toBeLessThan(branch.indexOf('settleCancelOutcome('));
   });
 });
 
@@ -126,33 +113,36 @@ describe('취소 환불 재시도 워커', () => {
     expect(loop).toContain('await withCancelObligationLock(cand.id, async () => {');
     const inLock = loop.slice(loop.indexOf('await withCancelObligationLock(cand.id, async () => {'));
     expect(inLock).toContain("FROM campaigns WHERE id = $1 AND send_config ? 'refundPendingCancel'");
-    expect(inLock).toMatch(/if \(row\.rp\?\.mode === CANCEL_SETTLE_MODE && isLoadingSendPhase\(row\.send_phase\)\) return;/);
+    expect(inLock).toContain('if (isLoadingSendPhase(row.send_phase)) return;');
     expect(inLock).toContain('await processCancelObligation(row);');
     expect(body).toContain('await withCancelObligationLock(campaignId, () => query(');
   });
 
-  it('정산 모드 의무는 같은 CT로 결말을 다시 가른다 · 끝나면 해제 · 아니면 backoff', () => {
+  it('의무 형식을 보지 않고 같은 CT로 결말을 다시 가른다 · 끝나면 해제 · 아니면 backoff', () => {
     const f = fn();
-    expect(f).toContain('if (rp.mode === CANCEL_SETTLE_MODE) {');
-    const i = f.indexOf('if (rp.mode === CANCEL_SETTLE_MODE) {');
-    const branch = f.slice(i, f.indexOf('// ★ 2026-07-30: 브랜드 슬롯', i));
-    expect(branch).toContain('settleCancelOutcome({ camp: row, liveTables: tables, refDates: campaignRefDates(row) })');
-    expect(branch).toMatch(/if \(settled\.ok\) \{ await clear\(\); return; \}/);
+    const p = f.slice(0, f.indexOf('async function retryPendingCancelRefunds('));
+    expect(p).toContain('settleCancelOutcome({ camp: row, liveTables: tables, refDates: campaignRefDates(row) })');
+    expect(p).not.toMatch(/rp\.(mode|state|sms|brand)/);
+    expect(p).not.toContain('prepaidRefund(');
+    expect(p.indexOf("send_config - 'refundPendingCancel'")).toBeGreaterThan(p.indexOf('if (settled) {'));
+    expect(p).toContain('nextAttemptAt:');
   });
 
-  it('정산 모드 판정은 대기 잔존 확인(prepared → ready) 뒤다', () => {
+  it('멈출 수 있는 행이 남아 있으면 정산하지 않는다', () => {
     const f = fn();
-    expect(f.indexOf("if (rp.state !== 'ready') {")).toBeLessThan(f.indexOf('if (rp.mode === CANCEL_SETTLE_MODE) {'));
+    const i = f.indexOf('if ((await countStoppable(tables, row.id)) > 0) return;');
+    expect(i).toBeGreaterThan(-1);
+    expect(i).toBeLessThan(f.indexOf('settleCancelOutcome('));
   });
 
   it('후보 조회가 결말 판정에 필요한 열을 함께 읽는다', () => {
     expect(fn()).toMatch(/SELECT id, company_id, created_by, status, send_channel, message_type, created_at, scheduled_at, send_phase, send_config,/);
   });
 
-  it('적재 중 정산 모드 의무는 후보 조회에서 한도 적용 전에 뺀다(적재 주체가 먼저 정한다 · 다른 의무를 굶기지 않는다 · Codex 4차 3R)', () => {
+  it('적재 중 의무는(형식 무관) 후보 조회에서 한도 적용 전에 뺀다(적재 주체가 먼저 정한다 · 다른 의무를 굶기지 않는다 · Codex 4차 3R)', () => {
     const f = fn();
     const sel = f.slice(f.indexOf('const rows = await query('), f.indexOf('LIMIT 20'));
-    expect(sel).toContain(`AND NOT (send_config->'refundPendingCancel'->>'mode' = '\${CANCEL_SETTLE_MODE}' AND COALESCE(send_phase, '') IN (\${LOADING_SEND_PHASES_SQL}))`);
+    expect(sel).toContain("AND COALESCE(send_phase, '') NOT IN (${LOADING_SEND_PHASES_SQL})");
     // 루프 안 대기 장치는 걷었다(구조로 대체)
     expect(f).not.toContain('if (isLoadingSendPhase(row.send_phase)) continue;');
   });

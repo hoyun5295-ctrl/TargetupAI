@@ -125,9 +125,11 @@ describe('E3 테스트 적재 CT(insertTestSmsQueue) = 방어 · 부르는 자�
     await insertTestSmsQueue('01000000000', '0212345678', 'A'.repeat(91), 'LMS', 'test', '제목');
     expect(mysqlCalls.length).toBe(1);
   });
-  it('K4 부르는 자리(기계 추출) = 여섯 · 자리마다 앞 판정 또는 LMS · 고정 글', () => {
+  it('K4 부르는 자리(기계 추출) = 일곱 · 자리마다 앞 판정 또는 LMS · 고정 글', () => {
     const callers = sourceFiles(BACKEND_SRC).filter((f) => rel(f) !== 'utils/sms-queue.ts' && /\binsertTestSmsQueue\(/.test(readFileSync(f, 'utf8'))).map(rel).sort();
-    expect(callers).toEqual(['routes/campaigns.ts', 'routes/dm.ts', 'routes/spam-filter.ts', 'utils/agency-send-worker.ts', 'utils/spam-probe.ts', 'utils/spam-test-queue.ts']);
+    expect(callers).toEqual(['routes/campaigns.ts', 'routes/dm.ts', 'routes/spam-filter.ts', 'utils/agency-send-worker.ts', 'utils/spam-fix/fix-run.ts', 'utils/spam-probe.ts', 'utils/spam-test-queue.ts']);
+    // ★ 1222 C202 시험 글 = 시작에서 길이를 본 글 · 번호표가 붙어 단문을 넘으면 그 글만 장문(fix-plan openRound)
+    expect(read('utils/spam-fix/fix-run.ts')).toContain("if (!lms && smsRowOverLimit('S', assembleFix(source, env).body)) return no('long'");
     // 직접 테스트 = 차감보다 앞에서 400
     const ts = read('routes/campaigns.ts');
     const testSend = ts.slice(ts.indexOf("router.post('/test-send'"), ts.indexOf("router.post('/'", ts.indexOf("router.post('/test-send'")));

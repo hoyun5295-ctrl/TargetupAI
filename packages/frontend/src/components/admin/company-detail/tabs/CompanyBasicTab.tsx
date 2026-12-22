@@ -10,6 +10,7 @@ import { PlanTermLockNote } from '../../PlanTermBox';
 import { formatAgentIdLabel } from '../../../../utils/agentLabel';
 import { previewUnitPrice, fmtPrice } from '../../../../utils/unitPrice';
 import type { Plan } from '../../admin-types';
+import CompanyOpt080Section from '../CompanyOpt080Section';   // ★ 2026-12-22 C201 ④ 회사 080 자동연동 · 계정별 번호
 import SpamDiagSwitch from '../SpamDiagSwitch';   // ★ 2026-11-24 확인 판 회사 스위치
 
 export interface CompanyBasicTabProps {
@@ -367,12 +368,14 @@ export default function CompanyBasicTab(props: CompanyBasicTabProps) {
                         onChange={(e) => setEditCompany({ ...editCompany, contactEmail: e.target.value })}
                         className={ADMIN_FIELD_INPUT} />
                     </AdminField>
-                    <AdminField label="080 수신거부번호">
+                    <AdminField label="080 수신거부번호" hint="자기 번호가 없는 계정은 이 번호로 나갑니다. 비우면 회사 번호를 지웁니다.">
                       <input type="text" value={editCompany.rejectNumber}
                         onChange={(e) => setEditCompany({ ...editCompany, rejectNumber: e.target.value })}
                         className={`${ADMIN_FIELD_INPUT} tabular-nums`} placeholder="080-000-0000" />
                     </AdminField>
                   </AdminSection>
+
+                  <CompanyOpt080Section companyId={editCompany.id} showAlert={showAlert} />
 
                   <AdminSection title="요금제 · 상태" hint="체험 = 베이직과 같은 기능 · 요금 0원">
                     <AdminField label="요금제" required>

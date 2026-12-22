@@ -32,6 +32,7 @@ export const CREDIT_COSTS: Readonly<Record<string, number>> = {
   'email-precheck': 1,
   'email-refine': 1,
   'event-image-extract': 3,
+  'event-page-export': 200,
   'generate-messages': 5,
   'image-studio-4k': 2,
   'image-studio-edit': 1,

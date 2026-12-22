@@ -7,7 +7,8 @@
  *
  * 못 박는 것
  *   1. 행이 하나라도 대기를 떠났다(라이브 비대기 + 이력) = 발송 캠페인이다 — 취소로 표시하지 않고 completed + 적재 수 = 남은 행 실측.
- *      환불은 여기서 하지 않는다(정산 스위퍼가 막은 몫 = 미적재 · 실패 · 초과 회수를 한 원장으로 맞춘다 — 두 곳이 주면 이중 지급).
+ *      ★ 2026-12-22 C201 D1-2 — 멈춘 몫(차감 − 적재 수)은 여기서 바로 정산 스위퍼와 **같은 항아리 · 같은 목표**로 돌려준다(뒤에 스위퍼가 돌아도 더 안 나간다).
+ *      값(나감 · 멈춤 · 환불 누적)은 실 PG 시험 c201-cancel-one-way-1222.pg.test.ts 가 본다.
  *   2. 아무것도 나가지 않았다 = 취소 확정(예약·초안일 때만 상태를 바꾼다) → 축마다 캠페인 전체 기준(차감 − 남는 행) CANCEL 환불.
  *   3. 발송 중·완료 상태인데 나간 행이 0이면 모순 — 돈을 움직이지 않고 경보만(재시도 의무는 남는다).
  */
@@ -23,6 +24,7 @@ const state = {
   } as Record<string, { total: number; success: number; fail: number; pending: number }>,
   refundOk: true,
   refundAmount: 110,
+  cancelRefunded: 0,
 };
 
 const queryMock = vi.fn(async (_sql: string, _params?: any[]) => ({ rows: [], rowCount: 1 }));
@@ -31,19 +33,21 @@ vi.mock('../../config/database', () => ({
   query: (...a: any[]) => (queryMock as any)(...a),
 }));
 
-const countAll = vi.fn(async (_t: string[], _w: string, _p: any[]) => state.started);
+const goneMock = vi.fn(async (_t: string[], _id: string) => state.started);
+vi.mock('../queue-stoppable', () => ({ countGone: (...a: any[]) => (goneMock as any)(...a) }));
 const countsSafe = vi.fn(async (_t: string[], ids: any[], _g?: string, scope: string = 'all') =>
   new Map([[String(ids[0]), state.counts[scope]]]));
 vi.mock('../sms-queue', () => ({
   getCampaignSmsTables: async (_c: string, d: Date, _u: string | undefined, cfg: any) =>
     [...(cfg?.sentTables || []), `SMSQ_SEND_1_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`],
-  smsCountAll: (...a: any[]) => (countAll as any)(...a),
+  smsCampaignRowCount: async (_t: string[], _id: string, scope: string = 'all') => state.counts[scope].total,
   smsCampaignCountsSafe: (...a: any[]) => (countsSafe as any)(...a),
 }));
 
 const refundMock = vi.fn(async (..._a: any[]) => ({ refunded: state.refundOk ? state.refundAmount : 0, ok: state.refundOk }));
 vi.mock('../prepaid', () => ({
   prepaidRefund: (...a: any[]) => (refundMock as any)(...a),
+  refundedCountByKey: async () => state.cancelRefunded,
   REFUND_KEYS: { NOT_LOADED: 'notloaded', FAIL: 'fail', CANCEL: 'cancel', TEST: 'test', KAKAO_DIFF: 'kakao_diff' },
 }));
 
@@ -60,11 +64,12 @@ const baseCamp = () => ({
 const zero = { total: 0, success: 0, fail: 0, pending: 0 };
 
 beforeEach(() => {
-  queryMock.mockClear(); countAll.mockClear(); countsSafe.mockClear(); refundMock.mockClear(); alertMock.mockClear();
+  queryMock.mockClear(); goneMock.mockClear(); countsSafe.mockClear(); refundMock.mockClear(); alertMock.mockClear();
   state.started = 0;
   state.counts = { all: { ...zero }, brand: { ...zero }, nonBrand: { ...zero } };
   state.refundOk = true;
   state.refundAmount = 110;
+  state.cancelRefunded = 0;
 });
 
 const sqls = () => queryMock.mock.calls.map((c) => String(c[0]));
@@ -74,20 +79,19 @@ describe('countCampaignStartedRows — 대기를 떠난 행(라이브 비대기 
     state.started = 2;
     const n = await countCampaignStartedRows('co-1', 'u-1', CAMP, ['SMSQ_SEND_1'], campaignRefDates(baseCamp()));
     expect(n).toBe(2);
-    const [tables, where, params] = countAll.mock.calls[0];
+    const [tables, id] = goneMock.mock.calls[0];
     expect(tables).toContain('SMSQ_SEND_1');
     expect(tables).toContain('SMSQ_SEND_1_202609');
-    expect(where).toBe('app_etc1 = ? AND status_code != 100');
-    expect(params).toEqual([CAMP]);
+    expect(id).toBe(CAMP);
   });
 });
 
 describe('settleCancelOutcome — 나간 행이 있으면 발송 캠페인으로 넘긴다', () => {
-  it('적재 수 = 남은 행 실측(상태가 먼저 completed로 바뀌었어도) · 예약·초안이면 completed로 · 취소된 행은 건드리지 않음 · 환불하지 않는다', async () => {
+  it('적재 수 = 남은 행 실측(상태가 먼저 completed로 바뀌었어도) · 예약·초안이면 completed로 · 취소된 행은 건드리지 않음 · 멈춘 몫은 미적재 항아리로', async () => {
     state.started = 3;
     state.counts.all = { total: 3, success: 2, fail: 1, pending: 0 };
     const r = await settleCancelOutcome({ camp: baseCamp(), liveTables: ['SMSQ_SEND_1'], refDates: campaignRefDates(baseCamp()) });
-    expect(r).toEqual({ outcome: 'sent', ok: true, refunded: 0 });
+    expect(r).toEqual({ outcome: 'sent', ok: true, refunded: 110 });
     const i = sqls().findIndex((s) => s.includes("THEN 'completed' ELSE status END"));
     expect(i).toBeGreaterThan(-1);
     expect(sqls()[i]).toContain("status = CASE WHEN status IN ('scheduled', 'draft') THEN 'completed' ELSE status END");
@@ -95,7 +99,17 @@ describe('settleCancelOutcome — 나간 행이 있으면 발송 캠페인으로
     const params = queryMock.mock.calls[i][1] as any[];
     expect(params).toContain(3);   // sent_count = 남은 행
     expect(sqls().some((s) => s.includes("status = 'cancelled'"))).toBe(false);
-    expect(refundMock).not.toHaveBeenCalled();
+    expect(refundMock.mock.calls.map((c) => [c[1], c[2], c[6]])).toEqual([[0, 'SMS', { refundKey: 'notloaded', forceKeyedPot: true, keepCount: 3 }]]);
+  });
+
+  it('배포 전 건수 환불(CANCEL)이 이미 나갔으면 그만큼을 적재 수에 얹어 다시 주지 않는다 · 환불 미완료 = ok=false', async () => {
+    state.started = 3;
+    state.counts.all = { total: 3, success: 3, fail: 0, pending: 0 };
+    state.cancelRefunded = 5;
+    state.refundOk = false;
+    const r = await settleCancelOutcome({ camp: baseCamp(), liveTables: ['SMSQ_SEND_1'], refDates: campaignRefDates(baseCamp()) });
+    expect(r).toEqual({ outcome: 'sent', ok: false, refunded: 0 });
+    expect(refundMock.mock.calls[0][6]).toMatchObject({ keepCount: 8 });
   });
 });
 

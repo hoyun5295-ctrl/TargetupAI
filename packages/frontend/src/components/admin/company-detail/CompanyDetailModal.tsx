@@ -2,7 +2,7 @@
  * CompanyDetailModal — 슈퍼관리자 AdminDashboard 에서 옮긴 화면(★ 2026-10-09 파일 분리 E · 설계서 docs/2026-10-03-admin-dashboard-split-design.md §5)
  * 옮긴 방법 = 스크립트(원문 그대로 · 글자 대조). 상태(use*)는 본체에 남고 props 로 받는다 — 탭을 옮겨 다녀도 값이 그대로다(동작 변경 0).
  */
-import type { Dispatch, SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import { formatPlanOptionLabel, companyPlanState, trialDaysLeft } from '../../../utils/planLabel';
 import { AdminPill, ADMIN_BTN, ADMIN_BTN_PRIMARY } from '../ui/admin-ui';
 import type { JSX } from 'react/jsx-runtime';
@@ -199,6 +199,7 @@ const loadSyncKeys = async (companyId: string) => {
     }
   };
 
+  const [loadedReject] = useState(editCompany.rejectNumber);   // 창을 열 때의 회사 080
   const handleUpdateCompany = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -210,7 +211,8 @@ const loadSyncKeys = async (companyId: string) => {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${token}`
           },
-          body: JSON.stringify(editCompany)
+          // ★ C201 ④ — 080 은 이 창에서 바꿨을 때만 싣는다(열어 둔 사이 다른 창에서 바꾼 번호를 옛 값으로 되돌리지 않게)
+          body: JSON.stringify({ ...editCompany, rejectNumber: editCompany.rejectNumber === loadedReject ? undefined : editCompany.rejectNumber })
         }),
         fetch(`/api/admin/companies/${editCompany.id}/fields`, {
           method: 'PUT',

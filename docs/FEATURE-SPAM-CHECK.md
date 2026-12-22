@@ -48,7 +48,7 @@
 | 판정 4값 · 판정 쓰기 문장 · 청구 판정 | `backend/src/utils/sms-result-map.ts` `SPAM_RESULT` · `SPAM_RESULT_DECIDE_SQL` · `spamBilledResultSql` |
 | 제한 시간(60초) · 안전장치(90초) | `backend/src/config/defaults.ts` `TIMEOUTS.spamFilterTest` · `spamFilterSafety` |
 | 검사 창(카운트다운 60초 · 2초 폴링 · 복원 타이머) | `frontend/src/components/SpamFilterTestModal.tsx` |
-| 막힌 부분 카드 · 닿는 글 찾기(판 R1 ~ R3 · 받기 · 대행 판 · 회사 스위치) | `backend/src/utils/spam-diag.ts`(읽기 · 판 만들기 · 등록 · 닫기 · `startSpamRewriteWorker`) · `spam-diag-gate.ts`(`diagEnabledFor` · 발송 관문) · `spam-block-hint.ts`(순수 판단) · `spam-link-swap.ts`(주소 바꾸기) · `routes/spam-filter.ts` `POST /tests/:id/rewrite` · `/rewrite/next` · `/fix-apply` · 슈퍼관리자 `SpamDiagSwitch.tsx` |
+| 막힌 부분 카드 · 스팸 문안 고치기(★1222 C202 · 회사 스위치 · 판단 · 표 = [설계서](2026-12-22-c202-spam-fix-engine-design.md)) | `backend/src/utils/spam-fix/`(`fix-plan.ts` 순수 판단 · `fix-run.ts` 표 · 보내기 · 기억 · 일꾼 · `fix-words.ts` 바꿀 말) · `routes/spam-fix.ts` · 의심 부분 = `spam-diag.ts` · `spam-block-hint.ts` · 스위치 · 발신번호 권한 = `spam-diag-gate.ts` · 줄 = `spam-test-queue.ts registerSpamFixLane` · 보고 순서 = 확인 문자 → 번호표(`matchFixReport`) → 일반 검사 · 화면 = `SpamFixPage` · `SpamBlockHintCard` · 슈퍼관리자 `SpamDiagSwitch.tsx` |
 | 계약 테스트 | `backend/src/utils/__tests__/spam-late-report-1002.test.ts` · `spam-block-decide-1002.test.ts` · (종전) `spam-queue-enqueue-order-0926` · `spam-queue-stale-and-batch-0926` · `spam-app-token-0926` |
 
 ### 폰 앱 「스팸한줄」 (`C:\spam` — **git 저장소가 아니다** · 패키지 `com.example.cominvitospamhanjul` · 1.2 = versionCode 3)
@@ -98,6 +98,11 @@
 - **운영에서 아직 못 본 것**: `늦은 보고로 판정 정정` 로그 · 차단이 검사 시작 뒤 45초쯤에 확정되는지(`BLOCKED 판정` 로그의 시각). 둘 다 그런 건이 실제로 생겨야 찍힌다.
 
 ## §5 이력
+
+### 5-00000000. 2026-12-22 — 스팸 문안 고치기 엔진 (C202 · 배포 대기)
+
+- 접수: Harold 1222 「지금 만들어져있는게 제대로 동작을 하나도 하지못해 학습의 효과가 없다」 · 운영 실측 = 닿는 글 찾기 5건 중 1. 까닭 = 어디가 막히는지 모르는 채 문장부터 바꾸고, 실패가 아무것도 남기지 않음.
+- 처방 = 글을 나눠 시험폰으로 보내 막는 말을 먼저 찾고 → 그 말만 바꾸고 → 3사 일반 검사 한 번으로 확인 → 결과를 회사 · 발신번호 · 통신사별로 기억. 시험 글은 새 표에만 쓴다(일반 검사의 짝짓기 · 판정 · 청구 무변경). §5-0000000 의 판(R1 ~ R3)은 이 엔진으로 바뀌었다.
 
 ### 5-0000000. 2026-11-24 ~ 26 — 막힌 부분 짚어 보기 → 닿는 글 찾기 (C164 · 확인 판 `spam_diag` · 회사 스위치)
 

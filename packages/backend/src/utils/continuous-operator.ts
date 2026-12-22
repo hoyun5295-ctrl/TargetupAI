@@ -79,7 +79,7 @@ import { AudienceGates } from './operator-recipients';
 import { resolveConsentScope, consentJoinSql } from './mall-consent';
 import { normalizeSegmentKey, normalizeSegmentParams, segmentNeedsCycleBaseline, schedulePeriod, contractCriteriaText, checkSchedulePairing, repeatAckKey, readRepeatAck, pairFingerprint } from './automarketing-segment';
 // ★ 2026-09-26 한줄로 V2 m104 — 회복 패스의 적재 묶음 id 검증
-import { isUuid } from './normalize';
+import { isUuid, opt080CompanySql, OPT080_REQUIRED_TEXT } from './normalize';
 // ★ 2026-08-04 변화 축 — 회차 스냅샷(자동마케팅 고유 어휘의 유일한 근거).
 //   기준선 보충(DO NOTHING)과 발송분 갱신(DO UPDATE) 두 문뿐 — 전체 교체는 폐기(Codex R3).
 import { hasCycleBaseline, ensureCycleBaselineRows, advanceCycleSnapshotForPhones } from './operator-cycle-snapshot';
@@ -1090,7 +1090,7 @@ export async function loadOperatorCompanyContext(scope: BrandScope): Promise<Ope
   const ctxRes = await query(
     `SELECT c.company_name, c.business_type, c.brand_slogan,
             c.brand_description, c.brand_tone, c.customer_schema,
-            COALESCE(c.reject_number, c.opt_out_080_number) AS reject_number,
+            ${opt080CompanySql('c')} AS reject_number,
             c.cost_per_sms, c.cost_per_lms, c.cost_per_mms, c.cost_per_kakao, c.unit_price_basis,
             COALESCE(c.cdp_auto_execute_enabled, false) AS cdp_auto_execute_enabled,
             COALESCE(c.cdp_auto_execute_max_recipients, 1000) AS cdp_auto_execute_max_recipients,
@@ -2478,7 +2478,7 @@ export async function startProposalSpamRetest(
   const callback = await loadOperatorCallback(companyId, row.cb_number);   // ★ 2026-10-07 고른 회신번호 · 없으면 기본 번호
   if (!callback) return { ok: false, reason: '기본 발신번호가 없어 검사할 수 없습니다. 발신번호를 등록해 주세요.' };
   const opt080 = await getOpt080Number(row.created_by || null, companyId);
-  if (!opt080) return { ok: false, reason: '광고 무료거부 번호(080)가 없어 검사할 수 없습니다. 080 번호를 등록해 주세요.' };
+  if (!opt080) return { ok: false, reason: OPT080_REQUIRED_TEXT };
   const final = operatorFinalCopyAt(
     { ...pj0, userSelection: { variantIndex: sel.variantIndex, body: sel.body, subject: sel.subject } },
     sel.variantIndex, { benefit: row.benefit_content ?? null, opt080, callback },
@@ -3651,7 +3651,7 @@ async function dispatchProposalSendBody(
       opt080Now = opt080;
       if (!opt080) {
         await query(`UPDATE operator_proposals SET status = 'admin_review', scheduled_send_at = NULL, auto_execute_reason = '광고 무료거부 번호(080) 미설정. 발송 보류' WHERE id = $1::uuid`, [proposalId]);
-        await notify('[AI 자동마케팅] 발송 보류', `'${op.name || ''}' 광고 무료거부 번호(080)가 없어 발송을 보류했습니다. 080 등록 후 다시 진행해주세요.`);
+        await notify('[AI 자동마케팅] 발송 보류', `'${op.name || ''}' 발송을 보류했습니다. ${OPT080_REQUIRED_TEXT}`);
         return { action: 'skipped', reason: '광고 무료거부 번호(080) 미설정' };
       }
     }

@@ -12,8 +12,9 @@ import { effectiveUnsubFilter } from './direct-send-core';
 import { prepareFieldMappings, mergeStoredVarMappings, getOpt080Number } from './messageUtils';
 import { prepaidRefund, REFUND_KEYS } from './prepaid';
 import { buildRefundPending, recheckZeroLoadObligation, dropRefundPendingAxes } from './refund-pending';
-import { getCampaignQueueTables, smsCountAll } from './sms-queue';
-import { getCompanySmsTables, smsExecAll, toKoreaTimeStr, recordCampaignSentTables } from './sms-queue';
+import { getCampaignQueueTables } from './sms-queue';
+import { countStoppable, deleteStoppable } from './queue-stoppable';
+import { getCompanySmsTables, toKoreaTimeStr, recordCampaignSentTables } from './sms-queue';
 import { readStoredSplit, splitSendTime } from './send-time-util';
 import { processSendChunk, type ChunkRecipient } from './direct-send-processor';
 // ★2026-09-02 브랜드 이미지 preflight(AI 판정 → 카카오 URL 치환) — 캠페인당 한 번
@@ -26,7 +27,7 @@ import { isLoadStopped, isLoadingSendPhase, NOT_LOAD_STOPPED_SQL, LOAD_CANCELLED
 // ★ 2026-09-26 (Codex 4차 5R) 취소 의무 쓰기 직렬화(취소 CT와 같은 잠금)
 import { withCancelObligationLock } from './keyed-lock';
 // ★ 2026-09-26 한줄로 V2 F19 — 개별 회신번호 등록 검사(동기 경로와 같은 CT)
-import { filterByIndividualCallback, callbackAssignmentUserId, fixedCallbackRejectReason } from './callback-filter';
+import { filterByIndividualCallback, keepRegisteredCallbacks, callbackAssignmentUserId, fixedCallbackRejectReason } from './callback-filter';
 import { adTextOn } from './direct-send-spec';   // ★ 2026-11-13 C132 광고 표기 판정 한 곳
 // ★ 2026-09-26 한줄로 V2 F35(Codex 4차 1R A) — 취소 정산 공용 CT(취소 CT·재시도 워커·이 워커가 같은 산식)
 import { countCampaignRows, settleCancelledLoadRefund, settleCancelOutcome, campaignRefDates, CANCEL_SETTLE_MODE } from './cancel-settle';
@@ -113,80 +114,33 @@ let _preparingAlertLastAttemptMs = 0;
  */
 async function processCancelObligation(row: any): Promise<void> {
   const rp = row.rp || {};
-  let tables: string[] = [];
-  // ★ prepared = 큐 삭제 전에 남긴 의무. 아직 안 지워진 큐를 두고 환불하면 환불 후 실발송이 된다.
-  //   ready 전환 UPDATE가 실패해 prepared로 남은 경우를 위해, 실제 대기 행이 0인지 직접 확인해 승격시킨다.
-  if (rp.state !== 'ready') {
-    try {
-      tables = await getCampaignQueueTables(row.company_id, row.created_by || undefined, row.send_config);
-      const stillPending = await smsCountAll(tables, 'app_etc1 = ? AND status_code = 100', [row.id]);
-      if (stillPending > 0) return;   // 삭제가 끝나지 않았다 — 환불하지 않는다
-      await query(
-        `UPDATE campaigns SET send_config = jsonb_set(send_config, '{refundPendingCancel,state}', '"ready"'::jsonb),
-                updated_at = NOW() WHERE id = $1`,
-        [row.id],
-      );
-      console.log(`[direct-send-worker] 취소 환불 의무 승격(prepared→ready) campaign=${row.id}`);
-    } catch (e: any) {
-      console.error(`[direct-send-worker] 취소 의무 승격 확인 실패 campaign=${row.id}:`, e?.message || e);
-      return;
-    }
+  // ★ 2026-12-22 C201 D1-2 — 의무에 적힌 상태 · 건수는 보지 않는다(배포 전 건수 의무도 같은 길). 믿는 것은 지금 남은 행과 원장에 나간 환불뿐이다.
+  //   취소 CT와 같은 정산으로 결말을 다시 가른다(떠난 행이 있으면 발송 캠페인 · 없으면 취소 확정). 같은 목표 재호출 = 멱등.
+  let settled = false;
+  try {
+    const tables = await getCampaignQueueTables(row.company_id, row.created_by || undefined, row.send_config);
+    if ((await countStoppable(tables, row.id)) > 0) return;   // 삭제가 끝나지 않았다 — 아직 멈출 수 있는 행을 두고 환불하면 환불 뒤 실발송이 된다
+    settled = (await settleCancelOutcome({ camp: row, liveTables: tables, refDates: campaignRefDates(row) })).ok;
+  } catch (e: any) {
+    console.error(`[direct-send-worker] 취소 정산 재시도 오류 campaign=${row.id}:`, e?.message || e);
   }
-  const clear = () => query(
-    `UPDATE campaigns SET send_config = send_config - 'refundPendingCancel', updated_at = NOW() WHERE id = $1`,
-    [row.id],
-  ).catch(() => {});
-  const defer = () => {
-    const attempts = Number(rp.attempts || 0);
-    const backoffMin = Math.min(60, 2 ** Math.min(attempts, 5));
-    return query(
-      `UPDATE campaigns SET send_config = jsonb_set(send_config, '{refundPendingCancel}', $2::jsonb), updated_at = NOW() WHERE id = $1`,
-      [row.id, JSON.stringify({
-        ...rp,
-        state: 'ready',   // 여기까지 왔으면 승격은 끝난 상태 — 다음 사이클이 다시 확인하지 않게 고정
-        attempts: attempts + 1,
-        lastAttemptAt: new Date().toISOString(),
-        nextAttemptAt: new Date(Date.now() + backoffMin * 60_000).toISOString(),
-      })],
+  if (settled) {
+    await query(
+      `UPDATE campaigns SET send_config = send_config - 'refundPendingCancel', updated_at = NOW() WHERE id = $1`, [row.id],
     ).catch(() => {});
-  };
-  // ★ 2026-09-26 한줄로 V2 F35(Codex 4차 1R A) — 상태를 바꾸는 취소의 의무는 건수가 아니라 "사실로 다시 정산하라"다.
-  //   취소 CT와 같은 CT로 결말을 다시 가른다(대기를 떠난 행이 있으면 발송 캠페인으로 넘김 · 없으면 취소 확정 + 전체 기준 환불).
-  //   취소가 상태를 확정하기 전에 끊겼어도 여기서 같은 답이 나온다. 전체 기준 환불은 같은 목표 재호출 = 멱등.
-  if (rp.mode === CANCEL_SETTLE_MODE) {
-    let settled: { ok: boolean } = { ok: false };
-    try {
-      if (tables.length === 0) tables = await getCampaignQueueTables(row.company_id, row.created_by || undefined, row.send_config);
-      settled = await settleCancelOutcome({ camp: row, liveTables: tables, refDates: campaignRefDates(row) });
-    } catch (e: any) {
-      console.error(`[direct-send-worker] 취소 정산 재시도 오류 campaign=${row.id}:`, e?.message || e);
-    }
-    if (settled.ok) { await clear(); return; }
-    await defer();
     return;
   }
-  // ★ 2026-07-30: 브랜드 슬롯(brand·BRAND 축) 추가 — 옛 kakao 슬롯은 하위호환으로 함께 읽는다(항상 0이었음).
-  const parts = [rp.sms, rp.brand, rp.kakao].filter((p: any) => p && Number(p.count) > 0);
-  if (parts.length === 0) { await clear(); return; }
-  let allOk = true;
-  for (const part of parts) {
-    try {
-      // 최초 호출과 **같은 옵션**으로 부른다. 키 항아리에서는 mode가 무시되어 멱등이고,
-      // 키 이전 환불이 있는 레거시 캠페인에서는 최초 호출처럼 추가 환불로 동작한다
-      //   — 재시도만 누적 목표로 계산하면 기존 환불이 더 커서 취소분이 통째로 사라진다.
-      const res = await prepaidRefund(
-        row.company_id, Number(part.count), String(part.messageType), row.id, '예약 취소 환불(재시도)',
-        'campaign', { refundKey: REFUND_KEYS.CANCEL, forceKeyedPot: true },
-      );
-      if (!res.ok) allOk = false;
-      else if (res.refunded > 0) console.log(`[direct-send-worker] 취소 환불 재시도 성공 campaign=${row.id} ${res.refunded}원`);
-    } catch (e: any) {
-      allOk = false;
-      console.error(`[direct-send-worker] 취소 환불 재시도 오류 campaign=${row.id}:`, e?.message || e);
-    }
-  }
-  if (allOk) { await clear(); return; }
-  await defer();
+  const attempts = Number(rp.attempts || 0);
+  const backoffMin = Math.min(60, 2 ** Math.min(attempts, 5));
+  await query(
+    `UPDATE campaigns SET send_config = jsonb_set(send_config, '{refundPendingCancel}', $2::jsonb), updated_at = NOW() WHERE id = $1`,
+    [row.id, JSON.stringify({
+      ...rp,
+      attempts: attempts + 1,
+      lastAttemptAt: new Date().toISOString(),
+      nextAttemptAt: new Date(Date.now() + backoffMin * 60_000).toISOString(),
+    })],
+  ).catch(() => {});
 }
 
 async function retryPendingCancelRefunds(): Promise<void> {
@@ -199,9 +153,9 @@ async function retryPendingCancelRefunds(): Promise<void> {
          FROM campaigns
         WHERE send_config ? 'refundPendingCancel'
           AND COALESCE((send_config->'refundPendingCancel'->>'nextAttemptAt')::timestamptz, TIMESTAMPTZ '-infinity') <= NOW()
-          -- ★ 2026-09-26 (Codex 4차 3R) 적재 중인 캠페인의 정산 모드 의무는 한도 적용 전에 뺀다 — 결말은 적재를 멈춘 워커가 먼저 정하고,
+          -- ★ 2026-09-26 (Codex 4차 3R) 적재 중인 캠페인의 의무는 한도 적용 전에 뺀다(형식 무관 · C201) — 결말은 적재를 멈춘 워커가 먼저 정하고,
           --   여기 남겨 두면 적재 복구를 기다리는 의무가 LIMIT을 점유해 다른 회사 환불 재시도를 굶긴다.
-          AND NOT (send_config->'refundPendingCancel'->>'mode' = '${CANCEL_SETTLE_MODE}' AND COALESCE(send_phase, '') IN (${LOADING_SEND_PHASES_SQL}))
+          AND COALESCE(send_phase, '') NOT IN (${LOADING_SEND_PHASES_SQL})
         ORDER BY COALESCE((send_config->'refundPendingCancel'->>'nextAttemptAt')::timestamptz, TIMESTAMPTZ '-infinity') ASC
         LIMIT 20`
     );
@@ -217,8 +171,8 @@ async function retryPendingCancelRefunds(): Promise<void> {
         );
         const row = fresh.rows[0];
         if (!row) return;   // 그 사이 해제됐다
-        // 적재 중 정산 모드는 적재 주체가 먼저 정한다(후보 조회와 같은 조건 — 잠금을 기다리는 사이 새 의무로 바뀌었을 수 있다)
-        if (row.rp?.mode === CANCEL_SETTLE_MODE && isLoadingSendPhase(row.send_phase)) return;
+        // 적재 중이면 적재 주체가 먼저 정한다(후보 조회와 같은 조건)
+        if (isLoadingSendPhase(row.send_phase)) return;
         await processCancelObligation(row);
       });
     }
@@ -760,7 +714,7 @@ async function processCampaign(campaignId: string, mode: 'normal' | 'recover' | 
   const storedCallbackFilter = cfg.callbackFilter && typeof cfg.callbackFilter === 'object' && 'userId' in cfg.callbackFilter
     ? { userId: typeof cfg.callbackFilter.userId === 'string' && cfg.callbackFilter.userId ? cfg.callbackFilter.userId : undefined }
     : null;
-  const callbackFilterUserId = cfg.useIndividualCallback && !skipLoad
+  const callbackFilterUserId = (cfg.useIndividualCallback || cfg.fallbackIndividualCallback) && !skipLoad
     ? (storedCallbackFilter
       ? storedCallbackFilter.userId
       : callbackAssignmentUserId((await query(`SELECT user_type FROM users WHERE id = $1`, [userId])).rows[0]?.user_type, userId))
@@ -1003,6 +957,8 @@ async function processCampaign(campaignId: string, mode: 'normal' | 'recover' | 
       const cb = await filterByIndividualCallback(recipients, companyId, callbackFilterUserId);
       chunkRecipients = cb.filtered;
       callbackExcluded += cb.callbackSkippedCount;
+    } else if (cfg.fallbackIndividualCallback === true) {
+      chunkRecipients = await keepRegisteredCallbacks(recipients, companyId, callbackFilterUserId);   // ★ C201 ② 알림톡 실패 문자 · 사람은 빼지 않는다
     }
     const chunkParams = {
       companyId, campaignId, companyTables, recipients: chunkRecipients, directFieldMappings,
@@ -1010,6 +966,7 @@ async function processCampaign(campaignId: string, mode: 'normal' | 'recover' | 
       sendChannel: cfg.sendChannel || 'sms', msgType: cfg.msgType, message: cfg.message || '',
       subject: cfg.subject || '', callback: cfg.callback || '',
       useIndividualCallback: cfg.useIndividualCallback || false,
+      fallbackIndividualCallback: cfg.fallbackIndividualCallback === true,
       finalIsAd, adText, opt080, mmsImagePaths: cfg.mmsImagePaths || [], useNow,
       scheduled: !!cfg.scheduled,
       kakaoBubbleType: cfg.kakaoBubbleType, kakaoSenderKey: cfg.kakaoSenderKey, kakaoTargeting: cfg.kakaoTargeting,
@@ -1216,11 +1173,11 @@ async function processCampaign(campaignId: string, mode: 'normal' | 'recover' | 
     //   예외를 밖으로 던지면 바깥 catch가 failed로 바꿔 아무도 다시 보지 않았다.
     let settled = false;
     try {
-      await smsExecAll(companyTables, `DELETE FROM SMSQ_SEND WHERE app_etc1 = ? AND status_code = 100`, [campaignId]);
+      await deleteStoppable(companyTables, campaignId);
       // ★ 2026-09-26 한줄로 V2 F35(Codex 4차 2R·3R high) — 적재를 멈춘 지금이 결말을 정할 때다(더 들어올 청크가 없다).
       //   상태가 아니라 **취소 의무 표시**로 가른다(3R: 위임 뒤 동기화가 상태를 completed로 바꾸면 상태 판정이 옛 정산으로 새
-      //   같은 삭제분이 두 번 나갔다). 정산 모드 의무 = 상태를 바꾸는 취소 → 취소 CT와 같은 결말 CT 하나로만.
-      //   그 밖(대행 = 건수 의무 · 배포 전 취소) = 종전 전체 기준 정산. 상태를 바꾸는 취소는 표식과 의무를 한 UPDATE로 남긴다.
+      //   같은 삭제분이 두 번 나갔다). 정산 모드 의무 = 모든 취소(대행 포함 · C201) → 취소 CT와 같은 결말 CT 하나로만.
+      //   그 밖(배포 전 취소) = 종전 전체 기준 정산. 취소는 표식과 의무를 한 UPDATE로 남긴다.
       const fresh = await query(
         `SELECT id, company_id, created_by, status, send_channel, message_type, created_at, scheduled_at,
                 send_config->'refundPendingCancel'->>'mode' AS cancel_mode

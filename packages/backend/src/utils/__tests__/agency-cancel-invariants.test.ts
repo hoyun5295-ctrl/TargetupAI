@@ -8,7 +8,8 @@
  *   워커가 매 tick 영원히 재시도했다(성공할 수 없는 조건인데 "성공할 때까지 재시도"로 설계돼 있었다).
  *
  * 못 박는 것 — 값이 아니라 **구조**다. 이 셋이 깨지면 같은 사고가 되돌아온다.
- *   1. `queueOnly`는 캠페인 상태를 바꾸지 않는다(청구 축이 `status='completed'`를 요구한다).
+ *   1. `queueOnly`도 다른 취소와 같은 정산 한 길로 간다(★ 2026-12-22 C201 D1-2) — 나간 행이 있으면 상태를 지키고(청구 축이 `status='completed'`를
+ *      요구한다), 아무것도 안 나갔을 때만 취소로 확정한다. 멈출 것이 없던 호출은 상태도 돈도 건드리지 않는다.
  *   2. 대행발송 두 입구(사용자 취소·워커 중화)가 모두 `queueOnly`로 부른다.
  *   3. 큐에 막을 것이 없었으면(`alreadySent`) 「취소됨」으로 확정하지 않는다.
  *
@@ -27,28 +28,36 @@ const AGENCY_CAMPAIGN = read('../agency-send-campaign.ts');
 const AGENCY_WORKER = read('../agency-send-worker.ts');
 const BILLING_AGG = read('../send-usage-aggregation.ts');
 
-describe('1. queueOnly는 캠페인 상태를 바꾸지 않는다', () => {
+describe('1. queueOnly도 정산 한 길 — 나간 발송의 상태는 지킨다', () => {
   it('청구 선택기는 여전히 status=completed를 요구한다 (이 전제가 깨지면 아래 계약의 이유가 사라진다)', () => {
     expect(BILLING_AGG).toMatch(/status = 'completed'/);
   });
 
-  it('queueOnly는 상태 변경 UPDATE 앞에서 빠져나간다', () => {
-    const idxReturn = LIFECYCLE.indexOf('if (queueOnly) {');
-    // ★ 2026-09-26 F35: 상태 변경(취소 확정)은 결말 판정 CT(cancel-settle.ts settleCancelOutcome)가 한다 — 그 호출이 상태 변경 지점이다.
-    const idxUpdate = LIFECYCLE.indexOf('await settleCancelOutcome({');
-    expect(read('../cancel-settle.ts')).toContain("UPDATE campaigns SET status = 'cancelled',");
-    expect(idxReturn, 'queueOnly 조기 return이 없다').toBeGreaterThan(0);
-    expect(idxUpdate, "status='cancelled' UPDATE를 찾지 못했다").toBeGreaterThan(0);
-    expect(idxReturn, 'queueOnly return이 상태 변경보다 뒤에 있으면 청구가 사라진다').toBeLessThan(idxUpdate);
+  it('나간 행이 있으면 정산 CT가 상태를 지킨다 — 취소 확정 UPDATE는 그 갈래 뒤(아무것도 안 나감)에만 있다', () => {
+    const settle = read('../cancel-settle.ts');
+    const fn = settle.slice(settle.indexOf('export async function settleCancelOutcome('));
+    const iSent = fn.indexOf('if (started > 0) {');
+    const iCancel = fn.indexOf("UPDATE campaigns SET status = 'cancelled',");
+    expect(iSent).toBeGreaterThan(0);
+    expect(iCancel).toBeGreaterThan(iSent);
+    expect(fn.slice(iSent, iCancel)).toContain("return { outcome: 'sent', ok, refunded };");
+    expect(LIFECYCLE).not.toMatch(/UPDATE campaigns SET\s+status = 'cancelled'/);
   });
 
-  it('큐 삭제·잔존 검증은 queueOnly도 그대로 지난다 (건너뛰는 것은 상태 변경뿐)', () => {
-    const idxDelete = LIFECYCLE.indexOf('DELETE FROM SMSQ_SEND WHERE app_etc1 = ? AND status_code = 100');
-    const idxVerify = LIFECYCLE.indexOf('const remainingPending');
-    const idxReturn = LIFECYCLE.indexOf('if (queueOnly) {');
+  it('멈출 것이 없던 호출은 의무 · 정산 앞에서 빠져나간다', () => {
+    const iReturn = LIFECYCLE.indexOf('if (queueOnly && !loadStopped && stoppable === 0) {');
+    expect(iReturn).toBeGreaterThan(0);
+    expect(iReturn).toBeLessThan(LIFECYCLE.indexOf('if (!loadStopped && !(await writeObligation(false))) return notStarted();'));
+    expect(iReturn).toBeLessThan(LIFECYCLE.indexOf('await settleCancelOutcome({'));
+  });
+
+  it('큐 삭제·잔존 재확인은 queueOnly도 그대로 지난다', () => {
+    const idxDelete = LIFECYCLE.indexOf('const deleted = await deleteStoppable(cancelTables, campaignId);');
+    const idxVerify = LIFECYCLE.indexOf('const remaining = await countStoppable(cancelTables, campaignId);');
+    const idxSettle = LIFECYCLE.indexOf('await settleCancelOutcome({');
     expect(idxDelete).toBeGreaterThan(0);
-    expect(idxDelete, '큐 삭제가 queueOnly return 뒤면 아무것도 안 막힌다').toBeLessThan(idxReturn);
-    expect(idxVerify, '잔존 검증이 queueOnly return 뒤면 안전장치가 빠진다').toBeLessThan(idxReturn);
+    expect(idxVerify).toBeGreaterThan(idxDelete);
+    expect(idxSettle, '정산이 잔존 재확인보다 앞이면 나갈 행을 두고 환불한다').toBeGreaterThan(idxVerify);
   });
 
   it('이미 취소된 캠페인은 queueOnly로도 다시 취소되지 않는다 (환불 이중 계상 방지)', () => {
@@ -79,7 +88,9 @@ describe('3. 이미 나간 건을 취소됨으로 확정하지 않는다', () =>
   it('alreadySent 판정은 대기와 픽업이 모두 0일 때다', () => {
     // ★ 2026-09-26 F10·F31·F32: 적재 중(preparing·queued·processing)에 적재 중단 표식을 남긴 취소는 "이미 발송"이 아니다
     //   (큐가 비어 있는 것은 아직 적재 전이라서다 — 워커가 표식을 보고 멈추고 정산한다). agency-load-cancel-0926 테스트가 표식 계약을 소유.
-    expect(LIFECYCLE).toMatch(/alreadySent:\s*!loadStopped && !stoppedEarlier && totalCancelCount === 0 && alreadyPickedUp === 0/);
+    // ★ 2026-12-22 C201: 멈출 것 0 으로 일찍 끝난 답과 끝까지 간 답(실제로 지운 수) 둘 다 같은 규칙
+    expect(LIFECYCLE).toContain('alreadySent: !stoppedEarlier && picked === 0,');
+    expect(LIFECYCLE).toContain('alreadySent: !stoppedEarlier && deleted === 0 && picked === 0,');
   });
 
   it('사용자 경로는 되돌리고 사실을 알린다', () => {

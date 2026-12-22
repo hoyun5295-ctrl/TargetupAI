@@ -70,16 +70,19 @@ interface Summary { status: string; c: number }
 /** 한 페이지에 그릴 접수 수 — 진행 레일이 한 줄을 크게 쓰므로 10건이면 한 화면에 들어온다. */
 const AGENCY_PER_PAGE = 10;
 
-/** 상태 필터에 올릴 순서(원장 상태 전체가 아니라 직원이 자주 찾는 순서) */
+/**
+ * 상태 필터 순서 — ★ 2026-12-22 C201 D3 상태 전부가 필터에 오른다(전에는 손으로 고른 7개라 「발송 완료」로 거를 수 없었다).
+ * 상태가 새로 생기면 이 표에 빠졌다고 빌드가 멈춘다. 이름은 STATUS_LABEL 에서만 온다.
+ */
+const STATUS_ORDER: Record<AgencySendStatus, number> = {
+  awaiting_approval: 1, reapproval: 2, test_failed: 3, approved: 4, queued: 5, sent: 6,
+  expired: 7, cancelled: 8, received: 9, testing: 10, final_testing: 11, cancelling: 12,
+};
 const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: 'all', label: '전체 상태' },
-  { value: 'awaiting_approval', label: STATUS_LABEL.awaiting_approval },
-  { value: 'reapproval', label: STATUS_LABEL.reapproval },
-  { value: 'test_failed', label: STATUS_LABEL.test_failed },
-  { value: 'approved', label: STATUS_LABEL.approved },
-  { value: 'queued', label: STATUS_LABEL.queued },
-  { value: 'expired', label: STATUS_LABEL.expired },
-  { value: 'cancelled', label: STATUS_LABEL.cancelled },
+  ...(Object.keys(STATUS_ORDER) as AgencySendStatus[])
+    .sort((a, b) => STATUS_ORDER[a] - STATUS_ORDER[b])
+    .map((value) => ({ value, label: STATUS_LABEL[value] })),
 ];
 
 const SOURCE_FILTERS: Array<{ value: string; label: string }> = [

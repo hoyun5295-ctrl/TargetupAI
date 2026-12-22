@@ -137,6 +137,15 @@ export async function filterByIndividualCallback(
 }
 
 /**
+ * ★ 2026-12-22 C201 ② — 알림톡 실패 문자의 수신자별 회신번호. 등록 · 배정된 번호만 남기고 나머지는 비운다(= 공통 번호로 나감 · resolveCustomerCallback).
+ *   filterByIndividualCallback 과 달리 사람을 빼지 않는다 — 알림톡은 나가야 하고, 이 번호는 실패했을 때만 쓰인다.
+ */
+export async function keepRegisteredCallbacks<T extends { callback?: string | null }>(recipients: T[], companyId: string, userId?: string): Promise<T[]> {
+  const registered = await getRegisteredCallbackSet(companyId, userId);
+  return recipients.map((r) => (registered.has(normalizePhone(String(r.callback ?? ''))) ? r : { ...r, callback: null }));
+}
+
+/**
  * ★ 2026-09-26 한줄로 V2 F19(Codex 4차 1R) — 개별 회신번호 **배정 제한을 걸 사용자**. 관리자는 제한 없이 회사의 전체 등록 번호를 쓴다(D91).
  * 역할 어휘 두 벌을 같은 규칙으로 받는다: JWT `super_admin`·`company_admin` = DB `users.user_type` `admin`
  * (로그인 변환 = login-issue.ts: DB admin → company_admin, 그 밖 user·system → company_user).

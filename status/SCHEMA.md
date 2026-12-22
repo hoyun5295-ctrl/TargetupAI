@@ -742,6 +742,8 @@ id company_id caller_phone customer_id(NULL 가능) transcript ai_response durat
 | reviewed_by | uuid |
 | alarm_notified_status | varchar(10) NULL — D135+ |
 | imc_template_status | ⛔ **운영 미존재(2026-09-19 실측 `column t.imc_template_status does not exist`)** — 아래는 설계 정의일 뿐 ALTER 미실행. 조회 SQL에 넣지 말 것 · varchar(10) NULL — ★ 2026-06-10 신설(CT-87) → **2026-06-11 정의 정정(휴머스온 공식)**: S=중지 / A=정상 / R=대기(발송 전 — 첫 발송 시 자동 A 전환, **차단 사유 아님**). 검수상태(status)와 별개. 79738 7300의 진짜 원인은 R이 아니라 대표링크(represent_link) 발송 미동봉이었음 — CT-87의 R 차단은 신규 템플릿 첫 발송을 영구 차단하는 역효과라 해제 정정 의무(미배포). 동기화 = 30분 워커 syncTemplateStatuses + 5분 job + 단건 GET. ALTER 미실행 상태(2026-06-11 운영 실측 — 컬럼 없음, 가드는 null 안전 통과). 실행 SQL: `ALTER TABLE kakao_templates ADD COLUMN IF NOT EXISTS imc_template_status varchar(10);` |
+| hidden_at | timestamptz NULL — ★ 2026-12-22 C201 ⑤ 회사가 숨긴 시각(null = 보임 · 고르는 화면 · AI 추천에서만 빠짐) · DDL = DEPLOY-LEDGER C201-DDL-1(미실행) |
+| hidden_by | uuid NULL — 숨긴 사용자 |
 
 ### kakao_friendtalk_images (카카오 친구톡 이미지, 레거시)
 | 컬럼 | 타입 |
@@ -760,6 +762,20 @@ id company_id caller_phone customer_id(NULL 가능) transcript ai_response durat
 | processed_at | timestamp |
 
 > **D130 이후:** 알림톡/브랜드메시지 IMC 이미지 업로드는 `kakao_image_uploads` 사용. 이 테이블은 레거시 호환용으로 유지.
+
+### campaign_stopped_recipients (나가던 발송을 멈춘 명단 · ★ 2026-12-22 C201 ① · DDL = DEPLOY-LEDGER C201-DDL-1 미실행)
+> 소유 = `utils/campaign-stop.ts`. 지우기 전에 후보로 넣고(`confirmed_at` 빈칸), 발송 표 · 이력 표 어디에도 없으면 확인 시각을 찍는다. 화면 · 내려받기 = 확인된 줄만. 보관 = `utils/retention-sweeper.ts`.
+
+| 컬럼 | 타입 | 비고 |
+|------|------|------|
+| id | bigserial PK | |
+| campaign_id | uuid NOT NULL FK → campaigns(id) ON DELETE CASCADE | |
+| queue_table | varchar(40) NOT NULL | SMSQ_SEND_N |
+| seqno | bigint NOT NULL | 큐 행 번호 · UNIQUE(campaign_id, queue_table, seqno) |
+| phone | varchar(20) NOT NULL | |
+| due_at | timestamp NOT NULL | 원래 보낼 시각(KST) |
+| stopped_at | timestamptz NOT NULL DEFAULT now() | |
+| confirmed_at | timestamptz NULL | 안 나갔음이 확인된 시각 |
 
 ### brand_message_templates (브랜드메시지 템플릿, D130 신설)
 | 컬럼 | 타입 | 비고 |

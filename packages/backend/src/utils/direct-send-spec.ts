@@ -54,6 +54,11 @@ export interface DirectSendSpec {
    */
   callbackFilterUserId?: string | null;
   /**
+   * ★ 2026-12-22 C201 ② — 알림톡 실패 문자를 수신자별 회신번호로 보낸다(준비분 callback 칸). 번호가 비었거나 등록 안 된 사람도 빼지 않고
+   *   공통 번호(callback)로 보낸다 = useIndividualCallback(문자 · 그런 사람을 뺌)과 다른 축. 켜면 callbackFilterUserId 도 함께 싣는다.
+   */
+  fallbackIndividualCallback?: boolean;
+  /**
    * ★ 2026-11-22 C160 S4 — 확정 순간의 커스텀 칼럼 매핑 가운데 글에 든 이름(messageUtils pickCustomVarMappings) · **공용 길(createDirectSendCampaign)이 채운다**
    *   (호출자가 넘긴 값은 덮인다) · 일꾼이 그때 읽은 매핑 위에 덮는다(mergeStoredVarMappings) · 없으면 싣지 않는다(다른 캠페인 send_config 무변).
    */
@@ -142,6 +147,7 @@ export function buildDirectSendCampaignParams(
     msgType: spec.msgType, sendChannel: directChannel, message: spec.message, subject: spec.subject,
     callback: spec.callback, useIndividualCallback: spec.useIndividualCallback, individualCallbackColumn: spec.individualCallbackColumn,
     ...(spec.callbackFilterUserId !== undefined ? { callbackFilter: { userId: spec.callbackFilterUserId } } : {}),
+    ...(spec.fallbackIndividualCallback ? { fallbackIndividualCallback: true } : {}),
     adEnabled: finalIsAd, scheduled: spec.scheduled, scheduledAt: spec.scheduledAt,
     // ★ C132 표기 끔 표식은 끌 때만 싣는다 — 다른 모든 캠페인의 send_config 는 글자 하나 안 바뀐다
     ...(finalIsAd && spec.adTextApplies === false ? { adText: false } : {}),

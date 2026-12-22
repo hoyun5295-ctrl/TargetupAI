@@ -188,7 +188,7 @@ describe('C125 늦은 보고 → 대행발송 대기 해제(배선)', () => {
     const inner = stripComments(fnBody(worker, 'async function recoverSpamErrorsOfBatchIn('));
     expect(inner).not.toMatch(/withSpamRecoverLock|pg_advisory/);
     expect(worker).toContain("export const SPAM_RECOVER_LOCK_NS = 'agency-spam-recover';");
-    expect(worker).toContain("import pool, { query, lockPool, type TxRun } from '../config/database';");
+    expect(worker).toContain("import pool, { query, lockPool, withTransaction, type TxRun } from '../config/database';");   // ★ 1222 C202 withTransaction = 문안 고치기 일감 닫기 한 곳
     expect(stripComments(worker)).not.toMatch(/\bas\s+lockPool\b/);
   });
 

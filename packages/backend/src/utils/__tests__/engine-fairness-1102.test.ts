@@ -144,7 +144,7 @@ describe('배선(소스 계약)', () => {
   it('스팸 큐 = 머리(줄 · 회사) → pickNextSpamTest · 옛 created_at FIFO 한 줄 0', () => {
     const q = read('spam-test-queue.ts');
     const p = q.slice(q.indexOf('export async function processSpamTestQueue('), q.indexOf('async function executeSpamTest('));
-    expect(p).toContain('const picked = pickNextSpamTest(await spamQueueHeads(), _spamQueueCursor);');
+    expect(p).toContain('const picked = pickNextSpamTest(mergeSpamHeads(await spamQueueHeads(), fixes), _spamQueueCursor);');
     expect(p).not.toMatch(/WHERE status = 'queued'\s+ORDER BY created_at ASC\s+LIMIT 1/);
   });
 });

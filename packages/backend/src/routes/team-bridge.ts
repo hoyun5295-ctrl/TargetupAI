@@ -30,6 +30,7 @@ import { msgContext } from '../utils/team-msg-context';
 import { dmTemplatesRead, dmPageRead, dmFrameRead, mallSearchRead, dmQuoteRead, dmPreviewRead } from '../utils/team-dm-context';
 import { emailContextRead, emailTemplatesRead, emailPreviewRead, emailQuoteRead } from '../utils/team-email-context';   // ★ §26-5
 import { snsContextRead, snsPublishedRead, snsFromCf } from '../utils/team-sns';   // ★ §26-6 · ★ §26-8 snsFromCf
+import { epLineRead } from '../utils/team-event-page';   // ★ 1221 C199 다솜 행사 페이지
 import { measureCopy, MEASURE_CHANNELS, MEASURE_PATHS, measurePairOk } from '../utils/team-copy-measure';
 import multer from 'multer';
 import { ProxyRefusal, PROXY_DDL_HINT, openGrant, extendGrant, closeGrant, grantState, itemsOf, addItem, switchTeamBridge, type OpenGrantInput } from '../utils/team-proxy';
@@ -177,18 +178,21 @@ teamBridgeInternalRoutes.post('/v1/produce/asset', async (req: Request, res: Res
 
 // ── ★ §26-8 숏츠 CF 문(설계서 team-hanjullo docs/design.md §26-8 0-1 · E 릴스 ③) · 처리 = 화면과 같은 처리 함수 · CT ──
 
-/** 대본 · 컷 짜기 · 다시 판정(화면 routes/video-cf.ts 처리 함수 그대로 · 답 = 그 상태 · 몸) */
-for (const [door, handler] of [['/v1/video/plan', 'plan'], ['/v1/video/check', 'check']] as const) {
+/** 대본 · 컷 짜기 · 다시 판정 · ★ C197 사진 읽기(화면 routes/video-cf.ts 처리 함수 그대로 · 답 = 그 상태 · 몸) */
+for (const [door, handler] of [['/v1/video/plan', 'plan'], ['/v1/video/check', 'check'], ['/v1/video/read', 'read']] as const) {
   teamBridgeInternalRoutes.post(door, async (req: Request, res: Response) => {
     if (!bridgeDoorOk(req, res)) return;
     const party = readParty(req.body);
     if (!party) return res.status(400).json({ error: 'BAD_INPUT', message: '요청 꼴이 맞지 않아요.' });
     try {
       const user = await produceAccount(party.companyId, party.requester);
-      const r = await callHandler(videoCfHandlers[handler], user, { brief: req.body?.brief, plan: req.body?.plan, hasProduct: req.body?.hasProduct === true });
+      const body = handler === 'read'
+        ? { productTempIds: req.body?.productKeys, people: req.body?.people, fixed: req.body?.fixed }
+        : { brief: req.body?.brief, plan: req.body?.plan, hasProduct: req.body?.hasProduct === true };
+      const r = await callHandler(videoCfHandlers[handler], user, body);
       res.status(r.status || 200).json(r.body ?? {});
     } catch (err) {
-      produceError(err, res, handler === 'plan' ? '영상 대본' : '영상 판정');
+      produceError(err, res, handler === 'plan' ? '영상 대본' : handler === 'read' ? '영상 사진 읽기' : '영상 판정');
     }
   });
 }
@@ -653,6 +657,19 @@ teamBridgeInternalRoutes.post('/v1/sns/published', async (req: Request, res: Res
     sendDoor(res, await snsPublishedRead(await produceAccount(party.companyId, party.requester), req.body?.key, req.body?.channels));
   } catch (err) {
     produceError(err, res, 'SNS 게시 상태', 'sns_posts');
+  }
+});
+
+// ★ 1221 C199 다솜 행사 페이지 한 줄 읽기(추천 셋 + 미리보기 · 쓰기 0 · 만들기 = Team 열기 링크) · 처리 = CT utils/team-event-page.ts
+teamBridgeInternalRoutes.post('/v1/event-page/read-line', async (req: Request, res: Response) => {
+  if (!bridgeDoorOk(req, res)) return;
+  const party = readParty(req.body);
+  const line = req.body?.line;
+  if (!party || typeof line !== 'string' || !line.trim() || line.length > 300) return res.status(400).json(BAD_INPUT);
+  try {
+    sendDoor(res, await epLineRead(await produceAccount(party.companyId, party.requester), line, req.body?.biz));
+  } catch (err) {
+    produceError(err, res, '행사 페이지 한 줄 읽기');
   }
 });
 

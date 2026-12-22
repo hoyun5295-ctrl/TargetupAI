@@ -11,9 +11,9 @@ import crypto from 'crypto';
 import { omitCompanySecrets } from '../utils/secret-hash';
 import { isMissingSchemaError, migrationPendingBody } from '../utils/db-errors';
 import { Request, Response, Router } from 'express';
-import { query, pool } from '../config/database';
+import { query, pool, withTransaction } from '../config/database';
 import { sendTempPasswordSms } from '../utils/sms-notice';
-import { parseWonAmount } from '../utils/normalize';
+import { parseWonAmount, normalizeOpt080Input, normalize080Number, opt080CompanySql, opt080AppliedSql } from '../utils/normalize';
 import type { PoolClient } from 'pg';
 import { authenticate, requireSuperAdmin, requireUuidId, requireBestLayoutViewer, requireAdminArea } from '../middlewares/auth';
 import { fetchAdminRole, normalizeAdminRole, canRead, canWrite, canDelete, readMapFor, writeMapFor, ADMIN_ROLES, ADMIN_ROLE_LABEL, ADMIN_ROLE_DESC, ACCESS_LEVEL_LABEL, PERMISSION_MATRIX } from '../utils/admin-role';
@@ -97,6 +97,7 @@ const AGENCY_LEDGER_LIMIT = 200;   // ★ 2026-11-13 C130 최근 반려(회신 �
 import { agencyOptOutNotice, loadAgencyOpt080, agencyAdTextApplies } from '../utils/agency-send-optout';   // ★ 2026-11-13 C130 수신거부 줄 겹침 안내(직원 상세)
 import { CALLBACK_ASSIGNEES_SQL, describeCallbackUsage } from '../utils/callback-filter';   // ★ 2026-11-13 C132 발신번호 사용 범위 칸(발송 판정과 같은 함수)
 import { loadBitoSyncViews } from '../utils/bito-sender-sync';   // ★ 2026-11-24 B-1124-3 비토엔진 업체 번호의 비토 등록 상태 칸
+import { previewStop, stopRemaining, listStoppedRecipients } from '../utils/campaign-stop';   // ★ 2026-12-22 C201 D1-6 남은 건 멈추기
 import { lookupCallbackNumber, parseLookupPhone, parseLookupPage } from '../utils/callback-lookup';   // ★ 2026-11-23 특부가 갱신 1-1 ④ 발신번호 조회
 import { switchCompanyBillingType } from '../utils/billing-type-history';
 import { recordCallbackNumberCreated, recordCallbackNumberUpdated, recordCallbackNumberDefaultChanged, recordCallbackNumberDeleted, recordUserAccountDeleted, recordUnsubscribeDeleted } from '../utils/change-audit';
@@ -142,7 +143,7 @@ router.get('/users', authenticate, requireSuperAdmin, async (req: Request, res: 
         u.id, u.login_id, u.name, u.email, u.phone, u.department,
         u.user_type, u.status, u.company_id, u.last_login_at, u.created_at,
         u.store_codes, u.line_group_id,
-        u.opt_out_080_number, u.opt_out_auto_sync,
+        u.opt_out_080_number, u.opt_out_auto_sync, ${opt080CompanySql('c')} AS company_opt080,
         u.mfa_phone,
         c.company_name,
         lg.group_name as line_group_name,
@@ -242,42 +243,45 @@ router.put('/users/:id', authenticate, requireSuperAdmin, async (req: Request, r
 
   try {
     // ★ 2026-06-11: 변경 전 값 조회 — (1) 감사 로그 before 기록 (2) 미전송 필드 보존
-    const beforeRes = await query(
-      `SELECT login_id, name, email, user_type, status, store_codes, line_group_id, opt_out_080_number FROM users WHERE id = $1`,
-      [id]
-    );
-    if (beforeRes.rows.length === 0) {
+    // ★ 2026-12-22 C201 ④ — 읽기와 저장을 한 트랜잭션에서 줄을 잠그고 한다. 옛: 잠그지 않고 읽어, 그 사이 다른 관리자가 바꾼 080 을 옛 번호로 되쓰고
+    //   감사 기록에는 그 변경이 이 관리자 것으로 남았다.
+    const saved = await withTransaction(async (run) => {
+      const beforeRes = await run(
+        `SELECT login_id, name, email, user_type, status, store_codes, line_group_id, opt_out_080_number FROM users WHERE id = $1 FOR UPDATE`,
+        [id]
+      );
+      if (beforeRes.rows.length === 0) return null;
+      const before = beforeRes.rows[0];
+
+      // ★ 2026-06-11: 무조건 덮어쓰기 차단 — 요청 body에 명시된 경우에만 변경, 미전송 시 기존 값 보존.
+      //   (이전에는 lineGroupId 미전송 수정 한 번에 라인그룹이 소리 없이 해제되던 결함)
+      const has = (k: string) => Object.prototype.hasOwnProperty.call(req.body, k);
+      const nextStoreCodes = has('storeCodes') ? (storeCodes || null) : before.store_codes;
+      const nextLineGroupId = has('lineGroupId') ? (lineGroupId || null) : before.line_group_id;
+      const nextOptOut080 = has('optOut080Number') ? (optOut080Number || null) : before.opt_out_080_number;
+
+      const result = await run(`
+        UPDATE users
+        SET name = COALESCE($1, name),
+            email = COALESCE($2, email),
+            phone = COALESCE($3, phone),
+            department = COALESCE($4, department),
+            user_type = COALESCE($5, user_type),
+            status = COALESCE($6, status),
+            store_codes = $7,
+            line_group_id = $8,
+            opt_out_080_number = $9,
+            opt_out_auto_sync = COALESCE($10, opt_out_auto_sync),
+            updated_at = NOW()
+        WHERE id = $11
+        RETURNING id, login_id, name, email, user_type, status, store_codes, line_group_id, opt_out_080_number, opt_out_auto_sync
+      `, [name, email, phone, department, userType, status, nextStoreCodes, nextLineGroupId, nextOptOut080, optOutAutoSync, id]);
+      return { before, result };
+    });
+    if (!saved) {
       return res.status(404).json({ error: '사용자를 찾을 수 없습니다.' });
     }
-    const before = beforeRes.rows[0];
-
-    // ★ 2026-06-11: 무조건 덮어쓰기 차단 — 요청 body에 명시된 경우에만 변경, 미전송 시 기존 값 보존.
-    //   (이전에는 lineGroupId 미전송 수정 한 번에 라인그룹이 소리 없이 해제되던 결함)
-    const has = (k: string) => Object.prototype.hasOwnProperty.call(req.body, k);
-    const nextStoreCodes = has('storeCodes') ? (storeCodes || null) : before.store_codes;
-    const nextLineGroupId = has('lineGroupId') ? (lineGroupId || null) : before.line_group_id;
-    const nextOptOut080 = has('optOut080Number') ? (optOut080Number || null) : before.opt_out_080_number;
-
-    const result = await query(`
-      UPDATE users
-      SET name = COALESCE($1, name),
-          email = COALESCE($2, email),
-          phone = COALESCE($3, phone),
-          department = COALESCE($4, department),
-          user_type = COALESCE($5, user_type),
-          status = COALESCE($6, status),
-          store_codes = $7,
-          line_group_id = $8,
-          opt_out_080_number = $9,
-          opt_out_auto_sync = COALESCE($10, opt_out_auto_sync),
-          updated_at = NOW()
-      WHERE id = $11
-      RETURNING id, login_id, name, email, user_type, status, store_codes, line_group_id, opt_out_080_number, opt_out_auto_sync
-    `, [name, email, phone, department, userType, status, nextStoreCodes, nextLineGroupId, nextOptOut080, optOutAutoSync, id]);
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: '사용자를 찾을 수 없습니다.' });
-    }
+    const { before, result } = saved;
 
     // ★ 2026-06-11 감사 로그 — 변경된 필드만 before/after 기록 (라인그룹 지정/해제 책임 추적)
     const d = diffFields(before, result.rows[0], ['name', 'email', 'user_type', 'status', 'store_codes', 'line_group_id', 'opt_out_080_number']);
@@ -617,7 +621,8 @@ router.get('/companies/:id', authenticate, requireSuperAdmin, async (req: Reques
     const result = await query(`
       SELECT c.*, p.plan_name,
         (SELECT COUNT(*) FROM customers WHERE company_id = c.id)::int as total_customers,
-        (SELECT COUNT(*) FROM users WHERE company_id = c.id AND COALESCE(is_system, false) = false)::int as total_users
+        (SELECT COUNT(*) FROM users WHERE company_id = c.id AND COALESCE(is_system, false) = false)::int as total_users,
+        ${opt080CompanySql('c')} AS reject_number
       FROM companies c
       LEFT JOIN plans p ON c.plan_id = p.id
       WHERE c.id = $1
@@ -628,10 +633,46 @@ router.get('/companies/:id', authenticate, requireSuperAdmin, async (req: Reques
     }
     
     // ★2026-09-13 `c.*`에 실린 비밀값 컬럼(원문·해시)은 응답에서 뺀다(적대검토 등재분 ① · 화면 소비 0)
+    // ★ 2026-12-22 C201 ④ — reject_number = 지금 발송에 붙는 회사 번호(같은 이름은 뒤 칸이 c.* 의 원문을 덮는다). 옛: 두 칸이 다른 회사는 발송과 다른 번호가 보였다.
     res.json({ company: omitCompanySecrets(result.rows[0]) });
   } catch (error) {
     console.error('회사 조회 실패:', error);
     res.status(500).json({ error: '회사 조회 실패' });
+  }
+});
+
+// ★ 2026-12-22 C201 ④ — 회사 080 현황(적용 번호 · 자동연동 · 계정별 번호와 그 출처)과 회사 자동연동 켜고 끄기.
+//   옛: 회사 자동연동을 켜는 화면이 없어, 회사 번호만 쓰는 계정은 080 으로 온 수신거부가 등록되지 않을 수 있었다(findUserBy080Number 회사 쪽).
+router.get('/companies/:id/opt080', authenticate, requireSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const co = await query(`SELECT ${opt080CompanySql()} AS number, COALESCE(opt_out_auto_sync, false) AS auto_sync FROM companies WHERE id = $1`, [req.params.id]);
+    if (co.rows.length === 0) return res.status(404).json({ error: '회사를 찾을 수 없습니다.' });
+    const accounts = await query(
+      `SELECT u.id, u.login_id, u.name, ${opt080AppliedSql('u', 'c')} AS number,
+              COALESCE(u.opt_out_080_number, '') <> '' AS own,
+              COALESCE(CASE WHEN COALESCE(u.opt_out_080_number, '') <> '' THEN u.opt_out_auto_sync ELSE c.opt_out_auto_sync END, false) AS auto_sync
+         FROM users u JOIN companies c ON c.id = u.company_id
+        WHERE u.company_id = $1 AND u.is_active = true AND COALESCE(u.is_system, false) = false
+        ORDER BY u.login_id`,
+      [req.params.id],
+    );
+    return res.json({ number: co.rows[0].number || '', autoSync: co.rows[0].auto_sync, accounts: accounts.rows });
+  } catch (error) {
+    console.error('회사 080 현황 조회 실패:', error);
+    return res.status(500).json({ error: '080 현황을 불러오지 못했습니다.' });
+  }
+});
+
+router.put('/companies/:id/opt080', authenticate, requireSuperAdmin, async (req: Request, res: Response) => {
+  const { autoSync } = req.body || {};
+  if (typeof autoSync !== 'boolean') return res.status(400).json({ error: '자동연동은 켬 또는 끔으로만 바꿀 수 있습니다.' });
+  try {
+    const r = await query(`UPDATE companies SET opt_out_auto_sync = $1, updated_at = NOW() WHERE id = $2 RETURNING opt_out_auto_sync`, [autoSync, req.params.id]);
+    if (r.rows.length === 0) return res.status(404).json({ error: '회사를 찾을 수 없습니다.' });
+    return res.json({ autoSync: r.rows[0].opt_out_auto_sync });
+  } catch (error) {
+    console.error('회사 080 자동연동 저장 실패:', error);
+    return res.status(500).json({ error: '자동연동을 저장하지 못했습니다.' });
   }
 });
 
@@ -1678,7 +1719,7 @@ router.put('/companies/:id', authenticate, requireSuperAdmin, async (req: Reques
     try {
       await planClient.query('BEGIN');
       const beforePlan = await planClient.query(
-        `SELECT plan_id, status, subscription_status, ${planTermManagedSql('companies')} AS plan_term_managed FROM companies WHERE id = $1::uuid FOR UPDATE`, [id]);
+        `SELECT plan_id, status, subscription_status, ${opt080CompanySql()} AS opt080_now, ${planTermManagedSql('companies')} AS plan_term_managed FROM companies WHERE id = $1::uuid FOR UPDATE`, [id]);
       if (beforePlan.rows.length === 0) {
         await planClient.query('ROLLBACK');
         return res.status(404).json({ error: '회사를 찾을 수 없습니다.' });
@@ -1710,6 +1751,10 @@ router.put('/companies/:id', authenticate, requireSuperAdmin, async (req: Reques
         await planClient.query('ROLLBACK');
         return res.status(400).json({ error: '체험 상태는 체험 부여 버튼(7일 · 1개월)으로 바꿉니다(만료일과 체험 크레딧이 함께 들어갑니다).', code: 'TRIAL_VIA_BUTTON' });
       }
+      // ★ 2026-12-22 C201 ④ — 080 은 지금 적용 번호와 다를 때만 두 칸을 함께 쓴다(빈 값 = 지움). 옛: reject_number 만 써서, 발송이 먼저 읽는
+      //   opt_out_080_number 가 옛 번호로 남아 바꾼 번호가 발송에 안 붙었다. 다른 칸만 고친 저장 = 발송 번호 그대로.
+      const opt080Changed = rejectNumber != null
+        && normalize080Number(rejectNumber) !== normalize080Number(beforePlan.rows[0].opt080_now);
       result = await planClient.query(`
       UPDATE companies
       SET company_name = COALESCE($1, company_name),
@@ -1724,7 +1769,8 @@ router.put('/companies/:id', authenticate, requireSuperAdmin, async (req: Reques
           -- ★ 2026-07-28 체험 만료일도 같은 트랜잭션에서. 유료 요금제로 바뀌면 체험 만료일을 지운다.
           --   요금제가 안 바뀌면 손대지 않는다. 체험(TRIAL) 배정은 이 UPDATE 가 아니라 체험 CT 가 쓴다(★1026).
           trial_expires_at = CASE WHEN $38::boolean IS TRUE THEN NULL ELSE trial_expires_at END,
-          reject_number = COALESCE($7, reject_number),
+          reject_number = CASE WHEN $39::boolean THEN $7::varchar ELSE reject_number END,
+          opt_out_080_number = CASE WHEN $39::boolean THEN $7::varchar ELSE opt_out_080_number END,
           brand_name = COALESCE($8, brand_name),
           send_start_hour = COALESCE($9, send_start_hour),
           send_end_hour = COALESCE($10, send_end_hour),
@@ -1760,9 +1806,9 @@ router.put('/companies/:id', authenticate, requireSuperAdmin, async (req: Reques
           updated_at = NOW()
       WHERE id = $32
       RETURNING *
-    `, [companyName, contactName, contactEmail, contactPhone, status, trialViaCt ? null : planId, rejectNumber, brandName, sendHourStart, sendHourEnd, dailyLimit, holidaySend, duplicateDays, null /* ★2026-07-26 단가 쓰기 경로 통합 — 이 라우트는 단가를 더 이상 저장하지 않는다.
+    `, [companyName, contactName, contactEmail, contactPhone, status, trialViaCt ? null : planId, normalizeOpt080Input(rejectNumber), brandName, sendHourStart, sendHourEnd, dailyLimit, holidaySend, duplicateDays, null /* ★2026-07-26 단가 쓰기 경로 통합 — 이 라우트는 단가를 더 이상 저장하지 않는다.
              기준(unit_price_basis)과 원자적으로 써야 하는 값이라 쓰기 경로를 하나로 좁혔다:
-             PUT /api/admin/companies/:id/unit-prices */, null, null, null, storeCodeList ? JSON.stringify(storeCodeList) : null, businessNumber, ceoName, businessType, businessItem, address, allowCallbackSelfRegister !== undefined ? allowCallbackSelfRegister : null, maxUsers || null, sessionTimeoutMinutes || null, approvalRequired !== undefined ? approvalRequired : null, targetStrategy || null, lineGroupId || null, kakaoEnabled !== undefined ? kakaoEnabled : null, finalSubscriptionStatus, id, userIsolationEnabled !== undefined ? userIsolationEnabled : null, usageType || null, industryCodeParam, null /* 테스트 단가도 위 전용 엔드포인트에서만 저장한다 */, null, planChangedHere]);
+             PUT /api/admin/companies/:id/unit-prices */, null, null, null, storeCodeList ? JSON.stringify(storeCodeList) : null, businessNumber, ceoName, businessType, businessItem, address, allowCallbackSelfRegister !== undefined ? allowCallbackSelfRegister : null, maxUsers || null, sessionTimeoutMinutes || null, approvalRequired !== undefined ? approvalRequired : null, targetStrategy || null, lineGroupId || null, kakaoEnabled !== undefined ? kakaoEnabled : null, finalSubscriptionStatus, id, userIsolationEnabled !== undefined ? userIsolationEnabled : null, usageType || null, industryCodeParam, null /* 테스트 단가도 위 전용 엔드포인트에서만 저장한다 */, null, planChangedHere, opt080Changed]);
 
       // 요금제가 실제로 바뀐 때만 기록한다(COALESCE라 planId가 null이면 미변경).
       const newPlanId = result.rows[0]?.plan_id;
@@ -2577,6 +2623,61 @@ router.post('/campaigns/:id/cancel', authenticate, requireSuperAdmin, async (req
   } catch (error) {
     console.error('예약 취소 실패:', error);
     res.status(500).json({ error: '예약 취소 실패' });
+  }
+});
+
+// ★ 2026-12-22 C201 D1-6 — 이미 나가기 시작한 캠페인의 남은 발송 멈추기(판정 · 멈추기 · 명단 = CT utils/campaign-stop.ts)
+//   1217 톤28 긴급 정지 때 화면에 이 기능이 없어 발송 표를 쿼리로 지웠고, 이미 넘어간 행까지 지워져 다음 날 정상 결과가 멈췄다.
+function stopListMissing(error: any, res: Response): boolean {
+  if (error?.code !== '42P01') return false;
+  res.status(503).json({ error: 'DB 마이그레이션 필요: campaign_stopped_recipients 표 만들기 실행 요청', code: 'DB_MIGRATION_PENDING' });
+  return true;
+}
+
+router.get('/campaigns/:id/stop-preview', authenticate, requireSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const preview = await previewStop(req.params.id);
+    if (!preview) return res.status(404).json({ error: '캠페인을 찾을 수 없습니다.' });
+    res.json(preview);
+  } catch (error) {
+    console.error('남은 발송 확인 실패:', error);
+    res.status(500).json({ error: '남은 발송을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.' });
+  }
+});
+
+router.post('/campaigns/:id/stop-remaining', authenticate, requireSuperAdmin, async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const reason = String(req.body?.reason ?? '').trim().slice(0, 200);
+  if (!reason) return res.status(400).json({ error: '멈추는 까닭을 입력해 주세요.' });
+  const adminId = req.user?.userId ?? null;
+  const audit = (details: Record<string, unknown>) => recordAuditLog({
+    actorUserId: adminId, action: 'campaign_stop_remaining', targetType: 'campaign', targetId: id, details: { reason, ...details }, req,
+  });
+  try {
+    const result = await stopRemaining(id, { adminId, reason });
+    await audit(result.ok ? { stopped: result.stopped } : { error: result.error });   // 수 = 센 것만(null · 없음 = 모름)
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    res.json({ stopped: result.stopped, refundPending: result.refundPending });
+  } catch (error) {
+    if (stopListMissing(error, res)) return;
+    console.error('남은 발송 멈추기 실패:', error);
+    await audit({ error: '멈추는 중 끊김 · 일부만 멈췄을 수 있음(멈춘 명단에서 확인)' });   // 표 하나를 지우고 끊긴 시도도 누가 · 왜 눌렀는지 남긴다
+    res.status(500).json({ error: '남은 발송을 다 멈추지 못했을 수 있습니다. 창을 다시 열어 남은 수를 확인한 뒤 한 번 더 눌러 주세요.' });
+  }
+});
+
+router.get('/campaigns/:id/stopped.csv', authenticate, requireSuperAdmin, async (req: Request, res: Response) => {
+  const { id } = req.params;
+  try {
+    const rows = await listStoppedRecipients(id);
+    await logPrivacyExport({ req, kind: 'stopped_recipients', count: rows.length, targetId: id });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename=stopped_${id.slice(0, 8)}.csv`);
+    res.send('\uFEFF' + '수신번호,원래 발송 예정 시각\r\n' + rows.map((r) => `${r.phone},${r.dueAt}`).join('\r\n'));
+  } catch (error) {
+    if (stopListMissing(error, res)) return;
+    console.error('멈춘 명단 내려받기 실패:', error);
+    res.status(500).json({ error: '멈춘 명단을 내려받지 못했습니다. 잠시 후 다시 시도해 주세요.' });
   }
 });
 // ===== 발신번호 관리 API =====
@@ -3586,6 +3687,7 @@ router.get('/campaigns/all', authenticate, requireSuperAdmin, async (req: Reques
         c.company_id, c.created_by, c.message_type, c.send_channel, c.kakao_targeting, c.scheduled_at, c.sent_at,   -- ★ C107 D-11 브랜드 친구/비친구 이름
         c.result_final, c.sent_count, c.success_count, c.fail_count,
         jsonb_build_object('sentTables', c.send_config->'sentTables') AS send_config,
+        COALESCE(c.send_config ? 'stopped', false) AS has_stopped_list,   -- ★ C201 남은 건 멈추기를 한 캠페인 = [멈춘 명단]
         co.company_name, co.company_code,
         u.name as created_by_name, u.login_id as created_by_login,
         (SELECT cr.target_count FROM campaign_runs cr WHERE cr.campaign_id = c.id ORDER BY cr.run_number DESC LIMIT 1) as last_target_count,

@@ -12,7 +12,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Smartphone, FileDown, AlertTriangle } from 'lucide-react';
-import { adLockedPartsFront, calculateSmsBytes } from '../../utils/formatDate';
+import { adLockedPartsFront, calculateSmsBytes, formatPhoneNumber } from '../../utils/formatDate';
+import { nextFromColumn, nextFromOfColumn } from '../../utils/alimtalk-next-from';
 
 export interface FallbackOption {
   code: string;
@@ -39,7 +40,7 @@ const SMS_MAX = 90;
 const LMS_MAX = 2000;
 
 export default function FallbackPhoneModal({
-  open, heading, options, value, bodyText, isAd, optOutNumber, callbackNumbers, accent = 'violet', footnote, onSave, onClose,
+  open, heading, options, value, bodyText, isAd, optOutNumber, callbackNumbers, individual, accent = 'violet', footnote, onSave, onClose,
 }: {
   open: boolean;
   /** 창 제목 — 「브랜드메시지가 실패하면」 */
@@ -50,8 +51,13 @@ export default function FallbackPhoneModal({
   bodyText: string;
   isAd: boolean;
   optOutNumber?: string;
-  /** 대체 발신번호 고르기(브랜드만 · 등록 회신번호 목록 · 없으면 칸을 그리지 않는다) */
+  /** 대체 발신번호 고르기(등록 회신번호 목록 · 없으면 칸을 그리지 않는다) */
   callbackNumbers?: Array<{ phone: string; label?: string; is_default?: boolean }>;
+  /**
+   * ★ 2026-12-22 C201 ② 알림톡 — 주면 value.from 이 늘 정해진 번호라 「기본 회신번호」 칸을 그리지 않는다.
+   *   columns = 전화번호가 실린 명단 칸(없으면 수신자별을 고를 수 없다) · total = 명단 인원 · common = 번호가 없는 사람에게 쓸 번호.
+   */
+  individual?: { columns: Array<{ key: string; label: string; count: number }>; total: number; common: string };
   accent?: 'violet' | 'amber' | 'indigo';
   /** 창 아래 한 줄 안내(선택) */
   footnote?: string;
@@ -91,6 +97,8 @@ export default function FallbackPhoneModal({
       : bodyMissing ? '보낼 문구를 넣어 주세요.'
         : '';
 
+  const column = individual?.columns.find((c) => c.key === nextFromColumn(draft.from));
+
   // 겉모양 — 고정 줄((광고) · 무료거부)은 말풍선 안에서 고칠 수 없는 줄로 보인다
   const adHead = locked.head;
   const adTail = locked.footer;
@@ -119,7 +127,7 @@ export default function FallbackPhoneModal({
           <div className="flex min-h-0 justify-center overflow-hidden bg-slate-50 px-4 py-4">
             <div className="flex h-full w-full max-w-[360px] flex-col overflow-hidden rounded-[34px] border-[10px] border-slate-800 bg-white shadow-xl">
               <div className="flex shrink-0 items-center justify-between bg-slate-100 px-4 py-2.5">
-                <span className="text-[12px] font-semibold text-slate-700">{draft.from || callbackNumbers?.find((c) => c.is_default)?.phone || '기본 회신번호'}</span>
+                <span className="text-[12px] font-semibold text-slate-700">{column ? '수신자별 회신번호' : draft.from || callbackNumbers?.find((c) => c.is_default)?.phone || '기본 회신번호'}</span>
                 <span className="text-[11px] text-slate-400">{kind === 'none' ? '대체 안 함' : kind}</span>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
@@ -168,9 +176,21 @@ export default function FallbackPhoneModal({
                 <p className="m-0 mb-1.5 text-[12px] font-semibold text-slate-500">보내는 번호</p>
                 <select value={draft.from || ''} onChange={(e) => setDraft({ ...draft, from: e.target.value })}
                   className={`h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] text-slate-800 outline-none focus:ring-2 ${ring}`}>
-                  <option value="">기본 회신번호</option>
+                  {!individual && <option value="">기본 회신번호</option>}
                   {callbackNumbers.map((c) => <option key={c.phone} value={c.phone}>{c.phone}{c.label ? ` · ${c.label}` : ''}</option>)}
+                  {individual && individual.columns.length > 0 && (
+                    <optgroup label="수신자별 회신번호">
+                      {individual.columns.map((c) => <option key={c.key} value={nextFromOfColumn(c.key)}>{c.label} (수신자별)</option>)}
+                    </optgroup>
+                  )}
                 </select>
+                {individual && column && (
+                  <p className="m-0 mt-1.5 text-[11.5px] leading-relaxed text-slate-500">
+                    수신자별 번호 {column.count.toLocaleString()}명
+                    {individual.total > column.count && ` · 번호가 없는 ${(individual.total - column.count).toLocaleString()}명은 ${formatPhoneNumber(individual.common)}로 나가요`}
+                    <br />등록되지 않은 번호도 {formatPhoneNumber(individual.common)}로 나가요
+                  </p>
+                )}
               </div>
             )}
 

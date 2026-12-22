@@ -40,26 +40,28 @@ describe('적재 중단 표식 CT', () => {
 describe('취소 CT — queueOnly가 적재 중 캠페인에 표식을 남긴다', () => {
   const body = () => lifecycle.slice(lifecycle.indexOf('export async function cancelCampaign('), lifecycle.indexOf('// ===== 결과 동기화 ====='));
 
-  it('queueOnly + 적재 중 단계면 큐 확인보다 먼저 표식을 남긴다', () => {
+  it('queueOnly + 적재 중 단계면 큐 확인보다 먼저 표식을 남긴다 · 표식과 정산 의무는 같은 UPDATE', () => {
     const b = body();
-    const iFlag = b.indexOf("'{${LOAD_CANCEL_FLAG}}', 'true'::jsonb");
-    // ★ 2026-09-26 F35(Codex 4차 3R): 상태를 바꾸는 취소의 표식은 정산 의무와 같은 UPDATE로 남긴다 — 이 블록은 대행 전용
-    expect(b).toContain('if (queueOnly && isLoadingSendPhase(camp.send_phase)) {');
-    expect(iFlag).toBeGreaterThan(0);
-    expect(iFlag).toBeLessThan(b.indexOf('const cancelTables = await getCampaignQueueTables('));
+    expect(b).toContain('const loading = isLoadingSendPhase(camp.send_phase);');
+    const i = b.indexOf('if (queueOnly && loading && !(await writeObligation(true))) return notStarted();');
+    expect(i).toBeGreaterThan(0);
+    expect(i).toBeLessThan(b.indexOf('const cancelTables = await getCampaignQueueTables('));
+    const patch = b.slice(b.indexOf('const patch = {'), b.indexOf('try {', b.indexOf('const patch = {')));
+    expect(patch).toContain('refundPendingCancel: { mode: CANCEL_SETTLE_MODE,');
+    expect(patch).toContain('...(loading ? { [LOAD_CANCEL_FLAG]: true } : {}),');
   });
 
   it('표식은 처음 한 번만 쓰고 updated_at을 건드리지 않는다 — 대조 워커의 반복 취소가 끊긴 적재 복구(10분 무활동)를 미루지 않게(Codex 1R high)', () => {
     const b = body();
-    const blk = b.slice(b.indexOf('if (queueOnly && isLoadingSendPhase(camp.send_phase)) {'), b.indexOf('loadStopped = true;'));
-    const upd = blk.slice(blk.indexOf('`UPDATE campaigns'), blk.indexOf('[campaignId]'));
-    expect(upd).toContain('UPDATE campaigns');
-    expect(upd).not.toContain('updated_at');
-    expect(upd).toContain("AND COALESCE((send_config->>'${LOAD_CANCEL_FLAG}')::boolean, false) = false");
+    expect(b).toContain("${once ? '' : ', updated_at = NOW()'}");
+    expect(b).toContain("${once ? ` AND COALESCE((send_config->>'${LOAD_CANCEL_FLAG}')::boolean, false) = false` : ''}");
   });
 
   it('표식을 남긴 취소는 "이미 발송"이 아니다', () => {
-    expect(body()).toMatch(/alreadySent:\s*!loadStopped && !stoppedEarlier && totalCancelCount === 0 && alreadyPickedUp === 0/);
+    const b = body();
+    // 멈출 것이 없을 때의 답은 표식을 남긴 취소가 지나지 않고, 적재 중 답은 늘 false 다
+    expect(b).toContain('if (queueOnly && !loadStopped && stoppable === 0) {');
+    expect(b).toContain('return { success: true, deferred: true, alreadySent: false, stoppedEarlier,');
   });
 });
 
@@ -97,8 +99,9 @@ describe('이미 적재 중단 표식이 있는 캠페인', () => {
 
   it('취소 CT는 앞선 표식을 읽어 "이미 발송"으로 보지 않고 stoppedEarlier로 알린다', () => {
     const b = body();
-    expect(b).toContain('const stoppedEarlier = queueOnly && !isLoadingSendPhase(camp.send_phase) && isLoadStopped(null, camp.send_config?.[LOAD_CANCEL_FLAG]);');
-    expect(b).toMatch(/alreadySent:\s*!loadStopped && !stoppedEarlier && totalCancelCount === 0 && alreadyPickedUp === 0/);
+    expect(b).toContain('const stoppedEarlier = queueOnly && !loading && isLoadStopped(null, camp.send_config?.[LOAD_CANCEL_FLAG]);');
+    expect(b).toContain('alreadySent: !stoppedEarlier && picked === 0, stoppedEarlier,');
+    expect(b).toContain('alreadySent: !stoppedEarlier && deleted === 0 && picked === 0,');
     expect(b).toContain('stoppedEarlier,');
   });
 

@@ -6,14 +6,18 @@ import { useEffect, useState } from 'react';
 import { studioBlob, studioPost } from './studio-api';
 import { attachToSnsDraft, snsDraftKey } from '../utils/sns-draft';
 
+/** ★ C197 출연(사람 2명 이상 또는 상품 2개 이상일 때만) · people 순서 = 주황 번호 = 단체 컷 왼쪽부터 · products 순서 = 사진 순서 · owner null = 다 함께 컷에 놓임 */
+export type CfPairKind = 'wear' | 'hold';
+export type CfCast = { people: Array<{ model: string; call: string }>; products: Array<{ owner: number | null; kind: CfPairKind }> };
 export type CfBrief = {
   brand: string; industry: string; product: { name: string; use: string }; event: { what: string; benefit: string; period: string };
   message: string; tone: string; place: string; recipeId?: string;
-  /** ★ C195 진행자 모델 id(없음 = 기본 Ms.한줄) */
+  /** ★ C195 진행자 모델 id(없음 = 기본 Ms.한줄) · 출연이면 칸 없음 */
   model?: string;
+  cast?: CfCast;
 };
-export type CfCut = { t0: number; t1: number; shot: string; pov: string; action: string; left: string; right: string; product: string; speaks: number | null };
-export type CfPlan = { concept: string; script: Array<{ line: string; cut: number }>; cuts: CfCut[]; outfit: string; place: string; notNumbers: Array<{ line: number; word: string }> };
+export type CfCut = { t0: number; t1: number; shot: string; pov: string; action: string; left: string; right: string; product: string; speaks: number | null; who?: number[] };
+export type CfPlan = { concept: string; script: Array<{ line: string; cut: number; by?: number }>; cuts: CfCut[]; outfit: string; place: string; notNumbers: Array<{ line: number; word: string }>; castKey?: string };
 export type CfFlag = { field: string; code: string; message: string; lock: boolean; notNumber?: { line: number; word: string } };
 export type CfGate = { gate: string; ok: boolean; notes: string[]; at: number[] };
 export type CfJob = {
@@ -21,24 +25,95 @@ export type CfJob = {
   checks: { gates: CfGate[]; lastCutSec: number | null; ear: string[] } | null; credits: number; sha256: string | null;
   hasFile: boolean; rejectedFile: boolean; error: { code: string | null; message: string | null } | null; createdAt: string; draftExpiresAt: string | null;
   finalNote: string | null;   // ★ C182 §2-4 완성 확인 글(시안만 · 엔진 갈래마다 서버가 씀)
+  cast?: boolean;   // ★ C197 출연 시안(서버 isCastDraft 하나가 정함 · 귀 확인에 「누가 무슨 말 · 짝」)
 };
 /** ★ C182 업종 예시 = 레시피 CT(서버 utils/video-cf-recipes.ts) 중 화면 몫 */
 export type CfRecipe = {
   id: string; industry: string; needsPhoto: boolean;
   labels: { brand: string; kind: string; item: string; product: string; say: string; benefit: string; period: string };
-  sample: { url: string; lines: [string, string, string] };
+  /** lines = 그 예시가 말하는 줄(한 사람 = 세 줄 · ★ C197 여러 명 예시 = 네 줄) */
+  sample: { url: string; lines: string[] };
   cuts: Array<{ t0: number; t1: number; shot: string; speaks: number | null }>;
+  /** ★ C197 여러 명 예시(있으면 사람 min 명 이상 · 없으면 한 사람 예시) */
+  cast?: { min: number };
 };
 /** ★ C195 모델 카드(서버 utils/video-cf-models.ts cfModelCards · 공개 칸만) */
 export type CfModelCard = { id: string; name: string; tag: string; band: string; minor: boolean; fits: string[]; note: string; isDefault: boolean; v: string };
+/** ★ C197 출연 표(서버 video-cf-cast.ts cfCastForm · 한도 · 부르는 말 · 모델마다 기본 차례 · 사진 종류 이름 · 컷 제품 자리 이름) */
+export type CfCastForm = {
+  limits: { people: { min: number; max: number }; products: number; perPerson: { wear: number; hold: number }; soloProducts: number };
+  calls: Record<string, { ko: string; adult: boolean; couple: boolean; sex: 'm' | 'f' }>;
+  callOrder: Record<string, { family: string[]; adults: string[] }>;
+  kinds: Record<string, { ko: string; wear: boolean }>;
+  spotLabel: string;
+};
 export type CfQuote = {
   ready: boolean; prices: { draft: number; final: number }; brand: string;
   form: {
     industries: Record<string, string>; briefLimits: Record<string, number>; planLimits: Record<string, number>;
     models?: CfModelCard[]; modelBands?: Record<string, string>;
+    /** ★ C197 없음 = 옛 서버(출연 칸 숨김) */
+    cast?: CfCastForm;
   };
   recipes: CfRecipe[];
 };
+
+// ── ★ C197 출연(여러 모델 × 여러 상품) · 판정 진실 = 서버(readCfCast · 사진 문) · 화면은 표를 읽어 그리기만 ──
+
+/** 대사 줄 수 낱말(대본 · 예시 줄 수로 적음 · 「세 줄」 고정 글 0) */
+export const cfLineWord = (n: number) => ({ 1: '한', 2: '두', 3: '세', 4: '네', 5: '다섯' } as Record<number, string>)[n] ?? String(n);
+/** 출연인가(사람 2명 이상 또는 사진 2장 이상 · 서버 readCfBrief 와 같은 규칙) */
+export const cfIsCast = (people: number, photos: number) => people >= 2 || photos >= 2;
+/** 모델마다 고를 수 있는 부르는 말(가족 = 미성년이 있는 출연 · 아니면 성인 차례 + 같은 성별 커플 낱말) */
+export function cfCallOptions(form: CfCastForm, modelId: string, family: boolean): string[] {
+  const o = form.callOrder[modelId];
+  if (!o) return [];
+  if (family) return o.family;
+  const sex = form.calls[o.adults[0]]?.sex;
+  const couple = Object.entries(form.calls).filter(([, c]) => c.couple && c.sex === sex).map(([k]) => k);
+  return [...o.adults, ...couple.filter((k) => !o.adults.includes(k))];
+}
+/**
+ * 사람마다 부르는 말 = 사람이 고른 낱말(그 사람이 고를 수 있고 앞에서 안 쓴 것) 먼저 · 나머지 = 서버 cfDefaultCalls 와 같은 차례에서 안 쓴 첫 낱말
+ * (겹침 · 표 밖의 진실 = 서버 readCfCast · 화면은 겹치지 않게 채워 보낼 뿐)
+ */
+export function cfResolveCalls(form: CfCastForm, people: string[], family: boolean, chosen: Record<string, string>): string[] {
+  const used = new Set<string>();
+  const mine = people.map((id) => {
+    const k = chosen[id];
+    if (!k || used.has(k) || !cfCallOptions(form, id, family).includes(k)) return '';
+    used.add(k);
+    return k;
+  });
+  return mine.map((k, i) => {
+    if (k) return k;
+    const order = family ? form.callOrder[people[i]]?.family ?? [] : form.callOrder[people[i]]?.adults ?? [];
+    const d = order.find((c) => !used.has(c)) ?? order[0] ?? '';
+    used.add(d);
+    return d;
+  });
+}
+/** 사진 읽기 답(서버 /photos/read · 사진마다 쓸 수 없는 까닭 block · 짝 먼저 채우기 pairs · 같은 상품 · 비슷함 flags) */
+export type CfPhotoAnswer = { tempId: string; kind: string | null; wear: boolean | null; block: { code: string; message: string } | null };
+export type CfPairOut = { tempId: string; owner: number | null; kind: CfPairKind; auto: boolean };
+export type CfPhotoFlag = { code: string; message: string; tempIds: string[] };
+export async function cfReadPhotos(tempIds: string[], people: string[], fixed: Array<{ tempId: string; model: string | null; kind: CfPairKind }>):
+  Promise<{ ok: true; photos: CfPhotoAnswer[]; pairs: CfPairOut[]; flags: CfPhotoFlag[] } | { ok: false; message: string }> {
+  const r = await studioPost('/api/video-cf/photos/read', { productTempIds: tempIds, people, fixed });
+  if (!r.ok) return { ok: false, message: r.data?.error || '사진을 읽지 못했어요. 다시 올려 주세요.' };
+  return { ok: true, photos: r.data.photos ?? [], pairs: r.data.pairs ?? [], flags: r.data.flags ?? [] };
+}
+/** 다시 만들기 사진 되살리기(서버 /jobs/:id/reuse · 410 = 사진 보관 기간 지남 + brief · photosUnknown = 사진을 썼다면 다시 올림) */
+export async function cfReuseJob(jobId: string): Promise<{ ok: true; photos: Array<{ tempId: string }>; brief: CfBrief | null; note: string } | { ok: false; brief: CfBrief | null; message: string }> {
+  const r = await studioPost(`/api/video-cf/jobs/${jobId}/reuse`, {});
+  if (!r.ok) return { ok: false, brief: (r.data?.brief as CfBrief) ?? null, message: r.data?.error || '사진을 되살리지 못했어요.' };
+  return { ok: true, photos: r.data.photos ?? [], brief: (r.data.brief as CfBrief) ?? null, note: r.data.photosUnknown ? '사진을 썼다면 다시 올려 주세요' : '' };
+}
+/** 되살린 임시 사진 미리보기(인증 붙여 받아 화면 안 주소 · 못 받으면 빈 글) */
+export async function cfTempPreview(tempId: string): Promise<string> {
+  const b = await studioBlob(`/api/image-studio/temp/${tempId}`);
+  return b ? URL.createObjectURL(b) : '';
+}
 /** 모델 얼굴 그림 주소(card = 가슴 위 · view = 두 칸 전체 · v = 그림 해시 앞 8자 = 캐시 열쇠) */
 export const cfModelImg = (m: Pick<CfModelCard, 'id' | 'v'>, kind: 'card' | 'view') => `/api/video-cf/models/${m.id}/${kind}?v=${m.v}`;
 /** 의뢰의 모델 카드(id 없음 = 기본 카드 · 목록에 없는 id = null = 그 모델을 지금 쓸 수 없음 · 기본으로 바꿔 끼우지 않는다 · Codex 구현 1R #1) */

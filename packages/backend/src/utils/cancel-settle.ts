@@ -7,8 +7,9 @@
  * 대기 행을 지운 뒤에는 새로 집힐 행이 없다 — 그때의 사실(settleCancelOutcome)로 결말을 가른다.
  */
 import { query } from '../config/database';
-import { prepaidRefund, REFUND_KEYS } from './prepaid';
-import { getCampaignSmsTables, smsCampaignCountsSafe, smsCountAll } from './sms-queue';
+import { prepaidRefund, refundedCountByKey, REFUND_KEYS } from './prepaid';
+import { getCampaignSmsTables, smsCampaignCountsSafe, smsCampaignRowCount } from './sms-queue';
+import { countGone } from './queue-stoppable';
 import { resolveRefundAxes } from './billing-types';
 import { sendSystemAlert } from './system-alert';
 
@@ -49,15 +50,14 @@ export async function countCampaignRows(
 }
 
 /**
- * 대기(100)를 떠난 행 수 — 라이브의 비대기(픽업·발송 중·결과) + 이력. "이 캠페인 발송이 시작됐다"의 판정.
+ * 이미 떠난 행 수(라이브 + 이력) — "이 캠페인 발송이 시작됐다"의 판정. 비토의 넘어간 행(상태 100 그대로)까지 센다(queue-stoppable CT · ★ 2026-12-22 C201).
  * 결과 집계(smsCampaignCountsSafe)는 라이브에서 발송 중인 행(통신사 전달 뒤 결과 대기)을 세지 않으므로 여기서는 쓰지 않는다 —
  * 그 행을 놓치면 나간 발송을 "아무것도 안 나감"으로 보고 전액 환불한다. 이동 중(복사 뒤 삭제) 이중 계상은 0/양수 판정엔 무해하다.
  */
 export async function countCampaignStartedRows(
   companyId: string, userId: string, campaignId: string, liveTables: string[], refDates: Date[],
 ): Promise<number> {
-  const tables = await campaignRowTables(companyId, userId, liveTables, refDates);
-  return smsCountAll(tables, 'app_etc1 = ? AND status_code != 100', [campaignId]);
+  return countGone(await campaignRowTables(companyId, userId, liveTables, refDates), campaignId);
 }
 
 /**
@@ -105,17 +105,16 @@ export interface CancelSettleCampaign {
 }
 
 /**
- * 취소 결말을 **사실로** 가른다 — 대기 행 삭제·잔존 0 검증 **뒤에** 부른다(그 뒤엔 새로 집힐 행이 없다).
+ * 취소 결말을 **사실로** 가른다 — 멈출 수 있는 행을 지운 **뒤에** 부른다(그 뒤엔 새로 멈출 수 있게 되는 행이 없다).
+ * ★ 2026-12-22 C201 D1-2 — 사용자 · 슈퍼관리자 · 대행 취소 · 남은 건 멈추기가 모두 이 한 길로 정산한다(건수로 환불하는 길은 없다).
  *
- *  sent      = 이 캠페인 행이 하나라도 대기를 떠났다(발송 시작 · 세고 지우는 사이 픽업). 취소로 표시하지 않는다 —
- *              'cancelled'면 나간 몫이 청구(status='completed')와 정산 스위퍼에서 빠진다. 발송 캠페인으로 넘긴다:
- *              completed + 적재 수 = 남은 행 실측(예약 정리 워커와 같은 모양). 그러면 스위퍼가 막은 몫(차감 − 적재 = 미적재) ·
- *              실패 · 초과 회수를 한 원장으로 맞춘다. **여기서 환불하지 않는다** — 두 곳이 주면 이중 지급이다.
+ *  sent      = 이 캠페인 행이 하나라도 떠났다. 취소로 표시하지 않는다 — 'cancelled'면 나간 몫이 청구(status='completed')와 정산 일꾼에서 빠진다.
+ *              적재 수 = **지금 남아 있는 행** + 이미 나간 취소 환불 건수(배포 전 건수 환불 · 새 취소에서는 0). 멈춘 몫(차감 + 무료 − 적재 수)은
+ *              **여기서 바로** 미적재 항아리로 돌려준다 — 정산 일꾼은 한 축의 행이 0 이면 못 읽은 것으로 보고 환불하지 않는데(refund-calc),
+ *              지웠다는 사실을 아는 자리는 여기뿐이다. 일꾼과 같은 항아리 · 같은 목표라 뒤에 다시 돌아도 더 나가지 않는다.
+ *              실패 환불 · 초과 회수는 종전대로 정산 일꾼 몫.
  *  cancelled = 아무것도 나가지 않았다. 상태를 취소로 확정(이미 취소가 아니면)하고 축마다 캠페인 전체 기준(차감 − 남는 행)으로 환불한다.
- *              상태를 먼저 확정한다 — 환불이 실패해도 재시도 워커가 같은 결말로 다시 정산한다.
- *
- * ⛔ 정산 모드 취소 의무는 **누가 실행하든 이 CT 하나로만** 정산한다(취소 CT · 워커 취소 분기 · 재시도 워커). 한 의무를 두 방식
- *   (취소 항아리 전체 기준 · 스위퍼 원인별)이 나눠 가지면 같은 삭제분이 두 번 나간다(Codex 4차 3R).
+ *  두 결말 모두 원장(상태 · 적재 수)을 먼저 적고 돈을 준다 — 환불이 실패하면 ok=false · 의무가 남아 재시도 일꾼이 같은 길로 다시 정산한다.
  */
 export async function settleCancelOutcome(p: {
   camp: CancelSettleCampaign;
@@ -130,20 +129,27 @@ export async function settleCancelOutcome(p: {
   if (started > 0) {
     const tables = await campaignRowTables(c.company_id, userId, p.liveTables, p.refDates);
     const agg = (await smsCampaignCountsSafe(tables, [c.id])).get(c.id);
-    // ★ Codex 4차 2R high — 적재 수 낮추기는 상태 전환과 무관하게 반영한다. 결과 동기화·예약 정리가 먼저 completed로 바꿨어도
-    //   sent_count가 삭제 전 적재 수로 남으면 스위퍼 미적재(부담 − max(sent_count, 결과 합))가 막은 몫을 빼먹는다
-    //   (동기화 COALESCE(NULLIF)·스위퍼 GREATEST는 이 값을 낮추지 않는다). 상태는 예약·초안일 때만 completed로 바꾼다.
-    //   취소로 굳은 캠페인은 건드리지 않는다 — 반영 0행이면 모순이라 의무를 남기고 경보(ok=false).
+    // 축마다 적재 기준 한 수 — 화면에 적는 적재 수 · 정산 일꾼의 기준 · 환불에 넘기는 수가 모두 이 값이다
+    const axes: Array<{ type: string; scope: 'all' | 'brand' | 'nonBrand'; loaded: number }> = [];
+    for (const axis of resolveRefundAxes(c.send_channel, c.message_type)) {
+      const rows = await smsCampaignRowCount(tables, c.id, axis.scope);
+      const cancelRefunded = await refundedCountByKey(c.company_id, axis.type, c.id, REFUND_KEYS.CANCEL);
+      axes.push({ ...axis, loaded: rows + cancelRefunded });
+    }
+    const loadedOf = (scope: 'brand' | 'nonBrand') => axes.find((x) => x.scope === scope)?.loaded ?? 0;
+    // 분리 축(문자 + 브랜드)은 정산 일꾼이 적재 수 대신 readHigh 의 축 적재 기준을 본다 → 같은 수를 적는다 · 한 축 캠페인은 비운다(다음 정산이 다시 쌓는다)
+    const readHigh = axes.length > 1 ? { readHigh: { brandLoaded: loadedOf('brand'), nonBrandLoaded: loadedOf('nonBrand') } } : {};
+    // ★ Codex 4차 2R high — 적재 수 낮추기는 상태 전환과 무관하게 반영한다(동기화 · 예약 정리가 먼저 completed로 바꿨어도).
+    //   상태는 예약·초안일 때만 completed로 바꾼다. 취소로 굳은 캠페인은 건드리지 않는다 — 반영 0행이면 모순이라 의무를 남기고 경보(ok=false).
     const upd = await query(
-      // ★ 2026-11-01 B-1101-4 · R37 — 대기 행을 지운 사건 뒤라 정산 기준(readHigh · 분리 축 적재 등)을 지운다 · 다음 정산이 다시 쌓는다.
-      //   이 자리의 적재 수 낮춤은 R37 면제(지운 사건 자리 · 지운 행 수를 따로 들고 있지 않음 · 설계서 §8).
+      // ★ 2026-11-01 B-1101-4 · R37 — 행을 지운 사건 뒤라 정산 기준(readHigh)을 새 세대로 바꾼다. 이 자리의 적재 수 낮춤은 R37 면제(지운 사건 자리).
       `UPDATE campaigns SET status = CASE WHEN status IN ('scheduled', 'draft') THEN 'completed' ELSE status END,
               sent_count = $1, success_count = $2, fail_count = $3,
-              send_config = jsonb_set(COALESCE(send_config, '{}'::jsonb) - 'readHigh', '{readHighGen}',
+              send_config = jsonb_set((COALESCE(send_config, '{}'::jsonb) - 'readHigh') || $5::jsonb, '{readHighGen}',
                 to_jsonb(COALESCE(NULLIF(send_config->>'readHighGen', ''), '0')::int + 1)),
               sent_at = COALESCE(sent_at, scheduled_at, NOW()), updated_at = NOW()
         WHERE id = $4 AND status <> 'cancelled'`,
-      [Number(agg?.total || 0), Number(agg?.success || 0), Number(agg?.fail || 0), c.id],
+      [axes.reduce((n, x) => n + x.loaded, 0), Number(agg?.success || 0), Number(agg?.fail || 0), c.id, JSON.stringify(readHigh)],
     );
     if (!upd.rowCount) {
       await sendSystemAlert({
@@ -153,8 +159,18 @@ export async function settleCancelOutcome(p: {
       }).catch(() => { /* 경보 실패가 흐름을 막지 않는다 */ });
       return { outcome: 'sent', ok: false, refunded: 0 };
     }
-    console.warn(`[취소 정산] campaign=${c.id} 대기를 떠난 행 ${started}건 — 취소로 확정하지 않고 발송 캠페인으로 넘김(정산 스위퍼가 막은 몫 환불)`);
-    return { outcome: 'sent', ok: true, refunded: 0 };
+    let refunded = 0;
+    let ok = true;
+    for (const axis of axes) {
+      const r = await prepaidRefund(
+        c.company_id, 0, axis.type, c.id, '남은 발송 멈춤 환불', 'campaign',
+        { refundKey: REFUND_KEYS.NOT_LOADED, forceKeyedPot: true, keepCount: axis.loaded },
+      );
+      refunded += r.refunded;
+      if (!r.ok) ok = false;
+    }
+    console.warn(`[취소 정산] campaign=${c.id} 이미 떠난 행 ${started}건 — 발송 캠페인으로 넘김 · 적재 ${axes.map((x) => `${x.type} ${x.loaded}`).join(' · ')} · 멈춘 몫 환불 ${refunded}원${ok ? '' : ' (미완료 — 재정산 대기)'}`);
+    return { outcome: 'sent', ok, refunded };
   }
 
   // ★ Codex 4차 3R — 상태가 이미 completed·sending·failed로 바뀌었어도 취소로 확정한다. 이 CT는 취소 의무(정산 모드)가 있을 때만
@@ -177,40 +193,4 @@ export async function settleCancelOutcome(p: {
     companyTables: p.liveTables, refDates: p.refDates,
   });
   return { outcome: 'cancelled', ok: r.ok, refunded: r.refunded };
-}
-
-/**
- * ★2026-10-22 오류접수(이메일 대행 승인 뒤 취소 = 「직접발송(실패)」) — 큐만 지운 대행 취소(queueOnly)의 **예약 캠페인 = 취소 확정**.
- *
- * 예약 대행 캠페인은 적재가 끝나도 예약 시각 전까지 'scheduled'다(direct-send-worker 종결 상태). queueOnly 는 상태를 두므로
- * 큐를 지운 캠페인이 'scheduled'로 남고, 예약 시각 +10분에 예약 정리(cleanupScheduledCampaigns)가 큐 0건을 「발송 실패」로 읽어
- * 'failed'로 굳혔다(10/19 · 10/20 담당자 링크 취소 2건 실측). 고객 발송결과에는 「직접발송(실패)」로 보였다.
- *
- * **상태만** 바꾼다 — 돈은 queueOnly 의 건수 환불이 이미 끝냈다(건수 의무 재시도 워커는 상태를 보지 않는다).
- * 'scheduled' · 'failed' · 'cancelled' 는 모두 청구(status='completed')에 들지 않아 청구도 그대로다.
- * 대기를 떠난 행이 하나라도 있으면(발송 시작) 바꾸지 않는다 — 예약 정리가 'completed'로 넘겨 나간 몫이 청구에 남는다.
- * 'completed'(즉시 발송 대행)는 건드리지 않는다 — queueOnly 를 만든 이유(청구 축)가 그대로 산다.
- */
-export async function confirmQueueOnlyCancel(p: {
-  camp: CancelSettleCampaign;
-  liveTables: string[];
-  refDates: Date[];
-  cancel?: { cancelledBy?: string | null; cancelledByType?: string | null; reason?: string | null };
-}): Promise<boolean> {
-  const c = p.camp;
-  if (c.status !== 'scheduled') return false;
-  const started = await countCampaignStartedRows(c.company_id, c.created_by || '', c.id, p.liveTables, p.refDates);
-  if (started > 0) return false;
-  const moved = await query(
-    `UPDATE campaigns SET status = 'cancelled', cancelled_by = $1, cancelled_by_type = $2, cancel_reason = $3,
-            cancelled_at = NOW(), updated_at = NOW()
-      WHERE id = $4 AND status = 'scheduled'`,
-    [p.cancel?.cancelledBy || null, p.cancel?.cancelledByType || null, p.cancel?.reason || null, c.id],
-  );
-  if ((moved.rowCount ?? 0) === 0) return false;
-  await query(
-    `UPDATE campaign_runs SET status = 'cancelled' WHERE campaign_id = $1 AND status IN ('scheduled', 'sending')`,
-    [c.id],
-  );
-  return true;
 }

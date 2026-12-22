@@ -36,6 +36,7 @@ export const ALERT_LEVEL: Readonly<Record<string, Entry>> = {
   // ── 급함: 돈 ──
   'refund-invariant': U, 'sweep-ledger-unresolved': U, 'zero-load-ledger-unresolved': U, 'zero-load-late-rows': U,
   'prepaid-ledger-unresolved': U, 'alimtalk-settle-ambiguous': U, 'cancel-settle-sent-unapplied': U,
+  'cancelled-but-sent': U,
   'direct-cancel-settle': U, 'direct-deduct-orphan': U, 'direct-preparing-stale': U, 'recipient-delete-after-refund': U,
   'agent-charge-uncertain': U, 'agent-charge-claim-stuck': U, 'agent-charge-order-stuck': U, 'agent-charge-high': U,
   'inicis-approve-unknown': U, 'inicis-finalize-unknown': U, 'inicis-netcancel-fail': U,
@@ -80,12 +81,13 @@ export const ALERT_LEVEL: Readonly<Record<string, Entry>> = {
   'journey-step-campaign-reopened': D('journey', false), 'journey-watcher-budget': D('journey', true),
   'pass:journey-pretest-bundle-error': D('journey', true), 'pass:predictive-daily': D('journey', true),
   'pass:trial-downgrade': D('journey', true), 'pass:dm-draw': D('journey', true), 'pass:video-cf': D('journey', true),
+  'pass:video-cf-photo': D('journey', true),   // ★ C197 영상 상품 사진 읽기 실패(사진 칸에서 「다시 올려 주세요」 · 이어지면 판정 AI 점검)
   // ── 묶음: 템플릿 · 게이트웨이 매핑 ──
   'pass:bito-template-sync': D('template', true), 'gtm-auth-error': D('template', true), 'gtm-drift': D('template', false), 'pass:gtm-push': D('template', true),
   'kakao-category-unknown': D('template', true), 'kakao-template-list-cap': D('template', true),
   'band-label-missing': D('template', true),
   // ── 묶음: 스팸 검사 기기 · 판 ──
-  'spam-probe-device': D('spam', true), 'spam-verdict-after-decided': D('spam', false), 'spam-diag-cap': D('spam', false),
+  'spam-probe-device': D('spam', true), 'spam-verdict-after-decided': D('spam', false), 'spam-fix-cap': D('spam', false),
   // ── 묶음: 대행 메일 ──
   'pass:agency-mail-unknown-sender': D('agency-mail', false),
   // ── 묶음: 정리 · 시험 ──

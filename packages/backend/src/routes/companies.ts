@@ -18,7 +18,7 @@ import { resolveViewerConsentScope, consentSql, consentJoinSql, consentCountTrue
 import { getOpt080Number } from '../utils/messageUtils';
 // ★ 2026-09-27 한줄로 V2 R105 — 공개 문의 메일 본문 이스케이프 CT
 import { escapeHtml } from '../utils/dm/dm-section-renderer';
-import { normalizeOpt080Input, findLinkDefectInText, findLinkDefectDeep, webLinkReason } from '../utils/normalize';
+import { normalize080Number, findLinkDefectInText, findLinkDefectDeep, webLinkReason } from '../utils/normalize';
 import { grantFreeTrial, isTrialApplyOpen, ADMIN_WEEK_TRIAL } from '../utils/basic-trial';
 // ★ 2026-07-25 요금제 변경 이력 CT — 청구서 일할계산의 진실의 원천(빠지면 그 구간이 증발)
 import { recordPlanChange, alertPlanChangeFailure, todayKst } from '../utils/plan-change-log';
@@ -294,6 +294,11 @@ router.put('/settings/v2', async function saveCompanySettingsV2(req: Request, re
     // manager_phones 배열 → JSON 문자열로 저장 (하위 호환)
     const managerPhoneJson = manager_phones ? JSON.stringify(manager_phones) : null;
 
+    // ★ 2026-12-22 C201 ④ — 080 은 슈퍼관리자만 넣는다(수신거부 전화가 이 번호로 매칭된다 · 한 자리만 틀려도 등록이 안 된다).
+    //   보낸 값은 저장하지 않고 나머지 칸만 저장한다. 지금 번호와 다른 값을 보냈으면(칸이 열려 있던 옛 화면) 바뀌지 않았다고 답한다.
+    const opt080Ignored = reject_number !== undefined
+      && normalize080Number(reject_number) !== normalize080Number(await getOpt080Number(userId || null, companyId));
+
     // ★ 2026-12-16 C190 구현 1R #3 — 이 요청의 쓰기 전부(광고 관문 · 설정 칸 · 080 · 피로도 · 여정 제외 · 브랜드) = 한 트랜잭션(어느 하나라도 실패하면 전부 그대로)
     const brandSaved = await withTransaction(async (run) => {
     // ★ 2026-11-06 C110 광고 관문 저장 — 보낸 칸만 · 전체 대조군 비율이 바뀌면 새 비교 기간(since = 지금 · 끄면 NULL · 설계서 D3)
@@ -311,27 +316,25 @@ router.put('/settings/v2', async function saveCompanySettingsV2(req: Request, re
     }
     await run(`
       UPDATE companies SET
-        reject_number = COALESCE($1, reject_number),
-        opt_out_080_number = COALESCE($1, opt_out_080_number),
-        manager_phone = COALESCE($2, manager_phone),
-        monthly_budget = COALESCE($3, monthly_budget),
-        cost_per_sms = COALESCE($4, cost_per_sms),
-        cost_per_lms = COALESCE($5, cost_per_lms),
-        cost_per_mms = COALESCE($6, cost_per_mms),
-        cost_per_kakao = COALESCE($7, cost_per_kakao),
-        send_start_hour = COALESCE($8, send_start_hour),
-        send_end_hour = COALESCE($9, send_end_hour),
-        daily_limit_per_customer = COALESCE($10, daily_limit_per_customer),
-        holiday_send_allowed = COALESCE($11, holiday_send_allowed),
-        duplicate_prevention_days = COALESCE($12, duplicate_prevention_days),
-        target_strategy = COALESCE($13, target_strategy),
-        cross_category_allowed = COALESCE($14, cross_category_allowed),
-        excluded_segments = COALESCE($15, excluded_segments),
-        approval_required = COALESCE($16, approval_required),
+        manager_phone = COALESCE($1, manager_phone),
+        monthly_budget = COALESCE($2, monthly_budget),
+        cost_per_sms = COALESCE($3, cost_per_sms),
+        cost_per_lms = COALESCE($4, cost_per_lms),
+        cost_per_mms = COALESCE($5, cost_per_mms),
+        cost_per_kakao = COALESCE($6, cost_per_kakao),
+        send_start_hour = COALESCE($7, send_start_hour),
+        send_end_hour = COALESCE($8, send_end_hour),
+        daily_limit_per_customer = COALESCE($9, daily_limit_per_customer),
+        holiday_send_allowed = COALESCE($10, holiday_send_allowed),
+        duplicate_prevention_days = COALESCE($11, duplicate_prevention_days),
+        target_strategy = COALESCE($12, target_strategy),
+        cross_category_allowed = COALESCE($13, cross_category_allowed),
+        excluded_segments = COALESCE($14, excluded_segments),
+        approval_required = COALESCE($15, approval_required),
         updated_at = NOW()
-      WHERE id = $17
+      WHERE id = $16
     `, [
-      reject_number, managerPhoneJson,
+      managerPhoneJson,
       monthly_budget,
       // ★2026-07-26 단가 쓰기 경로 통합 — 고객사 설정 화면은 단가를 저장하지 않는다.
       //   단가는 계약 값이고 기준(unit_price_basis)과 원자적으로 써야 해서 슈퍼관리자 전용
@@ -343,17 +346,6 @@ router.put('/settings/v2', async function saveCompanySettingsV2(req: Request, re
       approval_required, companyId
     ]);
 
-    // ★ 2026-06-23: 회사 설정 080 필드는 GET이 getOpt080Number(user 우선)로 표시한다(이 파일 GET:43).
-    //   user에 080 오버라이드가 있으면 companies만 갱신해선 화면 값이 안 바뀜 = 삭제·수정 불가 사고(psy5868 0807196700, auto_sync).
-    //   표시 소스와 일치하도록 현재 user의 opt_out_080_number도 함께 갱신/삭제(빈값/공백=삭제).
-    //   기존 오버라이드(비어있지 않은 값)가 있는 user만 갱신 — 없던 user엔 신규 생성 X(회사 기본값 fallback 흐름 보존).
-    if (userId && reject_number !== undefined) {
-      await run(
-        `UPDATE users SET opt_out_080_number = $1
-           WHERE id = $2 AND COALESCE(opt_out_080_number, '') <> ''`,
-        [normalizeOpt080Input(reject_number), userId]
-      );
-    }
     // ★ 2026-07-05 발송 피로도 보호 — 명시 null = 해제라 COALESCE 미사용 별도 UPDATE.
     //   ★ 1216 C190 구현 1R #3 — 같은 트랜잭션(옛: 따로 커밋 · 오류 삼킴). 칸은 운영 덤프에 있다(07-05 · 08-04 ALTER 실행) · 칸 부재 = 아래 catch 503.
     if (fatigue_cap_days !== undefined || fatigue_cap_max !== undefined) {
@@ -372,7 +364,7 @@ router.put('/settings/v2', async function saveCompanySettingsV2(req: Request, re
     });
 
     // ★ 1216 C190 구현 2R #2 · 3R — 브랜드를 보냈으면 같은 트랜잭션의 저장 뒤 보기(요청 범위 · 불러오기와 같은 네 칸 = 값 · 바꿀 수 있는 칸 · 사업자 출처)를 싣는다 · 화면 = 이 보기를 불러오기와 같은 함수로 반영
-    res.json({ message: '설정이 저장되었습니다', skipped: brandSaved?.skipped ?? [], ...(brandSaved ? { brand: brandSettingsFieldsOf(brandSaved) } : {}) });
+    res.json({ message: opt080Ignored ? '설정이 저장되었습니다. 080 번호는 바뀌지 않았습니다. 등록과 변경은 한줄로 담당자에게 요청해 주세요.' : '설정이 저장되었습니다', skipped: brandSaved?.skipped ?? [], ...(brandSaved ? { brand: brandSettingsFieldsOf(brandSaved) } : {}) });
   } catch (error) {
     console.error('설정 수정 에러:', error);
     if (respondUserError(res, error)) return;   // 사업자등록번호 형식 400 · 광고 관문 403 · 새 표 없음 503 DB_MIGRATION_PENDING(UserFacingError)

@@ -16,10 +16,12 @@ export interface CfRecipe {
   industry: CfIndustry;
   /** 예시 카드 글(목업 EX) · kind = 무슨 CF 인가(카드 큰 글씨) · brand · item = 가상 브랜드 · 예시 상품(작은 글씨 · ★1209 실제 브랜드로 보이지 않게) · say = 꼭 할 말 자리 글 */
   labels: { brand: string; kind: string; item: string; product: string; say: string; benefit: string; period: string };
-  /** 예시 영상(public/hub/video) · lines = 그 영상이 말하는 세 줄(화면 표기) */
-  sample: { file: string; sha256: string; lines: [string, string, string] };
+  /** 예시 영상(public/hub/video) · lines = 그 영상이 말하는 줄(화면 표기 · 한 사람 = 세 줄 · ★ C197 여러 명 4명 = 네 줄) */
+  sample: { file: string; sha256: string; lines: string[] };
   /** 입는 상품 = 사진 없이 만들 수 없음 */
   needsPhoto: boolean;
+  /** ★ C197 여러 명 예시(출연 brief 만 · min = 최소 사람 수) · 없음 = 한 사람 예시(출연 brief 거절) */
+  cast?: { min: number };
   /** outfit = 여자(woman) 옷 · outfitBy = 그 밖 사람 갈래 옷(★ C195 §3-4 · 같은 색 · 결 · 귀걸이 없음 · 읽기 = cfRecipeOutfit) */
   frame: { cuts: CfRecipeCut[]; outfit: string; outfitBy: { man: string; girl: string; boy: string }; place: string; concept: string };
   /** static 의 「{obj}」 = 모델 대명사 자리(★ C195 · 읽기 = cfRecipePins) */
@@ -144,8 +146,7 @@ export const recipeOf = (id: unknown): CfRecipe | null => CF_RECIPES.find((r) =>
 /** 그 모델의 레시피 옷(★ C195 §3-4 · 여자 = frame.outfit 그대로 · 그 밖 = outfitBy[noun] · planCf 재료 · 조립이 같이 부름) */
 export const cfRecipeOutfit = (recipe: CfRecipe, m: Pick<CfModel, 'noun'> = CF_DEFAULT_MODEL): string => (m.noun === 'woman' ? recipe.frame.outfit : recipe.frame.outfitBy[m.noun]);
 
-/** 그 모델 대명사로 채운 pins(★ C195 · static 의 {obj} · 기본 = 지금 글자 그대로 · writeCfPrompt 가 pins 대신 씀) */
-export function cfRecipePins(recipe: CfRecipe, m: Pick<CfModel, 'noun'> = CF_DEFAULT_MODEL): CfRecipe['pins'] {
-  const p = cfPronouns(m);
-  return { ...recipe.pins, static: recipe.pins.static.replace(/\{obj\}/g, p.obj) };
+/** 그 모델 대명사로 채운 pins(★ C195 · static 의 {obj} · 기본 = 지금 글자 그대로 · writeCfPrompt 가 pins 대신 씀 · ★ C197 obj = 출연이면 them) */
+export function cfRecipePins(recipe: CfRecipe, m: Pick<CfModel, 'noun'> = CF_DEFAULT_MODEL, obj = cfPronouns(m).obj): CfRecipe['pins'] {
+  return { ...recipe.pins, static: recipe.pins.static.replace(/\{obj\}/g, obj) };
 }

@@ -21,6 +21,7 @@ import { runChargedAi } from './ai-credit';
 import { getCreditCost } from './ai-credit-calc';
 import { buildMemoryPromptContext } from './company-memory';
 import { withTemplateStateViews, senderProfileNormalSql } from './kakao-template-state';
+import { kakaoTemplateSelectColumns } from './kakao-template-columns';
 import { prepareFieldMappings } from './messageUtils';
 import { CAMPAIGN_PURPOSES, KAKAO_BROAD_CODES, purposeOf, purposeCodes, type CampaignPurpose } from './campaign-purpose';
 
@@ -140,19 +141,17 @@ interface Ranked { bestId: string | null; score: number; reason: string; alts: A
 
 const NO_MATCH_SUGGESTION = '정합되는 알림톡 템플릿이 없습니다. 캠페인 의도에 맞는 템플릿을 추가 등록해주세요.';
 
-/** ② 보낼 수 있는 승인 템플릿(정상 · 모름) · 최신순 */
+/** ② 보낼 수 있는 승인 템플릿(정상 · 모름) · 최신순 · ★ 2026-12-22 C201 ⑤ 회사가 숨긴 것은 추천하지 않는다(칸 목록 = 실제 표 · 칸이 없으면 전부 보이는 것) */
 async function sendableTemplates(companyId: string): Promise<AlimtalkTemplate[]> {
   const tplRes = await query(
-    `SELECT t.id, t.template_code, t.template_name, t.profile_id, t.content, t.status,
-            t.category, t.message_type, t.emphasize_type, t.emphasize_title,
-            p.profile_name
+    `SELECT ${await kakaoTemplateSelectColumns()}, p.profile_name
      FROM kakao_templates t
      LEFT JOIN kakao_sender_profiles p ON p.id = t.profile_id
      WHERE t.company_id = $1::uuid AND UPPER(t.status) IN ('APPROVED', 'APR', 'A')
      ORDER BY t.created_at DESC`,
     [companyId],
   );
-  const viewed = await withTemplateStateViews(query, tplRes.rows as any[]);
+  const viewed = await withTemplateStateViews(query, (tplRes.rows as any[]).filter((r) => !r.hidden_at));
   return viewed
     .filter((r) => !r.state_view || r.state_view.code === 'normal')
     .map((r: any) => ({
