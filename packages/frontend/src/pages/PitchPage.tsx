@@ -160,7 +160,7 @@ function VisitsModal({ row, onClose }: { row: PageRow; onClose: () => void }) {
   return (
     <div className={MK_MODAL_BACKDROP}>
       <div role="dialog" aria-modal="true" aria-labelledby="pitch-visits-title"
-        className={`${MK_MODAL} w-full max-w-[1100px] max-h-[90vh] flex flex-col overflow-hidden break-keep`}>
+        className={`${MK_MODAL} w-full max-w-[1280px] max-h-[90vh] flex flex-col overflow-hidden break-keep`}>
         <div className="px-5 py-4 flex items-start justify-between gap-3 border-b border-slate-100">
           <div className="min-w-0">
             <h3 id="pitch-visits-title" className="text-base font-bold text-slate-900">{row.company} 열람 상세이력</h3>

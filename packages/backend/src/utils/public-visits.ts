@@ -52,6 +52,8 @@ const isPage = (v: unknown): v is PublicVisitPage =>
   (PUBLIC_VISIT_PAGES as readonly unknown[]).includes(v) || v === TEAM_PITCH_VISIT_PAGE || (typeof v === 'string' && PITCH_VISIT_PAGE_RE.test(v));
 /** 「본 쪽」을 쓰는 페이지 = 맞춤 제안 주소 + Team 제안 페이지 */
 const isPitchPage = (page: PublicVisitPage): boolean => page === TEAM_PITCH_VISIT_PAGE || PITCH_VISIT_PAGE_RE.test(page);
+/** ★1223 C205 쪽별 머문 시간(slide_seconds) · 자동 접속 표시 = 맞춤 제안 주소만 — Team 제안 페이지 · JBN 의 SQL 은 옛 글자 그대로 */
+const isPitchAddress = (page: PublicVisitPage): boolean => PITCH_VISIT_PAGE_RE.test(page);
 
 /** 주소의 ?src= = 영숫자 · - _ 만(그 밖이면 버림) */
 const cleanSrc = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(v) ? v : null);
@@ -64,7 +66,8 @@ const cleanHost = (v: unknown): string | null => {
 
 export interface VisitStartInput { id: string; page: PublicVisitPage; browserKey: string; src: string | null; referrerHost: string | null }
 /** maxSlide = 가장 멀리 간 쪽(0부터) · 제안 페이지만 · 그 밖 페이지 = null(값을 보내도 버린다) */
-export interface VisitBeatInput { id: string; page: PublicVisitPage; browserKey: string; seconds: number; maxSlide?: number | null }
+/** slides = 쪽마다 머문 초(0쪽부터 · 그 방문의 지금까지 합) · 맞춤 제안 주소만 */
+export interface VisitBeatInput { id: string; page: PublicVisitPage; browserKey: string; seconds: number; maxSlide?: number | null; slides?: number[] | null }
 
 export function parseVisitStart(body: any): VisitStartInput | null {
   if (!isUuid(body?.id) || !isUuid(body?.browserKey) || !isPage(body?.page)) return null;
@@ -78,7 +81,10 @@ export function parseVisitBeat(body: any): VisitBeatInput | null {
   const seconds = Math.max(0, Math.min(PUBLIC_VISIT_BEAT_MAX_SECONDS, Math.floor(n)));
   const m = body?.maxSlide;
   const maxSlide = isPitchPage(body.page) && Number.isInteger(m) && m >= 0 && m < PUBLIC_VISIT_MAX_SLIDES ? (m as number) : null;
-  return { id: body.id.toLowerCase(), page: body.page, browserKey: body.browserKey.toLowerCase(), seconds, maxSlide };
+  const sl = body?.slides;
+  const slides = maxSlide !== null && isPitchAddress(body.page) && Array.isArray(sl) && sl.length > 0 && sl.length <= PUBLIC_VISIT_MAX_SLIDES
+    && sl.every((x: unknown) => Number.isInteger(x) && (x as number) >= 0 && (x as number) <= PUBLIC_VISIT_MAX_SECONDS) ? (sl as number[]) : null;
+  return { id: body.id.toLowerCase(), page: body.page, browserKey: body.browserKey.toLowerCase(), seconds, maxSlide, slides };
 }
 
 const clipUa = (ua: unknown): string | null => (typeof ua === 'string' && ua ? ua.slice(0, 400) : null);
@@ -114,6 +120,12 @@ export async function recordVisitBeat(v: VisitBeatInput): Promise<void> {
   const hasSlide = typeof v.maxSlide === 'number';
   const slide = hasSlide ? `,
             max_slide = GREATEST(COALESCE(max_slide, 0), $7::int)` : '';
+  // ★1223 C205 쪽별 = 페이지가 보내는 합을 그대로 둔다 — 합이 줄지 않을 때만(늦게 닿은 옛 신호가 덮지 않게) · 연 뒤 흐른 시간 + 여유를 넘으면 버린다
+  const slides = hasSlide && v.slides?.length ? v.slides : null;
+  const perSlide = slides ? `,
+            slide_seconds = CASE WHEN $9::int >= COALESCE((SELECT SUM(x) FROM unnest(slide_seconds) x), 0)
+                                  AND $9::int <= FLOOR(GREATEST(0, EXTRACT(EPOCH FROM (now() - started_at)))) + $5::int
+                                 THEN $8::int[] ELSE slide_seconds END` : '';
   await query(
     `UPDATE public_page_visits
         SET visible_seconds = LEAST(
@@ -121,9 +133,10 @@ export async function recordVisitBeat(v: VisitBeatInput): Promise<void> {
               FLOOR(GREATEST(0, EXTRACT(EPOCH FROM (now() - started_at)))) + $5::int,
               $6::int
             )::int,
-            last_seen_at = now()${slide}
+            last_seen_at = now()${slide}${perSlide}
       WHERE id = $1 AND page = $2 AND browser_key = $3 AND started_at > now() - interval '1 day'`,
-    [v.id, v.page, v.browserKey, v.seconds, PUBLIC_VISIT_SLACK_SECONDS, PUBLIC_VISIT_MAX_SECONDS, ...(hasSlide ? [v.maxSlide] : [])],
+    [v.id, v.page, v.browserKey, v.seconds, PUBLIC_VISIT_SLACK_SECONDS, PUBLIC_VISIT_MAX_SECONDS, ...(hasSlide ? [v.maxSlide] : []),
+      ...(slides ? [slides, slides.reduce((a, b) => a + b, 0)] : [])],
   );
 }
 
@@ -190,6 +203,10 @@ export interface PublicVisitRow {
   who: VisitWho; browserVisits: number; referrerHost: string | null; src: string | null;
   /** 가장 멀리 간 쪽(0부터) · 제안 페이지만 · 그 밖 = null */
   maxSlide: number | null;
+  /** ★1223 C205 맞춤 제안 주소만 — 쪽마다 머문 초(0쪽부터 · 없음 = 그 칸이 생기기 전 방문) */
+  slideSeconds?: number[] | null;
+  /** ★1223 C205 맞춤 제안 주소만 — 연 지 2분이 지나도 화면이 보인 시간 0초 · 로그인 흔적 없음(미리보기 로봇 · 링크 검사로 보임) */
+  autoSuspect?: boolean;
 }
 export interface PublicVisitOverview {
   days: number;
@@ -224,7 +241,7 @@ export async function loadPublicVisits(
      )
      SELECT COUNT(*)::int AS visits,
             COUNT(DISTINCT browser_key)::int AS browsers,
-            COALESCE(ROUND(AVG(visible_seconds)), 0)::int AS avg_seconds,
+            COALESCE(ROUND(AVG(visible_seconds)${isPitchAddress(page) ? ' FILTER (WHERE visible_seconds > 0)' : ''}), 0)::int AS avg_seconds,
             (SELECT COUNT(DISTINCT p.browser_key)::int FROM public_page_visits p
               WHERE p.page = $1 AND p.application_id IS NOT NULL AND p.browser_key IN (SELECT browser_key FROM w)) AS applied_browsers
        FROM w`,
@@ -248,7 +265,8 @@ export async function loadPublicVisits(
      )
      SELECT w.id, w.started_at, w.visible_seconds, host(w.ip_address) AS ip, w.user_agent, w.referrer_host, w.src,
             b.visits AS browser_visits, b.app_id, b.login_id, b.user_type,
-            ${isPitchPage(page) ? 'w.max_slide' : 'NULL::int'} AS max_slide
+            ${isPitchPage(page) ? 'w.max_slide' : 'NULL::int'} AS max_slide${isPitchAddress(page) ? `,
+            w.slide_seconds, (w.started_at < now() - interval '2 minutes') AS settled` : ''}
        FROM w JOIN b ON b.browser_key = w.browser_key
       ORDER BY w.started_at DESC`,
     [page, days, PUBLIC_VISIT_READ_LIMIT + 1],
@@ -276,6 +294,10 @@ export async function loadPublicVisits(
         ip: x.ip ?? null, device: agent.device, app: agent.app, who,
         browserVisits: Number(x.browser_visits || 1), referrerHost: x.referrer_host ?? null, src: x.src ?? null,
         maxSlide: x.max_slide === null || x.max_slide === undefined ? null : Number(x.max_slide),
+        ...(isPitchAddress(page) ? {
+          slideSeconds: Array.isArray(x.slide_seconds) ? x.slide_seconds.map(Number) : null,
+          autoSuspect: x.settled === true && Number(x.visible_seconds || 0) === 0 && who.kind === 'unknown',
+        } : {}),
       };
     }),
     truncated,

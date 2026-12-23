@@ -1156,6 +1156,7 @@ const PITCH_SCRIPT = `(() => {
     if (vbtn) vbtn.tabIndex = slides[i].dataset.kind === 'video' ? 0 : -1;
     cur = i; bar.style.transform = 'scaleX(' + ((i + 1) / secs.length) + ')'; hint.style.opacity = i ? 0 : 1;
     if (i > (+deck.dataset.max || 0)) deck.dataset.max = i;
+    deck.dataset.cur = i;
     [...dots.children].forEach((b, j) => b.classList.toggle('on', j === i));
   }), { root: deck, threshold: 0.6 });
   secs.forEach((s) => io.observe(s));
@@ -1173,6 +1174,8 @@ const PITCH_SCRIPT = `(() => {
  * ★1203 열람 상세이력 신호(발급본만 · 미리보기 0) — JBN 방문 기록과 같은 길(frontend hooks/usePublicVisit.ts 와 같은 동작 · 저장 · 상한 = backend utils/public-visits.ts).
  * 페이지 이름 = `pitch-<주소 앞 8자>`(주소에서 읽는다 · 발급 HTML 에 주소를 넣지 않는다) · 주소 꼴이 아니면(파일로 연 사본 등) 아무것도 보내지 않는다.
  * 열 때 등록 → 화면이 보이는 동안의 시간 + 가장 멀리 간 쪽(.deck data-max)을 30초마다 · 숨길 때 · 떠날 때 보낸다. 실패는 전부 삼킨다.
+ * ★1223 C205 쪽별 머문 시간 = 지금 쪽(.deck data-cur)이 바뀔 때마다 앞쪽 몫을 더한다 · 신호에 「지금까지 합」을 싣는다(하나가 빠져도 다음 신호가 메운다)
+ *   한 번에 60초까지만(신호 간격 30초 · 절전에서 깨어난 시간이 한 쪽에 몰리지 않게)
  */
 const PITCH_VISIT_SCRIPT = String.raw`(() => {
   const m = /^\/api\/pitch\/([a-f0-9]{8})[a-f0-9]{24}$/.exec(location.pathname);
@@ -1198,9 +1201,16 @@ const PITCH_VISIT_SCRIPT = String.raw`(() => {
   send('start', { src: null, referrerHost: referrerHost }, true);
   let since = document.visibilityState === 'visible' ? Date.now() : null;
   let pending = 0;
-  let sentMax = -1;
+  let sent = '';
+  const spent = [];
+  let at = 0;
+  const tick = () => {
+    if (since !== null) { const now = Date.now(); pending += now - since; spent[at] = (spent[at] || 0) + Math.min(60000, now - since); since = now; }
+    at = +((deck && deck.dataset.cur) || 0);
+  };
+  if (deck) new MutationObserver(tick).observe(deck, { attributes: true, attributeFilter: ['data-cur'] });
   const take = () => {
-    if (since !== null) { const now = Date.now(); pending += now - since; since = now; }
+    tick();
     const s = Math.min(60, Math.floor(pending / 1000));
     pending -= s * 1000;
     return s;
@@ -1208,7 +1218,9 @@ const PITCH_VISIT_SCRIPT = String.raw`(() => {
   const flush = () => {
     const seconds = take();
     const maxSlide = +((deck && deck.dataset.max) || 0);
-    if (seconds > 0 || maxSlide !== sentMax) { sentMax = maxSlide; send('beat', { seconds: seconds, maxSlide: maxSlide }); }
+    const slides = Array.from(spent, (v) => Math.floor((v || 0) / 1000));
+    const state = maxSlide + ':' + slides.join();   // 1초가 안 돼도 쪽 · 쪽별 초가 바뀌었으면 보낸다
+    if (seconds > 0 || state !== sent) { sent = state; send('beat', { seconds: seconds, maxSlide: maxSlide, slides: slides }); }
   };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') since = Date.now();

@@ -103,14 +103,29 @@ export function formatIpOwner(p: { org: string; kind: string; address: string })
   return `${p.org} · 회선 등록 주소 ${p.address}`;
 }
 
+/**
+ * ★1223 C205 해외 주소 = KISA 가 해외 원장(ARIN · RIPE · APNIC) 글을 영문 그대로 돌려준다 → 기관 이름과 나라만 뽑는다.
+ * (옛: 한글 칸만 읽어 아마존 서버 같은 해외 회선이 전부 「주인 조회 실패」)
+ */
+export function parseOverseasWhois(text: string): { org: string; country: string } | null {
+  const pick = (key: string) => (new RegExp(`^${key}:[ \\t]*(\\S.*)$`, 'im').exec(String(text || ''))?.[1] ?? '').trim();
+  const org = ['OrgName', 'org-name', 'descr', 'owner', 'netname'].map(pick).find(Boolean);
+  return org ? { org: org.slice(0, 80), country: pick('country').slice(0, 2).toUpperCase() } : null;
+}
+
+const OWNER_FAIL = '주인 조회 실패';
 const ownerCache = new Map<string, { at: number; text: string }>();
+const cachedOwner = (key: string): string | null => {
+  const hit = ownerCache.get(key);
+  return hit && Date.now() - hit.at < OWNER_CACHE_MS ? hit.text : null;
+};
 
 /** IP 주인 한 줄(예: 「LG유플러스 · 기업 회선 · 경기도 안양시 만안구 덕천로 37」) — 실패하면 「주인 조회 실패」 */
 export async function describeIpOwner(ip: string): Promise<string> {
   const key = normalizeIp(ip);
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(key)) return key ? '주인 조회 안 함(IPv4 아님)' : '알 수 없음';
-  const hit = ownerCache.get(key);
-  if (hit && Date.now() - hit.at < OWNER_CACHE_MS) return hit.text;
+  const hit = cachedOwner(key);
+  if (hit) return hit;
   const text = await new Promise<string>((resolve) => {
     const chunks: Buffer[] = [];
     const sock = net.createConnection({ host: 'whois.kisa.or.kr', port: 43 });
@@ -129,8 +144,9 @@ export async function describeIpOwner(ip: string): Promise<string> {
     });
   });
   const parsed = parseKisaWhois(text);
-  const out = parsed ? formatIpOwner(parsed) : '주인 조회 실패';
-  if (parsed) ownerCache.set(key, { at: Date.now(), text: out });
+  const abroad = parsed ? null : parseOverseasWhois(text);
+  const out = parsed ? formatIpOwner(parsed) : abroad ? `${abroad.org} · 해외 회선${abroad.country ? `(${abroad.country})` : ''}` : OWNER_FAIL;
+  if (parsed || abroad) ownerCache.set(key, { at: Date.now(), text: out });
   return out;
 }
 
@@ -508,6 +524,33 @@ export async function pitchTokenOf(page: string): Promise<string | null> {
   if (!/^[a-f0-9]{8}$/.test(String(page))) return null;
   const hits = (await listPitchPages()).filter((p) => p.token.startsWith(page));
   return hits.length === 1 ? hits[0].token : null;
+}
+
+/** 상세이력을 한 번 열 때 새로 조회하는 IP 상한(하나에 최대 4초 · 나란히) */
+const PITCH_OWNER_LOOKUP_MAX = 10;
+const ownerAskedAt = new Map<string, number>();
+/**
+ * ★1223 C205 상세이력의 회선 주인 — 페이지가 열릴 때 적어 둔 값(audit_logs pitch_open)을 먼저 읽고, 없거나 실패로 적힌 IP 만 다시 조회한다.
+ * ponytail: 다시 조회 = 한 번에 10개까지 · 물어본 지 가장 오래된 것부터(계속 실패하는 IP 가 뒤 IP 의 차례를 막지 않는다) · 넘친 IP 는 적힌 값 그대로 두고 다음에 열 때
+ */
+export async function pitchIpOwners(page: string, ips: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const want = [...new Set(ips.map(normalizeIp).filter(Boolean))];
+  if (!want.length) return out;
+  const r = await query(
+    `SELECT DISTINCT ON (details->>'ip') details->>'ip' AS ip, details->>'owner' AS owner
+       FROM audit_logs
+      WHERE action = 'pitch_open' AND details->>'page' = $1 AND details->>'ip' = ANY($2::text[])
+      ORDER BY details->>'ip', (details->>'owner' IS NOT DISTINCT FROM $3), created_at DESC`,
+    [page, want, OWNER_FAIL],
+  );
+  for (const row of r.rows) if (row.owner) out.set(String(row.ip), String(row.owner));
+  const left = want.filter((ip) => !out.has(ip) || out.get(ip) === OWNER_FAIL);
+  for (const ip of left) { const known = cachedOwner(ip); if (known) out.set(ip, known); }   // 앞서 알아낸 것은 상한을 쓰지 않는다
+  const lastAsked = (ip: string) => ownerAskedAt.get(ip) ?? 0;
+  const again = left.filter((ip) => !cachedOwner(ip)).sort((a, b) => lastAsked(a) - lastAsked(b)).slice(0, PITCH_OWNER_LOOKUP_MAX);
+  await Promise.all(again.map(async (ip) => { ownerAskedAt.set(ip, Date.now()); out.set(ip, await describeIpOwner(ip)); }));
+  return out;
 }
 
 /** 열람 수 — audit_logs pitch_open 의 details.page(앞 8자)별 건수 */

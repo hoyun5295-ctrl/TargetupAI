@@ -98,8 +98,8 @@
 
 1. 발급본의 `PITCH_VISIT_SCRIPT` 가 주소에서 앞 8자를 읽어 페이지 이름 `pitch-<8자>` 를 만든다(발급 HTML 에 주소를 넣지 않는다).
 2. 열 때 `POST /api/public/visits/start { id, page, browserKey, src: null, referrerHost }`(브라우저 열쇠 = localStorage `hanjul.visitor` · 그 브라우저에 한줄로 로그인 흔적이 있으면 「누구」를 적는다 = JBN 과 같은 길).
-3. 화면이 보이는 동안의 시간 + 가장 멀리 간 쪽(`.deck` 의 `data-max`)을 30초마다 · 숨길 때 · 떠날 때 `POST /beat { seconds(≤ 60), maxSlide }`. 서버는 머문 시간을 흐른 시간 + 5초 여유 · 6시간 상한으로 자르고, `max_slide = GREATEST(COALESCE(max_slide, 0), $7)`.
-4. 「만든 주소」 줄 「상세이력」 → `GET /pages/:page/visits?days=` → `loadPublicVisits(pitch-<8자>)` + `slideCount = PITCH_PAGE_KINDS.length`(14) → 창 = 방문 기록 표(들어온 시각 · 머문 시간 · 본 쪽 n/14 · 누구 · 기기 · IP · 같은 브라우저 방문 · 들어온 곳) + 「가장 멀리 본 쪽」.
+3. 화면이 보이는 동안의 시간 + 가장 멀리 간 쪽(`.deck` 의 `data-max`)을 30초마다 · 숨길 때 · 떠날 때 `POST /beat { seconds(≤ 60), maxSlide }`. 서버는 머문 시간을 흐른 시간 + 5초 여유 · 6시간 상한으로 자르고, `max_slide = GREATEST(COALESCE(max_slide, 0), $7)`. ★1223 C205 = `slides`(쪽마다 머문 초의 지금까지 합) → `slide_seconds`(합이 줄지 않고 흐른 시간을 넘지 않을 때만).
+4. 「만든 주소」 줄 「상세이력」 → `GET /pages/:page/visits?days=` → `loadPublicVisits(pitch-<8자>)` + `slideCount = PITCH_PAGE_KINDS.length`(14) → 창 = 방문 기록 표(들어온 시각 · 머문 시간 · 본 쪽 n/14 · 누구 · 기기 · IP · 같은 브라우저 방문 · 들어온 곳) + 「가장 멀리 본 쪽」. ★1223 C205 = 시각을 누르면 쪽별 머문 시간 · 회선 주인 칸(`pitchIpOwners`) · 「자동 접속 의심」(2분이 지나도 0초 · 로그인 흔적 없음) · 평균은 0초 방문을 뺀 값(설계서 §11).
 5. 칸이 없을 때(DDL 전) = 신호 `/beat` 와 상세이력 문이 503 `DB_MIGRATION_PENDING` · 들어온 기록(`/start`)은 쌓인다 · JBN 기록 · 화면 0 변화.
 
 ## §5 틀 · 쪽 · 칸
@@ -144,7 +144,7 @@
 | 열람 문자 받는 번호 | ENV `WATCH_ALERT_PHONES`(대표 번호) |
 | 공개 폴더 | ENV `PITCH_DIR` · 없으면 서버 홈 `~/pitch-pages/`(저장소 밖) · 초안 = 그 안 `drafts/` · 손으로 닫아 둔 (가) 파일 보관 = `~/pitch-closed/`(서버 운영 관례 · 코드 0) |
 | 열람 감사 | `audit_logs` action `pitch_open` · `pitch_issue` · `pitch_close` · `pitch_reopen` · target_type `pitch_page` · 주소 = `details.page`(앞 8자 · `target_id` 는 uuid 칸이라 비움) |
-| 방문 기록 | `public_page_visits`(C145 표 · `page` = `pitch-<8자>` · ★1203 `max_slide smallint` = 원장 C174-DDL-1) · 90일 보관 · 표 정의 = `status/SCHEMA.md` |
+| 방문 기록 | `public_page_visits`(C145 표 · `page` = `pitch-<8자>` · ★1203 `max_slide smallint` = 원장 C174-DDL-1 · ★1223 `slide_seconds integer[]` = 원장 C205-DDL-1) · 90일 보관 · 표 정의 = `status/SCHEMA.md` |
 
 ## §9 시험
 
@@ -181,7 +181,8 @@
 | `ef50a1f7` | 1203 | 공통 문안 = 특화 서비스 다섯 모두 전담마케터와 · 대행발송 = 요청서 양식 → 발송 담당 → 담당자 승인(설계서 §8 D3) |
 | `82419526` | 1203 | 정제 C174 = 전담마케터 문안 · 포스터 색감 맞춤 · 열람 상세이력(대표만 · DDL `max_slide`) · 진짜 메일함 · Codex 3R approve · 배포 1203 밤(원장 C174-H1) |
 
-| (미커밋) | 1219 | ★ C196 영상 쪽 예시 CF 고르기(화장품 = 결온 세라 · 의류 = 비키니 세라 · 맞춤 제안에서만) · 설계서 `docs/2026-12-19-c196-pitch-cf-choice-design.md` |
+| (미커밋) | 1223 | ★ C205 상세이력 = 쪽별 머문 시간 · 회선 주인(해외 이름) · 자동 접속 의심 · 설계서 §11 |
+| `5b2fd69e` | 1219 | ★ C196 영상 쪽 예시 CF 고르기(화장품 = 결온 세라 · 의류 = 비키니 세라 · 맞춤 제안에서만) · 설계서 `docs/2026-12-19-c196-pitch-cf-choice-design.md` |
 
 - 1203 신사에그 미팅 취소 → (가) 발표 파일은 서버에서 `~/pitch-closed/` 로 옮겨 닫음(지우지 않음).
 - 이 배포(82419526) 전에 발급한 주소에는 신호 스크립트가 없다 → 상세이력은 그 뒤 새로 만든 주소부터 · 포스터 색감 맞춤도 다시 발급해야 적용.

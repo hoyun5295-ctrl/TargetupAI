@@ -47,6 +47,7 @@ vi.mock('../watch-alert', async (orig) => ({
   setPitchPageOpen: vi.fn(async () => { h.calls.push('setPitchPageOpen'); return h.state; }),
   pitchTokenOf: vi.fn(async () => { h.calls.push('pitchTokenOf'); return h.token; }),
   countPitchOpens: vi.fn(async () => new Map()),
+  pitchIpOwners: vi.fn(async () => new Map()),
 }));
 
 import express from 'express';
@@ -150,6 +151,23 @@ describe('라우트 문 — 모든 주소', () => {
     h.calls = [];
     for (const bad of ['ABCDEF12', 'abcdef1', 'abcdef123', 'xyzxyz12']) expect((await call('GET', `/pages/${bad}/visits`, who.allowed)).status, bad).toBe(404);
     expect(h.calls).toEqual([]);
+  });
+  it('★1223 C205 회선 주인 = 줄마다 그 IP 의 주인 · 못 찾으면 null · 주인 조회가 던져도 기록은 200', async () => {
+    const { loadPublicVisits } = await import('../public-visits');
+    const { pitchIpOwners } = await import('../watch-alert');
+    const row = (id: string, ip: string | null) => ({ id, ip, seconds: 3 });
+    const data = { days: 7, summary: { visits: 3, browsers: 3, avgSeconds: 3, appliedBrowsers: 0 }, rows: [row('a', '203.0.113.7'), row('b', '203.0.113.8'), row('c', null)], truncated: false };
+    const owners = async () => {
+      vi.mocked(loadPublicVisits).mockResolvedValueOnce(data as any);
+      const res = await call('GET', '/pages/abcdef12/visits', who.allowed);
+      expect(res.status).toBe(200);
+      return ((await res.json()) as any).rows.map((r: any) => r.owner);
+    };
+    vi.mocked(pitchIpOwners).mockResolvedValueOnce(new Map([['203.0.113.7', '시험통신']]));
+    expect(await owners()).toEqual(['시험통신', null, null]);
+    expect(vi.mocked(pitchIpOwners).mock.calls.at(-1)?.[0]).toBe('abcdef12');
+    vi.mocked(pitchIpOwners).mockRejectedValueOnce(new Error('시험'));
+    expect(await owners()).toEqual([null, null, null]);
   });
   it('문 = router.use 한 곳(첫 주소보다 앞)', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../routes/admin-pitch.ts'), 'utf8');

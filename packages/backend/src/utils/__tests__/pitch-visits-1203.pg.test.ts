@@ -46,6 +46,7 @@ describe('0. 본 쪽 칸 전(C174-DDL-1 전)', () => {
 describe('1. 본 쪽 칸 뒤', () => {
   beforeAll(async () => {
     await pool.query(ledgerBlockSql('C174-DDL-1'));
+    await pool.query(ledgerBlockSql('C205-DDL-1')); // ★1223 맞춤 제안 주소 불러오기가 쪽별 칸도 읽는다
   });
   it('본 쪽 = 가장 멀리 간 값만(3 → 1 → 9 = 9) · 불러오기 maxSlide · JBN 행 = null', async () => {
     const p = await start(PITCH);

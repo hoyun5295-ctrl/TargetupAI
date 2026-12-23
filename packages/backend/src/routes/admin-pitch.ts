@@ -18,7 +18,7 @@ import {
   makePitchSlot, currentSlotFiles, previewPitchDraft, publishPitchDraft, pitchDraftFile, choosePitchCf, type PitchDraft,
 } from '../utils/pitch-images';
 import { pitchCfChoices, pitchCfOf, pitchCfBytes } from '../utils/pitch-cf';
-import { listPitchPages, setPitchPageOpen, pitchTokenOf, countPitchOpens, PITCH_TTL_MS } from '../utils/watch-alert';
+import { listPitchPages, setPitchPageOpen, pitchTokenOf, countPitchOpens, pitchIpOwners, normalizeIp, PITCH_TTL_MS } from '../utils/watch-alert';
 import { getOutreachContext, PUBLIC_BASE } from '../utils/sales-outreach-produce';
 
 const router = Router();
@@ -193,7 +193,13 @@ router.get('/pages/:page/visits', async (req: Request, res: Response) => {
     const data = await loadPublicVisits(pitchVisitPage(req.params.page), parseVisitDays(req.query?.days), async () => new Map());
     // 「본 쪽 n/쪽 수」의 분모 = 그 주소를 발급한 판의 쪽 수(★1209 곁 파일 slideCount · 옛 발급 = 14) · 곁 파일을 못 찾으면 지금 판
     const hits = (await listPitchPages()).filter((p) => p.token.startsWith(req.params.page));
-    return res.json({ success: true, ...data, slideCount: hits.length === 1 ? pitchSlideCountOf(hits[0].meta) : PITCH_PAGE_KINDS.length });
+    // ★1223 C205 회선 주인 — 조회가 실패해도 기록은 그대로 보인다(주인 칸만 빔)
+    const owners = await pitchIpOwners(req.params.page, data.rows.map((r) => r.ip ?? '')).catch((err) => {
+      console.error('[admin-pitch] 회선 주인 불러오기 실패:', err?.message);
+      return new Map<string, string>();
+    });
+    const rows = data.rows.map((r) => ({ ...r, owner: owners.get(normalizeIp(r.ip)) ?? null }));
+    return res.json({ success: true, ...data, rows, slideCount: hits.length === 1 ? pitchSlideCountOf(hits[0].meta) : PITCH_PAGE_KINDS.length });
   } catch (err: any) {
     if (handleDbMigrationError(err, res, 'public_page_visits')) return;
     console.error('[admin-pitch] 열람 상세이력 불러오기 실패:', err?.message);
