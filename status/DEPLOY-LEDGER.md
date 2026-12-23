@@ -4886,6 +4886,7 @@ CREATE INDEX IF NOT EXISTS idx_spam_fix_facts_probe ON spam_fix_facts (probe_run
 - 결과:
 - 되돌리기: 바이너리 · API · dist 옛 판(칸은 그대로) · 켜기만 되돌리면 empty_mms_send = FALSE
 
+- ★1223 저녁 바뀐 순서(Harold 「게이트웨이 수정한다음에」 · 고객사 원격 업데이트 접음): 이번에는 C203(112 · 관리 API 15파일 · 대시보드)을 빼고 113 · 114 → 엔진 944d3b2 → 관리 API 5파일(C204)만 올린다. 켜기 = 글자 바꾸기 여섯(ohjic · jiguchon · itensms1 · itensms2 · runsoft · runsoft2) · 본문 없는 이미지 문자 넷(itensms1 · itensms2 · runsoft · runsoft2) · runsoft 둘의 결과코드 맞춤. 올릴 폴더 = 노트북 %TEMP%\gw-944d3b2(SHA256SUMS 앞 12자 c5e0bc89beba) · 명령 여덟 가짜 서버 통과 · Codex 2R approve
 ### C206-V1 · 첫 본문 없는 이미지 문자 실제 결과(중계사가 공백 한 칸 본문을 받는지)
 - 카드: C206
 - 단계: 실측(.65 조회 하나 · 아이티앤이 DB 한 줄을 넣고 처음 보낸 뒤)
@@ -4893,7 +4894,7 @@ CREATE INDEX IF NOT EXISTS idx_spam_fix_facts_probe ON spam_fix_facts (probe_run
 - 의미 바꿈: 아니오
 - 기대: 결과코드 성공. ⛔ 확인 전에는 다른 업체를 켜지 않는다
 - 확인: 그 문자의 상태와 결과코드
-- 결과:
+- 결과: 2026-12-23 17:24 · Harold 휴대폰 1건(한줄로 테스트 라인 SMSQ_SEND_16 · 제목 빈칸 · 본문 공백 한 칸 · 이미지 1) = 결과코드 1000 · 통신사 LG · 휴대폰 도착. 받은 문자 본문에 「[본문없음]」 글자가 보임 = 우리 발송 이력의 본문은 빈칸이고 두 저장소 코드에 이 글자 없음 → 우리가 넘긴 뒤에 붙음(중계사 · 통신사 · 휴대폰 중 어디인지 미확인)
 - 되돌리기: 해당 없음
 ### C205-DDL-1 · 배포 앞 · 맞춤 제안 주소 쪽별 머문 시간 칸 public_page_visits.slide_seconds(설계서 docs/2026-12-03-pitch-template-design.md §11)
 - 카드: C205
@@ -4914,7 +4915,7 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS slide_seconds integer[];
 ### C205-H1 · 한줄로 배포(맞춤 제안 주소 상세이력 = 쪽별 머문 시간 · 회선 주인 · 자동 접속 의심 · 백엔드 + 프론트 · ENV 0)
 - 카드: C205
 - 단계: 한줄로 배포(저녁)
-- 선행: C205-DDL-1 결과 · Codex 3R approve(1223) · tsc 0 · 0 · 단위 전체 943파일 15,640건(스탬프 4건 = 실 PG 전체 뒤 다시 돌려 통과) · 실 PG 전체 152파일 1,404건 통과(스탬프 기록) · 화면 1440 · 390 · 커밋(Harold) · push
+- 선행: C205-DDL-1 결과 · Codex 3R approve(1223) · tsc 0 · 0 · 단위 전체 943파일 15,640건(스탬프 4건 = 실 PG 전체 뒤 다시 돌려 통과) · 실 PG 전체 152파일 1,404건 통과(스탬프 기록) · 화면 1440 · 390 · 커밋 3b45f4db · push(1223) + 1223 17시 덧붙임 = 발급 페이지 휠 처리기(pitch-template.ts PITCH_SCRIPT · 터치패드 첫 작은 신호가 쓸어내림을 묻던 것 · Ctrl 휠 확대가 막히던 것) · Codex 1R approve · 시험 3건 추가 · 단위 전체 15,643건 · 커밋(Harold)
 - 의미 바꿈: 예(맞춤 제안 주소의 평균 머문 시간 = 0초 방문을 뺌 · 로그인 감시 문자 · Team 제안 페이지의 해외 회선 = 「주인 조회 실패」 대신 기관 이름 / JBN · Team 방문 기록 SQL · 발송 · 과금 = 변화 0)
 - 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 → pm2 reload targetup-backend
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'slide_seconds'(utils/public-visits.js 1 이상) · 'parseOverseasWhois'(utils/watch-alert.js 1 이상) · 재시작 뒤 에러 로그 새 줄 0 · 상세이력 창에 회선 주인 칸
@@ -4923,8 +4924,8 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS slide_seconds integer[];
 ### C205-F1 · 기업은행 제안 페이지 파일 셋을 새 판으로(주소 그대로 · 배포 뒤 · 재시작 0)
 - 카드: C205
 - 단계: 파일(서버 홈 ~/pitch-pages · C205-H1 뒤)
-- 선행: C205-H1 · 노트북 scratch/ibk-pitch/ibk-pitch.html(sha 앞 12자 = 4753cc968b7f)
-- 의미 바꿈: 아니오(보이는 내용 같음 · 열람 신호에 쪽별 시간이 더해짐)
+- 선행: C205-H1 · 노트북 scratch/ibk-pitch/ibk-pitch.html(sha 앞 12자 = c4b16776fd29 · 휠 고친 판 · 옛 판 4753cc968b7f 은 쓰지 않음)
+- 의미 바꿈: 아니오(보이는 내용 같음 · 열람 신호에 쪽별 시간이 더해짐 · 터치패드 쓸어내림 · Ctrl 휠 확대)
 - 기대: scp 올리기 → 서버 한 줄(sha 확인 → 임시 이름 → 이름 바꾸기 · 수정 시각 2100-01-01 유지)
 - 확인: 세 줄 모두 응답=200 · 크기 같음 · 대표가 한 번 열어 상세이력에서 쪽별 시간이 펼쳐짐
 - 결과:

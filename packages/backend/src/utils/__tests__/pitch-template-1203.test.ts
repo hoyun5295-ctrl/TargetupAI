@@ -250,3 +250,29 @@ describe('이미지 칸', () => {
     for (const s of t.slots) expect(html).toContain(input.images[s.id]);
   });
 });
+
+describe('휠 · 터치패드 쪽 넘김(발급본 스크립트의 실제 처리기)', () => {
+  // 발급본 HTML 에서 휠 처리기를 그대로 꺼내 가짜 시계로 돌린다 · 터치패드 신호 간격 = 16ms
+  const run = (moves: Array<{ dy: number; after?: number; ctrlKey?: boolean; metaKey?: boolean }>) => {
+    const html = renderPitchHtml(fullInput('beauty', '시험 화장품'));
+    const body = /let lastWheel = 0;\s*deck\.addEventListener\('wheel', (\(e\) => \{[\s\S]*?\n {2}\}), \{ passive: false \}\);/.exec(html)![1];
+    let now = 1000, cur = 5, stopped = 0;
+    const onWheel = new Function('go', 'cur', 'performance', `let lastWheel = 0; return ${body.replace(/\bcur\b/g, 'cur()')};`)(
+      (i: number) => { cur = i; }, () => cur, { now: () => now });
+    for (const m of moves) { now += m.after ?? 16; onWheel({ deltaY: m.dy, ctrlKey: !!m.ctrlKey, metaKey: !!m.metaKey, preventDefault: () => { stopped++; } }); }
+    return { cur, stopped };
+  };
+  const swipe = (...dys: number[]) => dys.map((dy, i) => ({ dy, after: i ? 16 : 1000 }));
+  it('첫 신호가 아주 작아도 한 번 쓸어내리면 한 쪽 · 이어지는 관성은 세지 않는다', () => {
+    expect(run(swipe(1, 5, 18, 45, 21, 6, 3, 2, 1)).cur).toBe(6);
+    expect(run(swipe(-1, -4, -30, -12, -2)).cur).toBe(4);
+    expect(run([...swipe(1, 5, 40, 3, 1), ...swipe(2, 9, 40, 3, 1)]).cur).toBe(7);
+  });
+  it('마우스 휠 한 칸 = 한 쪽 · 아주 작은 떨림만으로는 넘기지 않는다', () => {
+    expect(run(swipe(120)).cur).toBe(6);
+    expect(run(swipe(1, 2, -1, 2)).cur).toBe(5);
+  });
+  it('Ctrl · Command 를 누른 휠 = 브라우저 확대 · 축소에 맡긴다(기본 동작을 막지 않고 쪽도 그대로)', () => {
+    expect(run([{ dy: 40, after: 1000, ctrlKey: true }, { dy: 40, after: 1000, metaKey: true }])).toEqual({ cur: 5, stopped: 0 });
+  });
+});

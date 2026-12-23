@@ -825,9 +825,11 @@
   // 휠 = 한 번 굴리면 한 쪽 · 이어지는 신호(트랙패드 관성)는 한 번으로 친다
   let lastWheel = 0;
   deck.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.metaKey) return; // 확대 · 축소는 브라우저가 한다
     e.preventDefault();
+    if (Math.abs(e.deltaY) <= 2) return; // 터치패드 첫 신호는 아주 작다. 여기서 시각을 남기면 이어지는 큰 신호까지 묻힌다
     const now = performance.now(), fresh = now - lastWheel > 160; lastWheel = now;
-    if (fresh && Math.abs(e.deltaY) > 2) go(cur + (e.deltaY > 0 ? 1 : -1));
+    if (fresh) go(cur + (e.deltaY > 0 ? 1 : -1));
   }, { passive: false });
   const own = (el) => { // 단추 누름 · 단추 위 Enter 는 쪽 넘기기로 세지 않는다
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });

@@ -1130,9 +1130,11 @@ const PITCH_SCRIPT = `(() => {
   const go = (i) => { cur = Math.max(0, Math.min(secs.length - 1, i)); secs[cur].scrollIntoView({ behavior: 'smooth' }); };
   let lastWheel = 0;
   deck.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.metaKey) return; // 확대 · 축소는 브라우저가 한다
     e.preventDefault();
+    if (Math.abs(e.deltaY) <= 2) return; // 터치패드 첫 신호는 아주 작다. 여기서 시각을 남기면 이어지는 큰 신호까지 묻힌다
     const now = performance.now(), fresh = now - lastWheel > 160; lastWheel = now;
-    if (fresh && Math.abs(e.deltaY) > 2) go(cur + (e.deltaY > 0 ? 1 : -1));
+    if (fresh) go(cur + (e.deltaY > 0 ? 1 : -1));
   }, { passive: false });
   [...dots.children].forEach((b, i) => b.addEventListener('click', () => go(i)));
   // 영상 쪽 = 보이면 소리 없이 재생 · 단추 = 처음부터 소리와 함께 / 소리 끄기
