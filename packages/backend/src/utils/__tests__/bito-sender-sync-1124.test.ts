@@ -77,6 +77,35 @@ describe('판정', () => {
     expect(v.perV.map((p) => p.agentSendId)).toEqual(['V0001']);
     expect(v.checkedAt).toBe(fresh.toISOString());
   });
+
+  // ★ 2026-12-24 C208(서수란 · 브이패스 064-723-1551): 엔진에는 승인인데 회사에 묶인 다른 V(V0027 · 비토에 없음)가 「비토 연결 없음」으로 덮었다.
+  it('번호를 말할 수 없는 V(비토에 없음 · 그 에이전트만 꺼짐)는 상태에서 빼고 따로 알린다 · 전부 그런 V 뿐이면 그 상태', () => {
+    const now = new Date('2026-12-24T00:00:00Z');
+    const fresh = new Date(now.getTime() - 60_000);
+    const old = new Date(now.getTime() - BITO_SYNC_STALE_MS - 1000);
+    const see = (rows: Array<[string, string, Date?]>, vs = rows.map((r) => r[0])) => {
+      const v = bitoSyncStatusOf(rows.map(([a, o, at]) => ({ agent_send_id: a, outcome: o, reason: null, round_at: at ?? fresh })), vs, now);
+      return [v.status, v.aside];
+    };
+    expect(see([['V0022', 'registered'], ['V0027', 'unmapped']])).toEqual(['registered', ['V0027']]);
+    expect(see([['V0022', 'registered'], ['V0023', 'agent_inactive']])).toEqual(['registered', ['V0023']]);
+    expect(see([['V0022', 'blocked_in_bito'], ['V0027', 'unmapped']])).toEqual(['blocked_in_bito', ['V0027']]);
+    expect(see([['V0027', 'unmapped']])).toEqual(['unmapped', []]);
+    expect(see([['V0027', 'unmapped'], ['V0023', 'agent_inactive']])).toEqual(['unmapped', []]);
+    // 번호 결과를 말하는 나쁜 결과는 그대로 이긴다
+    for (const bad of ['mapping_conflict', 'sync_error', 'customer_inactive', 'invalid']) expect(see([['V0022', 'registered'], ['V0023', bad]])).toEqual([bad, []]);
+    // 결과가 빠진 V 가 있으면 확인 중 그대로
+    expect(see([['V0022', 'registered']], ['V0022', 'V0027'])[0]).toBe('checking');
+    expect(see([['V0027', 'unmapped']], ['V0022', 'V0027'])[0]).toBe('checking');
+    // 확인 지연 = 상태를 정한 V 의 시각만 본다
+    expect(see([['V0022', 'registered'], ['V0027', 'unmapped', old]])).toEqual(['registered', ['V0027']]);
+    expect(see([['V0022', 'registered', old], ['V0027', 'unmapped']])).toEqual(['delayed', ['V0027']]);
+  });
+  it('배지 = 뺀 V 를 이름표 그대로 아래 줄에 보인다(고객사 화면에는 없음)', () => {
+    const badge = src('../../frontend/src/components/admin/BitoSyncBadge.tsx');
+    expect(badge).toContain('(view.aside ?? []).includes(p.agentSendId)');
+    expect(badge).toMatch(/\{p\.agentSendId\}: \{LABEL\[p\.outcome \?\? ''\]\?\.text/);
+  });
 });
 
 describe('입구(nginx 뒤 · 운영과 같은 trust proxy)', () => {

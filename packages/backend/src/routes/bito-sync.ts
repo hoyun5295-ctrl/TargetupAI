@@ -9,6 +9,7 @@
 import { Router, Request, Response } from 'express';
 import { autoBindBitoAgentGroups, checkBitoSyncCaller, listBitoSenderCompanies, parseBitoAgentGroups, parseBitoSyncResults, saveBitoSyncResults } from '../utils/bito-sender-sync';
 import { listBitoTemplateCompanies, parseBitoTemplateResults, reportBitoTemplateResults } from '../utils/bito-template-sync';
+import { parseBitoNotice, sendBitoNotice } from '../utils/bito-notice';
 
 const router = Router();
 
@@ -81,6 +82,20 @@ router.post('/kakao-templates/results', (req: Request, res: Response) => {
   if (!parsed) return res.status(400).json({ error: 'bad body' });
   res.json({ received: parsed.accounts.length + parsed.templates.length });
   reportBitoTemplateResults(parsed).catch((err: any) => console.error('[bito-sync] 템플릿 결과 경보 실패:', err?.message || err));
+});
+
+// POST /api/bito-sync/notice — 고객사 담당자에게 Agent 접속 안내 문자 한 통(★2026-12-24 C208 · 설계서 docs/2026-12-24-bito-six-tickets-design.md E)
+router.post('/notice', async (req: Request, res: Response) => {
+  if (denied(req, res)) return;
+  const notice = parseBitoNotice(req.body);
+  if (!notice) return res.status(400).json({ error: 'bad body' });
+  try {
+    await sendBitoNotice(notice);
+    res.json({ sent: 1 });
+  } catch (err: any) {
+    console.error('[bito-sync] 접속 안내 문자 실패:', err?.message || err);
+    res.status(500).json({ error: 'send failed' });
+  }
 });
 
 export default router;

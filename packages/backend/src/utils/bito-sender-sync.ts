@@ -137,27 +137,37 @@ export async function saveBitoSyncResults(roundAt: Date, results: BitoSyncResult
 export type BitoSyncStatus = BitoSyncOutcome | 'checking' | 'delayed';
 export interface BitoSyncView {
   status: BitoSyncStatus;
-  /** 이어진 V 결과 중 가장 오래된 확인 시각(없으면 null) */
+  /** 상태를 정한 V 결과 중 가장 오래된 확인 시각(없으면 null) */
   checkedAt: string | null;
   perV: Array<{ agentSendId: string; outcome: BitoSyncOutcome | null; reason: string | null; roundAt: string | null }>;
+  /** 이 번호에 대해 말할 수 없어 상태에서 뺀 V 발송ID(배지 아래 따로 보인다) */
+  aside: string[];
 }
+
+/** V 자체의 문제(비토에 없음 · 그 Agent 만 꺼짐) = 번호가 등록됐는지는 말하지 못한다. 번호는 비토에서 고객사 단위로 등록된다. */
+const V_ONLY_OUTCOMES: ReadonlySet<BitoSyncOutcome | null> = new Set<BitoSyncOutcome | null>(['unmapped', 'agent_inactive']);
 
 /**
  * (순수) 한 번호의 화면 상태 = **지금 이어진 V(connectedV) 결과만**(끊긴 V 의 옛 행은 쓰지 않는다 · 설계 6R #1)
  *   결과 빠진 V 있음 = checking · 하나라도 5분 넘음 = delayed · 아니면 가장 나쁜 결과(BITO_SYNC_OUTCOMES 순서).
+ *   ★ 2026-12-24 C208(브이패스 = V0022 등록됨 · V0027 비토에 없음 → 「비토 연결 없음」으로 보임): 번호 결과를 말하는 V 가 하나라도 있으면
+ *   V 자체의 문제(V_ONLY_OUTCOMES)는 상태에서 빼고 aside 로 따로 알린다. 전부 그런 V 뿐이면 그 상태 그대로.
  */
 export function bitoSyncStatusOf(rows: Array<{ agent_send_id: string; outcome: string; reason: string | null; round_at: Date | string }>, connectedV: string[], now: Date = new Date()): BitoSyncView {
   const perV = connectedV.map((v) => {
     const r = rows.find((x) => x.agent_send_id === v);
     return { agentSendId: v, outcome: (r?.outcome as BitoSyncOutcome) ?? null, reason: r?.reason ?? null, roundAt: r ? new Date(r.round_at).toISOString() : null };
   });
-  const times = perV.filter((p) => p.roundAt).map((p) => new Date(p.roundAt!).getTime());
+  const answering = perV.filter((p) => !V_ONLY_OUTCOMES.has(p.outcome));
+  const judged = answering.some((p) => p.outcome) ? answering : perV;
+  const aside = perV.filter((p) => !judged.includes(p)).map((p) => p.agentSendId);
+  const times = judged.filter((p) => p.roundAt).map((p) => new Date(p.roundAt!).getTime());
   const checkedAt = times.length ? new Date(Math.min(...times)).toISOString() : null;
-  if (perV.length === 0 || perV.some((p) => !p.outcome)) return { status: 'checking', checkedAt, perV };
-  if (times.some((t) => now.getTime() - t > BITO_SYNC_STALE_MS)) return { status: 'delayed', checkedAt, perV };
+  if (judged.length === 0 || judged.some((p) => !p.outcome)) return { status: 'checking', checkedAt, perV, aside };
+  if (times.some((t) => now.getTime() - t > BITO_SYNC_STALE_MS)) return { status: 'delayed', checkedAt, perV, aside };
   const rank = (o: BitoSyncOutcome | null) => (o ? BITO_SYNC_OUTCOMES.indexOf(o) : -1);
-  const worst = perV.reduce((a, b) => (rank(b.outcome) < rank(a.outcome) ? b : a));
-  return { status: worst.outcome as BitoSyncOutcome, checkedAt, perV };
+  const worst = judged.reduce((a, b) => (rank(b.outcome) < rank(a.outcome) ? b : a));
+  return { status: worst.outcome as BitoSyncOutcome, checkedAt, perV, aside };
 }
 
 /**
@@ -191,7 +201,7 @@ export async function loadBitoSyncViews(rows: Array<{ id: string; company_id: st
     if (!vs) continue;
     const digits = [...registeredDigits([r.phone])][0];
     if (!digits) {
-      out.set(r.id, { status: 'invalid', checkedAt: null, perV: vs.map((v) => ({ agentSendId: v, outcome: 'invalid', reason: '한줄로 발신번호 규격 위반', roundAt: null })) });
+      out.set(r.id, { status: 'invalid', checkedAt: null, perV: vs.map((v) => ({ agentSendId: v, outcome: 'invalid', reason: '한줄로 발신번호 규격 위반', roundAt: null })), aside: [] });
       continue;
     }
     out.set(r.id, bitoSyncStatusOf(byKey.get(`${r.company_id}|${digits}`) || [], vs, now));

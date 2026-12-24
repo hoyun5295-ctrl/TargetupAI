@@ -1462,7 +1462,7 @@ const OUT_OF_AXIS_ROUTERS: Record<string, string> = {
   ...OUT_OF_AXIS('대행(계약 기능)', ['agency-send.ts', 'agency-approve.ts', 'campaign-agency.ts', 'agency-unlock.ts']),   // ★1210 C183 agency-unlock.ts = 직원 메일 속 암호 넣기 링크(토큰 · 요금제 아님)
   ...OUT_OF_AXIS('고객 DB · 쇼핑몰 연동', ['customers.ts', 'upload.ts', 'address-books.ts', 'sync.ts', 'sync-consent.ts', 'cafe24.ts', 'imweb.ts', 'woocommerce.ts', 'naver-commerce.ts', 'makeshop.ts', 'godo.ts', 'analysis.ts', 'insight.ts']),
   ...OUT_OF_AXIS('계정 · 회사 · 관리 · 도움말', ['auth.ts', 'companies.ts', 'manage-users.ts', 'manage-stats.ts', 'identity-return.ts', 'onboarding.ts', 'help.ts', 'internal-alert.ts', 'design-templates.ts', 'ai-memory.ts', 'ai-usage.ts']),
-  ...OUT_OF_AXIS('비토 서버 전용 입구(전용 토큰 + 출발지 IP · 사용자 화면 0)', ['bito-sync.ts']),   // ★ 2026-11-24 C161 B-1124-3 비토 허용번호 거울 = 비토가 V 회사 등록 번호를 읽고 결과를 적는다 · 발송 0
+  ...OUT_OF_AXIS('비토 서버 전용 입구(전용 토큰 + 출발지 IP · 사용자 화면 0)', ['bito-sync.ts']),   // ★ 2026-11-24 C161 B-1124-3 비토 허용번호 거울 = 비토가 V 회사 등록 번호를 읽고 결과를 적는다 · 고객 발송 0(★ 2026-12-24 C208 접속 안내 문자 한 통 = 한줄로 문자 CT)
   ...OUT_OF_AXIS('공개 소개 · 진단 · 영업 표본', ['intro-public.ts', 'outreach-public.ts', 'marketing-diagnosis-public.ts', 'marketing-diagnosis.ts', 'proposal.ts', 'jbn-public.ts', 'public-visits.ts', 'pitch-public.ts', 'team-pitch.ts']),   // ★ 2026-11-16 C136 proposal.ts = 메일로 보낸 제안 페이지 · 제작 대행 체험(영업 체험 + 직원 확인 화면) · ★ 2026-11-18 C144 jbn-public.ts = JBN 전용 페이지 요금 · 신청(무인증 · 발송 0) · ★ 2026-11-19 C145 public-visits.ts = 공개 페이지 방문 기록(무인증 · 등록 페이지만 · 발송 0) · ★ 2026-12-02 pitch-public.ts = 영업 자료 임시 공개 페이지(무인증 · 서버 폴더의 파일 하나를 읽어 내줌 · 열람 감시 · 발송 0) · ★ 2026-12-16 team-pitch.ts = Team 한줄로 제안 페이지(켠 업체 헤더 메뉴 · 1분짜리 한 번 쓰는 주소 · 열람 기록 · 발송 0)
 };
 describe('라우터 분류 전수(1025) — 12기능 라우터 · 축 밖 라우터(이유) 둘 중 하나', () => {
@@ -1875,6 +1875,8 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   // ★1203 Team 다리 묶음 2 — 부르는 쪽 = Team 서버(사람 화면 0)
   "utils/team-billing.ts|달 꼴은 YYYY-MM": "코드 잘못 방어(다리 문 /v1/billing 이 isTeamBillingMonth 로 먼저 400 · 이 줄은 라우트를 거치지 않은 호출만)",
   "utils/team-notice.ts|Team 안내 문자 적재 0건": "내부 처리 실패(상한 기록은 남김 · 다리 문 500 · Team 문자 일꾼이 다시 보냄 · 고객 응답 길 0)",
+  // ★1224 C208 비토 접속 안내 문자 — 부르는 쪽 = 비토 관리 API 서버(사람 화면 0)
+  "utils/bito-notice.ts|비토 접속 안내 문자 적재 0건": "내부 처리 실패(연동 문 500 · 비토가 보내기 실패로 적고 다음 회차에 다시 정함 · 고객 응답 길 0)",
   // ★1207 §26-8 숏츠 CF 일꾼 — 부르는 쪽 = 일꾼 걸음(catch = 운영 경보 alertPassFailures · 고객 문장은 일 줄 error_text = VIDEO_MSG)
   "utils/video-cf-jobs.ts|엔진 거절 … …": "외부 엔진 거절 원문(일은 먼저 failed + 고객 문장 VIDEO_MSG · 원문은 운영 경보만 · 고객 응답 길 0)",
   "utils/video-cf-jobs.ts|제출 10분 넘게 답 없음 …": "엔진 무응답 운영 경보(같은 키로 계속 묻는다 · 고객 화면 = 만드는 중 · 고객 응답 길 0)",

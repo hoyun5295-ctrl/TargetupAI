@@ -7,6 +7,8 @@ export interface BitoSyncView {
   status: string;
   checkedAt: string | null;
   perV: Array<{ agentSendId: string; outcome: string | null; reason: string | null; roundAt: string | null }>;
+  /** 번호 상태에서 뺀 V 발송ID(★ 2026-12-24 C208 · 비토에 없는 V · 그 에이전트만 꺼진 V) = 배지 아래 작은 줄 */
+  aside?: string[];
 }
 
 const LABEL: Record<string, { text: string; tone: 'ok' | 'warn' | 'bad' | 'idle' }> = {
@@ -42,9 +44,13 @@ export default function BitoSyncBadge({ view }: { view: BitoSyncView | undefined
   const label = LABEL[view.status] ?? { text: view.status, tone: 'idle' as const };
   const lines = view.perV.map((p) => `${p.agentSendId} · ${p.outcome ? (LABEL[p.outcome]?.text ?? p.outcome) : '확인 전'}${p.reason ? ` · ${p.reason}` : ''} · ${when(p.roundAt)}`);
   const title = [view.status === 'delayed' ? `마지막 확인 ${when(view.checkedAt)} · 비토 동기화가 5분 넘게 결과를 보내지 않았습니다` : '', ...lines].filter(Boolean).join('\n');
+  const aside = view.perV.filter((p) => (view.aside ?? []).includes(p.agentSendId));
   return (
-    <span className={`whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium ${TONE[label.tone]}`} title={title}>
-      {label.text}
+    <span className="inline-flex flex-col items-center gap-0.5" title={title}>
+      <span className={`whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium ${TONE[label.tone]}`}>{label.text}</span>
+      {aside.map((p) => (
+        <span key={p.agentSendId} className="whitespace-nowrap text-[11px] text-gray-500">{p.agentSendId}: {LABEL[p.outcome ?? '']?.text ?? p.outcome}</span>
+      ))}
     </span>
   );
 }
