@@ -240,53 +240,33 @@ describe('표 있음(C190-DDL-1)', () => {
     expect((await call(dmRouter, 'get', '/brand-frame/v2', a)).body.frame.brand_name).toBe('A 브랜드');
   });
 
-  it('P6 회사 설정 — 사용자 · 계정 사업자 관리자 · 열어 둔 뒤 등록된 계정 사업자 · 그 밖 관리자', async () => {
+  // ★ 2026-12-24 C207 업종 = 업종 칸(industry_code · 계정 범위) · 옛 화면이 보낸 업태(business_type) = 쓰기 0 · 409
+  it('P6 회사 설정 — 브랜드명 · 업종 = 요청 계정 범위 · 저장 답 = 불러오기와 같은 값 · 옛 화면의 업태 = 409', async () => {
     const co = await newCompany();
-    const [u, owned, late, adm] = [await newUser(co, 'user'), await newUser(co, 'admin'), await newUser(co, 'admin'), await newUser(co, 'admin')];
+    const [u, adm] = [await newUser(co, 'user'), await newUser(co, 'admin')];
     const SET = (x: U, brand_changes: any) => call(companiesRouter, 'put', '/settings/v2', x, { brand_changes });
     const GETS = (x: U) => call(companiesRouter, 'get', '/settings/v2', x);
-    const two = async () => { const r = await companyRow(co); return [r.brand_name, r.business_type]; };
-    // 구현 2R #2 · 3R — 저장 답의 brand = 그 뒤 불러오기의 브랜드 네 칸(값 · 바꿀 수 있는 칸 · 사업자 출처 · 같은 범위 · 같은 판정)
-    const four = (b: any) => ({ brand_name: b.brand_name, business_type: b.business_type, brand_editable: b.brand_editable, brand_legal_source: b.brand_legal_source });
+    const three = async () => { const r = await companyRow(co); return [r.brand_name, r.industry_code, r.business_type]; };
+    const view = (b: any) => ({ brand_name: b.brand_name, industry_code: b.industry_code, brand_editable: b.brand_editable, industry_options: b.industry_options });
 
-    const wu = await SET(u, { brand_name: 'U 브랜드', business_type: '제조' });
-    expect(wu.status).toBe(200);
-    expect(wu.body.skipped).toEqual([{ field: 'business_type', reason: 'admin_only' }]);
+    const wu = await SET(u, { brand_name: 'U 브랜드', industry_code: 'food' });
+    expect([wu.status, wu.body.skipped]).toEqual([200, []]);
     const gu = (await GETS(u)).body;
-    expect(wu.body.brand).toEqual(four(gu));
-    expect(wu.body.brand.business_type).toBe('도소매');   // 거른 칸 = 서버 값
-    expect(gu.brand_name).toBe('U 브랜드');
-    expect(gu.brand_editable).not.toContain('business_type');
-    expect(await two()).toEqual(['회사 브랜드', '도소매']);
+    expect([gu.brand_name, gu.industry_code]).toEqual(['U 브랜드', 'food']);
+    expect(gu.industry_options.find((o: any) => o.code === 'food')?.label).toBe('식품/F&B');
+    expect(gu).not.toHaveProperty('business_type');
+    expect(wu.body.brand).toEqual(view(gu));
+    expect(await three()).toEqual(['회사 브랜드', 'beauty', '도소매']);   // 사용자 값 = 회사 칸 그대로
 
-    await accountParty(owned, ACCOUNT);
-    const go = (await GETS(owned)).body;
-    expect(go.brand_editable).not.toContain('business_type');
-    expect(go.business_type).toBe('소프트웨어');
-    expect(go.brand_legal_source).toBe('account');
-    const wo = await SET(owned, { business_type: '제조' });
-    expect(wo.body.skipped).toEqual([{ field: 'business_type', reason: 'billing_owned' }]);
-    expect(wo.body.brand).toEqual(four(go));
-    expect(await two()).toEqual(['회사 브랜드', '도소매']);
-
-    expect((await GETS(late)).body.brand_editable).toContain('business_type');   // 화면을 연 때
-    await accountParty(late, { ...ACCOUNT, taxbill_biz_number: '000-00-00078' });   // 그 사이 계정 사업자 등록
-    const wl = await SET(late, { business_type: '제조' });
-    expect(wl.body.skipped).toEqual([{ field: 'business_type', reason: 'billing_owned' }]);
-    expect(await two()).toEqual(['회사 브랜드', '도소매']);
-    const gl = (await GETS(late)).body;
-    expect(gl.brand_editable).not.toContain('business_type');
-    // 구현 3R — 저장 답이 바로 잠금 · 출처를 바꾼다(다시 읽기 없이 화면이 읽기 전용 「소프트웨어」로)
-    expect(wl.body.brand).toEqual(four(gl));
-    expect([wl.body.brand.business_type, wl.body.brand.brand_legal_source, wl.body.brand.brand_editable.includes('business_type')]).toEqual(['소프트웨어', 'account', false]);
-
-    const wa = await SET(adm, { brand_name: '관리 브랜드', business_type: '제조' });
+    const wa = await SET(adm, { brand_name: '관리 브랜드', industry_code: 'fashion' });
     expect(wa.body.skipped).toEqual([]);
-    const ga = (await GETS(adm)).body;
-    expect([ga.brand_name, ga.business_type]).toEqual(['관리 브랜드', '제조']);
-    expect(wa.body.brand).toEqual(four(ga));
+    expect(wa.body.brand).toEqual(view((await GETS(adm)).body));
+    expect(await three()).toEqual(['관리 브랜드', 'fashion', '도소매']);   // 업태 = 그대로
+
+    const old = await SET(adm, { brand_name: '옛 화면', business_type: 'cosmetics' });
+    expect([old.status, old.body.code]).toEqual([409, 'BRAND_FORM_RELOAD']);
+    expect(await three()).toEqual(['관리 브랜드', 'fashion', '도소매']);
     expect((await call(companiesRouter, 'put', '/settings/v2', adm, { send_start_hour: 8 })).body).not.toHaveProperty('brand');   // 브랜드를 안 보냄 = 답에 없음(화면 기준 그대로)
-    expect(await two()).toEqual(['관리 브랜드', '제조']);
   });
 
   it('P6b 기본정보 탭(구현 3R) — 저장 답의 보기 = 그 뒤 불러오기 보기 · 열어 둔 뒤 등록된 계정 사업자 = 답이 바로 잠금 · 출처를 바꿈', async () => {

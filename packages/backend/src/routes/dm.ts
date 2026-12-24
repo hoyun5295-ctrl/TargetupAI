@@ -49,8 +49,8 @@ import { getLineComposition, draftLineCook, buildLineCookDm, lineCompositionDmMa
 import { runLineCookOrder } from '../utils/one-line-ct/order';   // ★ 2026-10-23 돈 순서 한 곳
 import { prepareLineStepsRequest, isLineStepsReqError, resolveLineStepsDelivery } from '../utils/line-steps-context';
 // ★ 2026-09-27 만들기 개편 S6 — 첫 발행 잠금·발행비 판정은 CT 가 소유(두 발행 문이 같은 판정)
-import { dmPublishBlocker, dmPublishStaticBlock, resolveSendPublishFeeGate, quoteDmPublishFee, publishFeeDueStrict } from '../utils/dm/dm-publish-gate';
-import { publishDmCore, publishDmWithPrizes } from '../utils/dm/dm-publish-core';
+import { dmPublishStaticBlock, resolveSendPublishFeeGate, quoteDmPublishFee, publishFeeDueStrict } from '../utils/dm/dm-publish-gate';
+import { dmPublishBlockOf, publishDmCore, publishDmWithPrizes } from '../utils/dm/dm-publish-core';
 import { generateDmAlertCopy } from '../utils/dm/dm-alert-copy';   // ★ 2026-10-24 ② DM 알림 문자 = CT(옛 라우트 인라인 AI)
 import { efficacyNote } from '../utils/copy-benefit-detector';
 import { getCreditCost } from '../utils/ai-credit-calc';
@@ -1313,7 +1313,8 @@ dmRouter.post('/:id/send-to-target', requireDmAccess, demoBlock, singleFlight('d
     // ★ 2026-10-24 세 채널 구조체크 ⑮ — 이미 발행된 DM 을 새로 보낼 때도 링크 결함 · 채울 자리 · 고객 화면 빈 자리를 본다(새 고객에게 나가는 순간이다).
     //   검수 치명(지난 카운트다운 등 발행 뒤 사정)은 첫 발행에만 — 옛 동작 그대로.
     {
-      const block = dm.short_code ? dmPublishStaticBlock(dm) : await dmPublishBlocker(dm);
+      // ★ 2026-12-24 C207 D8 — 첫 발행 판정 = /publish 와 같은 함수 하나(템플릿 꼬리 · 지정 명단까지 · 옛: 꼬리가 빈 DM 이 [보내기]로 그대로 나갔다)
+      const block = dm.short_code ? dmPublishStaticBlock(dm) : await dmPublishBlockOf(companyId, req.params.id);
       if (block) return res.status(block.status).json({ error: block.error, code: block.code, items: block.items || [] });
     }
 
@@ -2966,7 +2967,7 @@ dmRouter.get('/brand-frame/v2', dmHandlers.brandFrameGet = async (req: any, res:
     const scope = requestBrandScope(req);
     const [{ frame, missing }, view] = await Promise.all([brandFrameOf(scope), brandViewOf(scope, requestBrandActor(req))]);
     // is_admin = 이 범위에서 관리자 칸을 넣을 수 있는가(마법사 = is_admin · 칸 admin 으로 잠금 · 계정 사업자 · 일반 사용자 = 잠김)
-    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: view.editable.includes('business_number') });
+    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: view.editable.includes('business_number'), legal_source: view.legal_source });
   } catch (err: any) {
     return templateFail(res, err, '회사 정보 불러오기');
   }

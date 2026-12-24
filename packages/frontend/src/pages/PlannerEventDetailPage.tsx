@@ -14,6 +14,7 @@ import { Check, CircleCheck, Lock, Pencil, RotateCcw, Send, ShieldCheck, Triangl
 import ZoneFrame from '../components/zone/ZoneFrame';
 import ConfirmModal, { type ConfirmState } from '../components/ConfirmModal';
 import { useToast } from '../components/ToastProvider';
+import { askBrandInfo } from '../utils/brand-info-gate';   // ★ 2026-12-24 C207
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { ApproveBody, ConfirmSummary, ConfirmTimeline, CopyEditDialog, CostCard, DeadlineLine, recipientsText } from '../components/planner/PlannerConfirmView';
 import { PLANNER_SEND_KIND, plannerDay, plannerRange, plannerStateOf } from '../constants/planner-status';
@@ -71,6 +72,7 @@ export default function PlannerEventDetailPage() {
       void load(true);
       return;
     }
+    if (askBrandInfo(r.data)) return;
     if (r.status === 402) toast.error('크레딧이 부족해요. 충전한 뒤 다시 승인해 주세요.');
     else toast.error(plannerErrorText(r, '승인하지 못했어요. 다시 시도해 주세요.'));
     void load(true);

@@ -104,6 +104,7 @@ describe('K2 로그인 끝 처리 = utils/session-end 하나', () => {
 /** 공개 경로 판정이 필요 없는 전역 부품(이유) */
 const K3_EXEMPT: Record<string, string> = {
   PageViewTracker: '로그인 사용자의 공개 페이지 접속도 접속 기록 대상 · 화면에 그리지 않는다',
+  BrandInfoGate: '로그인한 사람의 보내기 · 승인이 회사 정보 없음으로 막혔을 때만 뜬다(askBrandInfo) · 승인 화면 /planner-confirm 이 공개 주소라 경로로 가리면 막힌 이유가 사라진다(★ 2026-12-24 C207)',
 };
 
 function componentSource(name: string): string | null {

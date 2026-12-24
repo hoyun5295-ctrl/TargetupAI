@@ -41,7 +41,7 @@ export interface CdpExplanation {
 export async function explainCdpDiagnostics(
   companyId: string,
   diagnostics: CdpDiagnosticsResult,
-  companyInfo: { company_name?: string; brand_name?: string; business_type?: string }
+  companyInfo: { company_name?: string; brand_name?: string; industry_text?: string | null }
 ): Promise<CdpExplanation> {
   const brandName = companyInfo.brand_name || companyInfo.company_name || '브랜드';
 
@@ -69,7 +69,7 @@ JSON 형식으로만 응답하세요.`;
 
   const userMessage = `## 회사 정보
 - 회사명: ${brandName}
-- 업종: ${companyInfo.business_type || '기타'}
+- 업종: ${companyInfo.industry_text || '기타'}
 
 ## 자사몰 영역 진단 결과
 - 회사 전체 customer: ${diagnostics.totalCustomers.toLocaleString()}명

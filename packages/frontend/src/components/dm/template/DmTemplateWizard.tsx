@@ -6,17 +6,18 @@ import MallProductPickerModal, { type PickedMallProduct } from '../MallProductPi
 import { uploadOne } from '../panels/FormControls';
 import { tplApi, TPL_DOORS, errText, errCode, type TplCard, type TplWizardField, type TplChannel, type TplLiveEvent } from '../tpl-api';
 import { creditText } from '../../../constants/credit';
+import { COMPANY_PHONE } from '../../../constants/company';
 import TemplateFrame from './TemplateFrame';
 import PresetListUpload from '../panels/editors/PresetListUpload';
 
 /** 만든 뒤 편집 화면에 한 줄로 알릴 것(포스터 대신 사진 · 비운 문구 · 남은 명단 · 관리자 칸) */
-export type BuiltNotice = { posterFallback: boolean; copyFlags: number; presetPending: boolean; adminMissing: string[] };
+export type BuiltNotice = { posterFallback: boolean; copyFlags: number; presetPending: boolean; /** ★ 2026-12-24 C207 이 계정이 못 넣는 꼬리 칸을 누가 어디서 넣는지 한 문장(없으면 '') */ adminNote: string };
 
 type Step = 'preview' | 'material' | 'human' | 'frame' | 'winners' | 'subject';
 type Product = { name: string; price: string; sale_price: string; image: string; url: string };
 type Prize = { name: string; count: string; probability: string };
 type FrameField = { id: string; label: string; admin: boolean; need: boolean };
-type FrameRead = { frame: Record<string, string>; missing: string[]; fields: FrameField[]; is_admin: boolean };
+type FrameRead = { frame: Record<string, string>; missing: string[]; fields: FrameField[]; is_admin: boolean; legal_source?: 'companies' | 'account' };
 type CardPick = { id: string; hash: string; title: string };
 
 const PRODUCTS_MIN = 6;
@@ -124,6 +125,8 @@ export default function DmTemplateWizard({ tpl, initialAge, onClose, onBuilt, ch
   const frameMissing = frame?.missing || [];
   const adminMissing = frame && !frame.is_admin ? frameMissing.filter((id) => fieldOf(id)?.admin) : [];
   const frameAsk = frameMissing.filter((id) => !adminMissing.includes(id));
+  // ★ 2026-12-24 C207 정산에 등록된 사업자 = 고객센터에서만 바뀐다 · 그 밖 = 회사 관리자(옛: 관리 화면 링크 = 넣는 칸이 없는 막다른 길)
+  const adminNote = adminMissing.length ? `보내기 전에 채워 주세요: ${adminMissing.map((x) => fieldOf(x)?.label || x).join(' · ')}(${frame?.legal_source === 'account' ? `정산에 등록된 사업자 정보라 고객센터 ${COMPANY_PHONE}에서 채워 드려요` : '관리자 계정의 AI 메모리 → 브랜드 학습 → 기본정보'})` : '';
   const humanFields = tpl.wizard.filter((w) => w.step === 'human' && w.id !== 'win_mode' && !(w.id === 'entry' && preset));
   const hasHuman = humanFields.length > 0;
   // 만들기 전 단계 줄(사람 칸 없는 판 = 내용 단계 없음 · 메일 C) · 만든 뒤 = 명단(DM 지정) · 제목(메일)
@@ -237,7 +240,7 @@ export default function DmTemplateWizard({ tpl, initialAge, onClose, onBuilt, ch
         setMailOut(out); setSubject(out.subject);
         setBuilt({
           id: String(c.id || ''), sectionId: '',
-          notice: { posterFallback: false, copyFlags: Array.isArray(r.data?.copy_flags) ? r.data.copy_flags.length : 0, presetPending: false, adminMissing: adminMissing.map((x) => fieldOf(x)?.label || x) },
+          notice: { posterFallback: false, copyFlags: Array.isArray(r.data?.copy_flags) ? r.data.copy_flags.length : 0, presetPending: false, adminNote },
         });
         setStep('subject');
         return;
@@ -247,7 +250,7 @@ export default function DmTemplateWizard({ tpl, initialAge, onClose, onBuilt, ch
         posterFallback: r.data?.poster_fallback === true,
         copyFlags: Array.isArray(r.data?.copy_flags) ? r.data.copy_flags.length : 0,
         presetPending: !!r.data?.preset_section_id,
-        adminMissing: adminMissing.map((x) => fieldOf(x)?.label || x),
+        adminNote,
       };
       if (r.data?.preset_section_id) { setBuilt({ id, sectionId: String(r.data.preset_section_id), notice }); setStep('winners'); return; }
       onBuilt(id, notice);
@@ -481,8 +484,7 @@ export default function DmTemplateWizard({ tpl, initialAge, onClose, onBuilt, ch
       })}
       {adminMissing.length > 0 && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-[12.5px] text-amber-900">
-          {adminMissing.map((x) => fieldOf(x)?.label || x).join(' · ')} 은 관리자 계정에서 한 번 넣으면 모든 {mail ? 'DM · 메일' : 'DM'} 에 들어가요. 그 전에도 만들 수 있고, 보내기 전에 채우면 돼요.
-          <a href="/manage" className="ml-1 font-bold underline">관리 화면 열기</a>
+          {adminNote}. 한 번 넣으면 모든 {mail ? 'DM · 메일' : 'DM'}에 들어가고, 지금은 그대로 만들어도 돼요.
         </div>
       )}
     </div>

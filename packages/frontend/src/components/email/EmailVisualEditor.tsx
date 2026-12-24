@@ -3,6 +3,7 @@
 // DM 섹션 편집기(SectionPropsEditor)·이미지 업로더(ImageUploader 내장)·헬퍼를 차용(props 기반이라 스토어 불요).
 // 렌더는 백엔드 단일 진실원(POST /api/email/render-preview). 다크 + violet 톤.
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { askBrandInfo, useBrandInfoTick } from '../../utils/brand-info-gate';   // ★ 2026-12-24 C207
 import { useNavigate } from 'react-router-dom';
 // ★ 2026-09-14 T5·T6 AI 자동제작 — 결과 바(캔버스 위) · 생성 버튼 금액 = 단일 출처
 import BuildResultBar from '../ai-build/BuildResultBar';
@@ -243,6 +244,7 @@ export default function EmailVisualEditor({
 
   // ── 실시간 미리보기 (debounce 500ms, 백엔드 렌더러 단일 진실원) ──
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const brandTick = useBrandInfoTick();   // ★ 2026-12-24 C207 회사 정보를 저장하면 꼬리를 다시 그린다
   useEffect(() => {
     if (debounce.current) clearTimeout(debounce.current);
     debounce.current = setTimeout(async () => {
@@ -263,7 +265,7 @@ export default function EmailVisualEditor({
     return () => { if (debounce.current) clearTimeout(debounce.current); };
     // ★ 2026-09-16 isAd 의존 — 광고성 체크를 끄고 켜면 하단 법정 문구가 바로 따라 바뀌어야 한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sections, previewSample, design, isAd]);
+  }, [sections, previewSample, design, isAd, brandTick]);
 
   // 미리보기 샘플 고객 로드 (VIP/일반/신규) — 개인화 미리보기 토글용
   useEffect(() => {
@@ -488,6 +490,7 @@ export default function EmailVisualEditor({
           const res = await fetch(`/api/email/campaigns/${savedId}/complete`, { method: 'POST', headers: authHeaders() });
           const data = await res.json();
           if (data?.code === 'INSUFFICIENT_CREDIT') { onToast('크레딧이 부족합니다. 충전 후 완성해주세요.', 'warning'); return; }
+          if (askBrandInfo(data)) return;
           if (!data.success) { onToast(data.error || '완성 처리 실패', 'error'); return; }
           setCompletedState(true);
           onToast('캠페인 완성. 이제 발송할 수 있습니다.', 'success');

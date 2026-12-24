@@ -414,7 +414,7 @@ router.post('/recommend-target', async (req: Request, res: Response) => {
 
     // 회사 정보 조회 (스키마 포함)
     const companyResult = await query(
-      `SELECT company_name, business_type, ${opt080CompanySql()} as reject_number, customer_schema FROM companies WHERE id = $1::uuid`,
+      `SELECT company_name, ${opt080CompanySql()} as reject_number, customer_schema FROM companies WHERE id = $1::uuid`,
       [companyId]
     );
     const companyInfo: any = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
@@ -1537,7 +1537,7 @@ router.post('/operator/performance/explain', async (req: Request, res: Response)
     if (await aiZonePlanBlocked(req, res, planCtx)) return;
 
     const companyResult = await query(
-      `SELECT company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
+      `SELECT company_name, brand_tone FROM companies WHERE id = $1::uuid`,
       [companyId]
     );
     const companyInfo = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
@@ -1580,7 +1580,7 @@ router.post('/operator/performance/quick-action', async (req: Request, res: Resp
     const actionType = actionTypeParam as QuickActionType;
 
     const companyResult = await query(
-      `SELECT company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
+      `SELECT company_name, brand_tone FROM companies WHERE id = $1::uuid`,
       [companyId]
     );
     const companyInfo = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
@@ -2023,7 +2023,7 @@ router.post('/operator/marketing-calendar/generate', async (req: Request, res: R
     if (!planCtx) return res.status(404).json({ success: false, error: '회사 정보를 찾을 수 없습니다.' });
     if (await aiZonePlanBlocked(req, res, planCtx)) return;
     const [infoRes, cntRes] = await Promise.all([
-      query(`SELECT business_type, brand_tone FROM companies WHERE id = $1::uuid`, [companyId]),
+      query(`SELECT brand_tone FROM companies WHERE id = $1::uuid`, [companyId]),
       query(`SELECT COUNT(*)::int AS n FROM customers WHERE company_id = $1::uuid AND is_active = true`, [companyId]),
     ]);
     const info: any = await withScopedBrandName(infoRes.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
@@ -2034,7 +2034,7 @@ router.post('/operator/marketing-calendar/generate', async (req: Request, res: R
     const { buildCompanyCalendarContext } = await import('../utils/marketing-calendar-store');
     const companyCtx = await buildCompanyCalendarContext(companyId);
     const calendarInput = {
-      businessType: info.business_type || null,
+      businessType: info.industry_text || null,
       brandName: info.brand_name || null,
       brandTone: info.brand_tone || null,
       customerCount: Number(cntRes.rows[0]?.n) || 0,
@@ -2130,7 +2130,7 @@ router.post('/operator/marketing-calendar/regenerate-month', async (req: Request
     const userId = req.user?.userId ? String(req.user.userId) : undefined;
 
     const [infoRes, cntRes] = await Promise.all([
-      query(`SELECT business_type, brand_tone FROM companies WHERE id = $1::uuid`, [companyId]),
+      query(`SELECT brand_tone FROM companies WHERE id = $1::uuid`, [companyId]),
       query(`SELECT COUNT(*)::int AS n FROM customers WHERE company_id = $1::uuid AND is_active = true`, [companyId]),
     ]);
     const info: any = await withScopedBrandName(infoRes.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190
@@ -2139,7 +2139,7 @@ router.post('/operator/marketing-calendar/regenerate-month', async (req: Request
     const kstMonth = new Date(Date.now() + 9 * 60 * 60 * 1000).getUTCMonth() + 1;
     const companyCtx = await buildCompanyCalendarContext(companyId);
     const calendarInput = {
-      businessType: info.business_type || null,
+      businessType: info.industry_text || null,
       brandName: info.brand_name || null,
       brandTone: info.brand_tone || null,
       customerCount: Number(cntRes.rows[0]?.n) || 0,
@@ -2816,7 +2816,7 @@ router.post('/operator/multi-goal/analyze', async (req: Request, res: Response) 
     // ★ 2026-09-26 한줄로 V2 R1-20 — id를 함께 읽는다. 빠지면 analyzeGoalConflicts가 AI 관문에 회사 id를 못 넘겨
     //   회사별 월 AI 호출 한도·캐시·통계가 전부 꺼졌다(고급 모델 호출이 한도 밖).
     const companyRes = await query(
-      `SELECT id, company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
+      `SELECT id, company_name, brand_tone FROM companies WHERE id = $1::uuid`,
       [companyId]
     );
     const consentU = await viewerConsentJoin(companyId, req.user, '', 'customers.id');   // ★ 2026-10-02 수신동의 읽기 = CT(mall-consent)

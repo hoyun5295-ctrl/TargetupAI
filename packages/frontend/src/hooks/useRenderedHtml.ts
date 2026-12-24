@@ -5,6 +5,7 @@
  * 렌더는 언제나 서버(DM 뷰어 · 이메일 렌더러)다 — 화면이 따로 그리지 않는다(세 번째 렌더러 0).
  */
 import { useEffect, useRef, useState } from 'react';
+import { useBrandInfoTick } from '../utils/brand-info-gate';
 
 export function useRenderedHtml(key: string | null, request: (signal: AbortSignal) => Promise<string>, delay = 450) {
   const [html, setHtml] = useState('');
@@ -13,6 +14,7 @@ export function useRenderedHtml(key: string | null, request: (signal: AbortSigna
   const reqRef = useRef(request);
   reqRef.current = request;
   const seq = useRef(0);
+  const brandTick = useBrandInfoTick();   // ★ 2026-12-24 C207 회사 정보를 저장하면 꼬리를 다시 그린다
 
   useEffect(() => {
     if (key === null) return;
@@ -33,7 +35,7 @@ export function useRenderedHtml(key: string | null, request: (signal: AbortSigna
       }
     }, delay);
     return () => { clearTimeout(t); ctrl.abort(); };
-  }, [key, delay]);
+  }, [key, delay, brandTick]);
 
   return { html, loading, error };
 }

@@ -2417,7 +2417,7 @@ router.post('/explain', async (req: Request, res: Response) => {
     }
     if (await aiZonePlanBlocked(req, res)) return;   // ★ 2026-10-25 R2 — AI 진단(크레딧) = AI 존 서버 문 · 옛: 문 없음
     const companyResult = await query(
-      `SELECT company_name, business_type FROM companies WHERE id = $1::uuid`,
+      `SELECT company_name FROM companies WHERE id = $1::uuid`,
       [companyId]
     );
     const companyInfo = await withScopedBrandName(companyResult.rows[0], requestBrandScope(req, companyId));   // ★ 1216 C190

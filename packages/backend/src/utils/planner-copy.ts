@@ -43,7 +43,7 @@ export interface PlannerCompanyContext { companyInfo: any; customerStats: any; r
 export async function loadPlannerCompanyContext(scope: BrandScope): Promise<PlannerCompanyContext | null> {
   const { companyId } = scope;
   const ctxRes = await query(
-    `SELECT c.company_name, c.business_type, c.brand_slogan,
+    `SELECT c.company_name, c.brand_slogan,
             c.brand_description, c.brand_tone, c.customer_schema,
             ${opt080CompanySql('c')} AS reject_number,
             c.cost_per_sms, c.cost_per_lms, c.cost_per_mms, c.cost_per_kakao, c.unit_price_basis
@@ -62,7 +62,7 @@ export async function loadPlannerCompanyContext(scope: BrandScope): Promise<Plan
   return {
     companyInfo: {
       company_name: ctx.company_name,
-      business_type: ctx.business_type,
+      industry_text: ctx.industry_text,
       brand_name: ctx.brand_name,
       brand_slogan: ctx.brand_slogan,
       brand_description: ctx.brand_description,

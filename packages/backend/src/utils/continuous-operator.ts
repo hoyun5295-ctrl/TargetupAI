@@ -1046,7 +1046,7 @@ export async function archiveOperator(companyId: string, operatorId: string): Pr
 
 interface CompanyContextRow {
   company_name: string;
-  business_type: string | null;
+  industry_text: string | null;
   brand_name: string | null;
   brand_slogan: string | null;
   brand_description: string | null;
@@ -1088,7 +1088,7 @@ export async function loadOperatorCompanyContext(scope: BrandScope): Promise<Ope
   const { companyId } = scope;
   // 2. 회사 컨텍스트 + 자동 실행 옵션 조회
   const ctxRes = await query(
-    `SELECT c.company_name, c.business_type, c.brand_slogan,
+    `SELECT c.company_name, c.brand_slogan,
             c.brand_description, c.brand_tone, c.customer_schema,
             ${opt080CompanySql('c')} AS reject_number,
             c.cost_per_sms, c.cost_per_lms, c.cost_per_mms, c.cost_per_kakao, c.unit_price_basis,
@@ -1128,7 +1128,7 @@ export async function loadOperatorCompanyContext(scope: BrandScope): Promise<Ope
   // 오케스트레이터에 넘길 회사 정보
   const companyInfo: any = {
     company_name: ctx.company_name,
-    business_type: ctx.business_type,
+    industry_text: ctx.industry_text,
     brand_name: ctx.brand_name,
     brand_slogan: ctx.brand_slogan,
     brand_description: ctx.brand_description,
@@ -1169,7 +1169,7 @@ export function buildOperatorOrchestrateContext(op: OperatorOrchestrateInput, lo
     // ★ 계절 문안 주입 — objective는 불변, 그 달 시즌을 메시지 톤·소재로만(§6-8).
     //   2026-07-02 2단계: 관리자 선택 문안 스타일 지시를 같은 힌트 채널로 함께 주입(미선택 = 계절만).
     seasonHint: [
-      buildSeasonPromptBlock(getSeasonContext(op.anchorAt || new Date()).month, loaded.ctx.business_type),
+      buildSeasonPromptBlock(getSeasonContext(op.anchorAt || new Date()).month, loaded.ctx.industry_text),
       buildCopyStylePromptBlock(op.copyStyle),
     ].filter(Boolean).join('\n'),
     // ★ 2026-06-26: 폼에서 고정한 채널(#1) + 관리자 입력 혜택(#4) 주입 → 제안·테스트·발송 일관

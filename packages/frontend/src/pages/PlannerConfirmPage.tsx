@@ -17,6 +17,7 @@ import { useApproveToken } from '../hooks/useApproveToken';
 import { useAuthStore } from '../stores/authStore';
 import { rememberLoginReturn } from '../utils/login-return';
 import { useToast } from '../components/ToastProvider';
+import { askBrandInfo } from '../utils/brand-info-gate';   // ★ 2026-12-24 C207
 import { ApproveBody, ConfirmSummary, ConfirmTimeline, CopyEditDialog } from '../components/planner/PlannerConfirmView';
 import { PLANNER_SEND_KIND, plannerDay, plannerRange, plannerStateOf } from '../constants/planner-status';
 import { plannerApi, plannerErrorText, won, type ConfirmSend, type ConfirmView } from '../components/planner/planner-api';
@@ -67,6 +68,7 @@ export default function PlannerConfirmPage() {
     setWorking(false);
     setSheet(false);
     if (r.ok) { setState({ kind: 'approved', view }); return; }
+    if (askBrandInfo(r.data)) return;
     toast.error(r.status === 402 ? '크레딧이 부족해요. 충전한 뒤 다시 승인해 주세요.' : plannerErrorText(r, '승인하지 못했어요. 다시 시도해 주세요.'));
     void load();
   };

@@ -16,6 +16,7 @@ import { Sparkles, Send, RefreshCw, Check, X, Wand2, ShieldCheck, Clock, Smartph
 // ★ 2026-07-06 발송 추적 CSV 다운로드 (Harold 지시) — 공용 CT (BOM + 셀 이스케이프)
 import { downloadCsv, safeCsvFilename } from '../utils/csv-download';
 import { useToast } from './ToastProvider';
+import { askBrandInfo } from '../utils/brand-info-gate';   // ★ 2026-12-24 C207
 import DmPublicLinkStatsPanel from './dm/DmPublicLinkStatsPanel';
 import TargetExtractModal, { type ExtractedTarget } from './TargetExtractModal';
 import AiRefineModal from './AiRefineModal';
@@ -470,6 +471,7 @@ export default function DmSendAndTrackModal({ dmId, dmTitle, show, onClose, init
         setPublishFeeSource(String(data.costSource || 'dm-builder'));
         return;
       }
+      if (askBrandInfo(data)) return;
       if (!res.ok || !data.success) { toast.error(data?.error || '발송에 실패했습니다.'); return; }
       setSentCount(data.sent);
       // 실제로 접수된 문자 종류를 그대로 말한다(짧게를 골랐어도 90바이트를 넘으면 장문)

@@ -232,7 +232,7 @@ const REVIEWED_DYNAMIC: Record<string, Array<{ fp: string; why: string }>> = {
     { fp: 'a47ca6c737ea6042', why: '청구 발행 수기 항목 읽기 = billing_extra_items SELECT · 쓰기 낱말은 SQL 주석의 「ALTER 실행 전에도」 · 요금제 표 0' },
   ],
   'utils/continuous-operator.ts': [
-    { fp: '767d093a8db683ca', why: '자동마케팅 회사 문맥 읽기 = companies SELECT 한 문장 · 요금제 표는 LEFT JOIN 으로 읽기만(빈칸 = 080 읽는 순서 조각 opt080CompanySql · ★1222 C201 ④)' },
+    { fp: '99c17ba7b304baef', why: '자동마케팅 회사 문맥 읽기 = companies SELECT 한 문장 · 요금제 표는 LEFT JOIN 으로 읽기만(빈칸 = 080 읽는 순서 조각 opt080CompanySql · ★1222 C201 ④ · ★1224 C207 업태 칸 뺌)' },
   ],
   'utils/company-merge.ts': [
     { fp: '73791cef8f714477', why: '회사 병합 = 코드 상수 COMPANY_MERGE_AXES 의 표마다 company_id 만 옮김(표 이름 전체가 빈칸) · plans 에는 company_id 칸이 없다(1101 information_schema 0행)' },

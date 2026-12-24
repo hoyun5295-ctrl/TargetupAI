@@ -13,7 +13,7 @@ import { normalizeBizNumber } from './billing-settings';
 type Run = (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
 
 /** 화이트리스트 = 실측 확인된 companies 컬럼. 이 목록 밖 키는 무시(임의 컬럼 UPDATE 차단).
- *  ★ 2026-07-21 업태=business_type / 종목=business_category (거래내역서 billing.ts 기준·문안 생성이 business_type 참조).
+ *  ★ 2026-07-21 업태=business_type / 종목=business_category (거래내역서 · 세금계산서 기준 · ★ 2026-12-24 C207 문안 생성은 업종 칸 = brand-scope industry_text).
  *  ★ 1206 §26-4 J-1 대표자 · 주소 = DM 꼬리 꼭 칸(세금계산서 · 거래내역서가 이미 읽는 칸 · 법정 칸 = 관리자만) */
 export const BRAND_BASIC_FIELDS = [
   'brand_name',
@@ -83,6 +83,7 @@ export async function updateBrandBasicInfo(companyId: string, patch: unknown, ru
   if (keys.length === 0) return getBrandBasicInfo(companyId, run);
   // 컬럼명은 화이트리스트 리터럴, 값만 파라미터 바인딩 — 전달된 키만 부분 업데이트.
   const sets = keys.map((k, i) => `${k} = $${i + 1}`);
+  if ('business_category' in picked) sets.push('business_item = NULL');   // ★ 2026-12-24 C207 옛 종목 칸 = 새 칸에 쓰는 순간 비운다(지운 종목이 옛 값으로 되살아나지 않게 · admin.ts 회사 수정도 같음)
   const vals: (string | null)[] = keys.map((k) => picked[k] ?? null);
   vals.push(companyId);
   await run(

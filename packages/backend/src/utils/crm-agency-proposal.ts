@@ -40,7 +40,7 @@ async function collectContext(scope: BrandScope): Promise<AgencyContext> {
 
   // 회사 기본 + 단가 (컬럼 전부 기존 운영 코드 SELECT 실증분 — continuous-operator ctx·report-pdf)
   const companyRes = await query(
-    `SELECT company_name, business_type, brand_tone, customer_schema,
+    `SELECT company_name, brand_tone, customer_schema,
             cost_per_sms, cost_per_lms, cost_per_mms, cost_per_kakao, unit_price_basis
        FROM companies WHERE id = $1::uuid`,
     [companyId],
@@ -111,7 +111,7 @@ async function measurePlanTargets(
 ): Promise<void> {
   const costs = getCompanyCosts(ctx.companyRow);
   const companyInfo = {
-    business_type: ctx.companyRow.business_type,
+    industry_text: ctx.companyRow.industry_text,
     brand_name: ctx.companyRow.brand_name,
     company_name: ctx.companyRow.company_name,
     customer_schema: ctx.companyRow.customer_schema,
@@ -200,7 +200,7 @@ export async function generateAgencyProposal(
       system: buildAgencySystemPrompt(),
       userMessage: buildAgencyUserMessage({
         companyName: ctx.companyRow.company_name || '',
-        businessType: ctx.companyRow.business_type || '',
+        businessType: ctx.companyRow.industry_text || '',
         brandName: ctx.companyRow.brand_name || '',
         brandTone: ctx.companyRow.brand_tone || '',
         profileBlock: ctx.profileBlock,

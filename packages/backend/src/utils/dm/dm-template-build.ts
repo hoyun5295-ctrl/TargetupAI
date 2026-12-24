@@ -26,18 +26,18 @@ import { composeVoicePrompt } from '../brand-voice-prompt';
 import { resolveCopyIntent } from '../copy-content-type';
 import { extractProductShot } from '../event-image-extract';
 import { createSection, type Section, type SectionType } from './dm-section-registry';
-import { createDm, extractFlatSectionsFromDm } from './dm-builder';
+import { DM_SAVE_VERSION_SQL, createDm, extractFlatSectionsFromDm, mapDmSections } from './dm-builder';
 import { storeDmImage } from './dm-image-upload';
 import { dmImageLocalPath } from './dm-viewer-utils';
 import { renderDmViewerHtml } from './dm-viewer';
-import { brandFrameOf, frameLabel, type BrandFrame } from './dm-brand-frame';
+import { brandFrameOf, frameLabel, frameMissingText, type BrandFrame } from './dm-brand-frame';
 import { TPL_BLOCK_FIELDS, isTemplateEmail, EVENT_NOTICE_CTA } from './dm-template-blocks';
 import { templateExampleOf } from './dm-template-examples';
 import { isTemplateDm, templateBlocksFor, templateWizardFor, templatesFor, templateLabelFor, TEMPLATE_AGES, TEMPLATE_AGE_LABEL, TEMPLATE_INDUSTRY_LABEL, templateIndustryOf, type DmTemplate, type TemplateBlock, type TemplateChannel } from './dm-template-registry';
 import { brandBasicOf, brandKitOf, type BrandScope } from '../brand-scope';
 import type { DmPublishBlock } from './dm-publish-core';
 import { renderEmailSections, extractEmailText } from '../email/email-section-renderer';
-import { normalizeEmailDesign } from '../email/email-tokens';
+import { normalizeEmailDesign, type EmailDesign } from '../email/email-tokens';
 import { createEmailCampaign, resolveEmailSender, emailFromMissingError } from '../email-channel';
 import { instantTokenOnly } from './dm-interaction-core';
 
@@ -652,6 +652,17 @@ export async function syncTemplateFrame(scope: BrandScope, sections: any[], fram
   return changed ? next : sections;
 }
 
+/** 템플릿 메일의 저장 HTML · 평문 = 보낼 때와 같은 머리 · 꼬리(★ 2026-12-24 C207 D9 · 받아 보기 · HTML 저장) · 템플릿 메일이 아니거나 바뀐 것이 없으면 저장값 그대로 */
+export async function templateEmailNow<T extends { sections: unknown; htmlBody: string; textBody: string | null; design: EmailDesign | null; createdBy?: string | null }>(companyId: string, campaign: T): Promise<T> {
+  if (!isTemplateEmail(campaign.sections)) return campaign;
+  const scope: BrandScope = { companyId, userId: campaign.createdBy ?? null };
+  const saved = campaign.sections as Section[];
+  const sections = (await syncTemplateFrame(scope, saved, undefined, null)) as Section[];
+  if (sections === saved) return campaign;
+  const brandKit = await brandKitOf(scope);
+  return { ...campaign, htmlBody: renderEmailSections(sections, { brandKit, design: campaign.design, publicBase: process.env.PUBLIC_BASE_URL }), textBody: extractEmailText(sections) };
+}
+
 /** 이벤트 알림 블록의 연결 DM(§26-5 C-1) — 그 회사 발행 DM 이고 지금 짧은 코드가 블록 코드와 같아야 함 */
 async function eventNoticeBlock(companyId: string, sections: any[]): Promise<DmPublishBlock | null> {
   const notices = sections.filter((s: any) => s?.type === 'tpl' && s.props?.block === 'event_notice');
@@ -674,10 +685,10 @@ export async function templateReleaseBlock(scope: BrandScope, channel: 'dm' | 'e
   if (channel === 'email' ? !isTemplateEmail(draft?.sections) : (!draft || !isTemplateDm(draft.template_id))) return null;
   const { companyId } = scope;   // ★ 2026-12-16 C190 범위 = 그 일감의 작성자(부르는 쪽이 DM · 캠페인 created_by 로 넘긴다)
   const dm = draft;
-  const { frame, missing } = await brandFrameOf(scope);
+  const { frame, missing, legal_source } = await brandFrameOf(scope);
   if (missing.length) {
     const names = missing.map(frameLabel);
-    return { status: 400, code: 'TEMPLATE_FRAME_MISSING', error: `꼬리에 ${names.join(' · ')} 이 없어요. 회사 정보를 한 번 넣으면 모든 ${channel === 'email' ? '메일' : 'DM'} 에 들어가요.`, items: names.map((n) => ({ area: '머리 · 꼬리', message: `${n} 없음` })) };
+    return { status: 400, code: 'TEMPLATE_FRAME_MISSING', error: frameMissingText(missing, legal_source, channel), items: names.map((n) => ({ area: '머리 · 꼬리', message: `${n} 없음` })) };
   }
   if (channel === 'email') return eventNoticeBlock(companyId, draft.sections as any[]);
   const lack = await presetSectionsLacking(companyId, String(dm.id), extractFlatSectionsFromDm(dm));
@@ -685,9 +696,15 @@ export async function templateReleaseBlock(scope: BrandScope, channel: 'dm' | 'e
     const why = lack.some((s: any) => s.type === 'roulette') ? '명단 고객에게 먼저 보내야 그 몫이 지켜져요.' : '올린 명단의 고객이 당첨자가 돼요.';
     return { status: 400, code: 'PRESET_LIST_MISSING', error: `당첨자 명단을 올려 주세요. ${why}`, items: [{ area: '추첨 이벤트', message: '당첨자 명단 없음' }] };
   }
-  if (Array.isArray(dm.sections)) {
-    const next = await syncTemplateFrame(scope, dm.sections, frame);
-    if (next !== dm.sections) await query(`UPDATE dm_pages SET sections = $1::jsonb, updated_at = NOW() WHERE id = $2 AND company_id = $3`, [JSON.stringify(next), dm.id, companyId]);
-  }
-  return null;
+  // ★ 2026-12-24 C207 — 고객 화면이 읽는 자리(편집한 DM = pages · 그 밖 = sections)를 맞추고 sections 사본도 같은 값으로(옛: sections 만 맞춰 편집한 DM 은 빈 꼬리로 나갔다)
+  //   쓰기 = 읽은 판 그대로일 때만. 그 사이 다른 창이 저장했으면 덮지 않고 멈춘다(다시 누르면 새 본문이 위 검사를 처음부터 받는다)
+  const flat = extractFlatSectionsFromDm(dm);
+  const next = await syncTemplateFrame(scope, flat, frame);
+  if (next === flat) return null;
+  let i = 0;
+  const at = mapDmSections(dm, () => next[i++]);
+  const pages = at?.column === 'pages' ? JSON.stringify(at.value) : null;
+  const r = await query(`UPDATE dm_pages SET sections = $1::jsonb, pages = COALESCE($4::jsonb, pages), updated_at = NOW() WHERE id = $2 AND company_id = $3 AND ${DM_SAVE_VERSION_SQL} = $5`,
+    [JSON.stringify(next), dm.id, companyId, pages, dm.save_version]);
+  return r.rowCount ? null : { status: 400, code: 'DM_SAVING', error: '방금 다른 창에서 이 DM을 저장했어요. 한 번 더 눌러 주세요.', items: [] };
 }

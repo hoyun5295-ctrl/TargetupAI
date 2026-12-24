@@ -74,7 +74,7 @@ export async function buildCompanyDocuments(scope: BrandScope): Promise<CompanyD
 
   // 1. 회사 정보
   const companyRes = await query(
-    `SELECT company_name, business_type, brand_slogan, brand_description, brand_tone, customer_schema
+    `SELECT company_name, brand_slogan, brand_description, brand_tone, customer_schema
      FROM companies WHERE id = $1::uuid`,
     [companyId]
   );
@@ -84,7 +84,7 @@ export async function buildCompanyDocuments(scope: BrandScope): Promise<CompanyD
       `회사명: ${c.company_name || '(미설정)'}`,
       `브랜드: ${c.brand_name || '(미설정)'}`,
       `슬로건: ${c.brand_slogan || '(미설정)'}`,
-      `업종: ${c.business_type || '(미설정)'}`,
+      `업종: ${c.industry_text || '(미설정)'}`,
       `톤앤매너: ${c.brand_tone || '친근함'}`,
       c.brand_description ? `브랜드 소개: ${c.brand_description}` : '',
     ].filter(Boolean).join('\n');

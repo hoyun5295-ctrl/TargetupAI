@@ -12,7 +12,7 @@ import { pickTaxbillParty } from './billing-settings';
 import { pickBasicInfoFields, sameLegalValue, updateBrandBasicInfo, type BrandBasicInfo } from './brand-basic-info';
 import { DEFAULT_BRAND_KIT, mergeBrandKitContact, normalizeBrandKit, setBrandKitLogoIfEmpty, updateCompanyBrandKit } from './dm/dm-brand-kit';
 import type { DmBrandKit } from './dm/dm-tokens';
-import { isIndustryCode } from './industry-codes';
+import { INDUSTRY_CODES, INDUSTRY_LABELS, isIndustryCode } from './industry-codes';
 import { isMissingSchemaError } from './db-errors';
 import { UserFacingError } from './http-error';
 
@@ -127,7 +127,9 @@ async function loadBrand(scope: BrandScope, run: Run = query): Promise<Loaded> {
 function identityOf(l: Loaded) {
   const brand_name = str(l.user?.brand_name) ? l.user!.brand_name : l.company.brand_name;
   const industry_code = str(l.user?.industry_code) ? l.user!.industry_code : l.company.industry_code;
-  return { brand_name, industry_code, company_name: (l.company.company_name ?? null) as string | null, display_name: (brand_name || l.company.company_name || '') as string, scope: l.range };
+  // ★ 2026-12-24 C207 AI 재료의 「업종」 글 = 업종 칸 이름 · 비었으면 지금처럼 업태 글(업태 칸 = 사업자 서류 몫 · AI 재료가 직접 읽지 않는다)
+  const industry_text = isIndustryCode(industry_code) ? INDUSTRY_LABELS[industry_code] : (str(l.company.business_type) || null);
+  return { brand_name, industry_code, industry_text, company_name: (l.company.company_name ?? null) as string | null, display_name: (brand_name || l.company.company_name || '') as string, scope: l.range };
 }
 function legalOf(l: Loaded) {
   const out = {} as Record<LegalField, string | null> & { mail_order_no: string; source: LegalSource };
@@ -165,12 +167,12 @@ function basicOf(l: Loaded): BrandBasicInfo {
 export async function brandIdentityOf(scope: BrandScope, run?: Run) { return identityOf(await loadBrand(scope, run)); }
 export async function brandLegalOf(scope: BrandScope, run?: Run) { return legalOf(await loadBrand(scope, run)); }
 /**
- * 회사 줄(브랜드 칸을 읽지 않은 SQL 결과)에 범위 브랜드명을 얹는다 — 문안 · 진단 · 제안 프롬프트 자리(계약 시험 C1 · 브랜드 칸 SQL = 이 파일만).
+ * 회사 줄(브랜드 칸을 읽지 않은 SQL 결과)에 범위 브랜드명 · 업종 글(★ 2026-12-24 C207)을 얹는다 — 문안 · 진단 · 제안 프롬프트 자리(계약 시험 C1 · 브랜드 칸 SQL = 이 파일만).
  * row 가 없으면 브랜드명만 든 객체(옛: 빈 객체 · 브랜드명 없음과 같다).
  */
-export async function withScopedBrandName<T extends object>(row: T | undefined | null, scope: BrandScope, run?: Run): Promise<T & { brand_name: string | null }> {
+export async function withScopedBrandName<T extends object>(row: T | undefined | null, scope: BrandScope, run?: Run): Promise<T & { brand_name: string | null; industry_text: string | null }> {
   const id = await brandIdentityOf(scope, run);
-  return { ...((row || {}) as T), brand_name: id.brand_name };
+  return { ...((row || {}) as T), brand_name: id.brand_name, industry_text: id.industry_text };
 }
 /** 맞춤법 지킴말(문자 · SNS 검사 같은 한 벌) = 회사 상호 · 회사 브랜드명 그대로 + 사용자 브랜드명(있을 때만 더함 · 설계서 §1) */
 export async function brandProtectedWordsOf(scope: BrandScope): Promise<string[]> {
@@ -226,9 +228,10 @@ export type BrandView = ReturnType<typeof viewOf>;
 export async function brandViewOf(scope: BrandScope, actor: { isAdmin: boolean }, run?: Run): Promise<BrandView> {
   return viewOf(await loadBrand(scope, run), actor.isAdmin);
 }
-/** 회사 설정 화면의 브랜드 네 칸(불러오기 · 저장 답 같은 꼴 · 구현 3R) */
+/** 회사 설정 화면의 브랜드 칸(불러오기 · 저장 답 같은 꼴 · 구현 3R) · ★ 2026-12-24 C207 업종 = industry_code(옛: 업태 칸에 업종 코드를 써 세금계산서 업태가 「fashion」이 됐다) */
 export function brandSettingsFieldsOf(v: BrandView) {
-  return { brand_name: v.basic_info.brand_name, business_type: v.basic_info.business_type, brand_editable: v.editable, brand_legal_source: v.legal_source };
+  return { brand_name: v.basic_info.brand_name, industry_code: v.basic_info.industry_code, brand_editable: v.editable,
+    industry_options: INDUSTRY_CODES.map((code) => ({ code, label: INDUSTRY_LABELS[code] })) };
 }
 
 // ────────────── 쓰기 하나 ──────────────

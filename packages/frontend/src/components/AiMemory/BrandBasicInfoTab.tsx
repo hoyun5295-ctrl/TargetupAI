@@ -9,22 +9,24 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Building2, Phone, Share2 } from 'lucide-react';
+import { brandInfoSaved } from '../../utils/brand-info-gate';
 import { BRAND_BASIC_INFO_URL, brandFailText, pickChanged, skippedNotice, type BrandSkip } from '../../utils/brand-form';
 import { COMPANY_PHONE } from '../../constants/company';
 
 type BasicInfo = {
   brand_name?: string; company_name?: string; business_number?: string;
+  ceo_name?: string; address?: string; // ★ 2026-12-24 C207 대표자 · 사업장 주소 = DM · 메일 꼬리 꼭 칸
   business_type?: string; business_category?: string; industry_code?: string; // 업태=business_type, 종목=business_category
 };
-type Contact = { phone?: string; cs_phone?: string; email?: string; website?: string; address?: string };
-type Sns = { instagram?: string; youtube?: string; naver?: string; facebook?: string };
+type Contact = { phone?: string; cs_phone?: string; cs_hours?: string; email?: string; website?: string; address?: string; mail_order_no?: string };
+type Sns = { instagram?: string; youtube?: string; kakao?: string; naver?: string; facebook?: string };
 
-interface Props { apiBase: string; token: string; onToast: (msg: string, type?: 'success' | 'error' | 'info') => void; }
+interface Props { apiBase: string; token: string; onToast: (msg: string, type?: 'success' | 'error' | 'info') => void; /** ★ 2026-12-24 C207 저장된 뒤(막힌 자리에서 연 창이 닫힌다) */ onSaved?: () => void; }
 
 const IN = 'w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-300 disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed';
 const LB = 'text-[11px] font-semibold text-slate-500 mb-1 block';
-const BASIC_KEYS: (keyof BasicInfo)[] = ['brand_name', 'company_name', 'business_number', 'business_type', 'business_category', 'industry_code'];
-const LEGAL_KEYS: (keyof BasicInfo)[] = ['company_name', 'business_number', 'business_type', 'business_category'];
+const BASIC_KEYS: (keyof BasicInfo)[] = ['brand_name', 'company_name', 'business_number', 'business_type', 'business_category', 'industry_code', 'ceo_name', 'address'];
+const LEGAL_KEYS: (keyof BasicInfo)[] = ['company_name', 'business_number', 'business_type', 'business_category', 'ceo_name', 'address'];
 
 const LEGAL_NOTE: Record<'companies' | 'account', string> = {
   companies: `회사 사업자 정보예요. 이 계정만 다른 사업자를 쓰려면 고객센터(${COMPANY_PHONE})로 알려 주세요.`,
@@ -37,7 +39,7 @@ const SCOPE_NOTE: Record<'user' | 'company', string> = {
 
 const pickBasic = (b: any): BasicInfo => Object.fromEntries(BASIC_KEYS.map((k) => [k, b?.[k] ?? ''])) as BasicInfo;
 
-export default function BrandBasicInfoTab({ apiBase, token, onToast }: Props) {
+export default function BrandBasicInfoTab({ apiBase, token, onToast, onSaved }: Props) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [info, setInfo] = useState<BasicInfo>({});
@@ -98,11 +100,13 @@ export default function BrandBasicInfoTab({ apiBase, token, onToast }: Props) {
     setScope(d?.scope === 'user' ? 'user' : 'company');
   }
   const can = (key: string) => editable.includes(key);
+  /** 연락처 칸 — 통신판매업 신고번호만 관리자 칸(서버 칸 이름 = mail_order_no) */
+  const canContact = (k: string) => can(k === 'mail_order_no' ? k : `contact.${k}`);
 
   const save = async () => {
     const changes: Record<string, unknown> = pickChanged(base.info, info, can);
     if (kitOk) {
-      const c = pickChanged(base.contact, contact, (k) => can(`contact.${k}`));
+      const c = pickChanged(base.contact, contact, canContact);
       const s = pickChanged(base.sns, sns, (k) => can(`sns.${k}`));
       if (Object.keys(c).length) changes.contact = c;
       if (Object.keys(s).length) changes.sns = s;
@@ -126,6 +130,8 @@ export default function BrandBasicInfoTab({ apiBase, token, onToast }: Props) {
       if (notice) onToast(notice, 'info');
       else if (!kitOk) onToast('기본정보는 저장됐어요. (연락처·SNS는 불러오지 못해 이번엔 건너뜀. 다시 열어 저장해주세요)', 'info');
       else onToast('기본정보가 저장됐어요. DM·이메일·인앱 생성이 이 정보를 참고합니다.', 'success');
+      brandInfoSaved();
+      if (!notice && kitOk) onSaved?.();
     } catch {
       onToast('저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.', 'error');
     } finally { setSaving(false); }
@@ -148,6 +154,7 @@ export default function BrandBasicInfoTab({ apiBase, token, onToast }: Props) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div><label className={LB}>브랜드명</label><input className={IN} disabled={!can('brand_name')} value={info.brand_name || ''} onChange={(e) => setInfo((s) => ({ ...s, brand_name: e.target.value }))} placeholder="예: 한줄로" /></div>
           <div><label className={LB}>상호(법인명)</label><input className={IN} disabled={!can('company_name')} value={info.company_name || ''} onChange={(e) => setInfo((s) => ({ ...s, company_name: e.target.value }))} placeholder="예: 주식회사 인비토" /></div>
+          <div><label className={LB}>대표자</label><input className={IN} disabled={!can('ceo_name')} value={info.ceo_name || ''} onChange={(e) => setInfo((s) => ({ ...s, ceo_name: e.target.value }))} placeholder="예: 홍길동" /></div>
           <div><label className={LB}>사업자등록번호</label><input className={IN} disabled={!can('business_number')} value={info.business_number || ''} onChange={(e) => setInfo((s) => ({ ...s, business_number: e.target.value }))} placeholder="000-00-00000" /></div>
           <div>
             <label className={LB}>업종 (문안·템플릿 추천 참조)</label>
@@ -158,19 +165,23 @@ export default function BrandBasicInfoTab({ apiBase, token, onToast }: Props) {
           </div>
           <div><label className={LB}>업태</label><input className={IN} disabled={!can('business_type')} value={info.business_type || ''} onChange={(e) => setInfo((s) => ({ ...s, business_type: e.target.value }))} placeholder="예: 도소매" /></div>
           <div><label className={LB}>종목</label><input className={IN} disabled={!can('business_category')} value={info.business_category || ''} onChange={(e) => setInfo((s) => ({ ...s, business_category: e.target.value }))} placeholder="예: 화장품" /></div>
+          <div><label className={LB}>통신판매업 신고번호</label><input className={IN} disabled={!canContact('mail_order_no')} value={contact.mail_order_no || ''} onChange={(e) => setContact((s) => ({ ...s, mail_order_no: e.target.value }))} placeholder="예: 제2026-서울송파-0000호" /></div>
+          <div className="md:col-span-2"><label className={LB}>사업장 주소</label><input className={IN} disabled={!can('address')} value={info.address || ''} onChange={(e) => setInfo((s) => ({ ...s, address: e.target.value }))} placeholder="사업자등록증에 적힌 주소" /></div>
         </div>
+        <p className="text-[11px] text-slate-500 break-keep">상호, 대표자, 사업자등록번호, 사업장 주소와 고객센터 번호는 템플릿 DM · 메일 꼬리에 꼭 들어가야 보낼 수 있어요.</p>
         {!loadError && legalLocked && <p className="text-[11px] text-slate-500 break-keep">{LEGAL_NOTE[legalSource]}</p>}
       </section>
 
       {/* 연락처 */}
       <section className="p-4 bg-white border border-slate-200 rounded-xl space-y-3">
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600"><Phone className="w-4 h-4 text-sky-700" /> 연락처 · 주소 (DM·이메일 푸터 자동 기입)</div>
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600"><Phone className="w-4 h-4 text-sky-700" /> 고객 연락처 · 매장 (DM·이메일에 자동으로 들어가요)</div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div><label className={LB}>대표전화</label><input className={IN} disabled={!can('contact.phone')} value={contact.phone || ''} onChange={(e) => setContact((s) => ({ ...s, phone: e.target.value }))} placeholder="02-000-0000" /></div>
           <div><label className={LB}>고객센터 번호</label><input className={IN} disabled={!can('contact.cs_phone')} value={contact.cs_phone || ''} onChange={(e) => setContact((s) => ({ ...s, cs_phone: e.target.value }))} placeholder="1544-0000" /></div>
+          <div><label className={LB}>고객센터 운영 시간</label><input className={IN} disabled={!can('contact.cs_hours')} value={contact.cs_hours || ''} onChange={(e) => setContact((s) => ({ ...s, cs_hours: e.target.value }))} placeholder="예: 평일 10:00 ~ 18:00" /></div>
           <div><label className={LB}>이메일</label><input className={IN} disabled={!can('contact.email')} value={contact.email || ''} onChange={(e) => setContact((s) => ({ ...s, email: e.target.value }))} placeholder="cs@brand.co.kr" /></div>
           <div><label className={LB}>홈페이지</label><input className={IN} disabled={!can('contact.website')} value={contact.website || ''} onChange={(e) => setContact((s) => ({ ...s, website: e.target.value }))} placeholder="https://www.brand.co.kr" /></div>
-          <div className="md:col-span-2"><label className={LB}>주소</label><input className={IN} disabled={!can('contact.address')} value={contact.address || ''} onChange={(e) => setContact((s) => ({ ...s, address: e.target.value }))} placeholder="서울시 ..." /></div>
+          <div className="md:col-span-2"><label className={LB}>매장 주소{legalSource === 'companies' ? ' (사업장 주소가 비어 있으면 꼬리에도 들어가요)' : ''}</label><input className={IN} disabled={!can('contact.address')} value={contact.address || ''} onChange={(e) => setContact((s) => ({ ...s, address: e.target.value }))} placeholder="서울시 ..." /></div>
         </div>
       </section>
 
@@ -180,6 +191,7 @@ export default function BrandBasicInfoTab({ apiBase, token, onToast }: Props) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div><label className={LB}>인스타그램</label><input className={IN} disabled={!can('sns.instagram')} value={sns.instagram || ''} onChange={(e) => setSns((s) => ({ ...s, instagram: e.target.value }))} placeholder="https://instagram.com/..." /></div>
           <div><label className={LB}>유튜브</label><input className={IN} disabled={!can('sns.youtube')} value={sns.youtube || ''} onChange={(e) => setSns((s) => ({ ...s, youtube: e.target.value }))} placeholder="https://youtube.com/@..." /></div>
+          <div><label className={LB}>카카오톡 채널</label><input className={IN} disabled={!can('sns.kakao')} value={sns.kakao || ''} onChange={(e) => setSns((s) => ({ ...s, kakao: e.target.value }))} placeholder="https://pf.kakao.com/..." /></div>
           <div><label className={LB}>네이버</label><input className={IN} disabled={!can('sns.naver')} value={sns.naver || ''} onChange={(e) => setSns((s) => ({ ...s, naver: e.target.value }))} placeholder="https://blog.naver.com/..." /></div>
           <div><label className={LB}>페이스북</label><input className={IN} disabled={!can('sns.facebook')} value={sns.facebook || ''} onChange={(e) => setSns((s) => ({ ...s, facebook: e.target.value }))} placeholder="https://facebook.com/..." /></div>
         </div>

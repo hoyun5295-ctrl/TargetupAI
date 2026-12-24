@@ -263,7 +263,7 @@ export async function buildCompanyMemoryContext(scope: BrandScope): Promise<stri
   try {
     const [companyRes, recentTexts] = await Promise.all([
       query(
-        `SELECT brand_slogan, brand_description, brand_tone, business_type
+        `SELECT brand_slogan, brand_description, brand_tone
          FROM companies WHERE id = $1::uuid`,
         [companyId]
       ).then(async (r) => ({ rows: [await withScopedBrandName(r.rows[0], scope)] })),
@@ -284,7 +284,7 @@ export async function buildCompanyMemoryContext(scope: BrandScope): Promise<stri
 - 브랜드명: ${company.brand_name || '(미설정)'}
 - 슬로건: ${company.brand_slogan || '(미설정)'}
 - 톤앤매너: ${company.brand_tone || '친근함'}
-- 업종: ${company.business_type || '(미설정)'}
+- 업종: ${company.industry_text || '(미설정)'}
 ${company.brand_description ? `- 브랜드 소개: ${company.brand_description}` : ''}
 
 ## 최근 30일 성공 캠페인 history (${recentMessages.length}건)
@@ -1038,7 +1038,7 @@ ${memoryContext}
 
 ## 회사 컨텍스트
 - 회사명: ${ctx.companyInfo.company_name || '(미설정)'}
-- 업종: ${ctx.companyInfo.business_type || '(미설정)'}
+- 업종: ${ctx.companyInfo.industry_text || '(미설정)'}
 - 전체 고객: ${ctx.customerStats.total || 0}명
 - SMS 수신동의: ${ctx.customerStats.sms_opt_in_count || 0}명
 

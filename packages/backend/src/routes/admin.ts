@@ -22,6 +22,7 @@ import { streamCampaignSmsCsv } from '../utils/campaign-sms-export';
 import { insertCuratedSeeds, listCuratedSeeds, listCuratedSeedCounts, deleteCuratedSeed, saveCuratedSeedOne, updateCuratedSeed, SeedGateFail } from '../utils/copy-seed-curator';
 import { startMiningJob, getMiningJob } from '../utils/best-copy-miner';
 import { INDUSTRY_CODES, INDUSTRY_LABELS, isIndustryCode } from '../utils/industry-codes';
+import { BRAND_FORM_RELOAD_TEXT } from '../utils/brand-scope';   // ★ 2026-12-24 C207 옛 화면 저장 = 새로 고침
 // ★ 2026-07-04 진화: 성과 환류(usage 집계) + 공식 증류/예시(specs/2026-07-04-best-copy-evolution-design.md)
 import { getSeedUsageStats, getIndustryFormula, listStyleExamples, listStructureSkeletons, setStructureServing } from '../utils/best-copy-assets';
 // ★ 2026-09-03 참조 골격 학습층(docs/2026-09-03-reference-skeleton-learning-design.md §7)
@@ -1654,7 +1655,7 @@ router.put('/companies/:id', authenticate, requireSuperAdmin, async (req: Reques
     //   단가는 기준(unit_price_basis)과 원자적으로 써야 해서 전용 엔드포인트 하나로 좁혔다:
     //   PUT /api/admin/companies/:id/unit-prices
     storeCodeList,
-    businessNumber, ceoName, businessType, businessItem, address,
+    businessNumber, ceoName, businessType, businessCategory, address,   // ★ 2026-12-24 C207 종목 = business_category(세금계산서 · 거래내역서 · 기본정보 탭이 읽는 칸 · 옛 businessItem = 아무도 읽지 않는 칸)
     allowCallbackSelfRegister, maxUsers, sessionTimeoutMinutes,
     approvalRequired, targetStrategy, lineGroupId, kakaoEnabled,
     subscriptionStatus,
@@ -1663,6 +1664,8 @@ router.put('/companies/:id', authenticate, requireSuperAdmin, async (req: Reques
     industryCode,  // ★ 2026-07-21 문안 생성 참조 업종(companies.industry_code) — 사업자등록증 업태/종목과 별개
   } = req.body;
 
+  // ★ 2026-12-24 C207 — 옛 화면은 종목을 businessItem 으로 보내고 업태 · 업종도 연 때 값을 통째로 되돌린다 = 쓰기 0 · 409 새로 고침
+  if ('businessItem' in (req.body || {})) return res.status(409).json({ error: BRAND_FORM_RELOAD_TEXT, code: 'BRAND_FORM_RELOAD' });
   if (usageType !== undefined && !['web', 'agent', 'both'].includes(usageType)) {
     return res.status(400).json({ error: 'usageType은 web/agent/both 중 하나여야 합니다.' });
   }
@@ -1789,7 +1792,8 @@ router.put('/companies/:id', authenticate, requireSuperAdmin, async (req: Reques
           business_number = COALESCE($19, business_number),
           ceo_name = COALESCE($20, ceo_name),
           business_type = COALESCE($21, business_type),
-          business_item = COALESCE($22, business_item),
+          business_category = COALESCE($22, business_category),
+          business_item = CASE WHEN $22 IS NULL THEN business_item END,
           address = COALESCE($23, address),
           allow_callback_self_register = COALESCE($24, allow_callback_self_register),
           max_users = COALESCE($25, max_users),
@@ -1808,7 +1812,7 @@ router.put('/companies/:id', authenticate, requireSuperAdmin, async (req: Reques
       RETURNING *
     `, [companyName, contactName, contactEmail, contactPhone, status, trialViaCt ? null : planId, normalizeOpt080Input(rejectNumber), brandName, sendHourStart, sendHourEnd, dailyLimit, holidaySend, duplicateDays, null /* ★2026-07-26 단가 쓰기 경로 통합 — 이 라우트는 단가를 더 이상 저장하지 않는다.
              기준(unit_price_basis)과 원자적으로 써야 하는 값이라 쓰기 경로를 하나로 좁혔다:
-             PUT /api/admin/companies/:id/unit-prices */, null, null, null, storeCodeList ? JSON.stringify(storeCodeList) : null, businessNumber, ceoName, businessType, businessItem, address, allowCallbackSelfRegister !== undefined ? allowCallbackSelfRegister : null, maxUsers || null, sessionTimeoutMinutes || null, approvalRequired !== undefined ? approvalRequired : null, targetStrategy || null, lineGroupId || null, kakaoEnabled !== undefined ? kakaoEnabled : null, finalSubscriptionStatus, id, userIsolationEnabled !== undefined ? userIsolationEnabled : null, usageType || null, industryCodeParam, null /* 테스트 단가도 위 전용 엔드포인트에서만 저장한다 */, null, planChangedHere, opt080Changed]);
+             PUT /api/admin/companies/:id/unit-prices */, null, null, null, storeCodeList ? JSON.stringify(storeCodeList) : null, businessNumber, ceoName, businessType, businessCategory, address, allowCallbackSelfRegister !== undefined ? allowCallbackSelfRegister : null, maxUsers || null, sessionTimeoutMinutes || null, approvalRequired !== undefined ? approvalRequired : null, targetStrategy || null, lineGroupId || null, kakaoEnabled !== undefined ? kakaoEnabled : null, finalSubscriptionStatus, id, userIsolationEnabled !== undefined ? userIsolationEnabled : null, usageType || null, industryCodeParam, null /* 테스트 단가도 위 전용 엔드포인트에서만 저장한다 */, null, planChangedHere, opt080Changed]);
 
       // 요금제가 실제로 바뀐 때만 기록한다(COALESCE라 planId가 null이면 미변경).
       const newPlanId = result.rows[0]?.plan_id;

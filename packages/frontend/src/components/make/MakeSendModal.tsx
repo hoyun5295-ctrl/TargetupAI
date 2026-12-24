@@ -14,6 +14,7 @@ import {
   X, Smartphone, Mail, Users, Type, Clock, Check, AlertCircle, Link2, Send, Loader2, Phone, Settings2, Copy, Sparkles,
 } from 'lucide-react';
 import { useToast } from '../ToastProvider';
+import { askBrandInfo } from '../../utils/brand-info-gate';   // ★ 2026-12-24 C207
 import ConfirmModal, { type ConfirmState } from '../ConfirmModal';
 import CreditConfirmModal from '../credit/CreditConfirmModal';
 import { DateTimeField, isoToLocalInput, localInputToIso } from '../DateTimeField';
@@ -244,6 +245,7 @@ function DmCard({ dm, beforeSend, onSent, onOpenAdvanced, onGoFix }: { dm: SendD
         return;
       }
       if (!r.ok && d?.code === 'PUBLISH_FEE_REQUIRED') { setFeeSource(String(d.costSource || 'dm-builder')); setFeeFor('send'); return; }
+      if (askBrandInfo(d)) return;
       if (!r.ok || !d?.success) { setBlockMsg(d?.error || '보내지 못했어요.'); return; }
       toast.success(when === 'now' ? `${fmt(Number(d.sent))}명에게 보냈어요. 열람 현황은 DM 상세 창에서 볼 수 있어요.` : `${fmt(Number(d.sent))}명 예약했어요.`);
       onSent();
@@ -281,6 +283,7 @@ function DmCard({ dm, beforeSend, onSent, onOpenAdvanced, onGoFix }: { dm: SendD
         setFeeFor('link');
         return;
       }
+      if (askBrandInfo(d)) return;
       if (!r.ok || !d?.short_url) { setBlockMsg(d?.error || '주소를 만들지 못했어요.'); return; }
       setLinkUrl(String(d.short_url));
       await reloadQuotes();
@@ -535,11 +538,13 @@ function EmailCard({ email, beforeSend, onSent, onSmtpChanged }: { email: SendEm
       if (!completed) {
         const c = await fetch(`/api/email/campaigns/${email.id}/complete`, { method: 'POST', headers: authJson() });
         const cd = await c.json().catch(() => ({}));
+        if (askBrandInfo(cd)) return;
         if (!c.ok || !cd?.success) { setBlockMsg(cd?.code === 'INSUFFICIENT_CREDIT' ? '크레딧이 부족해요. 충전 뒤 다시 보내 주세요.' : (cd?.error || '완성 처리에 실패했어요.')); return; }
         setCompleted(true);
       }
       const r = await fetch(`/api/email/campaigns/${email.id}/send`, { method: 'POST', headers: authJson(), body: JSON.stringify(payload) });
       const d = await r.json().catch(() => ({}));
+      if (askBrandInfo(d)) return;
       if (!r.ok || !d?.success) { setBlockMsg(d?.error || '보내지 못했어요.'); return; }
       // ★ 2026-10-25 원장 #83 — 새로 나가는 수 · 이미 받아 뺀 수를 그대로 말한다
       const skipped = Number(d.alreadyDelivered) > 0 ? ` 이미 받은 ${fmt(Number(d.alreadyDelivered))}명은 뺐어요.` : '';

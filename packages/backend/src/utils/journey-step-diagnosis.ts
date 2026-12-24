@@ -310,7 +310,7 @@ export async function recommendNextJourneyStep(
 
   // 회사 정보
   const companyRes = await query(
-    `SELECT company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
+    `SELECT company_name, brand_tone FROM companies WHERE id = $1::uuid`,
     [companyId],
   );
   const company: any = await withScopedBrandName(companyRes.rows[0], { companyId, userId: journey.created_by ?? null });   // ★ 1216 C190 여정 작성자 범위
@@ -347,7 +347,7 @@ JSON 형식으로만 응답하세요.`;
 
   const userMessage = `## 회사 정보
 - 회사명: ${company.brand_name || company.company_name || '브랜드'}
-- 업종: ${company.business_type || '기타'}
+- 업종: ${company.industry_text || '기타'}
 - 브랜드 톤: ${company.brand_tone || '친근함'}
 
 ## 현재 여정

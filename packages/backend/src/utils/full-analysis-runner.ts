@@ -30,7 +30,7 @@ export async function runFullAnalysis(jobId: string, companyId: string, period: 
     await updateProgress(jobId, 1);
     const snapshot = await buildPerformanceSnapshotV2(companyId, period);
     const companyMeta = await query(
-      `SELECT company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
+      `SELECT company_name, brand_tone FROM companies WHERE id = $1::uuid`,
       [companyId],
     );
     const companyInfo: any = await withScopedBrandName(companyMeta.rows[0], { companyId, userId: createdBy });   // ★ 1216 C190 그 실행의 created_by 범위

@@ -83,7 +83,8 @@ import { isBuildMaterialsV1, aiAutoBuildEnabled, aiAutoBuildErrorResponse, build
 import { tryAcquireInflight, releaseInflight, singleFlight } from '../utils/inflight-lock';
 import { handleDmImageUpload } from '../utils/dm/dm-image-upload';
 import { templateOf } from '../utils/dm/dm-template-registry';   // ★ 1206 §26-5
-import { templateGalleryOf, templateMaterialsOf, templateQuoteOf, templatePreviewHtml, buildTemplateEmail, readTemplateCapture } from '../utils/dm/dm-template-build';
+import { templateGalleryOf, templateMaterialsOf, templateQuoteOf, templatePreviewHtml, buildTemplateEmail, readTemplateCapture, syncTemplateFrame, templateEmailNow } from '../utils/dm/dm-template-build';
+import { isTemplateEmail } from '../utils/dm/dm-template-blocks';
 import { brandFrameOf, saveBrandFrame, FRAME_FIELDS } from '../utils/dm/dm-brand-frame';
 
 import { publicErrorText, respondUserError } from '../utils/http-error';
@@ -861,7 +862,8 @@ router.post('/campaigns/:id/test-send', async (req: Request, res: Response) => {
     // ★ 2026-10-25 원장 #88 — 테스트 메일 = 실발송과 같은 껍데기((광고) 제목 · 수신거부 꼬리 · composeCampaignShell).
     //   테스트 받는 분은 고객이 아니라 수신거부 링크만 미리보기 주소로 둔다 · 추적 픽셀 · 통계 미반영(그대로).
     const sender = await resolveEmailSender(auth.companyId, campaign);
-    const shell = composeCampaignShell(campaign, buildEmailAdFooter(sender.name, sender.email, EMAIL_PREVIEW_UNSUB_HREF));
+    const now = await templateEmailNow(auth.companyId, campaign);   // ★ 2026-12-24 C207 D9 템플릿 메일 = 지금 회사 정보로(실발송과 같은 꼬리)
+    const shell = composeCampaignShell(now, buildEmailAdFooter(sender.name, sender.email, EMAIL_PREVIEW_UNSUB_HREF));
     const html = shell.html.split(UNSUB_URL_MARKER).join(EMAIL_PREVIEW_UNSUB_HREF);
     const subject = shell.subject;
 
@@ -869,7 +871,7 @@ router.post('/campaigns/:id/test-send', async (req: Request, res: Response) => {
     const results: Array<{ email: string; ok: boolean }> = [];
     for (const email of emails) {
       try {
-        await sendEmail({ companyId: auth.companyId, to: email, subject, htmlBody: html, textBody: campaign.textBody || undefined });
+        await sendEmail({ companyId: auth.companyId, to: email, subject, htmlBody: html, textBody: now.textBody || undefined });
         results.push({ email, ok: true });
       } catch (e: any) {
         lastErr = e;
@@ -918,7 +920,7 @@ router.get('/campaigns/:id/export-html', async (req: Request, res: Response) => 
     // 저장 HTML → 광고 footer 슬롯 마커 제거 + 남은 루트상대 src/href를 절대경로화(파일을 어디서 열어도 이미지·링크 로드).
     //   렌더러(emailImg)가 대부분 이미 절대화하나, 수동 html_body 등 잔여분 방어. //·http·#·data:·mailto: 는 미접촉.
     const base = (process.env.PUBLIC_BASE_URL || 'https://hanjul.ai').replace(/\/$/, '');
-    let html = String(campaign.htmlBody || '').split(EMAIL_FOOTER_SLOT).join('');
+    let html = String((await templateEmailNow(auth.companyId, campaign)).htmlBody || '').split(EMAIL_FOOTER_SLOT).join('');   // ★ 2026-12-24 C207 D9
     // 루트상대 src/href 절대화 — 대소문자·따옴표·공백 변형 포함(Codex L). //·http·#·data:·mailto: 는 미접촉.
     html = html.replace(/(\b(?:src|href)\s*=\s*["'])\/(?!\/)/gi, `$1${base}/`);
 
@@ -1338,7 +1340,15 @@ router.post('/render-preview', async (req: Request, res: Response) => {
   const auth = await ensureEmailAccess(req, res);
   if (!auth) return;
   try {
-    const sections = Array.isArray(req.body?.sections) ? req.body.sections : [];
+    const raw = Array.isArray(req.body?.sections) ? req.body.sections : [];
+    // 저장된 캠페인이면 **그 캠페인이 실제로 쓸 발신자**로 문구를 만든다(회사·소유자 격리는 조회 함수가 한다).
+    //   신규 작성 중(id 없음)이면 생성 경로와 같은 기본값 규칙을 따른다.
+    const previewCampaignId = typeof req.body?.campaign_id === 'string' ? req.body.campaign_id : '';
+    const previewCampaign = previewCampaignId
+      ? await getEmailCampaign(auth.companyId, previewCampaignId, auth.ownerId)
+      : null;
+    // ★ 2026-12-24 C207 D9 템플릿 메일 미리보기 = 지금 회사 정보(보낼 때와 같은 꼬리 · 범위 = 캠페인 작성자 · 새로 쓰는 중 = 요청 계정)
+    const sections = isTemplateEmail(raw) ? await syncTemplateFrame({ companyId: auth.companyId, userId: previewCampaign ? previewCampaign.createdBy ?? null : auth.userId }, raw, undefined, null) : raw;
     const brandKit = await brandKitOf({ companyId: auth.companyId, userId: auth.userId });   // ★ 1216 C190 편집 중 미리보기 = 요청 계정
     // ★ 2026-07-13 디자인 3.0 — 편집기 design 동승 렌더(편집 화면 = 발송물)
     const design = normalizeEmailDesign(req.body?.design);
@@ -1356,12 +1366,6 @@ router.post('/render-preview', async (req: Request, res: Response) => {
     // ⛔ 여기서 채우는 것은 **응답 HTML뿐**이다(저장·발송 HTML 무관 — 슬롯은 그 경로에서 그대로 치환된다).
     // ⛔ 수신거부 href 는 마커가 아니라 자리 표시(`#`)다. 마커를 넣으면 hasUnsubLink 판정이 참이 되어
     //   실제 발송에서 법정 footer가 통째로 생략된다(전송자 명칭·연락처까지 사라진다).
-    // 저장된 캠페인이면 **그 캠페인이 실제로 쓸 발신자**로 문구를 만든다(회사·소유자 격리는 조회 함수가 한다).
-    //   신규 작성 중(id 없음)이면 생성 경로와 같은 기본값 규칙을 따른다.
-    const previewCampaignId = typeof req.body?.campaign_id === 'string' ? req.body.campaign_id : '';
-    const previewCampaign = previewCampaignId
-      ? await getEmailCampaign(auth.companyId, previewCampaignId, auth.ownerId)
-      : null;
     const previewHtml = await withEmailPreviewAdFooter(html, auth.companyId, req.body?.is_ad !== false, previewCampaign);
     return res.json({ success: true, html: previewHtml });
   } catch (err: any) {
@@ -1908,7 +1912,7 @@ router.get('/brand-frame/v2', async (req: Request, res: Response) => {
   try {
     const scope = requestBrandScope(req, auth.companyId);
     const [{ frame, missing }, view] = await Promise.all([brandFrameOf(scope), brandViewOf(scope, requestBrandActor(req))]);
-    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: view.editable.includes('business_number') });
+    return res.json({ success: true, frame, missing, fields: FRAME_FIELDS, is_admin: view.editable.includes('business_number'), legal_source: view.legal_source });
   } catch (err: any) {
     return emailTemplateFail(res, err, '회사 정보 불러오기');
   }

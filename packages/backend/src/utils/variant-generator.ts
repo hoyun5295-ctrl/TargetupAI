@@ -96,7 +96,7 @@ export async function generateVariantsFromMessage(input: {
 
   // 회사 정보 (브랜드 톤 + 업종)
   const companyRes = await query(
-    `SELECT company_name, business_type, brand_tone FROM companies WHERE id = $1::uuid`,
+    `SELECT company_name, brand_tone FROM companies WHERE id = $1::uuid`,
     [companyId],
   );
   const company: any = await withScopedBrandName(companyRes.rows[0], { companyId, userId: input.ownerUserId });
@@ -121,7 +121,7 @@ ${EFFICACY_REWRITE_RULE}
 
   const userMessage = `## 회사 정보
 - 회사명: ${company.brand_name || company.company_name || '브랜드'}
-- 업종: ${company.business_type || '기타'}
+- 업종: ${company.industry_text || '기타'}
 - 브랜드 톤: ${company.brand_tone || '친근함'}
 
 ## Base 메시지 (채널: ${channel.toUpperCase()})

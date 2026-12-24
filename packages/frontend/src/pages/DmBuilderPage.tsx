@@ -7,6 +7,7 @@
  * 레거시(slides 모드) DM은 편집 불가 안내 + 새 에디터로 전환 버튼(15단계 구현 후 활성).
  */
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { askBrandInfo } from '../utils/brand-info-gate';   // ★ 2026-12-24 C207
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { readDmEntry, readMakeEntryLine, takeMakeImages } from '../utils/make-entry';   // ★ 2026-10-20 만들기 「그 밖에」 진입 약속 한 곳
 import { goBackOr } from '../lib/scroll-restoration';
@@ -239,6 +240,8 @@ export default function DmBuilderPage() {
   const [mineOpen, setMineOpen] = useState(false);
   useEffect(() => { if (mode !== 'list') { setTplOpen(null); setMineOpen(false); } }, [mode]);
   const [makeSendOpen, setMakeSendOpen] = useState(false);
+  // ★ 2026-12-24 C207 보내기 창이 닫히면(보냄 · 링크 · 그냥 닫기) 발행 여부 · 서버가 맞춘 머리 · 꼬리를 다시 읽는다(자세히 설정 창 · 발행 단추도 같음)
+  useEffect(() => { if (!makeSendOpen) void useDmBuilderStore.getState().syncAfterRelease(); }, [makeSendOpen]);
   const [advSendSignal, setAdvSendSignal] = useState(0);
   const [pairEmailId] = useState<string | null>(entry.pair);
   // ★ D216+ ConfirmModal generic (native confirm 영구 폐기)
@@ -1286,7 +1289,7 @@ export default function DmBuilderPage() {
               n.posterFallback ? '첫 화면 포스터를 만들지 못해 상품 사진으로 채웠어요(포스터 몫은 차감하지 않았어요)' : '',
               n.copyFlags > 0 ? `근거를 찾지 못한 문구 ${n.copyFlags}곳은 비워 두었어요` : '',
               n.presetPending ? '당첨자 명단을 올려야 보낼 수 있어요' : '',
-              n.adminMissing.length ? `${n.adminMissing.join(' · ')} 은 관리자 계정에서 넣어 주세요` : '',
+              n.adminNote,
             ].filter(Boolean);
             setToast({ type: 'success', message: ['템플릿으로 DM 초안을 만들었어요.', ...notes].join(' · ') });
           }}
@@ -1512,8 +1515,11 @@ function TopBarWithBack({ onBack, onPublishDone, hidden = false, sendSignal = 0 
           setToast({ type: 'error', message: '발행 금액이 바뀌었어요. 다시 확인해 주세요.' });
           return;
         }
+        if (askBrandInfo(d)) return;
         setToast({ type: 'error', message: d?.error || '발행 실패' });
         return;
+      } finally {
+        void useDmBuilderStore.getState().syncAfterRelease();
       }
     }
     onPublishDone();
@@ -1593,7 +1599,7 @@ function TopBarWithBack({ onBack, onPublishDone, hidden = false, sendSignal = 0 
           >복사</ModalButton>
         </div>
       </ModalBase>
-      <DmSendAndTrackModal dmId={dmId || ''} show={sendModalOpen} onClose={() => setSendModalOpen(false)} />
+      <DmSendAndTrackModal dmId={dmId || ''} show={sendModalOpen} onClose={() => { setSendModalOpen(false); void useDmBuilderStore.getState().syncAfterRelease(); }} />
     </>
   );
 }

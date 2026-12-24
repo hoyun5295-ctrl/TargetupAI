@@ -15,6 +15,7 @@ import TeamProxyBand from './components/TeamProxyBand'; // ★ 2026-12-03 Team �
 import { proxyGrantOfToken } from './utils/team-proxy-mode';
 // ★ D212+ (2026-05-23 Harold 명시): Toast 알림 영역 — native alert() 영구 폐기 정합
 import { ToastProvider } from './components/ToastProvider';
+import BrandInfoGate from './components/BrandInfoGate';   // ★ 2026-12-24 C207 꼬리 회사 정보 없음 = 그 자리에서 넣는 창
 // ★ 2026-07-17 축 A(M1) 번들 스플리팅 — 정적 유지 6개는 "깨지면 사고인 동선"(공개·결제·심사·로그인)이라
 //   로딩 방식 변경에서 제외. 나머지 35개 페이지는 lazyPage(페이지별 청크 + 배포 직후 청크 소실 1회 새로고침 가드).
 import { lazyPage, prefetchPage, PageErrorBoundary } from './lib/lazy-page';
@@ -937,6 +938,7 @@ function App() {
       <HelpDock Panel={HelpPanel} />
       {/* ★ 2026-10-29 고객 보안 공지 카드(B) — 라우트 밖 하나 · 로그인마다 새로 그린다(안쪽 key) · 도움말 버튼과 같은 자리라 떠 있는 동안 그것을 숨긴다 */}
       <SecurityNoticeCard />
+      <BrandInfoGate />
       </SessionTimeoutGuard>
       </ToastProvider>
     </BrowserRouter>

@@ -186,13 +186,14 @@ describe('C5 화면 계약', () => {
     expect(tab).not.toMatch(/\/api\/dm\/brand-kit[`'"]/);
     expect(tab).not.toMatch(/\/api\/dm\/brand-basic-info[`'"]/);
   });
-  it('회사 설정 — 업종 잠금 = 서버 brand_editable(isAdmin 0) · 잠긴 업종 = 읽기 전용 글자 · 브랜드 두 칸 = brand_changes 안에만', () => {
-    expect(settings).toContain("{brandEditable.includes('business_type') ? (");
-    expect(settings).toContain('BUSINESS_TYPE_OPTIONS.find((o) => o.value === settings.business_type)?.label || settings.business_type');
-    const lockAt = settings.indexOf("{brandEditable.includes('business_type') ? (");
+  // ★ 2026-12-24 C207 업종 = industry_code(계정 범위 칸 · 옛: 업태 칸에 써서 세금계산서 업태가 영문 코드가 됐다) · 고르는 목록 = 서버 industry_options
+  it('회사 설정 — 업종 잠금 = 서버 brand_editable(isAdmin 0) · 브랜드 두 칸 = brand_changes 안에만', () => {
+    const lockAt = settings.indexOf("<select value={settings.industry_code || ''} disabled={saving || !brandEditable.includes('industry_code')}");
+    expect(lockAt).toBeGreaterThan(0);
     expect(settings.slice(lockAt - 200, lockAt + 800)).not.toContain('isAdmin');
-    expect(settings).toContain('send_priority_order, brand_name, business_type, ...rest } = settings;');
-    expect(settings).toContain("const brandChanges = pickChanged(brandBase, { brand_name, business_type }, (k) => brandEditable.includes(k));");
+    expect(settings).toContain('{industryOptions.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}');
+    expect(settings).toContain('send_priority_order, brand_name, industry_code, ...rest } = settings;');
+    expect(settings).toContain("const brandChanges = pickChanged(brandBase, { brand_name, industry_code }, (k) => brandEditable.includes(k));");
     expect(settings).toContain('if (Object.keys(brandChanges).length) body.brand_changes = brandChanges;');
   });
   it('주소 표 — 기본정보 · 머리 꼬리 = 전부 /v2 · 회사 설정 = Settings 만 /v2 · 킷 = 범위 셋 /v2 · 시각 둘 옛 주소', () => {
@@ -228,11 +229,11 @@ describe('C5 화면 계약', () => {
   it('(구현 2R #2 · 3R) 브랜드 화면 상태(값 · 기준 · 잠금 · 출처) = 서버 보기 하나 · 불러오기와 저장 답이 같은 함수로 반영 · 저장 중 브랜드 칸 잠금 · 저장 답 = 같은 트랜잭션의 저장 뒤 보기', () => {
     // 회사 설정 — 네 상태를 바꾸는 곳 = applyBrandView 하나 · 부르는 곳 = 불러오기 성공 갈래 · 저장 성공 답 둘
     const apply = settings.slice(settings.indexOf('const applyBrandView = ('), settings.indexOf('const loadSettings = async'));
-    for (const s of ['setSettings((prev) => ({ ...prev, ...two }));', 'setBrandBase(two);', 'setBrandEditable(', 'setBrandLegalSource(']) expect(apply, s).toContain(s);
-    for (const re of [/setBrandBase\(/g, /setBrandEditable\(/g, /setBrandLegalSource\(/g]) expect(settings.match(re)?.length, String(re)).toBe(1);
+    for (const s of ['setSettings((prev) => ({ ...prev, ...two }));', 'setBrandBase(two);', 'setBrandEditable(', 'setIndustryOptions(']) expect(apply, s).toContain(s);
+    for (const re of [/setBrandBase\(/g, /setBrandEditable\(/g, /setIndustryOptions\(/g]) expect(settings.match(re)?.length, String(re)).toBe(1);
     expect(settings.match(/applyBrandView\(/g)?.length).toBe(2);
     const load = settings.slice(settings.indexOf('const loadSettings = async'), settings.indexOf('const loadIdentityInfo = async'));
-    expect(load.indexOf('applyBrandView({ brand_name: rest.brand_name, business_type: rest.business_type, brand_editable, brand_legal_source });')).toBeGreaterThan(load.indexOf('if (res.ok) {'));
+    expect(load.indexOf('applyBrandView({ brand_name: rest.brand_name, industry_code: rest.industry_code, brand_editable, industry_options });')).toBeGreaterThan(load.indexOf('if (res.ok) {'));
     const save = settings.slice(settings.indexOf('const handleSave = async () => {'), settings.indexOf('const formatPhone = '));
     expect(save.indexOf('if (data?.brand) applyBrandView(data.brand);')).toBeGreaterThan(save.indexOf('if (!res.ok) {'));
     // 구현 4R · 5R — 광고 관문 회사의 저장 뒤 다시 읽기(종전 그대로 · 서버가 고쳐 저장한 값을 화면에) = 저장 잠금 안에서 기다린다(잠금이 풀린 뒤 덮는 길 0)
@@ -242,7 +243,6 @@ describe('C5 화면 계약', () => {
     expect(reload).toBeGreaterThan(save.indexOf('if (data?.brand) applyBrandView(data.brand);'));
     expect(reload).toBeLessThan(save.indexOf('} finally {\n      setSaving(false);'));
     expect(settings).toContain("disabled={saving || !brandEditable.includes('brand_name')}");
-    expect(settings).toContain("<select value={settings.business_type || ''} disabled={saving}");
     // 기본정보 탭 — 잠금 · 출처 · 범위 = applyRules 하나 · 불러오기 · 저장 답 둘(저장 중 = fieldset 잠금 · 1R #7)
     expect(tab.match(/(?<!function )applyRules\(d\);/g)?.length).toBe(2);
     for (const re of [/setEditable\(/g, /setLegalSource\(/g, /setScope\(/g]) expect(tab.match(re)?.length, String(re)).toBe(1);

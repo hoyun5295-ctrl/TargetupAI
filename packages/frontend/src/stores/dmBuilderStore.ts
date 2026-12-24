@@ -218,6 +218,11 @@ export type DmBuilderState = {
 
   // ── Actions: Persistence ──
   loadDm: (id: string) => Promise<void>;
+  /**
+   * ★ 2026-12-24 C207 보내기 · 발행을 누른 뒤 서버 값을 다시 읽는다.
+   *   발행 여부 = 늘(안 읽으면 이미 나간 DM 에 자동 저장이 계속 걸린다) · 내용 = 서버가 바꾼 때만(템플릿 DM 의 첫 발행은 머리 · 꼬리를 지금 회사 정보로 맞춘다 → 안 읽으면 다음 저장이 409).
+   */
+  syncAfterRelease: () => Promise<void>;
   /** ★ 2026-10-14 실제로 저장됐으면 true(발행 DM의 silent 저장은 차단 = false · 스냅샷 오기록 차단) */
   save: (opts?: { silent?: boolean }) => Promise<boolean>;
   createNew: (opts?: { title?: string; storeName?: string; layoutMode?: LayoutMode; catalogView?: boolean }) => void;
@@ -498,6 +503,39 @@ function splitSectionsForMode(sections: Section[], mode: LayoutMode): Section[][
 }
 
 // ────────────── 스토어 ──────────────
+
+/** 서버 DM 한 줄 → 편집 상태(loadDm · reloadTemplate 같은 값 · ★ 2026-12-24 C207 loadDm 에서 옮김 · 동작 같음) */
+function stateFromDm(dm: any) {
+  const pages = normalizePagesFromDm(dm);
+  const rawBrand = dm.brand_kit
+    ? (typeof dm.brand_kit === 'string' ? (() => { try { return JSON.parse(dm.brand_kit); } catch { return {}; } })() : dm.brand_kit)
+    : {};
+  return {
+    dmId: dm.id,
+    title: dm.title || '',
+    storeName: dm.store_name || '',
+    pages,
+    currentPageIndex: 0,
+    sections: pages[0]?.sections || [],
+    brandKit: { ...DEFAULT_BRAND_KIT, ...rawBrand },
+    layoutMode: dm.layout_mode || 'scroll',
+    catalogView: dm.layout_mode === 'slides' && readCatalogFlag(dm.settings),
+    pageEffect: dm.layout_mode === 'slides' ? readPageEffect(dm.settings) : 'slide',
+    approvalStatus: dm.approval_status || 'draft',
+    // ★ 발행 여부 = 발행 축(status/short_code)으로 판정 — approval_status(검수 축)와 별개
+    isPublished: dm.status === 'published' || !!dm.short_code,
+    // ★ 2026-08-06 중지분은 short_code가 남아 위 판정을 그대로 통과한다 — 별도 축으로 함께 읽는다.
+    isStopped: dm.status === 'stopped',
+    templateId: dm.template_id || null,
+    aiPrompt: dm.ai_prompt || '',
+    isDirty: false,
+    lastSavedAt: Date.now(),
+    saveVersion: typeof dm.save_version === 'string' ? dm.save_version : null,
+    selectedSectionId: null,
+    validationResult: dm.validation_result || null,
+    loadError: null,
+  };
+}
 
 export const useDmBuilderStore = create<DmBuilderState>((set, get) => ({
   ...INITIAL_STATE,
@@ -910,40 +948,27 @@ export const useDmBuilderStore = create<DmBuilderState>((set, get) => ({
     try {
       const res = await api.get(`/dm/${id}`);
       if (token !== editSession) return;
-      const dm = res.data as any;
-      const pages = normalizePagesFromDm(dm);
-      const rawBrand = dm.brand_kit
-        ? (typeof dm.brand_kit === 'string' ? (() => { try { return JSON.parse(dm.brand_kit); } catch { return {}; } })() : dm.brand_kit)
-        : {};
-      set({
-        dmId: dm.id,
-        title: dm.title || '',
-        storeName: dm.store_name || '',
-        pages,
-        currentPageIndex: 0,
-        sections: pages[0]?.sections || [],
-        brandKit: { ...DEFAULT_BRAND_KIT, ...rawBrand },
-        layoutMode: dm.layout_mode || 'scroll',
-        catalogView: dm.layout_mode === 'slides' && readCatalogFlag(dm.settings),
-        pageEffect: dm.layout_mode === 'slides' ? readPageEffect(dm.settings) : 'slide',
-        approvalStatus: dm.approval_status || 'draft',
-        // ★ 발행 여부 = 발행 축(status/short_code)으로 판정 — approval_status(검수 축)와 별개
-        isPublished: dm.status === 'published' || !!dm.short_code,
-        // ★ 2026-08-06 중지분은 short_code가 남아 위 판정을 그대로 통과한다 — 별도 축으로 함께 읽는다.
-        isStopped: dm.status === 'stopped',
-        templateId: dm.template_id || null,
-        aiPrompt: dm.ai_prompt || '',
-        isDirty: false,
-        lastSavedAt: Date.now(),
-        saveVersion: typeof dm.save_version === 'string' ? dm.save_version : null,
-        selectedSectionId: null,
-        validationResult: dm.validation_result || null,
-        loadError: null,
-      });
+      set(stateFromDm(res.data));
     } catch (err: any) {
       if (token !== editSession) return;
       set({ loadError: err?.response?.data?.error || err?.message || '불러오기 실패' });
     }
+  },
+
+  syncAfterRelease: async () => {
+    const id = get().dmId;
+    const token = editSession;
+    const seq = editCounter;
+    if (!id) return;
+    try {
+      const next = stateFromDm((await api.get(`/dm/${id}`)).data);
+      if (token !== editSession) return;
+      set({ isPublished: next.isPublished, isStopped: next.isStopped });
+      // 그 사이 고치기 시작했거나 저장 중이면 내용은 두고, 서버 내용이 그대로면 할 일이 없다
+      if (seq !== editCounter || get().isDirty || get().isSaving || next.saveVersion === get().saveVersion) return;
+      const at = Math.min(get().currentPageIndex, Math.max(0, next.pages.length - 1));   // 보던 쪽 · 고른 블록 그대로
+      set({ ...next, currentPageIndex: at, sections: next.pages[at]?.sections || [], selectedSectionId: get().selectedSectionId });
+    } catch { /* 못 읽으면 지금 화면 그대로 · 다음 저장이 알린다 */ }
   },
 
   save: async (opts) => {

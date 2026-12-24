@@ -14,7 +14,7 @@ export async function loadHubCompanyContext(
   viewer: { userId?: string | null; userType?: string | null } | null | undefined,
 ): Promise<{ companyInfo: any; customerStats: any }> {
   const companyResult = await query(
-    `SELECT company_name, business_type, ${opt080CompanySql()} as reject_number,
+    `SELECT company_name, ${opt080CompanySql()} as reject_number,
             brand_slogan, brand_description, brand_tone, customer_schema,
             cost_per_sms, cost_per_lms, cost_per_mms, cost_per_kakao, unit_price_basis
      FROM companies WHERE id = $1::uuid`,

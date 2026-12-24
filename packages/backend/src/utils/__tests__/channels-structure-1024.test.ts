@@ -145,7 +145,7 @@ describe('⑤ ⑬ ⑮ DM 보내기', () => {
     expect(c).toContain("router.post('/direct-send/commit', singleFlight('direct-send-commit', async");
   });
   it('이미 발행된 DM 도 보낼 때 고객 화면 빈 자리 · 링크 · 채울 자리를 본다', () => {
-    expect(body).toContain('const block = dm.short_code ? dmPublishStaticBlock(dm) : await dmPublishBlocker(dm);');
+    expect(body).toContain('const block = dm.short_code ? dmPublishStaticBlock(dm) : await dmPublishBlockOf(companyId, req.params.id);');   // ★ 2026-12-24 C207 첫 발행 = /publish 와 같은 함수
   });
   it('발행 관문이 고객 화면 글자(렌더 결과)를 본다 · 판정 = DM CT 한 곳', () => {
     const gate = be('utils/dm/dm-publish-gate.ts');

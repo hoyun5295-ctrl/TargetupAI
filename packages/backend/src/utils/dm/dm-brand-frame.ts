@@ -5,7 +5,9 @@
  * 저장 자리는 새로 만들지 않는다 — companies 칸(brand-basic-info) · 브랜드 킷(dm-brand-kit) 지금 함수가 소유.
  * 부르는 곳 = routes/dm.ts GET · PUT /brand-frame 처리 함수(마법사 · Team 다리가 같은 함수) · 템플릿 만들기(dm-template-build) · 발행 잠금.
  */
-import { BRAND_ADMIN_FIELDS, brandBasicOf, brandKitRawOf, saveBrand, type BrandScope, type BrandSkip } from '../brand-scope';
+import { INVITO_INFO } from '../../config/defaults';
+import { withJosa } from '../spam-fix/fix-plan';
+import { BRAND_ADMIN_FIELDS, brandKitRawOf, brandViewOf, saveBrand, type BrandScope, type BrandSkip, type LegalSource } from '../brand-scope';
 
 /** 관리자 칸 = CT 한 목록(BRAND_ADMIN_FIELDS · ★ 2026-12-16 C190 계약 시험 C4) */
 const ADMIN_FIELDS = new Set<string>(BRAND_ADMIN_FIELDS);
@@ -47,9 +49,19 @@ export function frameLabel(id: FrameFieldId): string {
   return FRAME_FIELDS.find((f) => f.id === id)?.label ?? id;
 }
 
+/** 꼬리가 비어 막을 때 한 문장(순수 · ★ 2026-12-24 C207) — 빠진 칸 · 넣으면 어디에 들어가는지 · 누가 넣는지 */
+export function frameMissingText(missing: readonly FrameFieldId[], legalSource: LegalSource, channel: 'dm' | 'email'): string {
+  const names = missing.map((id) => (id === 'logo_url' ? '로고나 브랜드 이름' : frameLabel(id))).join(' · ');
+  const admin = missing.filter((id) => ADMIN_FIELDS.has(id)).map(frameLabel).join(' · ');
+  const who = !admin ? '' : legalSource === 'account'
+    ? ` ${withJosa('그것은', admin)} 정산에 등록된 사업자 정보라 고객센터(${INVITO_INFO.phone})에서 채워 드려요.`
+    : ` ${withJosa('그것은', admin)} 회사 관리자 계정에서 넣을 수 있어요.`;
+  return `꼬리에 ${withJosa('그것이', names)} 비어 있어요. 회사 정보를 한 번 넣으면 모든 ${channel === 'email' ? '메일' : 'DM'}에 들어가요.${who}`;
+}
+
 /** 그 범위의 머리 · 꼬리 칸 값 + 빠진 꼭 칸(★ 2026-12-16 C190 · 범위 = 그 일의 주인 계정 · 사업자 칸 = 그 계정의 사업자 출처) */
-export async function brandFrameOf(scope: BrandScope): Promise<{ frame: BrandFrame; missing: FrameFieldId[] }> {
-  const [basic, kit] = await Promise.all([brandBasicOf(scope), brandKitRawOf(scope)]);
+export async function brandFrameOf(scope: BrandScope): Promise<{ frame: BrandFrame; missing: FrameFieldId[]; legal_source: LegalSource }> {
+  const [{ basic_info: basic, legal_source }, kit] = await Promise.all([brandViewOf(scope, { isAdmin: false }), brandKitRawOf(scope)]);
   const contact = (kit?.contact || {}) as Record<string, unknown>;
   const sns = (kit?.sns || {}) as Record<string, unknown>;
   const frame = {} as BrandFrame;
@@ -58,7 +70,9 @@ export async function brandFrameOf(scope: BrandScope): Promise<{ frame: BrandFra
   for (const k of BASIC) frame[k] = str((basic as Record<string, unknown>)[k]);
   for (const k of CONTACT) frame[k] = str(contact[k]);
   for (const k of SNS) frame[k] = str(sns[k]);
-  return { frame, missing: frameMissing(frame) };
+  // ★ 2026-12-24 C207 사업장 주소가 비면 이미 적어 둔 연락처 주소(다시 입력 0) · 정산에 등록된 다른 사업자면 섞지 않는다
+  if (!frame.address && legal_source === 'companies') frame.address = str(contact.address);
+  return { frame, missing: frameMissing(frame), legal_source };
 }
 
 /**

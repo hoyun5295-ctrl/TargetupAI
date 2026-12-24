@@ -57,7 +57,7 @@ export interface PerformanceExplanation {
 export async function explainPerformance(
   companyId: string,
   snapshot: PerformanceSnapshot,
-  companyInfo: { company_name?: string; brand_name?: string; business_type?: string },
+  companyInfo: { company_name?: string; brand_name?: string; industry_text?: string | null },
   // ★ 2026-07-03 고객 축 — 등급·전 채널 실측 라인 주입(옵셔널 — 기존 호출부 무변). 'audience' factors 실동작용.
   extraLines?: string[]
 ): Promise<PerformanceExplanation> {
@@ -75,7 +75,7 @@ JSON 형식으로만 응답하세요.`;
 
   const userMessage = `## 회사 정보
 - 회사명: ${brandName}
-- 업종: ${companyInfo.business_type || '기타'}
+- 업종: ${companyInfo.industry_text || '기타'}
 
 ## 최근 30일 성과 매트릭스
 - 발송 캠페인 수: ${snapshot.totalCampaigns}건

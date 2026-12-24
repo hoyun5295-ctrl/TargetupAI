@@ -534,7 +534,6 @@ async function loadCompanyContext(scope: BrandScope): Promise<CompanyContext> {
     `SELECT
        c.company_name,
        c.brand_tone,
-       c.business_type,
        ${opt080CompanySql('c')} AS reject_number
      FROM companies c
      WHERE c.id = $1::uuid`,
@@ -545,7 +544,7 @@ async function loadCompanyContext(scope: BrandScope): Promise<CompanyContext> {
     companyName: row.company_name || '',
     brandName: row.brand_name || null,
     brandTone: row.brand_tone || null,
-    businessType: row.business_type || null,
+    businessType: row.industry_text || null,
     rejectNumber: row.reject_number || null,
   };
 }

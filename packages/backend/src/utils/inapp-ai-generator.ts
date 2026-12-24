@@ -280,7 +280,7 @@ interface CompanyContext {
 /** ★ 2026-12-16 C190 scope = 만드는 계정(브랜드명 = 그 계정 범위) */
 async function loadCompanyContext(scope: BrandScope): Promise<CompanyContext> {
   const r = await query(
-    `SELECT company_name, brand_tone, business_type
+    `SELECT company_name, brand_tone
      FROM companies WHERE id = $1::uuid`,
     [scope.companyId]
   );
@@ -289,7 +289,7 @@ async function loadCompanyContext(scope: BrandScope): Promise<CompanyContext> {
     companyName: row.company_name || '',
     brandName: row.brand_name || null,
     brandTone: row.brand_tone || null,
-    businessType: row.business_type || null,
+    businessType: row.industry_text || null,
   };
 }
 

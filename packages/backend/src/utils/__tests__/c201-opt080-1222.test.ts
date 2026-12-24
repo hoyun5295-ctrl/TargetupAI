@@ -58,7 +58,9 @@ describe('C201 ④ 080', () => {
 
   it('슈퍼관리자 저장 = 그 창에서 바꾼 080 만 싣는다(열어 둔 사이 바뀐 번호를 옛 값으로 되돌리지 않는다)', () => {
     const co = fe.find((f) => f.file === 'components/admin/company-detail/CompanyDetailModal.tsx')!.code;
-    expect(co).toContain('rejectNumber: editCompany.rejectNumber === loadedReject ? undefined : editCompany.rejectNumber');
+    // ★ 2026-12-24 C207 같은 규칙을 사업자 · 업종 칸까지(changed 하나)
+    expect(co).toContain('(editCompany[k] === loaded[k] ? undefined : editCompany[k])');
+    expect(co).toContain("rejectNumber: changed('rejectNumber')");
     const user = fe.find((f) => f.file === 'components/admin/modals/UserEditModal.tsx')!.code;
     expect(user).toMatch(/!== loaded080\.number \? \{ optOut080Number:/);
     expect(user).toMatch(/!== loaded080\.sync \? \{ optOutAutoSync:/);

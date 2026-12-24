@@ -23,6 +23,7 @@ import ConfirmModal, { ConfirmState } from '../components/ConfirmModal';
 import { useCustomerDataGate, CustomerDataRequiredBanner, CustomerDataRequiredModal } from '../components/CustomerDataGate';
 import CreditConfirmModal from '../components/credit/CreditConfirmModal';
 import { useToast } from '../components/ToastProvider';
+import { askBrandInfo } from '../utils/brand-info-gate';   // ★ 2026-12-24 C207
 import { DateTimeField, isoToLocalInput, localInputToIso } from '../components/DateTimeField';
 import { takeEventDraft, EVENT_EMAIL_DRAFT_KEY } from '../components/EventCampaignModal';
 import ImageToCopyButton from '../components/ImageToCopyButton';
@@ -722,7 +723,7 @@ export default function EmailCampaignsPage() {
       });
       const data = await res.json();
       if (data?.code === 'INSUFFICIENT_CREDIT') { showToast('크레딧이 부족합니다. 충전 후 이용해주세요.', 'warning'); setSendingId(null); return; }
-      if (handle503(data)) { setSendingId(null); return; }
+      if (handle503(data) || askBrandInfo(data)) { setSendingId(null); return; }
       if (data.success) {
         const excluded = Number(data.excludedOptOut) > 0 ? ` · 수신거부 이력 ${Number(data.excludedOptOut)}건 제외` : '';
         if (data.scheduled) {
@@ -796,6 +797,7 @@ export default function EmailCampaignsPage() {
       const res = await fetch(`/api/email/campaigns/${campaign.id}/complete`, { method: 'POST', headers: authHeaders() });
       const data = await res.json();
       if (data?.code === 'INSUFFICIENT_CREDIT') { showToast('크레딧이 부족합니다. 충전 후 발송해주세요.', 'warning'); return; }
+      if (askBrandInfo(data)) return;
       if (!data.success) { showToast(data.error || '완성 처리 실패', 'error'); return; }
       setCampaigns((prev) => prev.map((c) => (c.id === campaign.id ? { ...c, completed: true } : c)));
       await doSend({ ...campaign, completed: true }, payload);
@@ -996,7 +998,7 @@ export default function EmailCampaignsPage() {
             })();
             const notes = [
               n.copyFlags > 0 ? `근거를 찾지 못한 문구 ${n.copyFlags}곳은 비워 두었어요` : '',
-              n.adminMissing.length ? `${n.adminMissing.join(' · ')} 은 관리자 계정에서 넣어 주세요` : '',
+              n.adminNote,
             ].filter(Boolean);
             showToast(['템플릿으로 메일 초안을 만들었어요.', ...notes].join(' · '), 'success');
           }}
@@ -1738,6 +1740,8 @@ function NonOpenerModal({ campaign, authHeaders, onClose, onToast, onGoSms, onRe
         onClose();
       } else if (data.code === 'DB_MIGRATION_PENDING') {
         onToast('기능을 준비 중입니다. 잠시 후 다시 시도해 주세요.', 'warning');
+        setPhase('view');
+      } else if (askBrandInfo(data)) {
         setPhase('view');
       } else {
         onToast(data.error || '재발송 실패', 'error');

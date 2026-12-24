@@ -147,15 +147,15 @@ router.use(authenticate);
 
 // ⚠️ /settings 라우트를 /:id 보다 먼저 정의해야 함!
 // 회사 설정 조회
-// ★ 2026-12-16 C190 브랜드 두 칸(브랜드명 · 업태) = 브랜드 범위 CT(설계서 docs/2026-12-16-brand-basic-info-per-user-design.md §5-4)
-//   옛 주소 = 회사 값(사용자 없이 CT = 지금 응답과 같은 값) · 새 주소 /v2 = 요청 계정 범위 값 + brand_editable · brand_legal_source
+// ★ 2026-12-16 C190 브랜드 두 칸(브랜드명 · 업종) = 브랜드 범위 CT(설계서 docs/2026-12-16-brand-basic-info-per-user-design.md §5-4)
+//   옛 주소 = 회사 값(사용자 없이 CT = 지금 응답과 같은 값) · 새 주소 /v2 = 요청 계정 범위 값 + brand_editable · industry_options
 const settingsGet = (v2: boolean) => async (req: Request, res: Response) => {
   try {
     const companyId = (req as any).user?.companyId;
     const userId = (req as any).user?.userId;
     const result = await query(`
       SELECT
-        company_name, business_type, reject_number, manager_phone,
+        company_name, reject_number, manager_phone,
         monthly_budget, cost_per_sms, cost_per_lms, cost_per_mms, cost_per_kakao, cost_per_brand,
         send_start_hour, send_end_hour, daily_limit_per_customer,
         holiday_send_allowed, duplicate_prevention_days,
@@ -256,13 +256,15 @@ router.get('/settings/v2', settingsGet(true));
 router.put('/settings', async (_req: Request, res: Response) => {
   respondUserError(res, brandFormReload());
 });
-// 새 주소 = 지금 처리 그대로 + 브랜드 두 칸은 몸의 brand_changes 에 온 것만 CT 저장(몸 바로 아래 brand_name · business_type 은 읽지 않는다) ·
+// 새 주소 = 지금 처리 그대로 + 브랜드 두 칸은 몸의 brand_changes 에 온 것만 CT 저장(몸 바로 아래 brand_name · industry_code 는 읽지 않는다) ·
 //   광고 관문 · 설정 칸 · 080 사용자 칸 · 피로도 · 여정 제외 · 브랜드 저장 = 한 트랜잭션 · 못 바꾸는 칸 = 답의 skipped
 router.put('/settings/v2', async function saveCompanySettingsV2(req: Request, res: Response) {   // ★ 1216 C190 구현 1R #3 이름 = 이 요청의 쓰기 전부를 한 트랜잭션으로 묶는 곳(동작 같음)
   try {
     const companyId = (req as any).user?.companyId;
     const userId = (req as any).user?.userId;
     const brandChanges = req.body?.brand_changes && typeof req.body.brand_changes === 'object' ? req.body.brand_changes : null;
+    // ★ 2026-12-24 C207 — 옛 화면은 「업종」을 업태 칸(business_type)으로 보낸다 = 쓰기 0 · 409 새로 고침(세금계산서 업태에 업종 코드가 다시 들어가지 않게)
+    if (brandChanges && 'business_type' in brandChanges) throw brandFormReload();
     // ★ 2026-11-07 C113 D3 · R2 — 회사 관리자 전용 칸은 서버가 역할을 본다(일반 사용자 = 그 칸을 걸러냄 · 목록 = CT · 화면 블록과 계약)
     if (resolveOwnerScope(req) !== null) req.body = omitAdminOnlySettings(req.body || {});
     const {

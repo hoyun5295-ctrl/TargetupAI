@@ -8,6 +8,7 @@
  * ⛔ 이메일 렌더러는 섹션 표식이 없어 미리보기 탭 선택 0 — 블록은 왼쪽 목록으로 고른다(설계서 §9).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { askBrandInfo } from '../../utils/brand-info-gate';   // ★ 2026-12-24 C207
 import { useNavigate } from 'react-router-dom';
 import { Palette, Type, Sparkles, Wand2, Loader2, Lock, ChevronUp, ChevronDown, Copy, Trash2, Inbox } from 'lucide-react';
 import SectionPropsEditor from '../dm/panels/SectionPropsEditor';
@@ -386,6 +387,7 @@ export default function EmailEditScreen({
           const r = await fetch(`/api/email/campaigns/${id}/complete`, { method: 'POST', headers: authHeaders() });
           const d = await r.json().catch(() => ({}));
           if (d?.code === 'INSUFFICIENT_CREDIT') { onToast('크레딧이 부족해요. 충전 뒤 완성해 주세요.', 'warning'); return; }
+          if (askBrandInfo(d)) return;
           if (!d?.success) { onToast(d?.error || '완성하지 못했어요.', 'error'); return; }
           setCompletedState(true);
           onSaved();

@@ -195,7 +195,7 @@ export default function AdminDashboard() {
     businessNumber: '',
     ceoName: '',
     businessType: '',
-    businessItem: '',
+    businessCategory: '',
     industryCode: '',
     address: '',
     sendHourStart: 9,

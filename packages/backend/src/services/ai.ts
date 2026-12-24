@@ -1867,7 +1867,7 @@ export async function recommendTarget(
   companyId: string,
   objective: string,
   customerStats: any,
-  companyInfo?: { business_type?: string; reject_number?: string; brand_name?: string; company_name?: string; customer_schema?: any; has_kakao_profile?: boolean },
+  companyInfo?: { industry_text?: string | null; reject_number?: string; brand_name?: string; company_name?: string; customer_schema?: any; has_kakao_profile?: boolean },
   // ★ D170+ (2026-05-19) Harold 명시 — AI Operator Target Sub-agent도 Opus 4.7.
   //   기본 호출(/recommend-target route)은 model 미박힘 → default sonnet 사용 (한줄로 일반 AI 흐름 영향 0).
   // ★ 2026-07-07 targetDirective — 마케팅 캘린더 타겟 축(TARGET_HINTS) 고정 지시 블록.
@@ -1966,7 +1966,7 @@ export async function recommendTarget(
     personalizationVars = detectPersonalizationVars(objective, fieldMappings, availableVars);
   }
 
-  const businessType = companyInfo?.business_type || '기타';
+  const businessType = companyInfo?.industry_text || '기타';
   const brandName = companyInfo?.brand_name || companyInfo?.company_name || '브랜드';
 
   // ★ D101: detectActiveFields는 위에서 이미 호출됨 (earlyFieldDefs)

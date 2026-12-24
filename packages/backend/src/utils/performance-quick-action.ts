@@ -55,7 +55,7 @@ export async function generateQuickAction(
   companyId: string,
   actionType: QuickActionType,
   snapshot: PerformanceSnapshot,
-  companyInfo: { company_name?: string; brand_name?: string; business_type?: string; brand_tone?: string }
+  companyInfo: { company_name?: string; brand_name?: string; industry_text?: string | null; brand_tone?: string }
 ): Promise<QuickActionResult> {
   const brandName = companyInfo.brand_name || companyInfo.company_name || '브랜드';
   const actionMeta = ACTION_LABEL[actionType];
@@ -75,7 +75,7 @@ ${actionMeta.label}: ${actionMeta.description}
 
 ## 회사 정보
 - 회사명: ${brandName}
-- 업종: ${companyInfo.business_type || '기타'}
+- 업종: ${companyInfo.industry_text || '기타'}
 - 브랜드 톤: ${companyInfo.brand_tone || '친근함'}
 
 ## 최근 30일 성과

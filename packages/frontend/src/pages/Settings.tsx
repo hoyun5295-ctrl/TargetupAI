@@ -6,7 +6,6 @@ import { formatPhoneNumber, formatDate } from '../utils/formatDate';
 import { OPT080_LOCKED_TEXT } from '../constants/opt080';
 import IdentityVerifyModal from '../components/IdentityVerifyModal';
 import { POLICY_ENFORCE_DATE_TEXT, isPolicyEnforced } from '../constants/sendAuthPolicy';
-import { COMPANY_PHONE } from '../constants/company';
 import { brandFailText, pickChanged, skippedNotice, type BrandSkip } from '../utils/brand-form';   // ★ 2026-12-16 C190 브랜드 두 칸 = 범위 주소(/v2)
 import {
   Building2, Users, PhoneCall, Wallet, Clock, ArrowLeft, Trash2, Plus,
@@ -18,15 +17,6 @@ const inputCls =
 const disabledInputCls =
   'w-full rounded-lg border border-neutral-100 bg-neutral-50 px-3 py-2 text-sm text-neutral-400 outline-none cursor-not-allowed';
 const labelCls = 'mb-1.5 block text-xs font-medium text-neutral-500';
-// ★ 2026-12-16 C190 업종(business_type) 고르기 목록 · 잠겼을 때 읽기 전용 글자도 이 이름(목록에 없는 값 = 받은 글자 그대로)
-const BUSINESS_TYPE_OPTIONS: { value: string; label: string }[] = [
-  { value: 'cosmetics', label: '화장품' }, { value: 'food', label: '식품' }, { value: 'fashion', label: '패션' },
-  { value: 'education', label: '교육' }, { value: 'healthcare', label: '헬스케어' }, { value: 'other', label: '기타' },
-];
-const BRAND_LOCK_NOTE: Record<'companies' | 'account', string> = {
-  companies: '관리자만 바꿀 수 있어요.',
-  account: `정산에 등록된 이 계정의 사업자 정보예요. 바꾸려면 고객센터(${COMPANY_PHONE})로 알려 주세요.`,
-};
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -54,7 +44,7 @@ export default function Settings() {
 
   const [settings, setSettings] = useState({
     brand_name: '',
-    business_type: '',
+    industry_code: '',
     reject_number: '',
     monthly_budget: 1000000,
     cost_per_sms: 9.9,
@@ -82,9 +72,10 @@ export default function Settings() {
     send_priority_order: null as AdBranch[] | null,
   });
   // ★ 2026-12-16 C190 브랜드 두 칸 — 불러온 값(바뀐 칸만 brand_changes 로) · 바꿀 수 있는 칸 · 사업자 출처(서버 판정 · isAdmin 으로 정하지 않는다)
-  const [brandBase, setBrandBase] = useState<{ brand_name: string; business_type: string }>({ brand_name: '', business_type: '' });
+  const [brandBase, setBrandBase] = useState<{ brand_name: string; industry_code: string }>({ brand_name: '', industry_code: '' });
   const [brandEditable, setBrandEditable] = useState<string[]>([]);
-  const [brandLegalSource, setBrandLegalSource] = useState<'companies' | 'account'>('companies');
+  // ★ 2026-12-24 C207 업종 = 업종 칸(industry_code · 기본정보 탭과 같은 칸) · 고르는 목록 = 서버가 함께 준다. 옛: 업태 칸에 저장해 세금계산서 업태가 영문 코드가 됐다
+  const [industryOptions, setIndustryOptions] = useState<{ code: string; label: string }[]>([]);
 
   useEffect(() => {
     loadSettings();
@@ -96,12 +87,12 @@ export default function Settings() {
   };
 
   // ★ 2026-12-16 C190 구현 3R — 브랜드 두 칸 상태(표시 값 · 비교 기준 · 바꿀 수 있는 칸 · 사업자 출처) = 서버 보기 하나를 한 번에(불러오기 · 저장 답 같은 함수)
-  const applyBrandView = (v: { brand_name?: string | null; business_type?: string | null; brand_editable?: unknown; brand_legal_source?: unknown }) => {
-    const two = { brand_name: v.brand_name ?? '', business_type: v.business_type ?? '' };
+  const applyBrandView = (v: { brand_name?: string | null; industry_code?: string | null; brand_editable?: unknown; industry_options?: unknown }) => {
+    const two = { brand_name: v.brand_name ?? '', industry_code: v.industry_code ?? '' };
     setSettings((prev) => ({ ...prev, ...two }));
     setBrandBase(two);
     setBrandEditable(Array.isArray(v.brand_editable) ? v.brand_editable : []);
-    setBrandLegalSource(v.brand_legal_source === 'account' ? 'account' : 'companies');
+    setIndustryOptions(Array.isArray(v.industry_options) ? v.industry_options : []);
   };
 
   const loadSettings = async () => {
@@ -114,10 +105,10 @@ export default function Settings() {
       // 설정 읽기 실패(새 화면이 옛 서버에 닿은 404 등) = 알림 · 설정 칸 · 브랜드 칸은 채우지 않는다(브랜드 칸 = 잠김) · 아래 목록 읽기는 그대로
       if (!res.ok) showToast('error', brandFailText(res.status, data));
       if (data) {
-        const { manager_phones, manager_phone, callback_auth_phone, callback_auth_verified, brand_editable, brand_legal_source, ...rest } = data;
+        const { manager_phones, manager_phone, callback_auth_phone, callback_auth_verified, brand_editable, industry_options, ...rest } = data;
         if (res.ok) {
           setSettings((prev) => ({ ...prev, ...rest }));
-          applyBrandView({ brand_name: rest.brand_name, business_type: rest.business_type, brand_editable, brand_legal_source });
+          applyBrandView({ brand_name: rest.brand_name, industry_code: rest.industry_code, brand_editable, industry_options });
           setLoaded(true);
         }
         // 담당자 사전수신 목록
@@ -175,9 +166,9 @@ export default function Settings() {
         // ★ 2026-11-06 C110 — 서버 칸이 준비 전이면 광고 관문 묶음을 보내지 않는다(보내면 503) · 읽기 전용 칸은 빼고 보낸다
         //   ★ 2026-12-16 C190 브랜드명 · 업종 = 몸 바로 아래에서 빼고 불러온 값에서 바뀐 칸만 brand_changes 로(바꿀 수 있는 칸 안)
         body: JSON.stringify((() => {
-          const { ad_gate_ready, ad_gate_allowed, global_holdout_since, global_holdout_pct, campaign_holdout_pct, reject_number, send_priority_order, brand_name, business_type, ...rest } = settings;
+          const { ad_gate_ready, ad_gate_allowed, global_holdout_since, global_holdout_pct, campaign_holdout_pct, reject_number, send_priority_order, brand_name, industry_code, ...rest } = settings;
           void global_holdout_since; void reject_number;
-          const brandChanges = pickChanged(brandBase, { brand_name, business_type }, (k) => brandEditable.includes(k));
+          const brandChanges = pickChanged(brandBase, { brand_name, industry_code }, (k) => brandEditable.includes(k));
           const body: Record<string, unknown> = ad_gate_ready && ad_gate_allowed ? { ...rest, global_holdout_pct, campaign_holdout_pct, send_priority_order } : { ...rest };
           if (Object.keys(brandChanges).length) body.brand_changes = brandChanges;
           return body;
@@ -295,17 +286,10 @@ export default function Settings() {
               </div>
               <div>
                 <label className={labelCls}>업종</label>
-                {brandEditable.includes('business_type') ? (
-                  <select value={settings.business_type || ''} disabled={saving} onChange={(e) => setSettings({ ...settings, business_type: e.target.value })} className={inputCls}>
-                    <option value="">선택</option>
-                    {BUSINESS_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
-                ) : (
-                  <>
-                    <div className={`${disabledInputCls} break-keep`}>{BUSINESS_TYPE_OPTIONS.find((o) => o.value === settings.business_type)?.label || settings.business_type || '없음'}</div>
-                    <p className="mt-1 text-[11px] text-neutral-400 break-keep">{BRAND_LOCK_NOTE[brandLegalSource]}</p>
-                  </>
-                )}
+                <select value={settings.industry_code || ''} disabled={saving || !brandEditable.includes('industry_code')} onChange={(e) => setSettings({ ...settings, industry_code: e.target.value })} className={brandEditable.includes('industry_code') ? inputCls : disabledInputCls}>
+                  <option value="">선택</option>
+                  {industryOptions.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
+                </select>
               </div>
               <div className="sm:col-span-2">
                 <label className={labelCls}>080 수신거부번호</label>
