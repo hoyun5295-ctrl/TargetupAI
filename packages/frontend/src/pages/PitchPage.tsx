@@ -14,7 +14,7 @@ import { useToast } from '../components/ToastProvider';
 import { outreachFetch } from '../components/admin/sales-outreach-shared';
 import { goUpTo } from '../lib/scroll-restoration';
 import { MK_MODAL, MK_MODAL_BACKDROP } from '../utils/make-ui';
-import PublicVisitsSection from '../components/admin/PublicVisitsSection';
+import { PitchWatchList } from '../components/admin/PitchWatchTab';
 
 const ZONE: ZoneCustomModule = {
   id: 'pitch', label: '맞춤 제안 주소', description: '업종 틀에 업체 제품 스샷만 넣어 제안 페이지 주소를 만듭니다', icon: Link2, gradient: 'from-orange-500 to-rose-500',
@@ -147,11 +147,11 @@ function CropModal({ draftId, product, onClose, onSave }: { draftId: string; pro
 }
 
 /**
- * ★1203 열람 상세이력 창 — JBN 방문 기록과 같은 표(PublicVisitsSection) · 문은 서버(/pages/:page/visits · 감시 기록 권한)가 막는다.
+ * ★1203 열람 상세이력 창 — 슈퍼관리자 「제안 감시」와 같은 표(PitchWatchList · ★1224 C209 본 곳 · 누른 것까지) · 문은 서버(/pages/:page/visits · 감시 기록 권한)가 막는다.
  * 닫기 = X · ESC 만(배경 클릭으로 닫지 않는다 · 자매 = JBN 상세 창).
  */
 function VisitsModal({ row, onClose }: { row: PageRow; onClose: () => void }) {
-  const url = useCallback((days: number) => `${API}/pages/${row.page}/visits?days=${days}`, [row.page]);
+  const url = useCallback((days: string) => `${API}/pages/${row.page}/visits?days=${days}`, [row.page]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -169,8 +169,7 @@ function VisitsModal({ row, onClose }: { row: PageRow; onClose: () => void }) {
           <button className={ICON_BTN} onClick={onClose} aria-label="닫기"><X className="w-4 h-4" /></button>
         </div>
         <div className="overflow-auto p-4 bg-slate-50">
-          <PublicVisitsSection url={url} titleId="pitch-visits-table" title="열람 기록" className=""
-            migrationNote="열람 기록 칸이 아직 없습니다(배포 원장의 열람 기록 DDL 뒤에 쌓이기 시작합니다)." />
+          <PitchWatchList url={url} />
         </div>
       </div>
     </div>

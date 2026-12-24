@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto';
 import { pool, query } from '../../config/database';
 import { ledgerBlockSql } from './pg/global-setup';
 import { recordVisitStart, recordVisitBeat, loadPublicVisits, parseVisitBeat, pitchVisitPage } from '../public-visits';
+import { loadPitchWatch } from '../pitch-watch';
 
 const PITCH = pitchVisitPage('abcdef12');
 const meta = { ip: '203.0.113.7', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)', loginId: null, userType: null };
@@ -35,37 +36,38 @@ describe('0. 본 쪽 칸 전(C174-DDL-1 전)', () => {
     await beat(j, 'jbn', 4);
     expect((await query(`SELECT visible_seconds FROM public_page_visits WHERE id = $1`, [j.id])).rows[0].visible_seconds).toBeGreaterThan(0);
     const out = await loadPublicVisits('jbn', 7, none);
-    expect(out.rows.find((r) => r.id === j.id)?.maxSlide).toBeNull();
+    expect(out.rows.map((r) => r.id)).toContain(j.id);
     const p = await start(PITCH);
     await expect(beat(p, PITCH, 3)).rejects.toMatchObject({ code: '42703' });
     await beat(p, PITCH, 'x'); // 쪽 꼴이 틀림 = 옛 SQL
-    await expect(loadPublicVisits(PITCH, 7, none)).rejects.toMatchObject({ code: '42703' });
+    await expect(loadPitchWatch(7, 'abcdef12')).rejects.toMatchObject({ code: '42703' });
   });
 });
 
 describe('1. 본 쪽 칸 뒤', () => {
   beforeAll(async () => {
     await pool.query(ledgerBlockSql('C174-DDL-1'));
-    await pool.query(ledgerBlockSql('C205-DDL-1')); // ★1223 맞춤 제안 주소 불러오기가 쪽별 칸도 읽는다
+    await pool.query(ledgerBlockSql('C205-DDL-1')); // ★1223 불러오기가 쪽별 칸도 읽는다
+    await pool.query(ledgerBlockSql('C209-DDL-1')); // ★1224 한 일 칸도
   });
-  it('본 쪽 = 가장 멀리 간 값만(3 → 1 → 9 = 9) · 불러오기 maxSlide · JBN 행 = null', async () => {
+  it('본 쪽 = 가장 멀리 간 값만(3 → 1 → 9 = 9) · 불러오기 = 10쪽째 · JBN 행 = 칸 비움', async () => {
     const p = await start(PITCH);
     await beat(p, PITCH, 3);
     await beat(p, PITCH, 1);
     expect((await query(`SELECT max_slide FROM public_page_visits WHERE id = $1`, [p.id])).rows[0].max_slide).toBe(3);
     await beat(p, PITCH, 9);
-    const out = await loadPublicVisits(PITCH, 7, none);
-    expect(out.rows.find((r) => r.id === p.id)?.maxSlide).toBe(9);
-    expect(out.summary.visits).toBeGreaterThanOrEqual(1);
+    expect((await loadPitchWatch(7, 'abcdef12')).rows.find((r) => r.key === p.id)?.visit?.far).toBe(10);
     const j = await start('jbn');
     await beat(j, 'jbn', 5);
     expect((await query(`SELECT max_slide FROM public_page_visits WHERE id = $1`, [j.id])).rows[0].max_slide).toBeNull();
-    expect((await loadPublicVisits('jbn', 7, none)).rows.find((r) => r.id === j.id)?.maxSlide).toBeNull();
   });
   it('다른 제안 페이지 · JBN 기록은 그 페이지 상세이력에 섞이지 않는다', async () => {
     const other = await start(pitchVisitPage('12345678'));
     await beat(other, pitchVisitPage('12345678'), 2);
-    const ids = (await loadPublicVisits(PITCH, 7, none)).rows.map((r) => r.id);
-    expect(ids).not.toContain(other.id);
+    const j = await start('jbn');
+    const keys = (await loadPitchWatch(7, 'abcdef12')).rows.map((r) => r.key);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys).not.toContain(other.id);
+    expect(keys).not.toContain(j.id);
   });
 });

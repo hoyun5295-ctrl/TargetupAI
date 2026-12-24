@@ -3,20 +3,21 @@
  *   teamPitchViewRoutes  = GET /api/team-pitch/view/:token  (무인증 · 1분짜리 한 번 쓰는 서명 주소 · app.ts 에서 helmet 앞 · 본문 없는 요청뿐이라 본문 파서 불필요)
  *                          POST /api/team-pitch/view/:token/signal/:kind  (★1216 페이지 안 저장 · 인쇄 · 복사 시도 신호 · 주소 주인에게 기록 · 답 204)
  *   teamPitchUserRoutes  = GET /api/team-pitch/menu · POST /api/team-pitch/open  (로그인한 고객사 사용자 · 헤더 메뉴)
- *   teamPitchAdminRoutes = /api/admin/team-pitch/*  (슈퍼관리자 + 감시 기록 권한 isWatchLogViewer · 기본 ceo)
+ *   teamPitchAdminRoutes = /api/admin/team-pitch/*  (슈퍼관리자 + 감시 기록 권한 isWatchLogViewer · 기본 ceo) · ★1224 C209 /watch = 슈퍼관리자 「제안 감시」(맞춤 제안 주소까지)
  */
 import { Router, Request, Response, NextFunction } from 'express';
 import rateLimit from 'express-rate-limit';
 import { authenticate, requireSuperAdmin } from '../middlewares/auth';
 import { isWatchLogViewer } from '../utils/audit-log';
 import { PITCH_RATE, PITCH_RESPONSE_HEADERS } from '../utils/watch-alert';
-import { loadPublicVisits, parseVisitDays, TEAM_PITCH_VISIT_PAGE } from '../utils/public-visits';
+import { parseVisitDays } from '../utils/public-visits';
+import { loadPitchWatch, loadPitchWatchHistory } from '../utils/pitch-watch';
 import { handleDbMigrationError } from '../utils/db-migration-error';
 import { respondUserError } from '../utils/http-error';
 import {
   teamPitchAccess, issueTeamPitchTicket, takeTeamPitchTicket, readTeamPitchTicket, teamPitchPageUpdatedAt,
-  openTeamPitchView, readTeamPitchSettings, setTeamPitchCompany, setTeamPitchExternal, teamPitchCompanyNames, loadTeamPitchOpens,
-  teamPitchRestrictedIds, teamPitchRefusal, recordTeamPitchBlocked, recordTeamPitchSignal, isTeamPitchSignalKind, TEAM_PITCH_RATE, TEAM_PITCH_SECTION_COUNT, TEAM_PITCH_VIEW_PATH,
+  openTeamPitchView, readTeamPitchSettings, setTeamPitchCompany, setTeamPitchExternal, teamPitchCompanyNames,
+  teamPitchRestrictedIds, teamPitchRefusal, recordTeamPitchBlocked, recordTeamPitchSignal, isTeamPitchSignalKind, TEAM_PITCH_RATE, TEAM_PITCH_VIEW_PATH,
 } from '../utils/team-pitch';
 
 const CLOSED_PAGE = '<meta charset="utf-8"/>열 수 없는 주소입니다. 한줄로 화면에서 메뉴를 다시 눌러 주세요.';
@@ -60,7 +61,7 @@ teamPitchViewRoutes.post('/:token/signal/:kind', rateLimit({ ...TEAM_PITCH_RATE,
   const t = readTeamPitchTicket(req.params.token, 'signal');
   const kind = req.params.kind;
   if (!t || !isTeamPitchSignalKind(kind)) return res.status(404).end();
-  await recordTeamPitchSignal({ kind, who: t, ip: req.ip || '', issuedIp: t.ip, userAgent: String(req.headers['user-agent'] || ''), req });
+  await recordTeamPitchSignal({ kind, who: t, ip: req.ip || '', issuedIp: t.ip, visit: t.jti, userAgent: String(req.headers['user-agent'] || ''), req });
   return res.status(204).end();
 });
 
@@ -149,27 +150,16 @@ teamPitchAdminRoutes.put('/external', async (req: Request, res: Response) => {
   }
 });
 
-/** 열린 기록(업체 · 계정 · IP · 주인 · 기기) */
-teamPitchAdminRoutes.get('/opens', async (req: Request, res: Response) => {
+/** ★1224 C209 제안 감시 — 두 제안 페이지의 열람 · 막힘 · 시도 + 켜고 끈 이력(한 줄 = 한 번 연 것 · 어디까지 봤고 무엇을 눌렀나) */
+teamPitchAdminRoutes.get('/watch', async (req: Request, res: Response) => {
   try {
     res.setHeader('Cache-Control', 'private, no-store');
     const days = parseVisitDays(req.query?.days);
-    return res.json({ success: true, days, ...(await loadTeamPitchOpens(days)) });
-  } catch (err: any) {
-    console.error('[team-pitch] 열린 기록 불러오기 실패:', err?.message);
-    return res.status(500).json({ success: false, error: '열린 기록을 불러오지 못했습니다.' });
-  }
-});
-
-/** 머문 시간 · 본 칸(방문 기록 CT · 맞춤 제안 주소 상세이력과 같은 표) */
-teamPitchAdminRoutes.get('/visits', async (req: Request, res: Response) => {
-  try {
-    res.setHeader('Cache-Control', 'private, no-store');
-    const data = await loadPublicVisits(TEAM_PITCH_VISIT_PAGE, parseVisitDays(req.query?.days), async () => new Map());
-    return res.json({ success: true, ...data, slideCount: TEAM_PITCH_SECTION_COUNT });
+    const [data, history] = await Promise.all([loadPitchWatch(days), loadPitchWatchHistory(days)]);
+    return res.json({ success: true, days, ...data, history });
   } catch (err: any) {
     if (handleDbMigrationError(err, res, 'public_page_visits')) return;
-    console.error('[team-pitch] 방문 기록 불러오기 실패:', err?.message);
-    return res.status(500).json({ success: false, error: '방문 기록을 불러오지 못했습니다.' });
+    console.error('[team-pitch] 제안 감시 불러오기 실패:', err?.message);
+    return res.status(500).json({ success: false, error: '제안 감시 기록을 불러오지 못했습니다.' });
   }
 });

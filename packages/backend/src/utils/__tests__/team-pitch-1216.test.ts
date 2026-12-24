@@ -40,6 +40,8 @@ import {
 } from '../team-pitch';
 import { query } from '../../config/database';
 import { teamPitchViewRoutes, teamPitchUserRoutes, teamPitchAdminRoutes } from '../../routes/team-pitch';
+import { loadPitchWatch, loadPitchWatchHistory } from '../pitch-watch';
+vi.mock('../pitch-watch', () => ({ loadPitchWatch: vi.fn(async () => ({ rows: [], truncated: false })), loadPitchWatchHistory: vi.fn(async () => []) }));
 
 const CO = '11111111-2222-4333-8444-555555555555';
 const OTHER_CO = '99999999-2222-4333-8444-555555555555';
@@ -236,6 +238,10 @@ describe('라우트 — 메뉴 · 주소 · 페이지', () => {
     expect((await fetch(`${base}${url}`)).status).toBe(404);
     const a = h.audits.find((x) => x.action === TEAM_PITCH_OPEN_ACTION); // 내주기 전에 기록 = 응답이 오면 이미 있다
     expect(a.details).toMatchObject({ companyId: CO, company: '결온', loginId: 'kim', ip: '127.0.0.1', owner: '시험 회선', restricted: false, alerted: false });
+    // ★1224 C209 페이지 안 기록 스크립트의 방문 번호 = 이 열람 기록의 번호 · 시도는 서명된 신호가 남기므로 여기서는 안 남긴다
+    const config = JSON.parse(/var C=(\{[^\n]*?\}),t0=/.exec(html)![1]);
+    expect(config).toEqual({ page: 'team-pitch', id: a.details.visit, tries: false });
+    expect(a.details.visit).toMatch(/^[0-9a-f-]{36}$/);
     expect(h.sent).toHaveLength(0); // 다른 계정 = 기록만
   });
   it('열람 기록을 못 남기면 페이지를 내주지 않는다(503 · 본문 없음 · 문자 없음 · Codex 1R #2)', async () => {
@@ -339,6 +345,8 @@ describe('라우트 — 메뉴 · 주소 · 페이지', () => {
     expect(h.audits.find((a) => a.action === TEAM_PITCH_SIGNAL_ACTION).details).toMatchObject({ kind: 'save', loginId: 'kim', company: '결온', issuedIp: '127.0.0.1', alerted: false });
     for (const k of ['contextmenu', 'print']) expect((await signal(kim, k)).status).toBe(204);
     expect(h.audits.filter((a) => a.action === TEAM_PITCH_SIGNAL_ACTION)).toHaveLength(3);
+    const opened = h.audits.find((a) => a.action === TEAM_PITCH_OPEN_ACTION).details.visit;   // ★1224 C209 시도 = 그 열람 줄에 붙는다
+    expect(h.audits.filter((a) => a.action === TEAM_PITCH_SIGNAL_ACTION).map((a) => a.details.visit)).toEqual([opened, opened, opened]);
     expect(h.sent).toHaveLength(0); // 다른 계정 = 기록만
     h.audits = [];
     process.env.WATCH_OFFICE_IPS = '127.0.0.1';
@@ -360,6 +368,24 @@ describe('라우트 — 메뉴 · 주소 · 페이지', () => {
     expect((await fetch(`${base}${url}`, { headers: { 'x-forwarded-for': '198.51.100.4' } })).status).toBe(404);
     expect(h.audits.find((a) => a.action === TEAM_PITCH_BLOCKED_ACTION).details).toMatchObject({ kind: 'other_ip', company: '', companyId: CO, loginId: 'psy5868', alerted: true });
     expect(h.sent).toHaveLength(1);
+  });
+  it('★1224 C209 제안 감시(/watch) = ceo 만 · 다른 슈퍼관리자 · 고객사 계정 403 · 로그인 없음 401 · 막힌 요청은 기록을 읽지 않는다', async () => {
+    const sa = (userId: string, userType = 'super_admin') => ({ 'x-test-user': JSON.stringify({ userId, userType, loginId: userId }) });
+    const get = (headers?: Record<string, string>) => fetch(`${base}/api/admin/team-pitch/watch?days=30`, { headers });
+    expect((await get()).status).toBe(401);
+    expect((await get(sa('sa-suran'))).status).toBe(403);
+    expect((await get(sa('sa-ceo', 'company_admin'))).status).toBe(403);
+    expect(loadPitchWatch).not.toHaveBeenCalled();
+    expect(loadPitchWatchHistory).not.toHaveBeenCalled();
+    const ok = await get(sa('sa-ceo'));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toBe('private, no-store');
+    expect(await ok.json()).toEqual({ success: true, days: 30, rows: [], truncated: false, history: [] });
+    expect(loadPitchWatch).toHaveBeenCalledWith(30);
+    vi.mocked(loadPitchWatch).mockRejectedValueOnce(Object.assign(new Error('column v.events does not exist'), { code: '42703' }));
+    const pending = await get(sa('sa-ceo'));
+    expect(pending.status).toBe(503);
+    expect((await pending.json()).code).toBe('DB_MIGRATION_PENDING');
   });
   it('관리 문 = 감시 기록 권한(ceo)만 · 다른 슈퍼관리자 403 · 고객사 계정 403', async () => {
     const sa = (userId: string, userType = 'super_admin') => ({ 'x-test-user': JSON.stringify({ userId, userType, loginId: userId }) });

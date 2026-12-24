@@ -667,6 +667,8 @@ C:\Users\ceo\projects\targetup\  (로컬)
 
 ## 6. QTmsg 발송 시스템
 
+> ⛔ **나가던 발송을 멈춰 달라는 요청 = 슈퍼관리자 캠페인 관리의 「남은 건 멈추기」(★1223 C201).** 발송 표를 쿼리로 지우지 않는다. 비토 라인(13 ~ 16번 표)은 이미 넘어간 행도 상태 100 이라, 지우면 그 결과가 적을 곳을 잃는다. 규칙 = [FEATURE-BITO-GATEWAY §17](../docs/FEATURE-BITO-GATEWAY.md)
+
 ### 6-1. 로컬 개발 환경
 - Agent 1개 (단일 Bind ID) → 로컬 개발/테스트용
 - SMSQ_SEND 테이블 1개 사용

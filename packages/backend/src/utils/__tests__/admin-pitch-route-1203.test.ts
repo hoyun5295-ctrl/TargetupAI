@@ -24,12 +24,8 @@ vi.mock('../audit-log', async (orig) => ({
   isWatchLogViewer: vi.fn(async (id: string) => h.viewers.has(id)),
   recordAuditLog: vi.fn(async (x: any) => { h.audits.push(x); }),
 }));
-vi.mock('../public-visits', async (orig) => ({
-  ...(await orig<typeof import('../public-visits')>()),
-  loadPublicVisits: vi.fn(async (page: string, days: number) => {
-    h.calls.push(`loadPublicVisits:${page}:${days}`);
-    return { days, summary: { visits: 0, browsers: 0, avgSeconds: 0, appliedBrowsers: 0 }, rows: [], truncated: false };
-  }),
+vi.mock('../pitch-watch', () => ({
+  loadPitchWatch: vi.fn(async (days: number, page: string) => { h.calls.push(`loadPitchWatch:${page}:${days}`); return { rows: [], truncated: false }; }),
 }));
 vi.mock('../pitch-images', () => {
   const spy = (name: string) => vi.fn(async () => { h.calls.push(name); return {}; });
@@ -47,7 +43,6 @@ vi.mock('../watch-alert', async (orig) => ({
   setPitchPageOpen: vi.fn(async () => { h.calls.push('setPitchPageOpen'); return h.state; }),
   pitchTokenOf: vi.fn(async () => { h.calls.push('pitchTokenOf'); return h.token; }),
   countPitchOpens: vi.fn(async () => new Map()),
-  pitchIpOwners: vi.fn(async () => new Map()),
 }));
 
 import express from 'express';
@@ -129,45 +124,24 @@ describe('라우트 문 — 모든 주소', () => {
     const op = { userId: 'sa-op', userType: 'super_admin', loginId: 'suran' };
     const res = await call('GET', '/pages/abcdef12/visits?days=7', op);
     expect(res.status).toBe(403);
-    expect(h.calls.filter((c) => c.startsWith('loadPublicVisits'))).toEqual([]);
+    expect(h.calls.filter((c) => c.startsWith('loadPitchWatch'))).toEqual([]);
     expect(((await (await call('GET', '/pages', op)).json()) as any).visitsAllowed).toBe(false);
     expect(((await (await call('GET', '/pages', who.allowed)).json()) as any).visitsAllowed).toBe(true);
   });
-  it('★1203 열람 상세이력 = ceo 는 200 · 페이지 이름 pitch-앞 8자 · 쪽 수 = 발급한 판 · 저장 안 함 · 꼴이 다른 앞 8자 = 404', async () => {
+  it('★1203 열람 상세이력 = ceo 는 200 · 제안 감시와 같은 읽기를 그 주소 하나로 · 저장 안 함 · 꼴이 다른 앞 8자 = 404 · DB 칸 전 = 503', async () => {
     const res = await call('GET', '/pages/abcdef12/visits?days=30', who.allowed);
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
-    const body: any = await res.json();
-    // 곁 파일 못 찾음 = 지금 판 쪽 수(★1209 영상 쪽 15)
-    expect(body.slideCount).toBe(15);
-    expect(h.calls).toContain('loadPublicVisits:pitch-abcdef12:30');
-    // ★1209 분모 = 그 주소를 발급한 판의 쪽 수 · 곁 파일에 쪽 수 없음(1209 앞 발급) = 14 · 있으면 그 값
-    const { listPitchPages } = await import('../watch-alert');
-    const entry = (slideCount?: number) => [{ token: 'abcdef12' + '0'.repeat(24), state: 'open', mtimeMs: 0, meta: { template: 'beauty', company: 'x', draftId: 'd', draftVersion: 'v', issuedBy: null, issuedAt: '', ...(slideCount ? { slideCount } : {}) } }];
-    vi.mocked(listPitchPages).mockResolvedValueOnce(entry() as any);
-    expect(((await (await call('GET', '/pages/abcdef12/visits', who.allowed)).json()) as any).slideCount).toBe(14);
-    vi.mocked(listPitchPages).mockResolvedValueOnce(entry(15) as any);
-    expect(((await (await call('GET', '/pages/abcdef12/visits', who.allowed)).json()) as any).slideCount).toBe(15);
+    expect(await res.json()).toEqual({ success: true, days: 30, rows: [], truncated: false });
+    expect(h.calls).toContain('loadPitchWatch:abcdef12:30');
+    const { loadPitchWatch } = await import('../pitch-watch');
+    vi.mocked(loadPitchWatch).mockRejectedValueOnce(Object.assign(new Error('column v.events does not exist'), { code: '42703' }));
+    const pending = await call('GET', '/pages/abcdef12/visits', who.allowed);
+    expect(pending.status).toBe(503);
+    expect(((await pending.json()) as any).code).toBe('DB_MIGRATION_PENDING');
     h.calls = [];
     for (const bad of ['ABCDEF12', 'abcdef1', 'abcdef123', 'xyzxyz12']) expect((await call('GET', `/pages/${bad}/visits`, who.allowed)).status, bad).toBe(404);
     expect(h.calls).toEqual([]);
-  });
-  it('★1223 C205 회선 주인 = 줄마다 그 IP 의 주인 · 못 찾으면 null · 주인 조회가 던져도 기록은 200', async () => {
-    const { loadPublicVisits } = await import('../public-visits');
-    const { pitchIpOwners } = await import('../watch-alert');
-    const row = (id: string, ip: string | null) => ({ id, ip, seconds: 3 });
-    const data = { days: 7, summary: { visits: 3, browsers: 3, avgSeconds: 3, appliedBrowsers: 0 }, rows: [row('a', '203.0.113.7'), row('b', '203.0.113.8'), row('c', null)], truncated: false };
-    const owners = async () => {
-      vi.mocked(loadPublicVisits).mockResolvedValueOnce(data as any);
-      const res = await call('GET', '/pages/abcdef12/visits', who.allowed);
-      expect(res.status).toBe(200);
-      return ((await res.json()) as any).rows.map((r: any) => r.owner);
-    };
-    vi.mocked(pitchIpOwners).mockResolvedValueOnce(new Map([['203.0.113.7', '시험통신']]));
-    expect(await owners()).toEqual(['시험통신', null, null]);
-    expect(vi.mocked(pitchIpOwners).mock.calls.at(-1)?.[0]).toBe('abcdef12');
-    vi.mocked(pitchIpOwners).mockRejectedValueOnce(new Error('시험'));
-    expect(await owners()).toEqual([null, null, null]);
   });
   it('문 = router.use 한 곳(첫 주소보다 앞)', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../routes/admin-pitch.ts'), 'utf8');

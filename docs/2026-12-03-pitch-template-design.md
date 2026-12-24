@@ -188,6 +188,8 @@
 
 ## §11 상세이력 더 자세히(★1223 C205 · Harold 「이거 세부이력보게 업데이트 못해 지금?」 → 「상세이력 화면 고쳐서 저녁 배포에 포함해」)
 
+> ★1224 C209 로 바뀐 것 = 신호 스크립트는 발급 파일이 아니라 서버가 내줄 때 끼운다(`utils/pitch-recorder.ts`) · 읽기 = `utils/pitch-watch.ts` 한 곳 · 누른 것까지 남는다. §10 · §11 의 `PITCH_VISIT_SCRIPT` · `loadPublicVisits` · `pitchIpOwners` 는 옛 이름이다. 지금 구조 = [FEATURE-TEAM-PITCH.md](FEATURE-TEAM-PITCH.md) §9.
+
 경위 = 기업은행 제안 주소(손 파일 (가) 갈래)를 보내면서 「누가 봤는지」를 볼 때, 대표가 연 15초 뒤 아마존 서버가 0초로 다시 연 기록이 섞이고 회선 주인은 「주인 조회 실패」로만 나왔다.
 
 | # | 더한 것 | 어떻게 | 소유 |

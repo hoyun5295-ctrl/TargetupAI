@@ -822,7 +822,7 @@ ${pages.join('\n')}
 </div>
 <div class="hud-mark">${name} 전용 자료</div>
 <script>
-${PITCH_SCRIPT}${input.preview ? '' : `\n${PITCH_VISIT_SCRIPT}`}
+${PITCH_SCRIPT}
 </script>
 </body>
 </html>
@@ -1172,62 +1172,4 @@ const PITCH_SCRIPT = `(() => {
   addEventListener('pointerup', (e) => { if (y0 === null) return; const dy = e.clientY - y0; y0 = null; if (Math.abs(dy) > 50) go(cur + (dy < 0 ? 1 : -1)); });
 })();`;
 
-/**
- * ★1203 열람 상세이력 신호(발급본만 · 미리보기 0) — JBN 방문 기록과 같은 길(frontend hooks/usePublicVisit.ts 와 같은 동작 · 저장 · 상한 = backend utils/public-visits.ts).
- * 페이지 이름 = `pitch-<주소 앞 8자>`(주소에서 읽는다 · 발급 HTML 에 주소를 넣지 않는다) · 주소 꼴이 아니면(파일로 연 사본 등) 아무것도 보내지 않는다.
- * 열 때 등록 → 화면이 보이는 동안의 시간 + 가장 멀리 간 쪽(.deck data-max)을 30초마다 · 숨길 때 · 떠날 때 보낸다. 실패는 전부 삼킨다.
- * ★1223 C205 쪽별 머문 시간 = 지금 쪽(.deck data-cur)이 바뀔 때마다 앞쪽 몫을 더한다 · 신호에 「지금까지 합」을 싣는다(하나가 빠져도 다음 신호가 메운다)
- *   한 번에 60초까지만(신호 간격 30초 · 절전에서 깨어난 시간이 한 쪽에 몰리지 않게)
- */
-const PITCH_VISIT_SCRIPT = String.raw`(() => {
-  const m = /^\/api\/pitch\/([a-f0-9]{8})[a-f0-9]{24}$/.exec(location.pathname);
-  if (!m) return;
-  const deck = document.querySelector('.deck');
-  const uuid = () => {
-    try { if (crypto.randomUUID) return crypto.randomUUID(); } catch (e) {}
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); });
-  };
-  const id = uuid();
-  let browserKey = id;
-  try { const v = localStorage.getItem('hanjul.visitor'); if (v && /^[0-9a-f-]{36}$/i.test(v)) browserKey = v; else localStorage.setItem('hanjul.visitor', id); } catch (e) {}
-  const base = { id: id, page: 'pitch-' + m[1], browserKey: browserKey };
-  const send = (path, body, withToken) => {
-    try {
-      const headers = { 'Content-Type': 'application/json' };
-      if (withToken) { const t = localStorage.getItem('token'); if (t) headers.Authorization = 'Bearer ' + t; }
-      fetch('/api/public/visits/' + path, { method: 'POST', headers: headers, body: JSON.stringify(Object.assign({}, base, body)), keepalive: true }).catch(() => {});
-    } catch (e) {}
-  };
-  let referrerHost = null;
-  try { const r = document.referrer ? new URL(document.referrer) : null; referrerHost = r && r.host !== location.host ? r.hostname : null; } catch (e) {}
-  send('start', { src: null, referrerHost: referrerHost }, true);
-  let since = document.visibilityState === 'visible' ? Date.now() : null;
-  let pending = 0;
-  let sent = '';
-  const spent = [];
-  let at = 0;
-  const tick = () => {
-    if (since !== null) { const now = Date.now(); pending += now - since; spent[at] = (spent[at] || 0) + Math.min(60000, now - since); since = now; }
-    at = +((deck && deck.dataset.cur) || 0);
-  };
-  if (deck) new MutationObserver(tick).observe(deck, { attributes: true, attributeFilter: ['data-cur'] });
-  const take = () => {
-    tick();
-    const s = Math.min(60, Math.floor(pending / 1000));
-    pending -= s * 1000;
-    return s;
-  };
-  const flush = () => {
-    const seconds = take();
-    const maxSlide = +((deck && deck.dataset.max) || 0);
-    const slides = Array.from(spent, (v) => Math.floor((v || 0) / 1000));
-    const state = maxSlide + ':' + slides.join();   // 1초가 안 돼도 쪽 · 쪽별 초가 바뀌었으면 보낸다
-    if (seconds > 0 || state !== sent) { sent = state; send('beat', { seconds: seconds, maxSlide: maxSlide, slides: slides }); }
-  };
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') since = Date.now();
-    else { flush(); since = null; }
-  });
-  addEventListener('pagehide', flush);
-  setInterval(flush, 30000);
-})();`;
+// 열람 기록(머문 시간 · 본 쪽 · 누른 것) 스크립트는 여기 없다 — 서버가 페이지를 내줄 때 끼운다(★1224 C209 utils/pitch-recorder.ts · 지금 쪽 = .deck data-cur · 가장 멀리 간 쪽 = data-max)

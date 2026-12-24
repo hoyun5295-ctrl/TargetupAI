@@ -8,17 +8,18 @@ import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { authenticate, requireSuperAdmin } from '../middlewares/auth';
 import { isSalesOutreachOperator, isWatchLogViewer, recordAuditLog } from '../utils/audit-log';
-import { loadPublicVisits, parseVisitDays, pitchVisitPage } from '../utils/public-visits';
+import { parseVisitDays } from '../utils/public-visits';
+import { loadPitchWatch } from '../utils/pitch-watch';
 import { handleDbMigrationError } from '../utils/db-migration-error';
 import { UserFacingError } from '../utils/http-error';
 import { StudioError, STUDIO_PRODUCT_MAX_BYTES } from '../utils/image-studio';
-import { PITCH_PAGE_KINDS, PITCH_TEMPLATE_KEYS, pitchTemplateOf, pitchSlideCountOf } from '../utils/pitch-template';
+import { PITCH_TEMPLATE_KEYS, pitchTemplateOf } from '../utils/pitch-template';
 import {
   createPitchDraft, readPitchDraft, addPitchShot, recropPitchProduct, renamePitchProduct, orderPitchProducts, removePitchProduct,
   makePitchSlot, currentSlotFiles, previewPitchDraft, publishPitchDraft, pitchDraftFile, choosePitchCf, type PitchDraft,
 } from '../utils/pitch-images';
 import { pitchCfChoices, pitchCfOf, pitchCfBytes } from '../utils/pitch-cf';
-import { listPitchPages, setPitchPageOpen, pitchTokenOf, countPitchOpens, pitchIpOwners, normalizeIp, PITCH_TTL_MS } from '../utils/watch-alert';
+import { listPitchPages, setPitchPageOpen, pitchTokenOf, countPitchOpens, PITCH_TTL_MS } from '../utils/watch-alert';
 import { getOutreachContext, PUBLIC_BASE } from '../utils/sales-outreach-produce';
 
 const router = Router();
@@ -180,7 +181,7 @@ router.post('/pages/:page/close', wrap('닫기', (req, res) => togglePitchPage(r
 router.post('/pages/:page/reopen', wrap('다시 열기', (req, res) => togglePitchPage(req, res, true)));
 
 /**
- * ★1203 열람 상세이력(누가 · 어떤 IP · 얼마나 · 몇 쪽까지) — JBN 방문 기록과 같은 CT(utils/public-visits.ts loadPublicVisits) · 페이지 = `pitch-<앞 8자>`.
+ * ★1203 열람 상세이력(누가 · 어떤 IP · 얼마나 · 몇 쪽까지 · ★1224 C209 무엇을 눌렀나) — 슈퍼관리자 「제안 감시」와 같은 읽기(utils/pitch-watch.ts loadPitchWatch)를 이 주소 하나로 좁힌 것.
  * 문 = 위 router.use(AI 영업 허용 계정) + 감시 기록 권한(isWatchLogViewer · 기본 ceo) · 신청 이름은 없다(제안 페이지는 신청을 받지 않는다).
  */
 router.get('/pages/:page/visits', async (req: Request, res: Response) => {
@@ -190,16 +191,8 @@ router.get('/pages/:page/visits', async (req: Request, res: Response) => {
   if (!/^[a-f0-9]{8}$/.test(String(req.params.page))) return res.status(404).json({ error: '주소를 찾지 못했습니다.' });
   try {
     res.setHeader('Cache-Control', 'private, no-store');
-    const data = await loadPublicVisits(pitchVisitPage(req.params.page), parseVisitDays(req.query?.days), async () => new Map());
-    // 「본 쪽 n/쪽 수」의 분모 = 그 주소를 발급한 판의 쪽 수(★1209 곁 파일 slideCount · 옛 발급 = 14) · 곁 파일을 못 찾으면 지금 판
-    const hits = (await listPitchPages()).filter((p) => p.token.startsWith(req.params.page));
-    // ★1223 C205 회선 주인 — 조회가 실패해도 기록은 그대로 보인다(주인 칸만 빔)
-    const owners = await pitchIpOwners(req.params.page, data.rows.map((r) => r.ip ?? '')).catch((err) => {
-      console.error('[admin-pitch] 회선 주인 불러오기 실패:', err?.message);
-      return new Map<string, string>();
-    });
-    const rows = data.rows.map((r) => ({ ...r, owner: owners.get(normalizeIp(r.ip)) ?? null }));
-    return res.json({ success: true, ...data, rows, slideCount: hits.length === 1 ? pitchSlideCountOf(hits[0].meta) : PITCH_PAGE_KINDS.length });
+    const days = parseVisitDays(req.query?.days);
+    return res.json({ success: true, days, ...(await loadPitchWatch(days, req.params.page)) });
   } catch (err: any) {
     if (handleDbMigrationError(err, res, 'public_page_visits')) return;
     console.error('[admin-pitch] 열람 상세이력 불러오기 실패:', err?.message);

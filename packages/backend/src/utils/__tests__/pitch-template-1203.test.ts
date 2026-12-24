@@ -213,11 +213,10 @@ describe('★1203 정제 — 전담마케터 일 · 실제 메일함 · 열람 �
       expect(html, key).not.toMatch(/class="win[^"]*"[^>]*>\s*<div class="wh/);
     }
   });
-  it('열람 기록 신호 = 발급본에만(미리보기 0) · 같은 주소의 /api/public/visits 로만 · 페이지 이름 = pitch-앞 8자', () => {
+  it('열람 기록 신호 = 발급본 · 미리보기 모두 파일 안에 없다(★1224 C209 서버가 내줄 때 끼운다 = 이중 방문 0) · 지금 쪽 · 가장 멀리 간 쪽은 넘기기 스크립트가 적는다', () => {
     const issued = renderPitchHtml(fullInput('beauty', '시험 업체'));
     const preview = renderPitchHtml({ ...fullInput('beauty', '시험 업체'), preview: true });
-    expect(issued).toContain("fetch('/api/public/visits/' + path");
-    expect(issued).toContain("page: 'pitch-' + m[1]");
+    expect(issued).not.toContain('/api/public/visits/');
     expect(preview).not.toContain('/api/public/visits/');
     // 가장 멀리 간 쪽 = 넘기기 스크립트가 적고 열람 신호가 읽는다
     expect(issued).toContain('if (i > (+deck.dataset.max || 0)) deck.dataset.max = i;');

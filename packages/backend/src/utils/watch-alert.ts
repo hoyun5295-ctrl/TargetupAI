@@ -380,6 +380,8 @@ export interface PitchOpenInput {
   token: string;
   ip: string;
   userAgent?: string;
+  /** ★1224 C209 방문 번호 — 내준 페이지의 기록 스크립트가 쓰는 번호(본 기록과 잇기 · utils/pitch-recorder.ts) */
+  visit?: string;
   req?: any;
 }
 
@@ -409,7 +411,7 @@ export async function handlePitchOpen(e: PitchOpenInput): Promise<void> {
     await recordAuditLog({
       action: PITCH_OPEN_ACTION,
       targetType: PITCH_TARGET,
-      details: { page, ip, owner, device, office, offHours, smsSent: sent > 0 },
+      details: { page, ip, owner, device, office, offHours, smsSent: sent > 0, visit: e.visit },
       req: e.req,
     });
   } catch (err: any) {
@@ -530,23 +532,14 @@ export async function pitchTokenOf(page: string): Promise<string | null> {
 const PITCH_OWNER_LOOKUP_MAX = 10;
 const ownerAskedAt = new Map<string, number>();
 /**
- * ★1223 C205 상세이력의 회선 주인 — 페이지가 열릴 때 적어 둔 값(audit_logs pitch_open)을 먼저 읽고, 없거나 실패로 적힌 IP 만 다시 조회한다.
+ * ★1223 C205 회선 주인 채우기 — 페이지가 열릴 때 적어 둔 주인(known)이 없거나 실패로 적힌 IP 만 다시 조회한다(읽기 = utils/pitch-watch.ts).
  * ponytail: 다시 조회 = 한 번에 10개까지 · 물어본 지 가장 오래된 것부터(계속 실패하는 IP 가 뒤 IP 의 차례를 막지 않는다) · 넘친 IP 는 적힌 값 그대로 두고 다음에 열 때
  */
-export async function pitchIpOwners(page: string, ips: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+export async function fillIpOwners(known: ReadonlyMap<string, string>, ips: string[]): Promise<Map<string, string>> {
+  const out = new Map(known);
   const want = [...new Set(ips.map(normalizeIp).filter(Boolean))];
-  if (!want.length) return out;
-  const r = await query(
-    `SELECT DISTINCT ON (details->>'ip') details->>'ip' AS ip, details->>'owner' AS owner
-       FROM audit_logs
-      WHERE action = 'pitch_open' AND details->>'page' = $1 AND details->>'ip' = ANY($2::text[])
-      ORDER BY details->>'ip', (details->>'owner' IS NOT DISTINCT FROM $3), created_at DESC`,
-    [page, want, OWNER_FAIL],
-  );
-  for (const row of r.rows) if (row.owner) out.set(String(row.ip), String(row.owner));
   const left = want.filter((ip) => !out.has(ip) || out.get(ip) === OWNER_FAIL);
-  for (const ip of left) { const known = cachedOwner(ip); if (known) out.set(ip, known); }   // 앞서 알아낸 것은 상한을 쓰지 않는다
+  for (const ip of left) { const hit = cachedOwner(ip); if (hit) out.set(ip, hit); }   // 앞서 알아낸 것은 상한을 쓰지 않는다
   const lastAsked = (ip: string) => ownerAskedAt.get(ip) ?? 0;
   const again = left.filter((ip) => !cachedOwner(ip)).sort((a, b) => lastAsked(a) - lastAsked(b)).slice(0, PITCH_OWNER_LOOKUP_MAX);
   await Promise.all(again.map(async (ip) => { ownerAskedAt.set(ip, Date.now()); out.set(ip, await describeIpOwner(ip)); }));

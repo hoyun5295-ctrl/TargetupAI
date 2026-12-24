@@ -59,13 +59,11 @@ describe('① 열람 기록 — 제안 페이지 = public_page_visits 의 pitch-
     await recordVisitBeat(parseVisitBeat({ id: ID, browserKey: BK, page: PITCH, seconds: 10, maxSlide: 'x' })!);
     expect(h.sql[0].text).not.toContain('max_slide');
   });
-  it('불러오기 SQL = 제안 페이지만 w.max_slide 를 읽는다 · JBN = NULL 자리(옛 표에서도 돈다)', async () => {
-    await loadPublicVisits('jbn' as any, 7, async () => new Map()).catch(() => {});
+  it('불러오기 SQL(JBN) = 본 쪽 · 쪽별 초 · 한 일 칸을 읽지 않는다(칸 추가 DDL 전에 배포돼도 JBN 화면은 그대로 · 제안 페이지 읽기 = pitch-watch.ts)', async () => {
+    await loadPublicVisits('jbn', 7, async () => new Map()).catch(() => {});
     const jbn = h.sql.map((s) => s.text).join('\n');
-    expect(jbn).not.toContain('w.max_slide');
-    h.sql = [];
-    await loadPublicVisits(pitchVisitPage('abcdef12'), 7, async () => new Map()).catch(() => {});
-    expect(h.sql.map((s) => s.text).join('\n')).toContain('w.max_slide');
+    expect(jbn).toContain('public_page_visits');
+    expect(jbn).not.toMatch(/max_slide|slide_seconds|\bevents\b/);
   });
 });
 

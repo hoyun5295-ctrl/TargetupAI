@@ -127,15 +127,23 @@ describe('주소 하나 — 열기 · 닫기 · 응답 정책', () => {
   afterAll(() => new Promise<void>((done) => { server.close(() => done()); }));
   const open = (t: string) => fetch(`${base}/${t}`, { headers: { 'x-forwarded-for': IP6, 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' } });
 
-  it('있는 주소 = 페이지 그대로 + 문자 · 기록 한 번(nginx 가 넘긴 실제 출발지로)', async () => {
+  /** 내준 페이지 = 올린 파일 + <head> 바로 뒤의 기록 스크립트 하나(★1224 C209) — 스크립트를 떼면 올린 파일 그대로 */
+  const RECORDER_RE = /<script>\(function\(\)\{\s*var C=(\{[^\n]*?\}),t0=[\s\S]*?<\/script>/;
+  it('있는 주소 = 올린 페이지 그대로 + 기록 스크립트 하나 + 문자 · 기록 한 번(nginx 가 넘긴 실제 출발지로) · 방문 번호 = 감사 기록의 번호 · 열 때마다 새 번호', async () => {
     const r = await open(TOKEN);
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toContain('text/html');
-    expect(await r.text()).toBe(PAGE);
+    const html = await r.text();
+    expect(html.replace(RECORDER_RE, '')).toBe(PAGE);
+    expect(html.startsWith('<!doctype html><html><head><script>')).toBe(true);
+    const config = JSON.parse(RECORDER_RE.exec(html)![1]);
+    expect(config).toEqual({ page: `pitch-${TOKEN.slice(0, 8)}`, id: expect.stringMatching(/^[0-9a-f-]{36}$/), tries: true });
     await vi.waitFor(() => expect(h.audits).toHaveLength(1));
     expect(h.sent).toHaveLength(1);
     expect(h.audits[0].details).toMatchObject({ ip: IP6, device: '맥' });
     expect(h.audits[0].req?.ip).toBe(IP6);
+    expect(h.audits[0].details.visit).toBe(config.id);
+    expect(JSON.parse(RECORDER_RE.exec(await (await open(TOKEN)).text())![1]).id).not.toBe(config.id);
   });
   it('응답 정책 = 저장 안 함 · 검색 로봇 금지 · 주소가 다른 사이트로 새지 않음 · 다른 사이트에 끼워 넣지 못함 · 통신은 같은 주소(열람 기록)만', async () => {
     const r = await open(TOKEN);
@@ -180,7 +188,7 @@ describe('주소 하나 — 열기 · 닫기 · 응답 정책', () => {
         res.on('end', () => ok({ status: res.statusCode, etag: res.headers.etag, type: res.headers['content-type'], body }));
       }).on('error', no);
     });
-    expect(r).toEqual({ status: 200, etag: undefined, type: 'text/html; charset=utf-8', body: PAGE });
+    expect({ ...r, body: r.body.replace(RECORDER_RE, '') }).toEqual({ status: 200, etag: undefined, type: 'text/html; charset=utf-8', body: PAGE });
     await vi.waitFor(() => expect(h.audits).toHaveLength(1));
     expect(h.sent).toHaveLength(1);
   });

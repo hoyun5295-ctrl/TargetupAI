@@ -7,7 +7,8 @@
  * 판정 = teamPitchAccess 한 곳 — 메뉴 보임 · 주소 발급 · 페이지 내주기가 모두 이 함수를 지난다:
  *   켠 회사 AND (제한 계정이 아님 OR 사무실 IP OR 외부 허용 켬). 외부 허용은 켜면 끌 때까지 그대로다(자동으로 꺼지지 않는다).
  * 주소 = 로그인한 화면이 받는 1분짜리 한 번 쓰는 주소 · 받은 IP 에서만 열린다(주소를 남에게 넘겨도 다른 곳 · 다른 때에는 안 열린다).
- * 기록 = audit_logs `team_pitch_open`(업체 · 계정 · IP · 주인 · 기기 · 사무실 · 외부 허용) + 방문 신호(public_page_visits `team-pitch` · 머문 시간 · 본 칸)
+ * 기록 = audit_logs `team_pitch_open`(업체 · 계정 · IP · 주인 · 기기 · 사무실 · 외부 허용) + 방문 신호(public_page_visits `team-pitch` · 머문 시간 · 본 칸 · ★1224 C209 누른 것)
+ *   잇기 = 방문 번호 하나(주소의 jti = details.visit = 방문 행 id · 기록 스크립트 = utils/pitch-recorder.ts) · 읽기 = 슈퍼관리자 「제안 감시」(utils/pitch-watch.ts)
  *   + ★1216 「감시는 완벽해야한다」 `team_pitch_blocked`(막힌 시도 = 다른 IP 에서 주소 사용 · 이미 쓴 주소 · 시간 지난 주소 · 사무실 밖 · 꺼진 업체)
  *   + `team_pitch_signal`(페이지 안 우클릭 · 저장 · 인쇄 · 소스 보기 · 복사 · 끌기 · 개발자 도구 · 화면 캡처 키 시도).
  * 문자 = 제한 계정만(대표 번호 · 같은 사건 · 계정 · IP 마다 30분 · 다른 업체는 기록만): 사무실 밖에서 열람 · 다른 IP 에서 주소 사용 · 사무실 밖에서 열려 함 · 시도를 10분에 3번.
@@ -21,7 +22,8 @@ import { promises as fsp } from 'fs';
 import { query } from '../config/database';
 import { sendSystemAlert } from './system-alert';
 import { recordAuditLog, recordAuditLogStrict } from './audit-log';
-import { VISIT_PERIOD_START_SQL } from './public-visits';
+import { TEAM_PITCH_VISIT_PAGE } from './public-visits';
+import { PITCH_TRY_KINDS, withPitchRecorder } from './pitch-recorder';
 import { UserFacingError } from './http-error';
 import {
   pitchDir, writeFileAtomic, envIdList, normalizeIp, isOfficeIp, describeIpOwner, describeDevice, kstText, isOffHours,
@@ -38,7 +40,7 @@ export const TEAM_PITCH_TARGET = 'team_pitch';
 /** 막힌 시도 — other_ip = 받은 IP 가 아닌 곳에서 주소를 씀(주소 넘김) · reused = 이미 쓴 주소 · expired = 1분 지남 · outside = 제한 계정이 사무실 밖 · closed = 꺼진 업체 */
 export type TeamPitchBlockKind = 'other_ip' | 'reused' | 'expired' | 'outside' | 'closed';
 /** 페이지 안 시도(guardTeamPitchPage 스크립트가 보내는 값 · 이 밖의 값 = 400) */
-export const TEAM_PITCH_SIGNAL_KINDS = ['contextmenu', 'save', 'print', 'source', 'copy', 'drag', 'devtools', 'capture'] as const;
+export const TEAM_PITCH_SIGNAL_KINDS = PITCH_TRY_KINDS;
 export type TeamPitchSignalKind = typeof TEAM_PITCH_SIGNAL_KINDS[number];
 export const isTeamPitchSignalKind = (v: unknown): v is TeamPitchSignalKind => (TEAM_PITCH_SIGNAL_KINDS as readonly unknown[]).includes(v);
 /** 제한 계정의 시도가 이 창 안에서 이만큼 쌓이면 대표 문자 */
@@ -135,6 +137,7 @@ export const teamPitchRefusal = (a: TeamPitchAccess): TeamPitchBlockKind => (a.e
 // 두 가지 서명 값(같은 칸 · scope 만 다름):
 //   view   = 메뉴가 주는 1분짜리 열람 주소(한 번 · 받은 IP · 이 프로세스에서만 열림)
 //   signal = 열람이 성공하고 기록까지 끝난 페이지에만 넣는 신호 신분(열지 못한 사람은 갖지 못함 · Codex 2R #1)
+/** jti = 이 주소의 번호(uuid) = 방문 번호(열람 · 시도 기록의 details.visit · 방문 행의 id) */
 export interface TeamPitchTicket { userId: string; companyId: string; loginId: string; ip: string; exp: number; jti: string; boot: string }
 const SCOPES = { view: 'team_pitch_view', signal: 'team_pitch_signal' } as const;
 export const TEAM_PITCH_VIEW_PATH = '/api/team-pitch/view/';
@@ -152,7 +155,7 @@ const signTicket = (scope: string, t: Omit<TeamPitchTicket, 'boot'> & { boot?: s
 );
 
 export function issueTeamPitchTicket(t: { userId: string; companyId: string; loginId: string; ip: string }, now: number = Date.now()): string {
-  return signTicket(SCOPES.view, { ...t, ip: normalizeIp(t.ip), exp: now + TEAM_PITCH_TICKET_MS, jti: crypto.randomBytes(12).toString('hex') });
+  return signTicket(SCOPES.view, { ...t, ip: normalizeIp(t.ip), exp: now + TEAM_PITCH_TICKET_MS, jti: crypto.randomUUID() });
 }
 
 /** 열람이 성공한 주소의 신호 신분(openTeamPitchView 만 부른다 · 그 페이지 안에만 들어간다) */
@@ -255,7 +258,8 @@ export async function openTeamPitchView(e: { ticket: TeamPitchTicket; ip: string
   if (!page) return null;
   await recordTeamPitchOpen({ ...e, access, owner });
   // 신호 신분은 여기서만 발급 — 열람이 성공하고 기록까지 끝난 페이지에만 들어간다(Codex 2R #1)
-  return guardTeamPitchPage(page, { loginId: e.ticket.loginId, ip, signalUrl: `${TEAM_PITCH_VIEW_PATH}${issueTeamPitchSignalToken(e.ticket)}/signal/` });
+  const guarded = guardTeamPitchPage(page, { loginId: e.ticket.loginId, ip, signalUrl: `${TEAM_PITCH_VIEW_PATH}${issueTeamPitchSignalToken(e.ticket)}/signal/` });
+  return withPitchRecorder(guarded, { page: TEAM_PITCH_VISIT_PAGE, id: e.ticket.jti, tries: false });
 }
 
 /** 기록 · 문자의 주인 — 주소(티켓)든 로그인 사용자든 같은 칸 */
@@ -266,7 +270,7 @@ interface TeamPitchEventDetails {
   office: boolean; restricted: boolean; externalAllow: boolean; offHours: boolean;
 }
 
-/** 기록 한 줄의 칸 — 열람 · 막힘 · 시도가 같은 칸(감시 기록 표 한 벌) · 회사 이름은 덧붙이는 값이라 못 읽어도 빈 이름으로 기록 · 문자는 그대로(Codex 1R #1) */
+/** 기록 한 줄의 칸 — 열람 · 막힘 · 시도가 같은 칸(제안 감시 표 한 벌) · 회사 이름은 덧붙이는 값이라 못 읽어도 빈 이름으로 기록 · 문자는 그대로(Codex 1R #1) */
 async function eventDetails(who: TeamPitchWho, ip: string, owner: string, userAgent: string | undefined, access: TeamPitchAccess, at: Date): Promise<TeamPitchEventDetails> {
   let company = '';
   if (who.companyId) {
@@ -282,10 +286,10 @@ async function eventDetails(who: TeamPitchWho, ip: string, owner: string, userAg
 /** 대표 문자 네 가지 — 모두 제한 계정만(다른 업체는 기록만 · Harold 1216) · 같은 사건 · 계정 · IP 는 30분에 한 번 */
 type TeamPitchAlertKind = 'open' | 'other_ip' | 'outside' | 'signal';
 const ALERT_TEXT: Record<TeamPitchAlertKind, { title: string; action: string }> = {
-  open: { title: 'Team 제안 페이지가 사무실 밖에서 열렸습니다.', action: '외근이 아니면 슈퍼관리자 「감시 기록」에서 외부 IP 허용을 끄세요.' },
-  other_ip: { title: 'Team 제안 페이지 주소가 받은 곳이 아닌 다른 IP 에서 열리려 했습니다.', action: '열리지 않았습니다. 주소를 다른 사람에게 넘겼을 수 있으니 슈퍼관리자 「감시 기록」에서 받은 IP 와 연 IP 를 확인하세요.' },
-  outside: { title: '제한 계정이 사무실 밖에서 Team 제안 페이지를 열려 했습니다.', action: '열리지 않았습니다. 외근이면 슈퍼관리자 「감시 기록」에서 외부 IP 허용을 켜세요.' },
-  signal: { title: 'Team 제안 페이지에서 저장, 복사, 인쇄 시도가 되풀이됐습니다.', action: '막았습니다. 슈퍼관리자 「감시 기록」에서 어떤 시도였는지 확인하세요.' },
+  open: { title: 'Team 제안 페이지가 사무실 밖에서 열렸습니다.', action: '외근이 아니면 슈퍼관리자 「제안 감시」에서 외부 IP 허용을 끄세요.' },
+  other_ip: { title: 'Team 제안 페이지 주소가 받은 곳이 아닌 다른 IP 에서 열리려 했습니다.', action: '열리지 않았습니다. 주소를 다른 사람에게 넘겼을 수 있으니 슈퍼관리자 「제안 감시」에서 받은 IP 와 연 IP 를 확인하세요.' },
+  outside: { title: '제한 계정이 사무실 밖에서 Team 제안 페이지를 열려 했습니다.', action: '열리지 않았습니다. 외근이면 슈퍼관리자 「제안 감시」에서 외부 IP 허용을 켜세요.' },
+  signal: { title: 'Team 제안 페이지에서 저장, 복사, 인쇄 시도가 되풀이됐습니다.', action: '막았습니다. 슈퍼관리자 「제안 감시」에서 어떤 시도였는지 확인하세요.' },
 };
 function alertTeamPitch(kind: TeamPitchAlertKind, d: TeamPitchEventDetails, at: Date, extra: string[] = []): void {
   const t = ALERT_TEXT[kind];
@@ -305,7 +309,7 @@ export async function recordTeamPitchOpen(e: { ticket: TeamPitchTicket; access: 
   const at = new Date();
   const d = await eventDetails(e.ticket, normalizeIp(e.ip), e.owner, e.userAgent, e.access, at);
   const alert = d.restricted && !d.office;
-  await recordAuditLogStrict({ actorUserId: e.ticket.userId, action: TEAM_PITCH_OPEN_ACTION, targetType: TEAM_PITCH_TARGET, details: { ...d, alerted: alert }, req: e.req });
+  await recordAuditLogStrict({ actorUserId: e.ticket.userId, action: TEAM_PITCH_OPEN_ACTION, targetType: TEAM_PITCH_TARGET, details: { ...d, alerted: alert, visit: e.ticket.jti }, req: e.req });
   if (alert) alertTeamPitch('open', d, at);
 }
 
@@ -334,8 +338,8 @@ export async function recordTeamPitchBlocked(e: {
 // ponytail: 제한 계정의 시도 시각(프로세스 메모리 · fork 1) — 재시작하면 세던 것이 0 부터. 여러 프로세스로 늘리면 감사 기록에서 센다.
 const signalTimes = new Map<string, number[]>();
 
-/** 페이지 안 시도 기록(던지지 않는다 · who = 그 페이지 주소의 주인 · issuedIp = 주소를 받은 IP) — 제한 계정이 10분에 3번 이상이면 문자 */
-export async function recordTeamPitchSignal(e: { kind: TeamPitchSignalKind; who: TeamPitchWho; ip: string; issuedIp?: string; userAgent?: string; req?: any }): Promise<void> {
+/** 페이지 안 시도 기록(던지지 않는다 · who = 그 페이지 주소의 주인 · issuedIp = 주소를 받은 IP · visit = 그 페이지의 방문 번호) — 제한 계정이 10분에 3번 이상이면 문자 */
+export async function recordTeamPitchSignal(e: { kind: TeamPitchSignalKind; who: TeamPitchWho; ip: string; issuedIp?: string; visit?: string; userAgent?: string; req?: any }): Promise<void> {
   try {
     const ip = normalizeIp(e.ip);
     const at = new Date();
@@ -351,14 +355,14 @@ export async function recordTeamPitchSignal(e: { kind: TeamPitchSignalKind; who:
     }
     const alert = burst >= TEAM_PITCH_SIGNAL_ALERT.count;
     const issuedIp = e.issuedIp ? normalizeIp(e.issuedIp) : '';
-    await recordAuditLog({ actorUserId: e.who.userId ?? null, action: TEAM_PITCH_SIGNAL_ACTION, targetType: TEAM_PITCH_TARGET, details: { kind: e.kind, ...d, issuedIp, alerted: alert }, req: e.req });
+    await recordAuditLog({ actorUserId: e.who.userId ?? null, action: TEAM_PITCH_SIGNAL_ACTION, targetType: TEAM_PITCH_TARGET, details: { kind: e.kind, ...d, issuedIp, alerted: alert, visit: e.visit }, req: e.req });
     if (alert) alertTeamPitch('signal', d, at, [`시도: ${TEAM_PITCH_SIGNAL_LABEL[e.kind]} 등 10분에 ${burst}번`]);
   } catch (err: any) {
     console.error('[team-pitch] 시도 기록 실패:', err?.message);
   }
 }
 
-/** 감시 기록 표의 「무엇」 글자(서버 한 곳 · 화면은 그대로 그린다) */
+/** 제안 감시 표의 「무엇」 글자(서버 한 곳 · 화면은 그대로 그린다) */
 export const TEAM_PITCH_SIGNAL_LABEL: Record<TeamPitchSignalKind, string> = {
   contextmenu: '우클릭', save: '저장', print: '인쇄', source: '소스 보기', copy: '복사', drag: '그림 끌기', devtools: '개발자 도구', capture: '화면 캡처 키',
 };
@@ -367,41 +371,10 @@ const BLOCK_LABEL: Record<TeamPitchBlockKind, string> = {
 };
 
 export type TeamPitchEventType = 'open' | 'blocked' | 'signal';
-export interface TeamPitchOpenRow {
-  at: string; type: TeamPitchEventType; kind: string; what: string;
-  company: string; loginId: string; ip: string; issuedIp: string; owner: string; device: string;
-  /** alerted = 대표 문자 대상이었는가 */
-  office: boolean; restricted: boolean; externalAllow: boolean; offHours: boolean; alerted: boolean;
-}
-export const TEAM_PITCH_OPENS_LIMIT = 300;
-const EVENT_TYPE: Record<string, TeamPitchEventType> = { [TEAM_PITCH_OPEN_ACTION]: 'open', [TEAM_PITCH_BLOCKED_ACTION]: 'blocked', [TEAM_PITCH_SIGNAL_ACTION]: 'signal' };
-
-function whatOf(type: TeamPitchEventType, kind: string): string {
+export function teamPitchWhat(type: TeamPitchEventType, kind: string): string {
   if (type === 'open') return '열람';
   if (type === 'blocked') return `막힘 · ${BLOCK_LABEL[kind as TeamPitchBlockKind] ?? kind}`;
   return `시도 · ${TEAM_PITCH_SIGNAL_LABEL[kind as TeamPitchSignalKind] ?? kind}`;
-}
-
-/** 열람 · 막힘 · 시도 기록(최근부터 · 고른 기간 · 상한) — 시작점 = 방문 기록과 같은 한국 날짜 기준(VISIT_PERIOD_START_SQL · $2 = 일 수) */
-export async function loadTeamPitchOpens(days: number): Promise<{ rows: TeamPitchOpenRow[]; truncated: boolean }> {
-  const r = await query(
-    `SELECT action, created_at, details FROM audit_logs
-      WHERE action = ANY($1::text[]) AND created_at >= ${VISIT_PERIOD_START_SQL}
-      ORDER BY created_at DESC LIMIT $3`,
-    [Object.keys(EVENT_TYPE), days, TEAM_PITCH_OPENS_LIMIT + 1],
-  );
-  const rows = r.rows.slice(0, TEAM_PITCH_OPENS_LIMIT).map((x: any): TeamPitchOpenRow => {
-    const d = x.details || {};
-    const type = EVENT_TYPE[x.action] ?? 'open';
-    const kind = type === 'open' ? '' : String(d.kind ?? '');
-    return {
-      at: new Date(x.created_at).toISOString(), type, kind, what: whatOf(type, kind),
-      company: String(d.company ?? ''), loginId: String(d.loginId ?? ''), ip: String(d.ip ?? ''), issuedIp: String(d.issuedIp ?? ''),
-      owner: String(d.owner ?? ''), device: String(d.device ?? ''), office: d.office === true, restricted: d.restricted === true,
-      externalAllow: d.externalAllow === true, offHours: d.offHours === true, alerted: d.alerted === true,
-    };
-  });
-  return { rows, truncated: r.rows.length > TEAM_PITCH_OPENS_LIMIT };
 }
 
 /** 켠 회사 id → 이름(관리 화면) */

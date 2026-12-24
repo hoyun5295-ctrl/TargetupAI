@@ -284,7 +284,7 @@
 | company_name | varchar(100) | |
 | company_code | varchar(20) | |
 | business_number | varchar(20) | 사업자번호 |
-| business_type | varchar(50) | |
+| business_type | varchar(50) DEFAULT '기타' | **업태**(사업자등록증 글자). 옛 화면이 업종 코드(`cosmetics` 들)를 넣어 두던 칸 → ★1224 C207-M1 이 `industry_code` 로 옮기고 비웠다(1224 23:06 실행 · 29곳) |
 | subscriber_type | varchar(20) | ★2026-08-18 신설(전송자격인증 2.1) — 가입자 유형 `individual`·`foreigner`·`corporate`. **개인·외국인은 고시 기준값이 자동 적용**(무선 3/2 · 유선 5)되고 회사 설정으로 못 올린다. NULL = 미설정 = 제한 없음 |
 | mobile_line_limit | integer | ★2026-08-18 신설 — 법인 **무선** 발신번호 상한. NULL이면 제한 없음(현행 유지) |
 | landline_line_limit | integer | ★2026-08-18 신설 — 법인 **유선** 발신번호 상한(종사자 수 확인 자료 기준으로 슈퍼관리자가 입력). NULL이면 제한 없음. ⚠ **임의 기본값을 넣지 마라** — 0818 실측상 유선 보유 상위가 182·175·159개(매장별 대표번호)라 상한을 박으면 정상 고객사가 막힌다. 상한은 **신규 등록에만** 걸리고 기존 보유분은 불변 |
@@ -370,8 +370,9 @@
 | cost_per_test_lms | numeric | ★ 실측 |
 | cost_per_spam_filter | numeric | ★ 실측 — **코드 소비처 0건(사장 컬럼)**. 스팸필터는 `cost_per_sms/lms`를 그대로 쓴다(D16) |
 | unit_price_basis | varchar(20) NOT NULL DEFAULT `'vat_excluded'` | ★ 2026-07-26 ALTER 적용 — **`cost_per_*` 값이 부가세 포함인가 별도인가.** `vat_included`(전환 전 값) / `vat_excluded`(공급가 — 전 77사 마이그레이션 완료). 청구는 공급가, 선불 차감·화면 표시는 부가세 포함가를 쓰는데 그 변환 방향을 이 값이 정한다. 전 회사 전환 완료 시 `vat_included` 분기와 함께 제거 대상. CT=`utils/unit-price.ts`<br>**DEFAULT 실측 = `'vat_excluded'`** (2026-07-27 `information_schema.columns.column_default` 확인 — 신규 회사가 공급가 기준으로 생성된다. 옛 기재 `DEFAULT 'vat_included'`는 마이그레이션 전 값이라 정정) |
-| business_category | varchar | ★ 실측 |
-| business_item | varchar | ★ 실측 |
+| business_category | varchar(100) | **종목**(★1224 C207 · 넣는 화면 · 세금계산서 · 거래내역서가 모두 이 칸) |
+| business_item | varchar(100) | 옛 종목 칸 · 새 코드는 읽지도 쓰지도 않고 저장 때 비운다(★1224 C207 · 값은 C207-M1 이 `business_category` 로 옮긴다) |
+| industry_code | varchar(30) | **업종**(`utils/industry-codes.ts` 코드 · 회사 설정과 기본정보 탭이 같은 칸 · AI 재료의 「업종」 줄 = 이 칸 이름, 비면 업태 글) · ★1224 C207 |
 | allow_callback_self_register | boolean | ★ 실측 |
 | opt_out_auto_sync | boolean | ★ 실측 |
 | brand_kit | jsonb | ★ 실측 |
@@ -742,7 +743,7 @@ id company_id caller_phone customer_id(NULL 가능) transcript ai_response durat
 | reviewed_by | uuid |
 | alarm_notified_status | varchar(10) NULL — D135+ |
 | imc_template_status | ⛔ **운영 미존재(2026-09-19 실측 `column t.imc_template_status does not exist`)** — 아래는 설계 정의일 뿐 ALTER 미실행. 조회 SQL에 넣지 말 것 · varchar(10) NULL — ★ 2026-06-10 신설(CT-87) → **2026-06-11 정의 정정(휴머스온 공식)**: S=중지 / A=정상 / R=대기(발송 전 — 첫 발송 시 자동 A 전환, **차단 사유 아님**). 검수상태(status)와 별개. 79738 7300의 진짜 원인은 R이 아니라 대표링크(represent_link) 발송 미동봉이었음 — CT-87의 R 차단은 신규 템플릿 첫 발송을 영구 차단하는 역효과라 해제 정정 의무(미배포). 동기화 = 30분 워커 syncTemplateStatuses + 5분 job + 단건 GET. ALTER 미실행 상태(2026-06-11 운영 실측 — 컬럼 없음, 가드는 null 안전 통과). 실행 SQL: `ALTER TABLE kakao_templates ADD COLUMN IF NOT EXISTS imc_template_status varchar(10);` |
-| hidden_at | timestamptz NULL — ★ 2026-12-22 C201 ⑤ 회사가 숨긴 시각(null = 보임 · 고르는 화면 · AI 추천에서만 빠짐) · DDL = DEPLOY-LEDGER C201-DDL-1(미실행) |
+| hidden_at | timestamptz NULL — ★ 2026-12-22 C201 ⑤ 회사가 숨긴 시각(null = 보임 · 고르는 화면 · AI 추천에서만 빠짐) · 실행 끝 1223(C201-DDL-1) |
 | hidden_by | uuid NULL — 숨긴 사용자 |
 
 ### kakao_friendtalk_images (카카오 친구톡 이미지, 레거시)
@@ -763,7 +764,7 @@ id company_id caller_phone customer_id(NULL 가능) transcript ai_response durat
 
 > **D130 이후:** 알림톡/브랜드메시지 IMC 이미지 업로드는 `kakao_image_uploads` 사용. 이 테이블은 레거시 호환용으로 유지.
 
-### campaign_stopped_recipients (나가던 발송을 멈춘 명단 · ★ 2026-12-22 C201 ① · DDL = DEPLOY-LEDGER C201-DDL-1 미실행)
+### campaign_stopped_recipients (나가던 발송을 멈춘 명단 · ★ 2026-12-22 C201 ① · 실행 끝 1223 · DDL = DEPLOY-LEDGER C201-DDL-1)
 > 소유 = `utils/campaign-stop.ts`. 지우기 전에 후보로 넣고(`confirmed_at` 빈칸), 발송 표 · 이력 표 어디에도 없으면 확인 시각을 찍는다. 화면 · 내려받기 = 확인된 줄만. 보관 = `utils/retention-sweeper.ts`.
 
 | 컬럼 | 타입 | 비고 |
@@ -776,6 +777,32 @@ id company_id caller_phone customer_id(NULL 가능) transcript ai_response durat
 | due_at | timestamp NOT NULL | 원래 보낼 시각(KST) |
 | stopped_at | timestamptz NOT NULL DEFAULT now() | |
 | confirmed_at | timestamptz NULL | 안 나갔음이 확인된 시각 |
+
+### event_pages (행사 페이지 스튜디오 · ★ 2026-12-23 실행 끝 · 12칸 · DDL = DEPLOY-LEDGER C199-DDL-1)
+> 소유 = `utils/event-page/ep-store.ts`(이 표를 쓰는 SQL 은 이 파일 하나). 표가 없으면 503 `DB_MIGRATION_PENDING`.
+
+| 컬럼 | 타입 | 비고 |
+|------|------|------|
+| id | uuid PK DEFAULT gen_random_uuid() | |
+| company_id | uuid NOT NULL FK → companies(id) ON DELETE CASCADE | |
+| created_by | uuid NULL FK → users(id) ON DELETE SET NULL | |
+| tpl | varchar(40) NOT NULL | 템플릿 |
+| title | varchar(80) NOT NULL | |
+| doc | jsonb NOT NULL | 블록 문서 |
+| rev | integer NOT NULL DEFAULT 0 | 저장 판(저장마다 +1) |
+| exported_at | timestamptz NULL | 첫 받기 시각 |
+| export_hash | varchar(64) NULL | |
+| exported_periods | text[] NOT NULL DEFAULT '{}' | 값을 받은 행사 기간(기간마다 한 번) |
+| created_at · updated_at | timestamptz NOT NULL DEFAULT now() | |
+
+색인 = PK · `idx_event_pages_company_updated (company_id, updated_at DESC)`.
+
+### spam_fix_runs · spam_fix_probes · spam_fix_facts (스팸 문안 고치기 · ★ 2026-12-23 실행 끝 · 29 · 18 · 13칸 · 색인 6 · 3 · 3 · DDL = DEPLOY-LEDGER C202-DDL-1)
+> 소유 = `utils/spam-fix/fix-run.ts`. 일반 검사 표(`spam_filter_tests`)와 섞지 않는다(짝짓기 · 판정 · 청구가 다르다). 칸 원문 = 원장 DDL 블록 한 곳.
+
+- **spam_fix_runs** = 일감 하나 한 줄. `id uuid PK · seed varchar(4) UNIQUE · rev · company_id · user_id · owner(card · check · agency) · parent_test_id · agency_request_id · agency_version · callback · message_type(SMS · LMS) · is_ad · subject · source_text · status(running · asking · done) · state jsonb · rounds · round_opened_at · last_round_at · ask_expires_at · result_subject · result_text · fixes jsonb · end_kind · end_text · created_at · updated_at · finished_at · released_at`. 부분 유일 색인 셋 = 회사마다 진행 중 화면 일감 하나 · 대행 일감 하나 · 전체에서 열린 묶음 하나.
+- **spam_fix_probes** = 시험폰에 보낸 글 한 통. `id · run_id FK CASCADE · round · slot · kind · carrier · phone · message_type · tag varchar(6)(번호표 = 수신 보고 짝) · subject · body · decided_at · queued_at · ok_at · fail_code · phone_at · result · created_at` · UNIQUE(run_id, round, slot, phone).
+- **spam_fix_facts** = 회사 · 발신번호 · 통신사별로 기억한 막히는 말과 닿은 바꾼 말. `id bigserial · company_id · callback · carrier · kind · expr · replaced_to · verdict · seen · probe_run_id · probe_round · probe_slot · last_at` · UNIQUE(company_id, callback, carrier, kind, expr, replaced_to).
 
 ### brand_message_templates (브랜드메시지 템플릿, D130 신설)
 | 컬럼 | 타입 | 비고 |
@@ -1577,8 +1604,8 @@ companies 5칸: `plan_term_expires_on date`(만료일 KST · NULL = 관리 대�
 ### public_page_visits (공개 페이지 방문 기록) ★2026-11-19 C145-DDL-2(배포 뒤) · CT `utils/public-visits.ts` · 설계서 docs/2026-11-19-c145-public-session-visits-design.md §3
 | 컬럼 | 타입 |
 |------|------|
-| id | uuid PK · 화면이 만든 방문 하나 |
-| page | varchar(40) NOT NULL · 등록 페이지 열쇠(`jbn`) · ★1203 맞춤 제안 주소 = `pitch-<주소 앞 8자>` |
+| id | uuid PK · 방문 하나(JBN = 화면이 만든 값 · 제안 페이지 = ★C209 서버가 만든 값 = audit_logs `pitch_open` · `team_pitch_open` · `team_pitch_signal` 의 `details.visit`) |
+| page | varchar(40) NOT NULL · 등록 페이지 열쇠(`jbn`) · ★1203 맞춤 제안 주소 = `pitch-<주소 앞 8자>` · ★1216 `team-pitch` |
 | browser_key | uuid NOT NULL · 같은 브라우저(localStorage `hanjul.visitor`) |
 | ip_address | inet · 90일 |
 | user_agent | text(앞 400자) |
@@ -1588,7 +1615,8 @@ companies 5칸: `plan_term_expires_on date`(만료일 KST · NULL = 관리 대�
 | application_id | uuid · 이 방문에서 낸 JBN 신청(`jbn_applications.id` · FK 없음) |
 | visible_seconds | integer NOT NULL DEFAULT 0 · CHECK 0 ~ 21600 · 화면이 보이던 시간 합(서버가 흐른 시간으로 자름) |
 | started_at · last_seen_at | timestamptz NOT NULL DEFAULT now() |
-| slide_seconds | integer[] · ★1223 C205-DDL-1(운영 실행 끝 1223) · 맞춤 제안 주소의 쪽마다 머문 초(0쪽부터 · 그 방문의 합) · JBN · Team = 언제나 NULL |
+| slide_seconds | integer[] · ★1223 C205-DDL-1(운영 실행 끝 1223) · 제안 페이지의 쪽마다 머문 초(0쪽부터 · 그 방문의 합) · Team 제안 페이지는 ★C209 부터 · JBN = 언제나 NULL |
+| events | jsonb · ★1224 C209-DDL-1(배포 앞 · 실행 전) · 제안 페이지에서 한 일 `[{ a 연 뒤 초, k s 본 쪽 / c 누름 / t 시도, i 쪽(0부터), l 글자 40자, d 머문 초(s 만) }]` · 100개까지 · JBN = NULL · NULL = 배포 전 방문 · 쓰는 곳 = `utils/public-visits.ts` · 읽는 곳 = `utils/pitch-watch.ts` |
 | max_slide | smallint · ★1203 추가(원장 C174-DDL-1 · 1203 밤 운영 실행 · information_schema 확인) · 맞춤 제안 주소의 가장 멀리 간 쪽(0부터 · GREATEST 로만 올라감) · 제안 페이지 신호만 씀 · JBN 행 = NULL(설계서 docs/2026-12-03-pitch-template-design.md §10) |
 > 색인 = `idx_public_page_visits_page_started (page, started_at DESC)` · `idx_public_page_visits_page_browser (page, browser_key)` · 행 정체 = (id, browser_key, page) 셋(모든 쓰기의 ON CONFLICT WHERE · beat WHERE) · 보관 = 90일 지난 행 삭제(워커 `startPublicVisitRetentionWorker` · 파기 기록 audit_logs `privacy_purge` kind `public_page_visits`)
 

@@ -13,7 +13,7 @@
 ## §0 30초 요약
 
 - 영업 자료를 파일로 건네지 않고 **서버의 긴 주소 하나**로만 연다. 주소 = `https://hanjul.ai/api/pitch/<소문자 16진수 32자>` · 무인증 · 48시간 · 닫기 · 다시 열기 가능.
-- 열릴 때마다 대표 번호로 문자 + `audit_logs` `pitch_open`. 발급본에는 열람 신호가 들어 있어 **누가(IP · 기기) 얼마나 머물렀고 몇 쪽까지 봤는지**를 대표가 「상세이력」 창에서 본다.
+- 열릴 때마다 대표 번호로 문자 + `audit_logs` `pitch_open`. 내줄 때 서버가 열람 기록 스크립트를 끼워 **누가(IP · 회선 주인 · 기기) 얼마나 머물렀고 몇 쪽까지 봤고 무엇을 눌렀는지**를 대표가 「상세이력」 창과 「제안 감시」 메뉴에서 본다(★1224 C209 · 구조 = [FEATURE-TEAM-PITCH.md](FEATURE-TEAM-PITCH.md) §9).
 - 페이지는 **업종 틀 다섯**(화장품 · 의류 · 요식업 · 커머스 · 피부과) 중 하나다. 업체마다 바뀌는 것은 **업체 이름 · 칸 이미지 · 칸 아래 제품명 · 고른 예시 영상(★1219 C196 · 후보가 둘 이상인 틀만)뿐**이고 글 · 쪽 · 움직임은 틀이 고정한다.
 - 칸 이미지 = 직원이 올린 **제품 상세 화면 스샷** → AI 판독(제품명 · 사진 자리) → 자르기 → 누끼 또는 사진 카드 → 카드 칸(코드 합성 · AI 0) / 포스터 칸(이미지 스튜디오 한 장 · 제품 색감에 맞는 틀).
 - 만드는 곳 = 슈퍼관리자 대시보드 메뉴 「맞춤 제안 주소」(`/admin/pitch`) · AI 영업과 같은 허용 계정만.
@@ -23,7 +23,7 @@
 
 | 갈래 | 만드는 법 | 공개 · 감시 |
 |---|---|---|
-| (가) 손으로 만든 발표 파일(1202 신사에그의원) | 원본 HTML(`marketing/proposals/2026-11-hanjul-proposal/proposal-sinsa-egg.html`)에 글꼴 · 그림을 넣어 파일 하나로 묶고 서버 폴더에 직접 둔다 | 같은 공개 문 · 같은 문자 · 감사 · **열람 신호 없음**(신호 스크립트는 (나) 렌더만 넣는다) |
+| (가) 손으로 만든 발표 파일(1202 신사에그의원 · 1212 시세이도 · 1223 기업은행 · 롯데월드 · 만드는 법 = §13) | 원본 HTML(`marketing/proposals/2026-11-hanjul-proposal/proposal-sinsa-egg.html`)에 글꼴 · 그림을 넣어 파일 하나로 묶고 서버 폴더에 직접 둔다 | 같은 공개 문 · 같은 문자 · 감사 · **열람 기록 = 원본과 무관하게 서버가 끼움**(★1224 C209 · 원본에 든 옛 신호는 재움) |
 | (나) 업종 틀 맞춤 제안 주소(1203 ~ ) | 「맞춤 제안 주소」 화면에서 틀 · 업체 이름 · 스샷 → 이미지 만들기 → 미리보기 → 주소 만들기 | 같은 공개 문 · 문자 · 감사 + 열람 상세이력 |
 
 두 갈래 모두 공개 문은 하나다(`routes/pitch-public.ts` → `watch-alert.ts` 피치 절).
@@ -42,8 +42,8 @@
 10. **발급 = 미리보기 판 그대로.** 판(`pitchDraftVersion`) = 틀 · 업체 이름 · 제품명 · 칸마다 고른 파일 이름(내용 해시 포함)의 해시. 발급 요청이 싣는 판이 지금 판과 다르면 409 · 칸 하나라도 지금 입력 열쇠 파일이 없으면 발급 거절.
 11. **칸 결과 파일은 불변.** 칸 파일 = `slot-<칸>-<입력 열쇠 16자>-<내용 해시 16자>.jpg` · 한 번 쓴 파일은 덮어쓰지 않는다 · 칸의 지금 결과 = `currentSlotFiles` 한 함수(지금 입력 열쇠 파일 중 가장 늦게 생긴 것). 입력이 바뀐 뒤 늦게 끝난 옛 생성은 옛 열쇠라 골리지 않는다.
 12. **서버는 네이버 · 업체 사이트에 요청하지 않는다**(AI 영업 불변 50 그대로). 스샷은 직원이 자기 화면에서 찍는다. 스샷 속 제품 사진은 그 업체에 보내는 그 페이지에만 쓴다(검색 노출 0 · 48시간).
-13. **열람 신호는 발급본에만.** 미리보기 렌더(`preview: true`)에는 신호 스크립트가 없다 · 발급본도 주소 꼴(`/api/pitch/<32자>`)이 아니면(파일로 연 사본 등) 아무것도 보내지 않는다 · 실패는 전부 삼킨다(신호가 페이지를 막지 않는다).
-14. **「본 쪽」 칸은 제안 페이지 신호에만.** `max_slide` 는 페이지 이름이 `pitch-<8자>` 이고 값이 정수일 때만 SQL SET 에 들어간다 · JBN 신호의 SQL 은 옛 글자 그대로(칸 추가 DDL 과 배포 순서가 어긋나도 JBN 기록은 그대로) · 값은 `GREATEST` 로만 올라간다.
+13. **열람 기록 스크립트는 서버가 내줄 때만 끼운다**(★1224 C209 `utils/pitch-recorder.ts`). 저장된 발급 파일 · 미리보기에는 없다 → 파일로 연 사본은 아무것도 보내지 않는다 · 실패는 전부 삼킨다(기록이 페이지를 막지 않는다).
+14. **「본 쪽」 칸은 제안 페이지 신호에만.** `max_slide` · `slide_seconds` · `events` 는 제안 페이지(`pitch-<8자>` · `team-pitch`)이고 값이 맞을 때만 SQL SET 에 들어간다 · JBN 신호의 SQL 은 옛 글자 그대로(칸 추가 DDL 과 배포 순서가 어긋나도 JBN 기록은 그대로) · 값은 `GREATEST` 로만 올라간다.
 15. **본 쪽 · 지금 쪽 = 그 쪽이 화면의 60% 이상 보일 때만.** 다음 쪽을 조금 엿본 것은 「본 쪽」이 아니다(`PITCH_SCRIPT` 관찰 콜백 · `intersectionRatio >= 0.6`).
 16. **상세이력은 대표만.** 서버 문 = AI 영업 허용 계정(문 전체) + 감시 기록 권한 `isWatchLogViewer`(ENV `WATCH_VIEWER_IDS` · 기본 ceo) · 아니면 403. 화면 버튼은 목록 응답 `visitsAllowed` 로 그리지만 막는 것은 서버다.
 17. **열람 보호의 한계를 보호로 말하지 않는다.** 우클릭 · 선택 · 복사 · F12 · 단축키 막기 · 개발자 도구가 열린 동안 가림막 = 손쉬운 빼가기만 막는다. 화면 캡처 · 녹화 · 브라우저 메뉴로 여는 개발자 도구 · 소스 보기 주소 · 저장은 막지 못한다. 실제 보호 = 주소 비밀 · 48시간 · 열람 문자 · 상세이력.
@@ -53,19 +53,19 @@
 
 | 파일 | 소유하는 결정 |
 |---|---|
-| `backend/src/utils/pitch-template.ts` | 틀 다섯(`PITCH_TEMPLATES` · `PITCH_TEMPLATE_KEYS`) · 칸 정의(`slotsOf`) · 쪽 종류 · 순서(`PITCH_PAGE_KINDS` 14) · 이름 자리(`pitchCompanyText`) · 제품명 자리(`pitchProductName`) · 렌더(`renderPitchHtml` = 미리보기 · 발급 · 측정 · PDF 같은 결과) · 보이는 글자 뽑기(`pitchVisibleText` · 요소 경계 = 문단 경계) · 발표 스크립트(`PITCH_SCRIPT` = 열람 보호 + 한 번 내리면 한 쪽 + 60% 판정) · 열람 신호(`PITCH_VISIT_SCRIPT` · 발급본만) · 순수 · DB 0 |
+| `backend/src/utils/pitch-template.ts` | 틀 다섯(`PITCH_TEMPLATES` · `PITCH_TEMPLATE_KEYS`) · 칸 정의(`slotsOf`) · 쪽 종류 · 순서(`PITCH_PAGE_KINDS` 14) · 이름 자리(`pitchCompanyText`) · 제품명 자리(`pitchProductName`) · 렌더(`renderPitchHtml` = 미리보기 · 발급 · 측정 · PDF 같은 결과) · 보이는 글자 뽑기(`pitchVisibleText` · 요소 경계 = 문단 경계) · 발표 스크립트(`PITCH_SCRIPT` = 열람 보호 + 한 번 내리면 한 쪽 + 60% 판정) · 순수 · DB 0(열람 기록 스크립트 = `utils/pitch-recorder.ts` · ★1224 C209) |
 | `backend/src/utils/pitch-cf.ts` | ★1219 C196 영상 쪽 예시 CF 후보(`pitchCfChoices` · 첫 줄 = 기본 = 지금 레시피 예시 · 새 후보 파일 = `backend/assets/pitch-cf`(공개 정적 길 0) · `pitchCfOf`(없음 = 기본 · 틀 밖 = null) · `pitchCfBytes` · `pitchCfSrc`(해시 틀림 = 던짐)) · 화장품 = 결온 Ms.한줄 / 세라 · 의류 = 울 니트 Ms.한줄 / 비키니 세라 · 공통 Team 제안 · 영상 스튜디오 예시는 이 표를 읽지 않는다 |
 | `backend/src/utils/pitch-images.ts` | 초안(`createPitchDraft` · `readPitchDraft` · 7일 지난 초안 정리) · 스샷 받기(`addPitchShot` · 회전 바로잡기 · 판독) · 다시 자르기 · 제품명 고치기 · 순서 · 지우기 · 누끼 / 사진 카드 판정(`cutoutOrPhoto`) · 칸 입력 열쇠(`slotInputKey`) · 칸의 지금 파일(`currentSlotFiles`) · 판(`pitchDraftVersion`) · 칸 이미지 만들기(`makePitchSlot`) · 미리보기(`previewPitchDraft`) · 발급(`publishPitchDraft`) · ★ C196 예시 영상 고르기(`choosePitchCf` · 기본 = 칸 지움 · 판 = 고른 후보 id + 파일 해시) |
 | `backend/src/utils/watch-alert.ts` 피치 절 | 공개 폴더(`pitchDir` · ENV `PITCH_DIR` · 없으면 홈 폴더 `pitch-pages`) · 공개 읽기(`readPitchPage` · 48시간 `PITCH_TTL_MS`) · 열릴 때 문자 · 감사(`handlePitchOpen` · `describeDevice`) · 응답 정책(`PITCH_RESPONSE_HEADERS`) · 호출 상한(`PITCH_RATE` = IP당 10분 30번) · 발급 파일 쓰기(`publishPitchPage`) · 상태(`pitchPageState`) · 닫기 · 다시 열기(`setPitchPageOpen`) · 목록(`listPitchPages`) · 8자 → 주소(`pitchTokenOf`) · 열람 수(`countPitchOpens`) |
 | `backend/src/routes/pitch-public.ts` | `GET /api/pitch/:token`(무인증 · 배선만 · `app.ts` 에서 helmet 앞 마운트) |
 | `backend/src/routes/admin-pitch.ts` | `/api/admin/pitch/*`(배선만 · 문 = `authenticate` + `requireSuperAdmin` + `isSalesOutreachOperator` 한 곳 `router.use`) · 감사 `pitch_issue` · `pitch_close` · `pitch_reopen` · 상세이력 문(`isWatchLogViewer` 한 번 더) |
-| `backend/src/utils/public-visits.ts` | 방문 기록 CT(JBN 과 공용) · 제안 페이지 이름(`PITCH_VISIT_PAGE_RE` · `pitchVisitPage`) · 신호 거름(`parseVisitStart` · `parseVisitBeat`) · 저장(`recordVisitStart` · `recordVisitBeat`) · 읽기(`loadPublicVisits`) · 90일 보관 워커 |
+| `backend/src/utils/public-visits.ts` | 방문 기록 CT(JBN 과 공용) · 제안 페이지 이름(`PITCH_VISIT_PAGE_RE` · `pitchVisitPage`) · 신호 거름(`parseVisitStart` · `parseVisitBeat`) · 저장(`recordVisitStart` · `recordVisitBeat`) · 90일 보관 워커 · JBN 읽기(`loadPublicVisits`) · 제안 페이지 읽기 = `utils/pitch-watch.ts` |
 | `backend/src/routes/public-visits.ts` | `POST /api/public/visits/start` · `/beat`(무인증 · 늘 204 · 표 없음 = 503) |
 | `backend/src/utils/event-image-extract.ts` | 제품 스샷 판독 `extractProductShot`(「보이는 것만 전사」 · `{ name, box }`) · 좌표 판정 `productShotBox`(0 ~ 1 로 자름 · 5% 미만 = null) |
 | `backend/src/utils/sales-outreach-media.ts` | 제품 색감 `productToneFromPng`(몸통 중 채도색 30% 미만 = 무채) · 틀 대표색 `accentTone` · 거리 `toneDistance` |
 | `backend/src/utils/sales-outreach-produce.ts` | 포스터 틀 고르기 `pickTemplateByTone`(색감 없음 = `pickTemplate`) · 누끼 판정 `cutoutOpaqueRatio` · `cutoutAlphaOk` · 사진 카드 `normalizePhotoForCard` · `framePhotoCard` · 카드 배경 `codeBackdrop` · 내부 회사 `getOutreachContext` · 공개 주소 앞머리 `PUBLIC_BASE` |
 | `frontend/src/pages/PitchPage.tsx` | 「맞춤 제안 주소」 화면(틀 카드 · 업체 이름 · 스샷 칸 · 제품 카드 · 칸 격자 · 미리보기 · 주소 만들기 · 만든 주소 목록 · 상세이력 창) · 요청 잠금 `guard` 한 곳 · 응답 판정 `readJson` 한 곳 |
-| `frontend/src/components/admin/PublicVisitsSection.tsx` | 방문 기록 표(JBN 회원 탭과 공용) · 응답에 `slideCount` 가 있으면 「본 쪽」 칸 · 「가장 멀리 본 쪽」 숫자 |
+| `frontend/src/components/admin/PublicVisitsSection.tsx` | 방문 기록 표 = JBN 회원 탭 전용(★1224 C209) · 맞춤 제안 상세이력 표 = `components/admin/PitchWatchTab.tsx` `PitchWatchList` |
 | `frontend/src/App.tsx` · `pages/AdminDashboard.tsx` | 라우트 `/admin/pitch`(super_admin) · 메뉴 「맞춤 제안 주소」(AI 영업 허용 계정에만) |
 | `frontend/src/constants/audit-action-labels.ts` | 감사 이름(발급 · 닫기 · 다시 열기) |
 
@@ -82,13 +82,13 @@
    - 포스터 칸 = 이미지 스튜디오 `generatePoster` 한 장 · 틀 = `pickTemplateByTone`(§6) · 글자 = 틀이 정한 고정 세 줄(라벨 · 제목 · 부제 · 업체 사실 0 · 혜택 꼴 0) · 정산 0(내부 원가). 표지는 포스터 칸을 다시 쓴다.
 3-1. ★1219 C196 「영상 쪽 예시 CF」 칸(후보가 둘 이상인 틀만 · 스샷 칸 위) = 후보 영상(`GET /templates/:key/cf/:cf` · 해시 맞을 때만) · 「이 영상으로」 = `POST /drafts/:id/cf { cf }` → `draft.json` 의 `cf`(기본 = 칸 없음). 미리보기 뒤에 바꾸면 판이 달라져 발급 = 409.
 4. 「미리보기」 `GET /drafts/:id/preview` = 렌더(`preview: true` · 빈 칸은 빈 자리 · 신호 스크립트 0) + 판(빈 칸이 있으면 null).
-5. 「주소 만들기」 `POST /drafts/:id/publish { version }` → 판 대조(다르면 409) → 렌더(발급본 = 신호 스크립트 포함) → `publishPitchPage` → 응답 `{ url, page }` 한 번 · 감사 `pitch_issue { page, template, company, draftId }`.
+5. 「주소 만들기」 `POST /drafts/:id/publish { version }` → 판 대조(다르면 409) → 렌더 → `publishPitchPage` → 응답 `{ url, page }` 한 번 · 감사 `pitch_issue { page, template, company, draftId }`.
    - `publishPitchPage` 순서 = ① 곁 파일 `<32자>.meta.json { template, company, draftId, draftVersion, issuedBy, issuedAt }` 임시 → 이름 바꾸기 ② HTML 임시 → 이름 바꾸기 **마지막**(공개 = 이 한 번). 곁 파일만 남은 주소 = 발급 실패(목록 제외 · 다시 열기 대상 아님).
 6. 만든 주소 목록 `GET /pages` = 업체 · 틀 · 만든 사람(발급 때 로그인 아이디) · 상태 · 닫히는 시각 · 열람 수(`pitch_open` 감사 수) · `visitsAllowed`.
 
 ### 4-2 공개 열람
 
-`GET /api/pitch/:token` → `readPitchPage`(꼴 · 파일 · 48시간) → 본문 + `PITCH_RESPONSE_HEADERS` → `handlePitchOpen` = 대표 번호(ENV `WATCH_ALERT_PHONES`)로만 문자(시각 · IP · 사무실 여부 · IP 주인 · 기기 · 같은 IP 30분에 한 번) + `audit_logs` `pitch_open`(target_type `pitch_page` · user_id NULL · details `{ page, ip, owner, device, office, offHours, smsSent }` · 열릴 때마다).
+`GET /api/pitch/:token` → `readPitchPage`(꼴 · 파일 · 48시간) → 본문 + `PITCH_RESPONSE_HEADERS` → `handlePitchOpen` = 대표 번호(ENV `WATCH_ALERT_PHONES`)로만 문자(시각 · IP · 사무실 여부 · IP 주인 · 기기 · 같은 IP 30분에 한 번) + `audit_logs` `pitch_open`(target_type `pitch_page` · user_id NULL · details `{ page, ip, owner, device, office, offHours, smsSent, visit }`(visit = 방문 번호 · ★C209) · 열릴 때마다).
 
 ### 4-3 닫기 · 다시 열기
 
@@ -96,10 +96,10 @@
 
 ### 4-4 열람 상세이력
 
-1. 발급본의 `PITCH_VISIT_SCRIPT` 가 주소에서 앞 8자를 읽어 페이지 이름 `pitch-<8자>` 를 만든다(발급 HTML 에 주소를 넣지 않는다).
+1. 서버가 내줄 때 방문 번호(uuid) 하나를 만들어 페이지 이름 `pitch-<8자>` 와 함께 기록 스크립트에 넣고, 같은 번호를 연 기록 `details.visit` 에 적는다(★1224 C209).
 2. 열 때 `POST /api/public/visits/start { id, page, browserKey, src: null, referrerHost }`(브라우저 열쇠 = localStorage `hanjul.visitor` · 그 브라우저에 한줄로 로그인 흔적이 있으면 「누구」를 적는다 = JBN 과 같은 길).
-3. 화면이 보이는 동안의 시간 + 가장 멀리 간 쪽(`.deck` 의 `data-max`)을 30초마다 · 숨길 때 · 떠날 때 `POST /beat { seconds(≤ 60), maxSlide }`. 서버는 머문 시간을 흐른 시간 + 5초 여유 · 6시간 상한으로 자르고, `max_slide = GREATEST(COALESCE(max_slide, 0), $7)`. ★1223 C205 = `slides`(쪽마다 머문 초의 지금까지 합) → `slide_seconds`(합이 줄지 않고 흐른 시간을 넘지 않을 때만).
-4. 「만든 주소」 줄 「상세이력」 → `GET /pages/:page/visits?days=` → `loadPublicVisits(pitch-<8자>)` + `slideCount = PITCH_PAGE_KINDS.length`(14) → 창 = 방문 기록 표(들어온 시각 · 머문 시간 · 본 쪽 n/14 · 누구 · 기기 · IP · 같은 브라우저 방문 · 들어온 곳) + 「가장 멀리 본 쪽」. ★1223 C205 = 시각을 누르면 쪽별 머문 시간 · 회선 주인 칸(`pitchIpOwners`) · 「자동 접속 의심」(2분이 지나도 0초 · 로그인 흔적 없음) · 평균은 0초 방문을 뺀 값(설계서 §11).
+3. 화면이 보이는 동안의 시간 + 가장 멀리 간 쪽(`.deck` 의 `data-max`)을 30초마다 · 숨길 때 · 떠날 때 누른 1초 뒤 `POST /beat { seconds(≤ 60), maxSlide, slides, events }`. 서버는 머문 시간을 흐른 시간 + 5초 여유 · 6시간 상한으로 자르고, `max_slide = GREATEST(COALESCE(max_slide, 0), $7)`. ★1223 C205 = `slides`(쪽마다 머문 초의 지금까지 합) → `slide_seconds`(합이 줄지 않고 흐른 시간을 넘지 않을 때만). ★1224 C209 = `events`(본 쪽 · 누름 · 시도) 도 같은 판정으로 저장.
+4. 「만든 주소」 줄 「상세이력」 → `GET /pages/:page/visits?days=` → `loadPitchWatch(days, <8자>)` → 창 = 「제안 감시」와 같은 표(연 것 한 번 = 한 줄 · 펼치면 본 쪽 · 누른 것 · 시도가 시간순 · 쪽마다 머문 시간 · 회선 주인 · 「자동 접속 의심」 = 2분이 지나도 0초 · 로그인 흔적 없음). 본 쪽의 분모 = 페이지가 센 쪽 수(옛 방문 = 곁 파일 `slideCount`).
 5. 칸이 없을 때(DDL 전) = 신호 `/beat` 와 상세이력 문이 503 `DB_MIGRATION_PENDING` · 들어온 기록(`/start`)은 쌓인다 · JBN 기록 · 화면 0 변화.
 
 ## §5 틀 · 쪽 · 칸
@@ -144,7 +144,7 @@
 | 열람 문자 받는 번호 | ENV `WATCH_ALERT_PHONES`(대표 번호) |
 | 공개 폴더 | ENV `PITCH_DIR` · 없으면 서버 홈 `~/pitch-pages/`(저장소 밖) · 초안 = 그 안 `drafts/` · 손으로 닫아 둔 (가) 파일 보관 = `~/pitch-closed/`(서버 운영 관례 · 코드 0) |
 | 열람 감사 | `audit_logs` action `pitch_open` · `pitch_issue` · `pitch_close` · `pitch_reopen` · target_type `pitch_page` · 주소 = `details.page`(앞 8자 · `target_id` 는 uuid 칸이라 비움) |
-| 방문 기록 | `public_page_visits`(C145 표 · `page` = `pitch-<8자>` · ★1203 `max_slide smallint` = 원장 C174-DDL-1 · ★1223 `slide_seconds integer[]` = 원장 C205-DDL-1) · 90일 보관 · 표 정의 = `status/SCHEMA.md` |
+| 방문 기록 | `public_page_visits`(C145 표 · `page` = `pitch-<8자>` · ★1203 `max_slide smallint` = 원장 C174-DDL-1 · ★1223 `slide_seconds integer[]` = 원장 C205-DDL-1 · ★1224 `events jsonb` = 원장 C209-DDL-1) · 90일 보관 · 표 정의 = `status/SCHEMA.md` |
 
 ## §9 시험
 
@@ -181,13 +181,42 @@
 | `ef50a1f7` | 1203 | 공통 문안 = 특화 서비스 다섯 모두 전담마케터와 · 대행발송 = 요청서 양식 → 발송 담당 → 담당자 승인(설계서 §8 D3) |
 | `82419526` | 1203 | 정제 C174 = 전담마케터 문안 · 포스터 색감 맞춤 · 열람 상세이력(대표만 · DDL `max_slide`) · 진짜 메일함 · Codex 3R approve · 배포 1203 밤(원장 C174-H1) |
 
-| (미커밋) | 1223 | ★ C205 상세이력 = 쪽별 머문 시간 · 회선 주인(해외 이름) · 자동 접속 의심 · 설계서 §11 |
+| `3b45f4db` · `93b3a760` | 1223 | ★ C205 상세이력 = 쪽별 머문 시간 · 회선 주인(해외 이름) · 자동 접속 의심 · 휠(터치패드 · Ctrl 확대) 고침 · 설계서 §11 · 배포 1224 07:29 · 손 판 기업은행 17쪽 · 롯데월드 19쪽 |
 | `5b2fd69e` | 1219 | ★ C196 영상 쪽 예시 CF 고르기(화장품 = 결온 세라 · 의류 = 비키니 세라 · 맞춤 제안에서만) · 설계서 `docs/2026-12-19-c196-pitch-cf-choice-design.md` |
+| 배포 전 | 1224 | ★ C209 누른 것까지 상세이력 · 기록 스크립트 = 서버가 끼움 · 읽기 = `utils/pitch-watch.ts` 한 곳 · 「제안 감시」 메뉴(원장 C209) |
 
 - 1203 신사에그 미팅 취소 → (가) 발표 파일은 서버에서 `~/pitch-closed/` 로 옮겨 닫음(지우지 않음).
-- 이 배포(82419526) 전에 발급한 주소에는 신호 스크립트가 없다 → 상세이력은 그 뒤 새로 만든 주소부터 · 포스터 색감 맞춤도 다시 발급해야 적용.
+- 포스터 색감 맞춤 = 이 배포(82419526) 전에 발급한 주소는 다시 발급해야 적용. 열람 기록은 C209 배포 뒤 모든 주소에 바로 적용(서버가 끼움).
 
 ## §12 설계와 다른 자리 · 뒤집힌 판단
 
 - 구현 중 바뀐 것 14건(제품명 = 이미지에 굽지 않고 페이지 글자 · 카드 칸 = 코드 배경 · 견본 이미지 보류 · 포스터 글자 고정 · 표지 = 포스터 칸 재사용 · 14쪽 · 순번 = 배열 순서 · 미리보기 빈 칸 허용 · 제품명 판정 한 함수 · 보이는 글자 문단 경계 · 만든 사람 = 곁 파일 · 초안 쓰기 차례 · 화면 잠금 한 곳 · 감사 target_id 비움) = [설계서 §9](2026-12-03-pitch-template-design.md).
 - 정제 리뷰에서 불수용한 지적과 이유(앞 8자로 꾸민 신호 = JBN 과 같은 무인증 신호 설계 · 점 이동 직후 반대 키 = 연속 입력 누적 설계) = `status/DEPLOY-LEDGER.md` C174 · 커밋 `82419526` 메시지.
+
+## §13 손으로 만드는 맞춤 제안((가) 갈래) — 만드는 법 · 서버에 올리는 법(★1223 기업은행 · 롯데월드)
+
+틀 다섯에 없는 업종이거나 한 곳만을 위한 제안이면 이 길로 만든다. 자료 폴더 = `marketing/proposals/2026-11-hanjul-proposal/`(문구 · 색 규칙 = 그 폴더 `README.md` §3).
+
+| 차례 | 하는 일 | 자리 |
+|---|---|---|
+| 1 | 원본 복사 = **`proposal-lotteworld.html` 에서 시작한다**(휠 고침 · 휴대폰 세로 모양이 모두 든 가장 새 판 · 열람 기록은 서버가 끼우니 원본에 넣지 않는다 · 기업은행 판은 세로 모양이 다름) | `proposal-<업체>.html` |
+| 2 | 예시 그림 = 이미지 스튜디오 실제 프롬프트 함수로 만든 결과물만 · 예시 화면 = 실제 렌더러 | `assets/<업체>/` · `tools/gen_ibk_examples.ts` · `tools/gen_ibk_event.ts`(행사 페이지 엔진) · `tools/gen_lotteworld_examples.ts` |
+| 3 | 넘침 · 끝선 · 작은 글자 재기 | `tools/measure_slides.js` |
+| 4 | 파일 하나로 묶기 = `node tools/bundle_shiseido.js --src=proposal-<업체>.html <출력>` | 출력 = `scratch/<업체>-pitch/`(깃 밖) |
+| 5 | 사실 · 문구 독립 검토 지적 0 → 노트북에서 서버 홈으로 올리기 → 아래 규칙대로 놓기 | 서버 `~/pitch-pages/` |
+
+**서버에 놓는 규칙**(재시작 0 · 명령은 Harold 실행)
+- 새 주소 = `openssl rand -hex 16` 32자. 파일 = `<32자>.html` + 곁 파일 `<32자>.meta.json`(`template` · `company` · `draftId` · `draftVersion` · `issuedBy` · `issuedAt` · `slideCount`). 곁 파일이 있어야 「맞춤 제안 주소」 목록과 상세이력에 뜨고, `slideCount` 가 본 쪽의 분모다.
+- 파일은 임시 이름으로 복사 → `chmod 600` → 수정 시각을 `2100-01-01 00:00:00 UTC`(기한 없음)로 → 이름 바꾸기. 화면의 「다시 열기」를 누르면 48시간짜리로 바뀐다.
+- 내용만 고칠 때 = 같은 이름으로 파일만 바꾼다. **이미 보낸 주소가 그대로 새 내용으로 열린다.**
+- 받는 사람마다 주소를 따로 만든다(열람 기록에는 사람 이름이 없고 IP · 기기 · 시간 · 쪽만 남는다). 주소 원문은 서버 파일 `~/pitch-url-*.txt` 에만 두고 문서 · 대화에는 앞 8자만 적는다.
+
+**알아 둘 것**
+- 주소를 메신저나 메일에 붙이면 미리보기 · 보안 점검 서버가 먼저 열 수 있다(1223 실측 = 대표가 연 15초 뒤 해외 클라우드가 0초로 다시 엶 · 문자까지 감). 읽었는지는 「자동 접속 의심」을 뺀 방문의 쪽별 시간으로 본다.
+- 업체 시설을 그릴 때는 그 시설이 실내인지 야외인지부터 공개 자료로 확인한다(1223 롯데월드 회전목마 = 실내).
+- 시세이도 · 신사에그 원본의 휠은 옛 코드 그대로다(터치패드로 천천히 쓸면 안 넘어감 · Ctrl 확대 막힘). 다시 쓸 때 §11 의 C205 휠 고침을 옮긴다.
+
+| 업체 | 원본 | 쪽 | 묶은 파일(sha 앞 12자) |
+|---|---|---|---|
+| 기업은행 | `proposal-ibk.html` | 17 | `scratch/ibk-pitch/ibk-pitch.html`(c4b16776fd29) |
+| 롯데월드 | `proposal-lotteworld.html` | 19 | `scratch/lotteworld-pitch/lotteworld-pitch.html`(699b7410655f) |

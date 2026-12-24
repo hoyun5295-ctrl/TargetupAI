@@ -9,7 +9,7 @@ import { randomUUID } from 'crypto';
 import { pool, query } from '../../config/database';
 import { ledgerBlockSql } from './pg/global-setup';
 import { insertMinimalRow } from './pg/fixtures';
-import { recordVisitStart, recordVisitBeat, loadPublicVisits, parseVisitBeat, pitchVisitPage, TEAM_PITCH_VISIT_PAGE } from '../public-visits';
+import { recordVisitStart, recordVisitBeat, parseVisitBeat, pitchVisitPage, TEAM_PITCH_VISIT_PAGE } from '../public-visits';
 
 vi.mock('../system-alert', () => ({ sendSystemAlert: vi.fn(async () => 1) }));
 vi.mock('../watch-alert', async (orig) => ({ ...(await orig<typeof import('../watch-alert')>()), describeIpOwner: vi.fn(async () => '시험 회선') }));
@@ -18,9 +18,10 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
-  teamPitchCompanyNames, loadTeamPitchOpens, recordTeamPitchOpen, recordTeamPitchBlocked, recordTeamPitchSignal, setTeamPitchCompany,
+  teamPitchCompanyNames, recordTeamPitchOpen, recordTeamPitchBlocked, recordTeamPitchSignal, setTeamPitchCompany,
   TEAM_PITCH_OPEN_ACTION, TEAM_PITCH_BLOCKED_ACTION, TEAM_PITCH_SIGNAL_ACTION,
 } from '../team-pitch';
+import { loadPitchWatch } from '../pitch-watch';
 
 const CO = randomUUID();
 const CO2 = randomUUID();
@@ -29,6 +30,8 @@ const USER = randomUUID();
 beforeAll(async () => {
   await pool.query(ledgerBlockSql('C145-DDL-2'));
   await pool.query(ledgerBlockSql('C174-DDL-1'));
+  await pool.query(ledgerBlockSql('C205-DDL-1'));
+  await pool.query(ledgerBlockSql('C209-DDL-1'));
   await insertMinimalRow(pool, 'companies', { id: CO, company_name: '결온 시험' });
   await insertMinimalRow(pool, 'companies', { id: CO2, company_name: '가나 시험' });
   await insertMinimalRow(pool, 'users', { id: USER, company_id: CO, user_type: 'user', login_id: `tp-${USER.slice(0, 8)}` });
@@ -50,7 +53,7 @@ describe('Team 제안 페이지 SQL', () => {
   });
   it('열람 처리 = 회사 이름 읽기 + 감사 기록 · 열린 기록 읽기에 그 줄이 나온다(오늘 · 최근부터)', async () => {
     await recordTeamPitchOpen({
-      ticket: { userId: USER, companyId: CO, loginId: 'psy5868', ip: '203.0.113.9', exp: Date.now() + 1000 },
+      ticket: { userId: USER, companyId: CO, loginId: 'psy5868', ip: '203.0.113.9', exp: Date.now() + 1000, jti: randomUUID(), boot: 'b' },
       access: { ok: true, enabled: true, restricted: true, office: false, externalAllow: true },
       ip: '203.0.113.9',
       owner: '시험 회선',
@@ -58,7 +61,7 @@ describe('Team 제안 페이지 SQL', () => {
     });
     const n = await query(`SELECT count(*)::int AS n FROM audit_logs WHERE action = $1 AND user_id = $2`, [TEAM_PITCH_OPEN_ACTION, USER]);
     expect(n.rows[0].n).toBe(1);
-    const { rows, truncated } = await loadTeamPitchOpens(1);
+    const { rows, truncated } = await loadPitchWatch(1);
     expect(truncated).toBe(false);
     expect(rows.find((r) => r.loginId === 'psy5868' && r.ip === '203.0.113.9')).toMatchObject({
       type: 'open', what: '열람', company: '결온 시험', owner: '시험 회선', restricted: true, office: false, externalAllow: true, alerted: true,
@@ -72,11 +75,11 @@ describe('Team 제안 페이지 SQL', () => {
       const c = await query(`SELECT count(*)::int AS n FROM audit_logs WHERE action = $1 AND user_id = $2`, [action, USER]);
       expect(c.rows[0].n, action).toBe(1);
     }
-    const { rows } = await loadTeamPitchOpens(1);
+    const { rows } = await loadPitchWatch(1);
     expect(rows.find((r) => r.type === 'blocked' && r.ip === '198.51.100.4')).toMatchObject({
-      kind: 'other_ip', what: '막힘 · 다른 IP 에서 주소 사용', issuedIp: '203.0.113.9', company: '결온 시험', loginId: 'psy5868', restricted: true, alerted: true,
+      what: '막힘 · 다른 IP 에서 주소 사용', issuedIp: '203.0.113.9', company: '결온 시험', loginId: 'psy5868', restricted: true, alerted: true,
     });
-    expect(rows.find((r) => r.type === 'signal' && r.loginId === 'psy5868')).toMatchObject({ kind: 'save', what: '시도 · 저장', device: expect.stringContaining('윈도우 PC') });
+    expect(rows.find((r) => r.type === 'signal' && r.loginId === 'psy5868')).toMatchObject({ what: '시도 · 저장', device: expect.stringContaining('윈도우 PC') });
   });
 });
 
@@ -97,10 +100,9 @@ describe('방문 신호 page = team-pitch', () => {
     await beat(t, TEAM_PITCH_VISIT_PAGE, 7);
     const other = await start(pitchVisitPage('abcdef12'));
     await beat(other, pitchVisitPage('abcdef12'), 3);
-    const out = await loadPublicVisits(TEAM_PITCH_VISIT_PAGE, 7, async () => new Map());
-    const row = out.rows.find((r) => r.id === t.id);
-    expect(row?.maxSlide).toBe(7);
-    expect(row?.who).toMatchObject({ kind: 'login', loginId: 'kim' });
-    expect(out.rows.map((r) => r.id)).not.toContain(other.id);
+    const { rows } = await loadPitchWatch(7);
+    expect(rows.find((r) => r.key === t.id)).toMatchObject({ page: 'team', loginId: 'kim', visit: { far: 8, total: 8 } });
+    expect(rows.find((r) => r.key === other.id)).toMatchObject({ page: 'abcdef12', visit: { far: 4 } });
+    expect((await loadPitchWatch(7, 'abcdef12')).rows.map((r) => r.key)).toEqual([other.id]);
   });
 });
