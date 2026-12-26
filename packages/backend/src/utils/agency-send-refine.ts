@@ -198,13 +198,13 @@ export async function refineForSpam(opts: {
   return { ok: true, content: text };
 }
 
-/** ★ 2026-12-22 C202 — 스팸 문안 고치기의 바꿀 말(utils/spam-fix/fix-words)도 같은 호출을 쓴다 */
-export async function callRefineModel(system: string, user: string) {
+/** ★ 2026-12-22 C202 — 스팸 문안 고치기의 바꿀 말(utils/spam-fix/fix-words)도 같은 호출을 쓴다 · opts 없음 = 대행 다듬기(생각 끔 · 1,200) */
+export async function callRefineModel(system: string, user: string, opts: { thinking?: boolean; maxTokens?: number } = {}) {
   const modelId = AI_MODELS.claude;
-  const adaptiveGuard: any = claudeRequestShape(modelId);   // 모델별 생각 끄기 형태
+  const adaptiveGuard: any = claudeRequestShape(modelId, { thinking: opts.thinking });   // 모델별 생각 켜기 · 끄기 형태
   const response: any = await anthropic.messages.create({
     model: modelId,
-    max_tokens: 1200,
+    max_tokens: opts.maxTokens ?? 1200,
     system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } } as any],
     messages: [{ role: 'user', content: user }],
     ...adaptiveGuard,

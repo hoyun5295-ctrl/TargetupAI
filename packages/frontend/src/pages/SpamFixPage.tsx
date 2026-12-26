@@ -79,7 +79,7 @@ export default function SpamFixPage() {
           {!id ? (
             <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
               <label htmlFor="fix-body" className="block text-[17px] font-bold tracking-[-0.02em] text-stone-900">막힌 문안을 붙여 넣어 주세요</label>
-              <p className="mt-1 text-[13px] text-stone-600 leading-relaxed">막는 부분을 찾아 그 부분만 바꾸고, 세 통신사에 도착한 글을 돌려드려요. 혜택과 날짜는 바꾸지 않아요.</p>
+              <p className="mt-1 text-[13px] text-stone-600 leading-relaxed">막는 부분을 찾아 바꾸고, 세 통신사에 도착한 글을 돌려드려요. 혜택 내용과 날짜는 바꾸지 않아요.</p>
               <textarea id="fix-body" value={body} onChange={(e) => { setBody(e.target.value); setErr(''); }} rows={11} maxLength={2000}
                 placeholder={'예: 겨울 회원 혜택 안내\n12월 31일까지 전 품목 최대 30% 할인\n▶바로가기 https://…'}
                 className={`${FIELD} mt-3.5 py-3 leading-[1.7] resize-y min-h-[220px]`} />
@@ -105,7 +105,7 @@ export default function SpamFixPage() {
                 <button type="submit" disabled={busy || !body.trim() || !callback} className={`${FIX_PRIMARY} h-12 min-w-[140px] text-[15px]`}>
                   {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <WandSparkles className="w-4 h-4" />}고치기
                 </button>
-                <span className="text-[12.5px] text-stone-600">보통 10분 안팎 걸려요. 창을 닫아도 계속 찾아요.</span>
+                <span className="text-[12.5px] text-stone-600">보통 10분 안팎이고, 어려운 글은 20분 넘게 걸릴 수 있어요. 창을 닫아도 계속 찾아요.</span>
               </div>
             </form>
           ) : gone ? (

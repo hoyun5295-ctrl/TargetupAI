@@ -3,7 +3,7 @@
  *
  * 쓰는 곳 둘 = 화면 /spam-fix · 스팸 검사 창(SpamBlockHintCard). 일감 읽기(3초) = useFixRun 한 곳.
  *   끝 문장은 서버가 만든다(fixEndText) · 고친 글 = 서버가 준 글자 그대로 복사한다.
- * ⛔ 혜택 · 주소를 「빼라」고 하지 않는다. 주소 바꾸기는 고객이 누를 때만.
+ * ⛔ 혜택 · 주소를 「빼라」고 하지 않는다 — 바꿀 말이 끝내 없을 때만 「빼면 도착한다」는 사실과 그 글을 보여 준다(★1226 Harold · 주소가 든 부분은 서버가 주지 않는다). 주소 바꾸기는 고객이 누를 때만.
  * ⛔ 모델명 0 · 색 = 흰 바탕 · 검정 · 주황 하나.
  */
 import { useCallback, useEffect, useReducer, useState, type ReactNode } from 'react';
@@ -17,7 +17,7 @@ export interface FixRunView {
   source: { subject: string; body: string };
   found: Array<{ carriers: string[]; text: string }>;
   ask: { urls: string[]; carriers: string[] } | null;
-  end: { kind: string; text: string; body: string | null; subject: string | null; fixes: Array<{ field: 'subject' | 'body'; before: string; after: string }>; carriers: string[]; retry: boolean } | null;
+  end: { kind: string; text: string; body: string | null; subject: string | null; fixes: Array<{ field: 'subject' | 'body'; before: string; after: string }>; carriers: string[]; retry: boolean; without: { subject: string; body: string } | null } | null;
 }
 
 /** 일감 하나를 끝날 때까지 읽는다 — 앞 읽기가 끝난 뒤 3초(답이 뒤섞이지 않는다) · again = 지금 바로 다시 */
@@ -95,17 +95,44 @@ function Changed({ before, after }: { before: string; after: string }) {
   return <>{after.slice(0, a)}<mark className="bg-amber-100 text-amber-950 rounded-[3px] px-0.5">{after.slice(a, after.length - z)}</mark>{after.slice(after.length - z)}</>;
 }
 
-function Result({ run, quietCopy, children }: { run: FixRunView; quietCopy?: boolean; children?: ReactNode }) {
+const useCopy = () => {
   const toast = useToast();
+  return (text: string, done: string) => { navigator.clipboard.writeText(text).then(() => toast.success(done), () => toast.error('복사하지 못했어요. 글을 직접 골라 복사해 주세요.')); };
+};
+const SHEET = 'rounded-2xl border border-stone-200 bg-white px-4 py-3.5 text-[13.5px] leading-[1.7] text-stone-800 whitespace-pre-wrap [overflow-wrap:anywhere]';
+
+/** 못 찾았지만 막는 부분을 빼면 도착한 글 — 실제로 보내 본 그 글 그대로(넣은 글과 다른 줄은 표시) · 복사만(작성 칸에 넣어 주지 않는다) */
+export function FixWithout({ run }: { run: FixRunView }) {
+  const copy = useCopy();
+  const t = run.end?.without;
+  if (!t) return null;
+  const was = new Set(run.source.body.split('\n')); const lines = t.body.split('\n');
+  return (
+    <div className="mt-3">
+      <b className="text-[12.5px] text-stone-900">세 통신사에 모두 도착한 글</b>
+      {lines.some((l) => !was.has(l)) && <span className="ml-1.5 text-[12px] text-stone-600">색 칠한 줄은 넣은 글과 달라요</span>}
+      <div className={`mt-1.5 ${SHEET}`}>
+        {t.subject && <b className="block text-stone-900 pb-2 mb-2 border-b border-stone-200">{t.subject}</b>}
+        {lines.map((l, i) => <span key={i}>{i > 0 && '\n'}{was.has(l) ? l : <mark className="bg-amber-100 text-amber-950 rounded-[3px] px-0.5">{l}</mark>}</span>)}
+      </div>
+      <div className="mt-2.5 flex flex-wrap gap-2">
+        <button type="button" onClick={() => copy(t.body, '뺀 글을 복사했어요.')} className={FIX_GHOST}><Copy className="w-4 h-4" />복사</button>
+        {t.subject && t.subject !== run.source.subject && <button type="button" onClick={() => copy(t.subject, '제목을 복사했어요.')} className={FIX_GHOST}>제목 복사</button>}
+      </div>
+    </div>
+  );
+}
+
+function Result({ run, quietCopy, children }: { run: FixRunView; quietCopy?: boolean; children?: ReactNode }) {
+  const copy = useCopy();
   const end = run.end!;
-  const copy = (text: string, done: string) => { navigator.clipboard.writeText(text).then(() => toast.success(done), () => toast.error('복사하지 못했어요. 글을 직접 골라 복사해 주세요.')); };
-  if (end.body === null) return <><p className="text-[14px] font-bold text-stone-900 leading-relaxed">{end.text}</p>{children && <div className="mt-3 flex flex-wrap gap-2">{children}</div>}</>;
+  if (end.body === null) return <><p className="text-[14px] font-bold text-stone-900 leading-relaxed">{end.text}</p><FixWithout run={run} />{children && <div className="mt-3 flex flex-wrap gap-2">{children}</div>}</>;
   const was = run.source.body.split('\n');
   return (
     <>
       <p className="text-[15px] font-extrabold text-stone-900 leading-snug">{end.text}</p>
       {end.kind === 'found' && <p className="mt-1 text-[12.5px] text-stone-600">{end.carriers.join(' · ')}에 모두 도착했어요.</p>}
-      <div className="mt-3 rounded-2xl border border-stone-200 bg-white px-4 py-3.5 text-[13.5px] leading-[1.7] text-stone-800 whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <div className={`mt-3 ${SHEET}`}>
         {end.subject && <b className="block text-stone-900 pb-2 mb-2 border-b border-stone-200">{end.subject === run.source.subject ? end.subject : <Changed before={run.source.subject} after={end.subject} />}</b>}
         {end.body.split('\n').map((l, i) => <span key={i}>{i > 0 && '\n'}{l === was[i] ? l : <Changed before={was[i] ?? ''} after={l} />}</span>)}
       </div>

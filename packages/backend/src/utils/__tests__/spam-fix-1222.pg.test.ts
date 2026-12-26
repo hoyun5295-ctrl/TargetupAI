@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 
-const ctl = vi.hoisted(() => ({ sent: [] as Array<{ phone: string; cb: string; text: string; type: string; ref: string }>, onSend: null as null | ((n: number) => Promise<void>), code: new Map<string, number>(), alerts: [] as string[], ai: 0 }));
+const ctl = vi.hoisted(() => ({ sent: [] as Array<{ phone: string; cb: string; text: string; type: string; ref: string }>, onSend: null as null | ((n: number) => Promise<void>), code: new Map<string, number>(), alerts: [] as string[], ai: 0, wide: null as null | ((line: string) => string[]) }));
 vi.mock('../sms-queue', async (orig) => ({
   ...(await orig() as any),
   insertTestSmsQueue: async (phone: string, cb: string, text: string, type: string, ref: string) => { ctl.sent.push({ phone, cb, text, type, ref }); await ctl.onSend?.(ctl.sent.length); },
@@ -22,6 +22,7 @@ vi.mock('../agency-send-refine', async (orig) => ({
     const n = Object.fromEntries(Array.from({ length: 40 }, (_x, i) => [String(i + 1), true]));
     if (system.includes('같은 약속')) return { text: JSON.stringify(n), inputTokens: 1, outputTokens: 1 };
     const targets = [...user.matchAll(/【([^】]*)】/g)].map((m) => m[1]);
+    if (ctl.wide && system.includes('글의 모든 줄을 차례로')) return { text: JSON.stringify(Object.fromEntries(targets.map((t, i) => [String(i + 1), ctl.wide!(t)]))), inputTokens: 1, outputTokens: 1 };
     return { text: JSON.stringify(Object.fromEntries(targets.map((t, i) => [String(i + 1), ['특전', '우대', '이벤트'].map((w) => t.replace('혜택', w))]))), inputTokens: 1, outputTokens: 1 };
   },
 }));
@@ -127,7 +128,7 @@ beforeAll(async () => {
   for (const [carrier, phone] of Object.entries(DEV)) await pool.query(`INSERT INTO spam_filter_devices (device_id, carrier, phone, is_active) VALUES ($1, $2, $3, true)`, [`dev-1222-${carrier}`, carrier, phone]);
 });
 beforeEach(async () => {
-  ctl.sent.length = 0; ctl.alerts.length = 0; ctl.onSend = null; ctl.ai = 0;
+  ctl.sent.length = 0; ctl.alerts.length = 0; ctl.onSend = null; ctl.ai = 0; ctl.wide = null;
   await pool.query(`UPDATE spam_fix_runs SET status = 'done', round_opened_at = NULL WHERE status <> 'done'`);
   await pool.query(`UPDATE spam_filter_tests SET status = 'completed' WHERE status IN ('queued', 'active')`);
   await pool.query(`UPDATE companies SET spam_diag_enabled = true WHERE id = ANY($1::uuid[])`, [[CO, OTHER]]);
@@ -166,6 +167,31 @@ describe('처음부터 끝까지', () => {
     const s = (await readFixRun(second))!;
     expect([s.endKind, s.rounds]).toEqual(['found', 1]);
     expect(s.resultText).toBe('새해 특전을 준비했습니다\n따뜻한 겨울을 위한 새 상품이 나왔습니다\n매장에서 만나요\n무료수신거부 080-000-0000');
+  });
+
+  it('★ 1226 §16 막는 말이 따로 없는 글(원래 줄이 셋 넘게 남으면 막힘) = 줄마다 고쳐 쓴 글로 도착시킨 뒤 되돌려 꼭 필요한 줄만 바꾼다 · 표를 오가도 같은 글을 두 번 보내지 않는다', async () => {
+    ctl.wide = (l) => [`${l} 네`, `${l} 예`]; const lines = BODY.split('\n').slice(0, 4);
+    const shape: Blocks = (t, c) => c === 'KT' && lines.filter((l) => t.split('\n').some((x) => x.replace(/^\(광고\) ?/, '') === l)).length >= 3;
+    const id = await begin({ callback: await callback() });
+    await drive(id, shape);
+    const r = (await readFixRun(id))!;
+    expect(r.endKind).toBe('found');
+    expect(shape(`\n${r.resultText}`, 'KT')).toBe(false);
+    expect((await fixRunView(r)).end!.fixes).toHaveLength(2);
+    const sent = (await pool.query(`SELECT variant_id, message_content_lms AS body FROM spam_filter_tests WHERE batch_id = $1 ORDER BY created_at`, [id])).rows;
+    expect(new Set(sent.map((x) => x.variant_id)).size).toBe(sent.length);
+    expect(new Set(sent.map((x) => x.body)).size).toBe(sent.length);
+    expect(sent.map((x) => x.body.replace(/^\(광고\) ?/, ''))).toContain(r.resultText);   // 내놓은 글 = 실제로 보내 본 그 글
+  });
+
+  it('★ 1226 바꿀 말이 끝내 없다 = 못 찾음 그대로 · 그 부분을 뺀 글이 세 통신사에 도착하면 그 글을 화면에만 준다(고친 글 0 · 성공 아님)', async () => {
+    const id = await begin({ callback: await callback() });
+    await drive(id, (t, c) => c === 'KT' && t.includes('매장에서'));   // AI 대역은 「혜택」만 바꿀 줄 안다
+    const r = (await readFixRun(id))!; const v = (await fixRunView(r)).end!;
+    expect([r.endKind, r.resultText, r.endText]).toEqual(['not_found', null, '‘매장에서’ 대신 쓸 말을 찾지 못했어요. 이 부분을 뺀 아래 글은 세 통신사에 모두 도착했어요.']);
+    expect([v.kind, v.body, v.without]).toEqual(['not_found', null, { subject: '', body: BODY.replace('매장에서 만나요', '만나요') }]);
+    const last = (await pool.query(`SELECT message_content_lms AS body, status FROM spam_filter_tests WHERE batch_id = $1 ORDER BY created_at DESC LIMIT 1`, [id])).rows[0];
+    expect([last.status, last.body.replace(/^\(광고\) ?/, '')]).toEqual(['completed', v.without!.body]);   // 화면에 준 글 = 실제로 보내 본 그 글
   });
 
   it('막는 부분이 주소 = 묻고 멈춘다 → [바꾸기] = 같은 곳으로 가는 짧은 주소 → 찾음 · [그대로 두기] = 못 찾음 · 링크 0 · 30분 지나면 멈춤', async () => {

@@ -12,7 +12,7 @@ import { useState, type ReactNode } from 'react';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { carrierLabel } from '../utils/send-checks';
 import { studioPost } from '../lib/studio-api';
-import SpamFixView, { useFixRun, FIX_GHOST, FIX_PRIMARY } from './spam-fix/SpamFixView';
+import SpamFixView, { FixWithout, useFixRun, FIX_GHOST, FIX_PRIMARY } from './spam-fix/SpamFixView';
 
 export interface SpamHintSuspect { token: string; kind: 'url' | 'new_vs_passed' | 'rule' | 'other'; line: number; demoted?: boolean }
 export interface SpamHintCarrier { carrier: string; suspects: SpamHintSuspect[]; baseline: { at: string } | null }
@@ -149,12 +149,13 @@ export default function SpamBlockHintCard({ testId, hints, isAd, template, onApp
 
       {/* 도착하는 글 찾기 — 시작 전 · 다시 찾기(답을 못 낸 끝) */}
       {run?.end?.body === null && <p className="mt-3 text-[12.5px] font-semibold text-stone-800 leading-relaxed">{run.end.text}</p>}
+      {run && <FixWithout run={run} />}
       {canAct && (run ? run.end?.retry : hints.fix?.can && (!runId || !!gone)) && (
         <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 flex flex-col gap-2">
           <button type="button" onClick={() => void start()} disabled={busy} className={`${FIX_PRIMARY} w-full`}>
             {busy && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}{run ? '다시 찾기' : '도착하는 글 찾기'}
           </button>
-          <p className="text-[12px] text-stone-600 leading-relaxed">막는 부분을 찾아 그 부분만 바꾸고, 세 통신사에 도착하는지 확인해요. 보통 10분 안팎 걸리고 요금은 받지 않아요.</p>
+          <p className="text-[12px] text-stone-600 leading-relaxed">막는 부분을 찾아 바꾸고, 세 통신사에 도착하는지 확인해요. 보통 10분 안팎이고 어려운 글은 더 걸려요. 요금은 받지 않아요.</p>
         </div>
       )}
       {run && run.end?.body !== null && (

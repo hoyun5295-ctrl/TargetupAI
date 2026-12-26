@@ -5057,7 +5057,7 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS events jsonb;
 - ENV: SPAM_FIX_TRIAL = 넣지 않는다(기본 꺼짐 · 체험은 카드로 같은 글 실측이 성공한 뒤 Harold 결정으로 켠다)
 - 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 → pm2 reload targetup-backend
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'fixOpenFor'(utils/spam-diag-gate.js 1 이상) · 'FIX_MAX_CHECKS'(utils/spam-fix/fix-plan.js 1 이상) · 'closeAgencyFix'(utils 0) · 도는 고치기 일감 0(status <> 'done') · 재시작 뒤 에러 로그 새 줄 0
-- 결과:
+- 결과: 1226 19:48 끝(Harold 서버 출력) · 커밋 1c8aef18(38파일 · 경로 지정) · push 앞 시험 통과 · 서버 pull 94cc4ff2..1c8aef18 · 백엔드 build:safe 19:40 [verify-dist] 통과(.js 1011 · 두 판 4044 일치) · 프론트 build:safe(lazy 청크 66 실존) · loading 0 → reload 19:48:00 online · unstable 0 · /health 200 · 로그인 없이 /api/spam-fix/runs = 401 · dist gate 3 · checks 3 · vars 1 · closeAgencyFix 0 · SPAM_FIX_TRIAL 이름 0(체험 꺼짐) · 도는 고치기 일감 0 · 재시작 뒤 오류 기록 = 새 종류 0(팝폰 CORS blocked 3 = B-1226-1 · demo-data 안내) · 남은 = 실측 C202-S2
 - 되돌리기: 옛 dist
 
 ### C202-S2 · 실측 1건(배포 뒤 · 인비토 계정 · AI 오퍼레이터 「스팸 문안 고치기」)
@@ -5066,7 +5066,18 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS events jsonb;
 - 선행: C202-H2 결과
 - 기대: 1224 에 KT 가 막은 단문(랜드로바 진주점 · 90바이트) 그대로 넣고 [고치기]
 - 확인: spam_filter_tests 의 그 일감 줄(variant_id FIX1 ~)이 모두 단문이고 번호표가 없다 · 끝 = 찾음(3사 도착) 또는 근거 없는 「막는 부분」 없이 끝남 · 차감 0
+- 결과: 1226 20:01 · 못 찾음(Harold 화면 + 서버 출력 · 테스트계정 · 발신 1800-8125 = 1224 와 같음) · 시험 조건 통과 = FIX1 원문 90바이트 단문 KT 막힘 · FIX2 「금강상품권 가능」 뺀 글 74바이트 단문 3사 도착 · 번호표 0 · 「막는 부분」 근거 있음 · 바꾼 글 시험 0통 = 바꿀 말 후보가 두 번 다 0(ai_call_log 두 번 · 뜻 확인 호출 0 = 모두 글자 검사 탈락) · 같은 물음 3번 재현(운영 AI · 문자 0 · 기록 0) = 후보 18개 중 16개가 16 ~ 23바이트(허용 15) · 나머지 둘은 「금강」이 빠져 뜻 확인 탈락(맞는 판정) · 「금강상품권 사용 · 이용 · OK」는 글자 검사 · 뜻 확인을 모두 지나는데 AI 가 한 번도 안 냄 · 두 번째 물음은 첫 물음과 같은 글자(떨어진 까닭을 안 알림) · KT 가 「금강상품권 사용」을 받는지는 미검증
+
+### C202-H3 · 한줄로 배포(스팸 문안 고치기 = 바꿀 말 고침 + 어떤 문구든 찾기 · 백엔드 + 프론트 · DDL 0)
+- 카드: C202
+- 단계: 한줄로 배포(업무 시간 밖)
+- 선행: Codex 바꿀 말 4R approve · 넓게 고치기 4R approve(1226 밤) · 단위 · 실 PG 전체 시험 · 서버에서 문자 없이 먼저 봄(합격)
+- 의미 바꿈: 예(회사 스위치 켠 인비토 · 테스트계정의 카드만 = 바꿀 말을 더 많이 · 못 찾았을 때 뺀 글을 보여 줌 · 말 하나로 안 풀리면 글 전체를 고쳐 써 봄(확인 상한 20 → 28) / 직접발송 · 일반 검사 · 대행 = 변화 0)
+- ENV: 없음(SPAM_FIX_TRIAL 그대로 꺼 둠)
+- 기대: OPS §2-2 순서
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'ANSWER_TOKENS'(utils/spam-fix/fix-words.js 1 이상) · 'FIX_WIDE_AT'(utils/spam-fix/fix-plan.js 1 이상) · 'WIDE_RULE'(utils/spam-fix/fix-words.js 1 이상) · 도는 고치기 일감 0 · 재시작 뒤 새 오류 0
 - 결과:
+- 되돌리기: 옛 dist
 
 ### C198-W1 · .62 웹방화벽 스위치 설치(고객은 처음부터 안 막음 · 차단은 안 켜짐 · 앱 빌드 · 재시작 0)
 - 카드: C198

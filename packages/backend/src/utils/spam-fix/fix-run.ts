@@ -447,9 +447,9 @@ async function stepRun(id: string): Promise<void> {
   const { state, step } = nextFixStep(r.state);
   const who = { companyId: r.companyId, userId: r.userId };
   if (step.do === 'end') { await saveState(r, state); return; }
-  if (step.do === 'recall') { think(r, async () => recordRecall(state, await keepsWhole(who, state.source, step.text, state.env))); return; }
+  if (step.do === 'recall') { think(r, async () => recordRecall(state, await keepsWhole(who, step.from, step.text, state.env))); return; }
   if (step.do === 'words') {
-    think(r, async () => { const f = await readFixFacts(r.companyId, r.callback); return recordWords(state, await fixWords(who, { text: state.text, env: state.env, asks: step.asks, per: step.per, ...f })); });
+    think(r, async () => { const f = await readFixFacts(r.companyId, r.callback); return recordWords(state, await fixWords(who, { text: state.text, env: state.env, asks: step.asks, wide: step.wide, ...f })); });
     return;
   }
   if (step.do === 'check') { await stepCheck(r, state, step); return; }
@@ -514,7 +514,7 @@ export async function fixRunView(r: FixRun) {
     source: { subject: r.state.source.subject, body: r.state.source.body },
     found: p.found.map((x) => ({ carriers: label(x.carriers), text: x.text })),
     ask: r.status === 'asking' ? { urls: p.urls, carriers: label([...new Set(r.state.causes.filter((c) => c.url && c.to === null).flatMap((c) => Object.keys(c.by)))]), expiresAt: r.askExpiresAt } : null,
-    end: done ? { kind: r.endKind, text: r.endText, body: r.resultText, subject: r.resultSubject, fixes: r.resultText === null ? [] : changedLines(r.state.source, { body: r.resultText, subject: r.resultSubject ?? '' }), carriers: label(r.state.all), retry: trialFixLeft(r) } : null,
+    end: done ? { kind: r.endKind, text: r.endText, body: r.resultText, subject: r.resultSubject, fixes: r.resultText === null ? [] : changedLines(r.state.source, { body: r.resultText, subject: r.resultSubject ?? '' }), carriers: label(r.state.all), retry: trialFixLeft(r), without: r.state.end?.without ?? null } : null,
   };
 }
 
