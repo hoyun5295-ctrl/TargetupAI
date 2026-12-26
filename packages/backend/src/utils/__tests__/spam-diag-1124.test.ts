@@ -60,7 +60,7 @@ const INTERNAL_READS: Record<string, { n: number; why: string }> = {
   'utils/precheck-usage.ts': { n: 1, why: '아이디로 한 건 읽기' },
   'utils/spam-probe.ts': { n: 2, why: '확인 문자 다시 보내기 · 첫 선점' },
   'utils/spam-diag.ts': { n: 2, why: '부모 검사 한 건 읽기(아이디) · 옛 판은 부모로 쓰지 않는다 · 찾기의 시작점(readFixParent) = 무료 체험 검사만(source = trial)' },
-  'utils/spam-fix/fix-run.ts': { n: 4, why: '마지막 확인 = 그 일감의 묶음(batch) 기준 둘(읽기 · 등록 관문) · 줄에 선 수 · 부모가 무료 체험 검사가 아닌 옛 일감 닫기(아이디로 출처만)' },
+  'utils/spam-fix/fix-run.ts': { n: 5, why: '마지막 확인 = 그 일감의 묶음(batch) 기준 둘(읽기 · 등록 관문) · 화면의 시험 문자 수(그 일감의 묶음 = 확인 판까지 세야 맞다) · 줄에 선 수 · 부모가 무료 체험 검사가 아닌 옛 일감 닫기(아이디로 출처만)' },
   'utils/spam-test-queue.ts': { n: 14, why: '같은 검사 찾기 · 수신 보고 귀속 · 대기열 집기 · 멈춘 검사 정리 · 실행 · 아이디 · 묶음 읽기' },
   'utils/spam-test-view.ts': { n: 1, why: '대기열 앞사람 수(확인 판도 실제로 줄을 선다)' },
   'utils/spam-trial.ts': { n: 2, why: "체험 셈(source = 'trial' 행만)" },

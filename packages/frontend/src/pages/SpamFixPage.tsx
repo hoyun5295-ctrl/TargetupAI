@@ -105,7 +105,7 @@ export default function SpamFixPage() {
                 <button type="submit" disabled={busy || !body.trim() || !callback} className={`${FIX_PRIMARY} h-12 min-w-[140px] text-[15px]`}>
                   {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <WandSparkles className="w-4 h-4" />}고치기
                 </button>
-                <span className="text-[12.5px] text-stone-600">보통 10분 안팎이고, 어려운 글은 20분 넘게 걸릴 수 있어요. 창을 닫아도 계속 찾아요.</span>
+                <span className="text-[12.5px] text-stone-600">보통 10분 안팎이고, 어려운 글은 1시간 가까이 걸릴 수 있어요. 창을 닫아도 계속 찾아요.</span>
               </div>
             </form>
           ) : gone ? (

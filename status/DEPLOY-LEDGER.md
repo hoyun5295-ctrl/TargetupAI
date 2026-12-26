@@ -5076,8 +5076,28 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS events jsonb;
 - ENV: 없음(SPAM_FIX_TRIAL 그대로 꺼 둠)
 - 기대: OPS §2-2 순서
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'ANSWER_TOKENS'(utils/spam-fix/fix-words.js 1 이상) · 'FIX_WIDE_AT'(utils/spam-fix/fix-plan.js 1 이상) · 'WIDE_RULE'(utils/spam-fix/fix-words.js 1 이상) · 도는 고치기 일감 0 · 재시작 뒤 새 오류 0
-- 결과:
+- 결과: 1226 22:55 끝(Harold 서버 출력) · 커밋 28db63f0(15파일 · 경로 지정) · push 앞 시험 15,785건 통과 · 서버 pull 1c8aef18..28db63f0 · 백엔드 build:safe 22:51 [verify-dist] 통과(.js 1011 · 두 판 4044 일치) · 프론트 build:safe(lazy 청크 66 실존) · loading 0 · 도는 고치기 0 → reload 22:55:55 online · unstable 0 · /health 200 · 로그인 없이 /api/spam-fix/runs = 401 · dist FIX_WIDE_AT 2 · WIDE_RULE 2 · ANSWER_TOKENS 2 · SPAM_FIX_TRIAL 이름 0(체험 꺼짐) · 재시작 뒤 18초 동안의 오류 = CORS poppon · demo-data 만(전부터 있던 것)
 - 되돌리기: 옛 dist
+
+### C202-H4 · 한줄로 배포(스팸 문안 고치기 = 찾는 동안 막힌 통신사에만 + 글 전체 고쳐 쓰기 · 읽고 거르기 · 백엔드 + 프론트 · DDL 0)
+- 카드: C202
+- 단계: 한줄로 배포(업무 시간 밖)
+- 선행: Codex 막힌 통신사 7라운드 approve(지적 0 · 1227) · 단위 · 실 PG 전체 시험
+- 의미 바꿈: 예(회사 스위치 켠 인비토 · 테스트계정의 카드만 = 원문과 마지막 확인만 세 통신사 · 나머지 시험 문자는 막힌 통신사에만 · 넓게 고칠 때 글을 통째로 쓰고 읽어 거름 · 기한 90분 · 시험 문자 수 표시 / 직접발송 · 일반 검사 · 대행 = 변화 0)
+- ENV: 없음(SPAM_FIX_TRIAL 그대로 꺼 둠)
+- 기대: OPS §2-2 순서 · 백엔드 → 프론트 빌드 → 재시작
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'seenKey'(utils/spam-fix/fix-plan.js 1 이상) · 'onlyCarriers'(utils/spam-fix/fix-run.js · utils/spam-test-queue.js 1 이상) · 'fixWide'(utils/spam-fix/fix-words.js 1 이상) · 재시작 앞 도는 고치기 일감 0 · 재시작 뒤 새 오류 0
+- 결과: (배포 뒤 기록)
+- 되돌리기: 옛 dist
+
+### C202-S3 · 실측(배포 뒤 · 우리 번호 · 우리 시험폰만)
+- 카드: C202
+- 단계: 화면 실행(스위치 켠 계정 · AI 오퍼레이터 「스팸 문안 고치기」)
+- 선행: C202-H3 결과
+- 기대: ① 랜드로바 진주점 글(90바이트 · 발신 1800-8125 · S2 와 같은 조건) ② 막힌 기록이 있고 업종이 다른 글 여덟을 하나씩
+- 확인: 글마다 = 끝(찾음 · 뺀 글 · 번호 쪽 · 못 찾음) · 확인 횟수 · 걸린 시간 · 찾은 글의 3사 도착 기록 · 뜻이 원문과 같은가. 오늘은 막히지 않는 글은 세지 않는다. **이 비율 전에는 「어떤 글이든 찾는다」고 말하지 않는다**
+- 결과: ① 1226 22:57 시작 = 화면 「도착하는 글을 찾았어요 · SKT · KT · LG U+에 모두 도착」(Harold 캡처) · 바꾼 곳 1 = 「금강상품권 가능 → 금강상품권 사용」 · 검사 줄(Harold 서버 출력 · 모두 90바이트 이하 단문 · 번호표 0) = FIX1 원문 KT 막힘 → FIX2 그 줄을 뺀 글 도착 → FIX3 「금강상품권 OK」 KT 막힘 → FIX4 「금강상품권 사용」 3사 도착 = **실제 통신사로 고쳐 도착시킨 첫 기록** · 확인 4번 · ② 11월 뒤 막힌 글이 있는 상표 = 여섯뿐(톤28 · A.P.C. · 렌즈007 · 폴라초이스 · 덴프스 · 금강제화) → 그 여섯을 하나씩 · ② 톤28(장문 · KT · 23:06쯤 시작 · 옛 문자 수) 11분 시점 = 58통 · 「모든 혜택에 → 전체 혜택에」로 바꾼 부분은 도착했지만 글 전체는 또 막힘 · 앞 절반 · 뒤 절반이 따로 막힘 · 뼈대는 도착(발신번호 탓 아님) → 끝 = 찾음 · 44.0분 · 확인 24번 · **115통** · FIX18(글 전체를 고친 2판) 3사 도착 · 되돌리기 FIX19 ~ 24 는 KT 가 모두 막음 · **문안은 불합격**(드림 → 드립니다 · SUPERNATURAL → 슈퍼내추럴 · 말투 섞임) → 설계서 §18 · C202-H4 뒤에 같은 글로 다시 · 나머지 다섯도 그 뒤에
+- 되돌리기: 해당 없음(시험 문자만)
 
 ### C198-W1 · .62 웹방화벽 스위치 설치(고객은 처음부터 안 막음 · 차단은 안 켜짐 · 앱 빌드 · 재시작 0)
 - 카드: C198

@@ -4,7 +4,7 @@
  * 표 읽기 · 쓰기 · 묶음 보내기 · 보고 받기 · 기억 · 마지막 확인 · 이어 돌리기. 판단은 전부 fix-plan.ts(순수)가 한다.
  *   한 일감 = spam_fix_runs 한 행(상태 = state 칸 · 쓸 때마다 rev + 1) · 시험 글 = spam_fix_probes · 기억 = spam_fix_facts.
  *   차례 = 스팸 검사 줄(spam-test-queue processSpamTestQueue)이 준다 → 줄에 서는 문 = registerSpamFixLane(순환 0 · 저쪽은 이 파일을 import 하지 않는다).
- *   3사 확인(한 통씩 좁히기 · 마지막 확인) = 지금 있는 3사 일반 검사(enqueueSpamTest · 자동 무료) 한 번씩.
+ *   확인(원문 · 한 통씩 좁히기 · 마지막) = 지금 있는 일반 검사(enqueueSpamTest · 자동 무료) 한 번씩 · 찾는 동안은 막힌 통신사에만(★2026-12-26 저녁 · 문자 수).
  *   시작하는 자리 둘(★2026-12-26) = AI 오퍼레이터의 카드(card · 요금제) · 막힌 무료 체험 검사(check · 검사마다 한 번 · 기본 꺼짐). 대행 · 유료 검사 창에서는 뺐다.
  *
  * ⛔ 시험 글은 한 통마다 관문을 지난다(일감 열림 · 열린 자리 · 발신번호 권한 · 켜진 단말). 잠금을 쥔 채 MySQL · AI 를 기다리지 않는다.
@@ -29,14 +29,14 @@ import { enqueueSpamTest, fetchSpamQtmsgRows, spamGatewayRejectionOf, registerSp
 import { createCustomShortLink, customShortLinkUrl } from '../dm/dm-custom-short-link';
 import {
   FIX_ROUND_WAIT_MS, assembleFix, changedLines, factsOf, fixEndText, fixProgress, fixSeed, fixTagOf, hasAdHead, judgeFixCheck, judgeFixRound, nextFixStep,
-  canShorten, recordAsk, recordCheck, recordRecall, recordRound, recordWords, roundSent, sameAsSent, startFixState, wordsOf,
+  canShorten, recordAsk, recordCheck, recordRecall, recordRound, recordWide, recordWords, roundSent, sameAsSent, startFixState, wordsOf,
   type FixEnv, type FixOwner, type FixRow, type FixState, type FixText,
 } from './fix-plan';
-import { fixWords, keepsWhole } from './fix-words';
+import { fixWide, fixWords, keepsWhole } from './fix-words';
 
 const LOG = '[spam-fix]';
-/** 상한(설계서 §4-4) — 폰 시험 · 첫 실측 뒤 고친다 */
-export const FIX_RUN_MINUTES = 60;
+/** 상한(설계서 §4-4) — 장문은 확인 한 번에 약 100초(★1227 실측 24번 44분) → 서른 번 + 묶음이 60분에 걸린다 */
+export const FIX_RUN_MINUTES = 90;
 export const FIX_ASK_MINUTES = 30;
 export const FIX_CAP_PER_CALLBACK = 5;
 export const FIX_CAP_TOTAL = 60;
@@ -410,18 +410,18 @@ async function shortLinks(r: FixRun, urls: readonly string[], run: TxRun): Promi
 }
 
 /**
- * 3사 확인 = 지금 있는 3사 일반 검사 한 번(§6-5) — 이 차례의 검사가 있으면 본다 · 없으면 건다.
+ * 확인 = 지금 있는 일반 검사 한 번(§6-5) · 물을 통신사 = step.carriers — 이 차례의 검사가 있으면 본다 · 없으면 건다.
  *   이름표 = FIX번호 · 체험에서 시작했으면 TFX번호(검사 줄에서 유료 뒤 차례 · spam-test-queue spamQueueHeads).
  *   등록 = 검사 행을 넣는 그 트랜잭션에서 관문을 지난다(admit = passGate) → [그만하기]가 먼저면 등록 0 · 등록이 먼저면 닫는 쪽이 그 검사를 본다.
  */
-async function stepCheck(r: FixRun, state: FixState, step: { body: string; subject: string }): Promise<void> {
+async function stepCheck(r: FixRun, state: FixState, step: { body: string; subject: string; carriers: string[] }): Promise<void> {
   const variantId = `${r.owner === 'check' ? 'TFX' : 'FIX'}${state.finals + state.checkErrors + 1}`;
   const had = (await query(`SELECT id, status FROM spam_filter_tests WHERE batch_id = $1::uuid AND variant_id = $2 ORDER BY created_at LIMIT 1`, [r.id, variantId])).rows[0];
   if (!had) {
     const { body } = step;
     const q = await enqueueSpamTest({
       companyId: r.companyId, userId: r.userId, callbackNumber: r.callback, messageType: state.env.lms ? 'LMS' : 'SMS', ...(state.env.lms ? { messageContentLms: body, subject: step.subject } : { messageContentSms: body }),
-      source: 'auto_ai', skipPrepaid: true, rendered: true, variantId, batchId: r.id,
+      source: 'auto_ai', skipPrepaid: true, rendered: true, variantId, batchId: r.id, ...(step.carriers.length < state.all.length ? { onlyCarriers: step.carriers } : {}),
       admit: async (run) => !!(await passGate(r.id, run, (x) => x.rev === r.rev))
         && (await run(`SELECT 1 FROM spam_filter_tests WHERE batch_id = $1::uuid AND variant_id = $2 LIMIT 1`, [r.id, variantId])).rows.length === 0,
     });
@@ -429,12 +429,12 @@ async function stepCheck(r: FixRun, state: FixState, step: { body: string; subje
     if (q.errorCode === 'NOT_ADMITTED') { await withTransaction((run) => passGate(r.id, run, () => true)); return; }
     if (!q.ok) {
       const rejected = q.errorCode === 'SMS_UNSUPPORTED_CHARS' || q.errorCode === 'SMS_TOO_LONG';
-      await saveState(r, recordCheck(state, rejected ? { error: 'failed', carriers: state.all, reason: q.error } : { error: 'no_reply', carriers: state.all }));
+      await saveState(r, recordCheck(state, rejected ? { error: 'failed', carriers: step.carriers, reason: q.error } : { error: 'no_reply', carriers: step.carriers }));
     }
     return;
   }
   const rows = (await query(`SELECT carrier, result FROM spam_filter_test_results WHERE test_id = $1::uuid`, [had.id])).rows.map((x: any) => ({ carrier: String(x.carrier), result: x.result ?? null }));
-  const j = judgeFixCheck(String(had.status), rows, state.all);
+  const j = judgeFixCheck(String(had.status), rows, step.carriers);
   if (!j) return;
   const reason = 'error' in j ? await spamGatewayRejectionOf(String(had.id)) : null;
   await saveState(r, recordCheck(state, reason && 'error' in j ? { error: 'failed', carriers: j.carriers, reason } : j));
@@ -449,7 +449,8 @@ async function stepRun(id: string): Promise<void> {
   if (step.do === 'end') { await saveState(r, state); return; }
   if (step.do === 'recall') { think(r, async () => recordRecall(state, await keepsWhole(who, step.from, step.text, state.env))); return; }
   if (step.do === 'words') {
-    think(r, async () => { const f = await readFixFacts(r.companyId, r.callback); return recordWords(state, await fixWords(who, { text: state.text, env: state.env, asks: step.asks, wide: step.wide, ...f })); });
+    think(r, async () => { const f = await readFixFacts(r.companyId, r.callback); const i = { env: state.env, asks: step.asks, ...f };
+      return step.wide ? recordWide(state, await fixWide(who, { ...i, wide: step.wide })) : recordWords(state, await fixWords(who, { ...i, text: state.text })); });
     return;
   }
   if (step.do === 'check') { await stepCheck(r, state, step); return; }
@@ -507,10 +508,15 @@ export async function fixRunView(r: FixRun) {
   const p = fixProgress(r.state);
   const waiting = r.status === 'running' && r.openedAtMs === null && nextFixStep(r.state).step.do === 'send'
     ? Number((await query(`SELECT COUNT(*)::int AS n FROM spam_filter_tests WHERE status IN ('queued', 'active')`)).rows[0]?.n || 0) + ((await fixRoundOpen()) ? 1 : 0) : 0;
+  // 이 글에 보낸 시험 문자 = 묶음(발송 줄에 실린 것) + 확인(줄에서 닫혀 나가지 않은 확인은 빼고)
+  const sent = Number((await query(
+    `SELECT (SELECT COUNT(*) FROM spam_fix_probes WHERE run_id = $1::uuid AND queued_at IS NOT NULL)
+          + (SELECT COUNT(*) FROM spam_filter_tests t JOIN spam_filter_test_results x ON x.test_id = t.id
+              WHERE t.company_id = $2::uuid AND t.created_at >= $3::timestamptz AND t.batch_id = $1::uuid AND (t.status = 'active' OR x.result IS NOT NULL)) AS n`, [r.id, r.companyId, r.createdAt])).rows[0].n);
   const label = (cs: readonly string[]) => cs.map(getCarrierLabel);
   const done = r.status === 'done';
   return {
-    id: r.id, status: r.status, owner: r.owner, phase: p.phase, waiting, known: p.known, callback: r.callback, isAd: r.state.env.ad, createdAt: r.createdAt,
+    id: r.id, status: r.status, owner: r.owner, phase: p.phase, waiting, sent, known: p.known, callback: r.callback, isAd: r.state.env.ad, createdAt: r.createdAt,
     source: { subject: r.state.source.subject, body: r.state.source.body },
     found: p.found.map((x) => ({ carriers: label(x.carriers), text: x.text })),
     ask: r.status === 'asking' ? { urls: p.urls, carriers: label([...new Set(r.state.causes.filter((c) => c.url && c.to === null).flatMap((c) => Object.keys(c.by)))]), expiresAt: r.askExpiresAt } : null,

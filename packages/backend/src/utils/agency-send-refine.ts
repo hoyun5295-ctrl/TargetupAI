@@ -64,8 +64,9 @@ export interface RefineCheck {
 /**
  * 다듬은 문안이 원문의 약속을 지켰는가.
  * ⛔ 여기서 통과한 것만 담당자에게 보낸다. 담당자가 승인하는 것은 이 검사를 지난 문장이다.
+ *   ground = 혜택 값의 근거(기본 = 원문).
  */
-export function checkRefined(original: string, refined: string): RefineCheck {
+export function checkRefined(original: string, refined: string, ground: string = original): RefineCheck {
   const text = String(refined || '').trim();
   if (!text) return { ok: false, reason: 'empty' };
   if (text.length > 2000) return { ok: false, reason: 'too-long' };
@@ -78,7 +79,7 @@ export function checkRefined(original: string, refined: string): RefineCheck {
   if (lost.length > 0) return { ok: false, reason: `anchor-lost:${lost.slice(0, 3).join(',')}` };
 
   // ② 원문에 없던 혜택을 지어내지 않았는가(기존 CT가 판정한다. 바뀐 곳이 있으면 지어낸 것)
-  if (findInventedBenefits(text, original).length > 0) {
+  if (findInventedBenefits(text, ground).length > 0) {
     return { ok: false, reason: 'benefit-invented' };
   }
 

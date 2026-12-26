@@ -28,7 +28,7 @@ import { sendSystemAlert } from './system-alert';
 import { getSampleCustomerScope } from './store-scope';
 import { KST_TODAY_START_SQL } from './stats-aggregation';
 // ★ 2026-09-26 한줄로 V2 F49 — 무료 자동 검사 표시값·자동 판정(청구 제외 판정 CT와 한 벌)
-import { SPAM_AUTO_FREE_SOURCE, isAutoSpamSource, notAutoSpamSourceSql, spamCustomerTestSql } from './spam-trial';
+import { SPAM_AUTO_FREE_SOURCE, SPAM_DIAG_SOURCE, isAutoSpamSource, notAutoSpamSourceSql, spamCustomerTestSql } from './spam-trial';
 import { getRegisteredCallbackSet } from './callback-filter';   // ★ 2026-11-05 C103 F1 수동 검사 수락 규칙(배정 발신번호)
 import { normalizePhone } from './normalize-phone';
 
@@ -96,6 +96,11 @@ export interface SpamTestEnqueueParams {
    *   여정 칸 「지금 스팸 검사」가 쓴다(수동 검사 주소와 같은 규칙 · manualSpamInProgressInTx). 진행 중이 있으면 errorCode MANUAL_IN_PROGRESS.
    */
   manualAdmission?: { userId: string };
+  /**
+   * ★ 2026-12-26 C202 — 이 통신사 단말에만 보낸다(스팸 문안 고치기가 찾는 동안 · 자동 무료 검사만). 결과가 세 통신사 것이 아니므로 표시값 = 확인 판(SPAM_DIAG_SOURCE)
+   *   → 같은 글의 검사로 이어 보기 · 고객 목록 · 통계 · 청구에서 빠진다.
+   */
+  onlyCarriers?: readonly string[];
   /** ★ 2026-12-22 C202 — 등록 트랜잭션 맨 앞의 관문(그 연결로 부르는 쪽의 행을 잠그고 본다) · 거짓이면 검사 행 0 · errorCode NOT_ADMITTED */
   admit?: (run: TxRun) => Promise<boolean>;
   /**
@@ -675,7 +680,7 @@ export async function enqueueSpamTest(params: SpamTestEnqueueParams): Promise<Sp
   const {
     companyId, userId, callbackNumber,
     messageContentSms, messageContentLms, messageType, subject,
-    source = 'manual', variantId, batchId, skipPrepaid = false, reuseSameDay = false, reuseDays, manualAdmission, rendered = false, preferTestId,
+    source = 'manual', variantId, batchId, skipPrepaid = false, reuseSameDay = false, reuseDays, manualAdmission, rendered = false, preferTestId, onlyCarriers,
   } = params;
 
   try {
@@ -707,6 +712,7 @@ export async function enqueueSpamTest(params: SpamTestEnqueueParams): Promise<Sp
 
     // 2) 디바이스 조회 + 발송 건수 계산
     const devices = await query(`SELECT id, carrier, phone FROM spam_filter_devices WHERE is_active = true ORDER BY carrier`);
+    if (onlyCarriers) devices.rows = devices.rows.filter((d: any) => onlyCarriers.includes(String(d.carrier)));
     if (devices.rows.length === 0) {
       return { ok: false, error: '지금은 스팸 검사를 할 수 없습니다. 관리자에게 문의하세요.', errorCode: 'NO_TEST_DEVICE' };
     }
@@ -762,7 +768,7 @@ export async function enqueueSpamTest(params: SpamTestEnqueueParams): Promise<Sp
     //   회사 행을 맨 먼저 잠근다: 검사 행 INSERT의 회사 FK가 KEY SHARE를 잡은 뒤 차감이 FOR UPDATE로 올리면
     //   같은 회사의 동시 등록 둘이 서로의 KEY SHARE를 기다린다(교착). 먼저 잠그면 뒤 등록은 앞 등록의 커밋을 기다린다.
     // ★ 2026-09-26 한줄로 V2 F49 — 차감을 건너뛴 자동 검사는 청구 제외 표시값으로 남긴다(후불 정산·비용 표시가 이 값으로 뺀다).
-    const storedSource = source === 'auto_ai' && skipPrepaid ? SPAM_AUTO_FREE_SOURCE : source;
+    const storedSource = onlyCarriers ? SPAM_DIAG_SOURCE : source === 'auto_ai' && skipPrepaid ? SPAM_AUTO_FREE_SOURCE : source;
     const client = await pool.connect();
     let testId = '';
     try {

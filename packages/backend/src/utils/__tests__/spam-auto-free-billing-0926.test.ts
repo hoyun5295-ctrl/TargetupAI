@@ -47,8 +47,8 @@ describe('청구 제외 판정 CT', () => {
 
 describe('적재·워커·비용 표시 배선', () => {
   it('차감을 건너뛴 자동 검사만 무료 표시값으로 적재한다', () => {
-    // ★ 2026-12-22 C202 — 확인 판(spam_diag)을 새로 넣는 길이 사라졌다(시험 글은 spam_fix_probes 에만) · 그 밖은 종전 그대로
-    expect(queue).toContain("const storedSource = source === 'auto_ai' && skipPrepaid ? SPAM_AUTO_FREE_SOURCE : source;");
+    // ★ 2026-12-26 C202 — 몇 통신사에만 보낸 검사(스팸 문안 고치기가 찾는 동안)만 확인 판(spam_diag) · 그 밖은 종전 그대로
+    expect(queue).toContain("const storedSource = onlyCarriers ? SPAM_DIAG_SOURCE : source === 'auto_ai' && skipPrepaid ? SPAM_AUTO_FREE_SOURCE : source;");
     const ins = queue.slice(queue.indexOf('const insertValues = ['), queue.indexOf('// 4) 선불 차감'));
     expect(ins).toContain('storedSource, variantId || null');
   });

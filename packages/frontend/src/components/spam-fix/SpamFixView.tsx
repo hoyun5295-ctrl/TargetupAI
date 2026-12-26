@@ -13,7 +13,7 @@ import { useResultOf } from '../../hooks/useResultOf';
 import { useToast } from '../ToastProvider';
 
 export interface FixRunView {
-  id: string; status: 'running' | 'asking' | 'done'; phase: 'resend' | 'find' | 'words' | 'check'; waiting: number; known: string[]; callback: string; isAd: boolean;
+  id: string; status: 'running' | 'asking' | 'done'; phase: 'resend' | 'find' | 'words' | 'check'; waiting: number; /** 이 글에 보낸 시험 문자 수 */ sent: number; known: string[]; callback: string; isAd: boolean;
   source: { subject: string; body: string };
   found: Array<{ carriers: string[]; text: string }>;
   ask: { urls: string[]; carriers: string[] } | null;
@@ -174,7 +174,7 @@ export default function SpamFixView({ run, again, actions, quietCopy }: { run: F
   }, [run.id, again, toast]);
   const spin = (key: string) => busy === key && <Loader2 className="w-3.5 h-3.5 animate-spin" />;
 
-  if (run.end) return <div className="break-keep"><Result run={run} quietCopy={quietCopy}>{actions}</Result></div>;
+  if (run.end) return <div className="break-keep"><Result run={run} quietCopy={quietCopy}>{actions}</Result>{run.sent > 0 && <p className="mt-3 text-[12.5px] text-stone-600">시험 문자 {run.sent}통을 보내 확인했어요.</p>}</div>;
   return (
     <div className="break-keep">
       <Progress run={run} />
@@ -190,7 +190,7 @@ export default function SpamFixView({ run, again, actions, quietCopy }: { run: F
       )}
       <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
         <button type="button" disabled={!!busy} onClick={() => void post('stop', {}, 'stop')} className={FIX_GHOST}>{spin('stop')}그만하기</button>
-        <span className="text-[12.5px] text-stone-600">{run.ask ? '30분 안에 골라 주세요.' : '창을 닫아도 계속 찾아요.'}</span>
+        <span className="text-[12.5px] text-stone-600">{run.ask ? '30분 안에 골라 주세요.' : '창을 닫아도 계속 찾아요.'}{run.sent > 0 && ` 지금까지 시험 문자 ${run.sent}통을 보냈어요.`}</span>
       </div>
     </div>
   );
