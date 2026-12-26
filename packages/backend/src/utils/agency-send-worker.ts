@@ -20,7 +20,7 @@
  *   지금은 `campaign_send_staging`에 넣고 `createDirectSendCampaign`을 부른다. 차감·정제·적재·
  *   미적재분 환불·`sentTables` 기록·적재 중 취소 감지는 전부 그쪽 CT가 소유한다.
  */
-import pool, { query, lockPool, withTransaction, type TxRun } from '../config/database';
+import pool, { query, lockPool, type TxRun } from '../config/database';
 import { findAgencyBlanks, agencyBlankApprovalLine } from './agency-send-blanks';   // ★ 2026-11-25 승인 요청 문자의 빈 자리 줄
 // ★2026-09-12 수신자 회신번호 컬럼 존재 탐지 — 판정은 접수 코어와 같은 한 벌을 쓴다(인라인 재정의 금지)
 import { findUnregisteredRequestCallbacks, hasAgencyColumn, hasApprovalRequestedColumn } from './agency-send-intake';
@@ -28,12 +28,11 @@ import { autoSpamTestWithRegenerate, spamVerdictOf, isSpamHold, spamRejectionOf,
 import { cleanSmsTextAll } from './message-sanitizer';   // ★ 2026-11-06 C109 다듬은 문안(AI) 글자 정리
 import { refineForSpam } from './agency-send-refine';
 import {
-  diagHoldOf, diagHoldJson, diagFixOf, recoverAgencyHold, startAgencyDiag, stepAgencyDiag, releaseAgencyDiag, agencyBlockSummary, agencyFixLines, SPAM_HINT_EVENT, type DiagHold, type DiagFix,
+  noteAgencySpamHint, agencyBlockSummary,
   spamOverrideMarker,   // ★ 2026-11-24 그대로 보내기 표식(진단 CT 가 소유)
   rewriteChoiceMarker,   // ★ 2026-11-27 C167-C 고친 글로 승인을 물을 때의 표식(R113)
-} from './agency-spam-diag';   // ★ 2026-11-24 막힌 부분 짚어 보기 · ★ 2026-12-22 C202 스팸 문안 고치기(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §7-2)
+} from './agency-spam-diag';   // ★ 2026-11-24 막힌 부분 짚어 보기(★ 2026-12-26 — 스팸 문안 고치기 연결은 뺐다 = AI 오퍼레이터 전용)
 import { spamOverrideOf, spamOverrideMarkerOf, agencyActions } from './agency-send-actions';   // ★ 2026-11-27 C167-C 알림의 「무엇이 막혔는지 · 고를 수 있는지」 = 화면 · 링크와 같은 판정
-import { closeAgencyFix } from './spam-fix/fix-run';
 import {
   buildApprovedExpiredNotify, buildApprovalTimeoutNotify, buildExpiredNotify, buildFinalBlockedNotify, buildPassedNotify,
   buildQueueFailedNotify, buildReapprovalNotify, buildTestErrorNotify, buildTestFailedNotify, buildTooTightNotify, formatWhen, shortLabel,
@@ -151,9 +150,8 @@ async function setStatus(
   requestId: string, status: AgencySendStatus, extra: Record<string, any>, token: string,
   // ★2026-09-13(2) lock 복구 전용. 켜면 **시도 키 잠금이 비어 있을 때만** 바꾼다(아래 `runLockRecovery` 주석)
   // ★ 2026-11-24 spamOverridable = 통신사 막힘 갈래만 넘긴다(결과 칸에 「그대로 보낼 수 있음」 표식 · 설계서 docs/2026-11-24-agency-spam-override-design.md §3)
-  // ★ 2026-11-26 C164 dropDiagFix = 결과 칸을 안 쓰는 두 반려(SMS 길이 · 접수 거절)만 넘긴다(끝난 갈래에 찾은 글이 남지 않게 · 같은 칸 대입은 아래 한 줄뿐)
   // ★ 2026-11-27 C167-C(R113) — 승인 대기 · 재승인으로 바꾸는 부름은 이 키를 반드시 넘긴다(값 = 고친 글로 승인을 물을 때의 표식 · null = 지움 = 기본 동작)
-  opts: { onlyIfAttemptIdle?: boolean; spamOverridable?: { version: number; submitted: string; checkedAt: string; submittedTested: boolean } | null; dropDiagFix?: boolean } = {},
+  opts: { onlyIfAttemptIdle?: boolean; spamOverridable?: { version: number; submitted: string; checkedAt: string; submittedTested: boolean } | null } = {},
 ): Promise<boolean> {
   // ⛔ 토큰은 **필수**다(★2026-08-23 Codex 3R high). 선택으로 두면 "토큰 없이 부르는 자리"가 생기고,
   //   그 자리가 워커가 잡아 둔 행을 덮는다(만료 단계가 정확히 그랬다). 토큰 없는 전이는 각자
@@ -194,7 +192,7 @@ async function setStatus(
       params.push(JSON.stringify(opts.spamOverridable));
       i += 1;
     } else if (!('last_test_result' in extra)) {
-      sets.push(opts.dropDiagFix ? `last_test_result = last_test_result - 'spamOverridable' - 'diagFix'` : `last_test_result = last_test_result - 'spamOverridable'`);
+      sets.push(`last_test_result = last_test_result - 'spamOverridable'`);
     }
     params.push(token);
     // 잠금 조건은 **같은 UPDATE 한 문장 안에** 둔다. 행의 현재 시도 키로 트랜잭션 잠금을 시도하므로, 살아 있는 시도가
@@ -447,13 +445,8 @@ async function sendRejectionOfTests(testIds: ReadonlyArray<unknown>): Promise<st
   return null;
 }
 
-/**
- * ★ 2026-11-24 진단(설계서 §7) — opts.diag = 워커 A 첫 검사만(이 버전 첫 막힘에 확인 판 · 진단 대기) ·
- *   opts.resume = 진단 대기를 마친 뒤 이어 보기(T 의 글 · 회차 · T 를 같은 검사 이어 보기로 다시 읽음).
- *   ★ 2026-11-26 C164 — 찾은 글(row.last_test_result.diagFix · 같은 문안 버전)이 있으면 그 글부터 3사 일반 검사(재개 우선순위 = 검사 중이던 후보 > 찾은 글 > 지금 글).
- */
-interface SpamRoundOpts { diag?: boolean; resume?: { content: string; rounds: number; preferTestId: string; passed?: boolean } }
-async function runSpamRound(row: any, startRound: number, opts: SpamRoundOpts = {}): Promise<{
+/** ★ 2026-11-24 opts.first = 워커 A 의 첫 검사(이 문안 버전에서 처음 막힌 검사를 적어 둔다 · 담당자 문자 · 회신 메일의 근거) */
+async function runSpamRound(row: any, startRound: number, opts: { first?: boolean } = {}): Promise<{
   /** ★ 2026-10-24 판정 3분할(뿌리 대장 R7) — error = 검사 장애(통과도 반려도 아니다 · 다듬은 문장은 검사받지 못해 버린다) */
   verdict: SpamVerdict;
   passed: boolean;
@@ -466,8 +459,6 @@ async function runSpamRound(row: any, startRound: number, opts: SpamRoundOpts = 
   rejection?: string | null;
   /** ★ 2026-11-17 C142 — SMS 접수의 가장 긴 실제 문장이 90바이트를 넘음(verdict = rejected · 검사 · 다듬기 0 · 사람 판단) */
   smsBytesOver?: number;
-  /** ★ 2026-11-24 이 버전 첫 막힘에 확인 판을 걸었다 = 다듬지 않고 진단 대기(부르는 쪽 = 접수를 받기 전 상태로 · last_test_result.diagHold) */
-  diagHold?: DiagHold;
   /**
    * ★ 2026-11-24 막힘(blocked) 때만 — 이번 차례 첫 회차의 글과 그 글을 본 검사 행의 시각(큐가 이어 본 검사면 그 검사 · AutoSpamTestResult.testCreatedAt).
    *   「그대로 보내기」 당일 근거(Codex 구현 1R ~ 8R 같은 뿌리의 구조 답 = 짐작 0 · 따로 읽기 0).
@@ -484,24 +475,6 @@ async function runSpamRound(row: any, startRound: number, opts: SpamRoundOpts = 
   if (held && Number(held.version) === Number(row.content_version || 0) && typeof held.content === 'string' && held.content.trim() && held.content !== original) {
     content = held.content;
     rounds = Math.max(startRound, Math.min(MAX_TEST_ROUNDS - 1, (Number(held.rounds) || 1) - 1));
-  }
-  // ★ 2026-11-24 진단 대기를 마친 뒤 = T 의 글 · 회차부터(첫 회차는 T 를 같은 검사 이어 보기로 다시 읽는다 · 새 검사 0)
-  let resumePrefer: string | undefined;
-  if (opts.resume) {
-    // ★ 배포 2 Codex 1R — 대기 사이 T 가 통과(늦은 보고)면 다시 검사하지 않고 T 가 근거인 통과(자정을 넘겨 같은 검사 이어 보기가 안 되는 날에도 T 그대로)
-    if (opts.resume.passed) {
-      return { verdict: 'pass', passed: true, finalContent: opts.resume.content, rounds: Math.max(startRound, Number(opts.resume.rounds) || 1), detail: { round: opts.resume.rounds, testIds: [opts.resume.preferTestId], resumedFrom: 'diag' } };
-    }
-    content = opts.resume.content;
-    rounds = Math.max(startRound, Math.min(MAX_TEST_ROUNDS - 1, (Number(opts.resume.rounds) || 1) - 1));
-    resumePrefer = opts.resume.preferTestId;
-  } else if (content === original) {
-    // ★ 1126 C164 §9-2 — 찾은 글 = 이 버전 첫 3사 일반 검사의 시작 글(T 다음 회차 · 반드시 3사 일반 검사를 거친다 · 장애로 돌아온 주기도 이어받는다)
-    const fix = diagFixOf(row);
-    if (fix && fix.content !== original) {
-      content = fix.content;
-      rounds = Math.max(startRound, Math.min(MAX_TEST_ROUNDS - 1, fix.rounds));
-    }
   }
 
   let firstTest: { content: string; createdAt: string | null } | null | undefined;   // ★ 2026-11-24 첫 회차의 글 · 검사 행 시각(막힘 반환에 싣는다)
@@ -546,16 +519,11 @@ async function runSpamRound(row: any, startRound: number, opts: SpamRoundOpts = 
         maxRetries: 0,
         rendered: true,   // ★ 2026-11-06 C109(Codex 설계 4R) — 표본 = 렌더가 끝난 글(buildRenderedSample) · 큐가 다시 치환하지 않는다
         // ★ 2026-11-11 C125(Codex 구현 1R) — 이 문안 버전에서 늦은 보고로 회복한 검사가 있으면 그 검사를 먼저 이어 본다(같은 키일 때만 · 새 검사 0)
-        preferTestId: resumePrefer ?? (await recoveredSpamTestIdFor(String(row.id), Number(row.content_version || 0)).catch(() => null)) ?? undefined,
+        preferTestId: (await recoveredSpamTestIdFor(String(row.id), Number(row.content_version || 0)).catch(() => null)) ?? undefined,
       });
-      // ★ 배포 2 Codex 1R — 첫 회차가 실제로 T 를 이어 봤을 때만 이미 남긴 T 의 막힘을 다시 남기지 않는다(자정을 넘겨 새 검사면 남긴다)
-      const resumedT = resumePrefer !== undefined && Object.values(result.testIds ?? {})[0] === resumePrefer;
-      resumePrefer = undefined;   // 이어 보기는 첫 회차만
       if (firstTest === undefined) { const vid = Object.keys(result.testIds ?? {})[0]; firstTest = vid ? { content, createdAt: result.testCreatedAt?.[vid] ?? null } : null; }
       // ★ C150 — testIds = 이번 회차가 실제로 본 검사(이어 보기면 그 검사 · 그 검사의 batch_id 는 처음 회차 묶음이라 batchId 로는 못 찾는다) · 보류 사건이 싣는다
       detail = { batchId: result.batchId, round: rounds, variants: result.variants, testIds: Object.values(result.testIds ?? {}) };
-      // ★ 배포 2 Codex 3R — T 를 이어 본 통과도 진단 대기 뒤 통과(그 검사의 통과 시각 ≠ 이 시각 · 자정 경계) → 당일 검사로 세지 않는다
-      if (resumedT) detail.resumedFrom = 'diag';
 
       const v = result.variants[0];
       // ★ 2026-10-24 공용 판정(B-0823-1 가) — 옛: 「차단이 아니면 통과」라 큐 등록 실패 · 시간 초과 · 결과 없음도 통과로 승인 요청 · 발송됐다
@@ -571,12 +539,10 @@ async function runSpamRound(row: any, startRound: number, opts: SpamRoundOpts = 
       if (verdict === 'pass') return { verdict, passed: true, finalContent: content, rounds, detail, firstTest: firstTest ?? null };
       void (verdict satisfies 'blocked');
 
-      if (!resumedT) await logEvent(row.id, 'spam_blocked', { round: rounds, carriers: v.carrierResults });
-      // ★ 2026-11-24 이 버전 첫 막힘(T) = 문안 고치기 시작 → 다듬지 않고 진단 대기(워커 A · 문안 버전당 한 번 · 발송까지 2시간 이상 · fail-open)
-      if (opts.diag && !opts.resume) {
+      await logEvent(row.id, 'spam_blocked', { round: rounds, carriers: v.carrierResults });
+      if (opts.first) {
         const tId = result.testIds?.[v.variantId] ?? Object.values(result.testIds ?? {})[0];
-        const hold = tId ? await startAgencyDiag(row, String(tId), content, rounds) : null;
-        if (hold) return { verdict: 'pending', passed: false, finalContent: original, rounds, detail, diagHold: hold };
+        if (tId) await noteAgencySpamHint(String(row.id), Number(row.content_version || 0), String(tId));
       }
       if (rounds >= MAX_TEST_ROUNDS) break;
 
@@ -715,7 +681,7 @@ export async function readAgencyCharLines(requestId: string): Promise<string[]> 
  *   (test_failed · 장애 셈 0 · 다시 검사 0 · 문안을 고치면 접수 수정 배관이 다시 검사를 연다) · 이력 · 담당자 문자 한 통(길이 안내).
  */
 async function settleSmsBytesOver(row: any, token: string, phase: 'first' | 'final', bytes: number): Promise<void> {
-  if (!await setStatus(row.id, 'test_failed', { ...RELEASE }, token, { dropDiagFix: true })) return;
+  if (!await setStatus(row.id, 'test_failed', { ...RELEASE }, token)) return;
   await logEvent(row.id, 'test_failed', { reason: 'sms_bytes', bytes, phase, version: Number(row.content_version || 0) });
   await notifyManager({
     companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(row),
@@ -731,7 +697,7 @@ async function settleSpamRejected(row: any, token: string, phase: 'first' | 'fin
   // ★ C159 — 접수 거절 = 정본 문장에서 사유만 뽑아 쓴다(문자의 「사유:」 줄 · 진행 기록 · 대행 글은 합니다체라 문장을 그대로 싣지 않는다)
   const reason = chars ? null : (spamSendRejectionReason(message) || message);
   const label = shortLabel(row.file_name || row.original_content);
-  if (!await setStatus(row.id, 'test_failed', { ...RELEASE }, token, { dropDiagFix: true })) return;
+  if (!await setStatus(row.id, 'test_failed', { ...RELEASE }, token)) return;
   await logEvent(row.id, chars ? 'spam_rejected_chars' : 'spam_rejected', { phase, version: Number(row.content_version || 0), message: chars ? message : reason });
   await logEvent(row.id, 'test_failed', { reason: chars ? 'unsupported_chars' : 'send_rejected', phase });
   await notifyManager({
@@ -768,21 +734,6 @@ async function settleSpamHold(row: any, token: string, backTo: 'received' | 'app
       return false;
     });
   if (back) console.log(`${LOG} 스팸 검사 ${verdict === 'pending' ? '진행 중' : '확인 중'} request=${row.id} phase=${phase} — 다음 주기에 이어 본다`);
-}
-
-/**
- * ★ 2026-11-24 진단 대기 보류(설계서 §7 절차 1 · 기존 보류와 같은 꼴) — 다듬지 않고 접수를 받기 전 상태로 · 결과 칸에 diagHold · 장애 셈 0.
- *   ★ 배포 2 Codex 1R — 저장이 던지면 진단은 부가 동작이라 일반 검사 장애로 세지 않는다: 방금 시작한 고치기 일감을 닫고(실패해도 일감은 60분 기한에 닫힌다)
- *   접수는 검사 중 · 토큰 그대로 둔다 → 잠금 복구가 되돌리고, 다음 주기는 진단 대기 없이 T 의 글부터 지금처럼(이 버전 진단 사건이 있어 새 일감 0).
- */
-async function settleDiagHold(row: any, token: string, hold: DiagHold): Promise<void> {
-  const back = await setStatus(row.id, 'received', { ...RELEASE, last_test_result: diagHoldJson(row, hold) }, token)
-    .catch(async (e: any) => {
-      console.warn(`${LOG} 진단 대기 저장 실패 request=${row.id}(일감을 닫고 잠금 복구에 맡김 · 장애 셈 0):`, e?.message || e);
-      await withTransaction((run) => closeAgencyFix(String(row.id), hold.version, run)).catch(() => undefined);
-      return false;
-    });
-  if (back) console.log(`${LOG} 스팸 검사 진단 대기 request=${row.id} parent=${hold.parentTestId} — 다음 주기에 고치기 결과를 본다`);
 }
 
 /** (순수) 회차 결과의 마지막 검사 id · 막힌 통신사(담당자 문자 요약 재료) */
@@ -1182,30 +1133,7 @@ async function runFirstTest(onlyRequestId?: string): Promise<void> {
     try {
       // ★ 2026-09-27 m025 — 이 행을 시작하는 지금 선점 시각을 새로 찍는다(잃었으면 건너뛴다)
       if (!(await touchTestingLock(row.id, token))) continue;
-      // ★ 2026-11-24 진단 대기 이어 보기(설계서 §7 절차 2 · 3) — 대기 = 다시 보류 · 그 밖 = 진단 닫고 이어 보기
-      // ★ 2026-12-22 C202 — 대기가 없으면 일감에서 되찾는다(시작 뒤 대기 저장 전에 죽은 경우) · 찾음 = 일감을 닫는 같은 저장에 찾은 글(diagFix) → 그 글로 3사 일반 검사
-      let resume: SpamRoundOpts['resume'];
-      // 찾은 글을 거친 접수인가(이 문안 버전) — 통과하면 승인 문자에 바꾼 곳 줄을 싣는다(뒤 주기에 다듬은 후보가 통과해도 줄 = 고객이 낸 글 ↔ 실제 승인 대상)
-      let viaFix = diagFixOf(row) !== null;
-      const hold = diagHoldOf(row) ?? await recoverAgencyHold(row).catch(() => null);
-      if (hold) {
-        const step = await stepAgencyDiag(row, hold);
-        if (step.kind === 'wait') { await settleDiagHold(row, token, hold); continue; }
-        const fix: DiagFix | null = step.kind === 'found' ? { version: hold.version, content: step.content, rounds: hold.rounds } : null;
-        const released = await releaseAgencyDiag(row, token, hold, diagHoldJson(row, null, fix)).catch((e: any) => {
-          console.warn(`${LOG} 진단 닫기 실패 request=${row.id}(잠금 복구가 되돌린다):`, e?.message || e);
-          return false;
-        });
-        if (!released) continue;
-        if (step.kind === 'found') await logEvent(row.id, SPAM_HINT_EVENT, { version: hold.version, parentTestId: hold.parentTestId, branch: 'found' });
-        // 같은 row 를 고친다(복사본 0) — 이 주기의 검사 · 보류 저장이 찾은 글을 그대로 본다(첫 보류 저장 뒤 결과 칸 = diagFix + heldCandidate · diagHold 없음)
-        row.last_test_result = { ...(row.last_test_result && typeof row.last_test_result === 'object' ? row.last_test_result : {}), diagHold: undefined, ...(fix ? { diagFix: fix } : {}) };
-        if (fix) viaFix = true;
-        // 찾음은 T 를 이어 보는 것(resume)이 아니라 찾은 글의 3사 일반 검사(같은 날이면 엔진의 마지막 확인을 이어 본다)
-        else resume = { content: hold.content, rounds: hold.rounds, preferTestId: hold.parentTestId, passed: step.kind === 'pass' };
-      }
-      const { verdict, passed, finalContent, rounds, detail, heldContent, rejection, smsBytesOver, diagHold, firstTest } = await runSpamRound(row, 0, { diag: true, resume });
-      if (diagHold) { await settleDiagHold(row, token, diagHold); continue; }
+      const { verdict, passed, finalContent, rounds, detail, heldContent, rejection, smsBytesOver, firstTest } = await runSpamRound(row, 0, { first: true });
       // ★ 2026-10-24 검사 장애 = 반려가 아니다(B-0823-1 가) — 접수 상태로 돌리고 대기 뒤 다시(같은 버전 3번째 = 사람 판단)
       if (verdict === 'error') { await settleSpamCheckError(row, token, 'received', 'first', detail); continue; }
       // ★ 2026-11-06 C109 — 보낼 수 없는 글자 반려 = 사람 판단(다시 검사 0)
@@ -1226,7 +1154,7 @@ async function runFirstTest(onlyRequestId?: string): Promise<void> {
         const marker = spamOverrideMarker(savedVersion, submitted, firstTest);
         if (!await setStatus(row.id, 'test_failed', { ...RELEASE }, token, { spamOverridable: marker })) continue;
         await logEvent(row.id, 'test_failed', { rounds });
-        // ★ 2026-11-24 M2 — 막힌 통신사 · 고치기 결과(없으면 의심 부분) 한 줄 · 「세 차례」 낱말 0
+        // ★ 2026-11-24 M2 — 막힌 통신사 · 의심 부분 한 줄 · 「세 차례」 낱말 0
         const sum = await agencyBlockSummary(row, lastSpamTestId(detail), blockedCarriersOf(detail));
         await notifyTestFailed(row, savedVersion, label, sum);
         continue;
@@ -1244,9 +1172,7 @@ async function runFirstTest(onlyRequestId?: string): Promise<void> {
       //   그것은 넘어간 그 날의 검사다(그 날 나가는 건이면 유효하고, 아니면 워커 B가 2시간 전에 다시 본다).
       //   비교와 저장에 **같은 한 시각**을 쓴다 — 따로 찍으면 자정 경계에서 둘이 갈린다.
       const passedAt = new Date();
-      // ★ 배포 2 Codex 2R — 진단 대기 뒤 T 근거 통과(resumedFrom = diag)는 그 검사의 통과 시각이 이 시각이 아니다(자정 앞 통과 · 자정 뒤 재개) →
-      //   당일 검사로 치지 않는다(final_test_at 0 · 발송일에 워커 B 가 당일 검사를 한다 · 보수 쪽)
-      const sameDaySend = detail?.resumedFrom !== 'diag' && isSameKstDay(passedAt, new Date(row.requested_at));
+      const sameDaySend = isSameKstDay(passedAt, new Date(row.requested_at));
       // ★2026-10-18 축 4 — 승인 요청 시각 = 상태를 바꾸는 바로 그 UPDATE(24시간 승인 대기의 시작 · 컬럼 전 = 쉼)
       const askStamp = (await hasApprovalRequestedColumn()) ? { approval_requested_at: passedAt } : {};
       // ★ 2026-11-27 C167-C(R113) — 고친 글로 통과 = 처음 접수한 문안(original_content)이 막힌 것 → 그 글로 승인할 길(표식) · 같은 글이면 null(지움)
@@ -1294,7 +1220,7 @@ async function runFirstTest(onlyRequestId?: string): Promise<void> {
       //   주소는 통지 직전의 신선한 문안 버전으로 서명한다(이 tick의 다듬기로 버전이 올라 있을 수 있다)
       // ★2026-08-26(4) 주소는 단축으로 싣고(실패 시 원본 폴백), 요청 건수를 함께 안내한다(Harold)
       // ★2026-08-26(6) 시각이 자동 조정된 건은 문안이 갈린다(원본 시각을 함께 알린다)
-      // ★ 2026-11-26 C164 §9-2 — 서명 버전 = 테스트 문자 · 바꾼 곳 줄이 보여 준 글의 버전(savedVersion) · 보내는 곳 · 시각만 신선한 값.
+      // ★ 2026-11-26 C164 §9-2 — 서명 버전 = 테스트 문자가 보여 준 글의 버전(savedVersion) · 보내는 곳 · 시각만 신선한 값.
       //   그 사이 문안이 바뀌었으면 이 링크는 승인 라우트의 버전 대조가 거절하고, 고친 글은 자기 주기에서 새 승인 문자를 받는다(옛 글 문자 + 새 버전 링크 0)
       const linkRow = { ...((await freshLinkFields(row.id)) || row), content_version: savedVersion };
       // ★2026-09-25 맞춤법 건수는 **안내 직전 최신 저장값**에서 센다 — 그 사이 문안이 바뀌면 0(옛 건수를 새 버전 안내에 싣지 않는다)
@@ -1308,9 +1234,6 @@ async function runFirstTest(onlyRequestId?: string): Promise<void> {
       const optOutLine = agencyOptOutSmsLine({ content: finalContent, isAd: agencyAdTextApplies({ isAd: row.is_ad, adText: row.ad_text }) });
       // ★ 2026-11-25 채우지 않은 자리 한 줄(판정 글 = 테스트 문자를 만든 그 글 · 설계서 docs/2026-11-25-agency-intake-slip-multisheet-design.md §5-4)
       const blankLine = agencyBlankApprovalLine(findAgencyBlanks(finalContent));
-      // ★ 1126 C164 — 찾은 글을 거친 접수 = 바꾼 곳 줄(고객이 낸 글 ↔ 통과해 저장한 글 · 승인 = 이 바꿈에 대한 동의) · 진행 기록
-      const fixLines = viaFix ? agencyFixLines(String(row.original_content || ''), finalContent) : [];
-      if (fixLines.length > 0) await logEvent(row.id, 'spam_fixed', { version: savedVersion, rounds });
       // ★ 2026-11-27 C167-C — 무엇이 막혔는지 · 처음 문안 그대로 승인할 수 있는지 = 지금 행으로 같은 판정(spamOverrideOf · 화면 · 링크와 한 벌)
       const rewrite = await rewriteNoticeOf(row.id);
       const balanceLine = await balanceShortLineOf(row);   // ★ 2026-12-14 C187 D4 요청 건수 기준 비용 > 잔액 = 한 줄
@@ -1318,9 +1241,9 @@ async function runFirstTest(onlyRequestId?: string): Promise<void> {
       await notifyManager({
         companyId: row.company_id, requestId: row.id, phones: managerPhonesOf(linkRow),
         title: '[대행발송] 승인 요청',
-        text: buildPassedNotify({ label, whenText, count, originalWhenText, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite, balanceLine, overlapLine }),
+        text: buildPassedNotify({ label, whenText, count, originalWhenText, spellCount, charLines, optOutLine, blankLine, rewrite, balanceLine, overlapLine }),
         perPhoneTexts: await buildApproveTexts(managerPhonesOf(linkRow), (approveUrl) =>
-          buildPassedNotify({ label, whenText, count, originalWhenText, approveUrl, spellCount, charLines, optOutLine, blankLine, fixLines, rewrite, balanceLine, overlapLine }),
+          buildPassedNotify({ label, whenText, count, originalWhenText, approveUrl, spellCount, charLines, optOutLine, blankLine, rewrite, balanceLine, overlapLine }),
           row.company_id, row.id, linkRow, row.created_by ?? null),
       });
       console.log(`${LOG} 1차 검사 통과 request=${row.id} rounds=${rounds}`);

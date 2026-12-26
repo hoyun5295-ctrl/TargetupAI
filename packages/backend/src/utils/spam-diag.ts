@@ -8,14 +8,14 @@
  * 옛 판 기록(출처 spam_diag · 칸 diag_of)은 부모로도 화면으로도 읽지 않는다(지난 기록으로만 남는다).
  */
 import { query } from '../config/database';
-import { SPAM_DIAG_SOURCE, spamCustomerTestSql, isAutoSpamSource, notAutoSpamSourceSql } from './spam-trial';
+import { SPAM_DIAG_SOURCE, SPAM_TRIAL_SOURCE, spamCustomerTestSql } from './spam-trial';
 import { isRenderedSample } from './spam-test-queue';
 import { loadActiveRules, evaluateContent } from './spam-block';
 import { KST_TODAY_START_SQL } from './stats-aggregation';
 import { isUuid } from './normalize';
 import { tokenizeSpamText, rankSuspects, type Suspect } from './spam-block-hint';
-import { diagEnabledFor } from './spam-diag-gate';
-import { fixRunOfTest, type FixRun } from './spam-fix/fix-run';
+import { fixOpenFor } from './spam-diag-gate';
+import { fixRunOfTest, trialFixLeft, type FixRun } from './spam-fix/fix-run';
 import { fixEndText } from './spam-fix/fix-plan';
 
 const VAR_SLOT_RE = /%[^%\s]+%/;
@@ -109,16 +109,16 @@ export async function buildSpamBlockHints(testId: string, opts: { templateText?:
   return { parent, sentText, sendable, carriers, fix: await fixRunOfTest(parent.id) };
 }
 
-/** 이 사용자가 볼 수 있는, 사람이 건 막힌 검사(찾기의 시작점) — 아니면 null */
-export async function readFixParent(testId: string, companyId: string, ownerId: string | null): Promise<{ id: string; callback: string; messageType: 'SMS' | 'LMS'; blocked: string[] } | null> {
+/** 이 사용자가 볼 수 있는, 막힌 무료 체험 검사(찾기의 시작점 · ★2026-12-26 유료 회사의 검사 창에서는 뺐다) — 아니면 null */
+export async function readFixParent(testId: string, companyId: string, ownerId: string | null): Promise<{ id: string; callback: string; messageType: 'SMS' | 'LMS'; blocked: string[]; sent: string } | null> {
   if (!isUuid(testId)) return null;
   const own = await query(
-    `SELECT t.id FROM spam_filter_tests t WHERE t.id = $1::uuid AND t.company_id = $2::uuid AND ($3::uuid IS NULL OR t.user_id = $3::uuid) AND ${spamCustomerTestSql('t')} AND ${notAutoSpamSourceSql('t.source')}`,
-    [testId, companyId, ownerId],
+    `SELECT t.id FROM spam_filter_tests t WHERE t.id = $1::uuid AND t.company_id = $2::uuid AND ($3::uuid IS NULL OR t.user_id = $3::uuid) AND t.source = $4`,
+    [testId, companyId, ownerId, SPAM_TRIAL_SOURCE],
   );
   const p = own.rows[0] ? await readDiagParent(String(own.rows[0].id)) : null;
   const blocked = p && p.status === 'completed' ? blockedCarriersOfParent(p) : [];
-  return p && blocked.length > 0 ? { id: p.id, callback: p.callback, messageType: p.messageType, blocked } : null;
+  return p && blocked.length > 0 ? { id: p.id, callback: p.callback, messageType: p.messageType, blocked, sent: p.storedText } : null;
 }
 
 /**
@@ -132,10 +132,11 @@ export function spamHintLine(h: SpamBlockHints, formal = false): string {
   return top?.kind === 'url' ? '막혔을 수 있는 부분: 글 속 주소' : '';
 }
 
-/** 화면 응답(GET /tests/:id 의 hints) — 의심 부분 + 이 창에서 찾기를 할 수 있는가(회사 스위치 · 사람이 건 검사) · 이 검사에서 시작한 찾기 */
+/** 화면 응답(GET /tests/:id 의 hints) — 의심 부분 + 이 창에서 찾기를 새로 할 수 있는가(막힌 체험 검사 · 열린 회사 · 검사마다 한 번) · 이 검사에서 시작한 찾기 */
 export async function spamHintsResponse(h: SpamBlockHints, ownerId: string | null): Promise<{ sendable: boolean; carriers: DiagCarrierHint[]; fix: { can: boolean; runId: string | null } }> {
-  const mine = h.fix && h.fix.owner === 'check' && (ownerId === null || h.fix.userId === ownerId) ? h.fix.id : null;
-  return { sendable: h.sendable, carriers: h.carriers, fix: { can: !isAutoSpamSource(h.parent.source) && await diagEnabledFor(h.parent.companyId), runId: mine } };
+  const trial = h.parent.source === SPAM_TRIAL_SOURCE;
+  const mine = trial && h.fix && (ownerId === null || h.fix.userId === ownerId) ? h.fix.id : null;
+  return { sendable: h.sendable, carriers: h.carriers, fix: { can: trial && trialFixLeft(h.fix) && await fixOpenFor('check', h.parent.companyId), runId: mine } };
 }
 
 /** 글에 주소가 있는가(지난 검사 줄 · 순수) */

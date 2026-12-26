@@ -1,7 +1,7 @@
 /**
  * 막힌 부분 짚어 보기 배포 2(★2026-11-24 · 설계서 docs/2026-11-23-spam-block-cause-hint-design.md §7 · §8 · §11)
- *   정본 문구(조사까지 · 두 말투) · 진단 대기 칸 · 담당자 문자 · 배선(워커 A 만 진단 · 문안 수정 = 같은 트랜잭션 닫기 · 메일 틱 · 화면) · 고객 문구 금지 낱말.
- *   ★ 2026-12-22 C202(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §7) — 확인 판을 없애고 찾기 = 스팸 문안 고치기 엔진(spam-fix-1222.test.ts). 여기 = 의심 부분 · 진단 대기 · 문자 · 회사 스위치 · 검사 창 다시 읽기.
+ *   의심 부분 · 한 줄 요약 · 담당자 문자 · 배선(처음 막힌 검사를 적는 자리 · 문안 수정 · 메일 틱 · 화면) · 고객 문구 금지 낱말.
+ *   ★ 2026-12-22 C202 — 찾기 = 스팸 문안 고치기 엔진(spam-fix-1222.test.ts) · ★ 2026-12-26 — 대행발송 · 유료 검사 창에서는 뺐다(AI 오퍼레이터 + 무료 체험 검사만).
  */
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
@@ -10,7 +10,6 @@ import { join } from 'path';
 vi.mock('../../config/database', () => ({ default: { connect: vi.fn(), query: vi.fn() }, query: vi.fn(async () => ({ rows: [] })), mysqlQuery: vi.fn() }));
 
 import { markedTemplateLines, spamHintLine, type SpamBlockHints } from '../spam-diag';
-import { diagHoldOf, diagHoldJson, diagFixOf, agencyFixLines } from '../agency-spam-diag';
 import { buildTestFailedNotify } from '../agency-send-notify';
 
 const SRC = join(__dirname, '..', '..');
@@ -38,43 +37,6 @@ describe('의심 부분 · 한 줄 요약', () => {
   });
 });
 
-describe('진단 대기 칸(last_test_result.diagHold)', () => {
-  it('지금 문안 버전만 · 얹으면 검사 중 후보는 지운다 · 지우면 다른 칸은 그대로', () => {
-    const hold = { parentTestId: 't1', version: 3, content: '글', rounds: 1, startedAt: '2026-11-24T00:00:00Z' };
-    const row = { content_version: 3, last_test_result: { heldCandidate: { content: 'x' }, other: 1 } };
-    const on = JSON.parse(diagHoldJson(row, hold)!);
-    expect(on).toEqual({ other: 1, diagHold: hold });
-    expect(diagHoldOf({ content_version: 3, last_test_result: on })).toEqual(hold);
-    expect(diagHoldOf({ content_version: 4, last_test_result: on })).toBeNull();
-    expect(JSON.parse(diagHoldJson({ last_test_result: on }, null)!)).toEqual({ other: 1 });
-    expect(diagHoldJson({ last_test_result: { diagHold: hold } }, null)).toBeNull();
-  });
-  it('★ 1126 C164 찾은 글(diagFix) = 대기를 지우는 같은 값에 얹는다 · 지금 문안 버전만 · 그 뒤 대기를 지워도(장애 재시도) 남는다', () => {
-    const hold = { parentTestId: 't1', version: 3, content: '글', rounds: 1, startedAt: '2026-11-26T00:00:00Z' };
-    const fix = { version: 3, content: '바꾼 글', rounds: 1 };
-    const on = JSON.parse(diagHoldJson({ last_test_result: { diagHold: hold, other: 1 } }, null, fix)!);
-    expect(on).toEqual({ other: 1, diagFix: fix });
-    expect(diagFixOf({ content_version: 3, last_test_result: on })).toEqual(fix);
-    expect(diagFixOf({ content_version: 4, last_test_result: on })).toBeNull();
-    expect(JSON.parse(diagHoldJson({ last_test_result: on }, null)!)).toEqual({ other: 1, diagFix: fix });
-  });
-});
-
-describe('★ 1126 C164 승인 문자의 바꾼 곳 줄(설계서 §10-2 · 고객이 낸 글 ↔ 통과해 저장한 글)', () => {
-  it('줄마다 「원래 → 바꾼」 · 주소를 바꿨으면 주소 줄 · 글이 같으면 줄 없음', () => {
-    process.env.DM_SHORT_LINK_BASE = 'https://hlj.kr';
-    expect(agencyFixLines('겨울 혜택 안내\n>https://tinyurl.example/zz9\n매장에서 만나요', '겨울 소식 안내\n>https://hlj.kr/Ab12cd\n매장에서 만나요')).toEqual([
-      '스팸 검사에 걸려 아래처럼 바꿨습니다. 승인하시면 바꾼 글로 보냅니다.',
-      '겨울 혜택 안내 → 겨울 소식 안내',
-      '>https://tinyurl.example/zz9 → >https://hlj.kr/Ab12cd',
-      '글 속 주소는 같은 곳으로 가는 한줄로 짧은 주소로 바꿨습니다.',
-    ]);
-    expect(agencyFixLines('같은 글', '같은 글')).toEqual([]);
-    // 줄 수가 달라진 글(다듬기가 줄을 합침) = 줄 대조 없이 머리 줄만
-    expect(agencyFixLines('첫 줄\n둘째 줄', '한 줄로 합친 글')).toEqual(['스팸 검사에 걸려 아래처럼 바꿨습니다. 승인하시면 바꾼 글로 보냅니다.']);
-  });
-});
-
 describe('담당자 문자(M2)', () => {
   it('★ 1126 C164 — 「주소를 바꿔 주세요」로 멈추는 문자(4a)는 없다(문구 · 인자 0)', () => {
     const notify = read('utils/agency-send-notify.ts');
@@ -90,59 +52,19 @@ describe('담당자 문자(M2)', () => {
 
 describe('배선(소스 계약)', () => {
   const worker = read('utils/agency-send-worker.ts');
-  const change = read('utils/agency-send-change.ts');
   const mail = read('utils/agency-send-mail-worker.ts');
-  it('워커 A 만 진단(diag: true) · 워커 B 는 진단 0 · 진단 대기 이어 보기가 runSpamRound 앞', () => {
-    expect(worker.match(/runSpamRound\([^)]*\{ diag: true/g)?.length).toBe(1);
-    expect(worker).toContain('await runSpamRound(target, overridden ? MAX_TEST_ROUNDS - 1 : 0);');   // ★ 2026-11-24 그대로 보내기 버전 = 한 차례 · 진단 옵션 없음은 그대로
-    const a = worker.indexOf('const hold = diagHoldOf(row) ?? await recoverAgencyHold(row).catch(() => null);');   // ★ 1126 C164 — 대기가 없으면 판에서 되찾는다
-    expect(a).toBeGreaterThan(-1);
-    expect(a).toBeLessThan(worker.indexOf("await runSpamRound(row, 0, { diag: true, resume });"));
-  });
-  it('진단 시작은 resume 아닐 때만 · 막힘 사건 뒤 · 다듬기 앞', () => {
-    const i = worker.indexOf('if (opts.diag && !opts.resume)');
-    expect(i).toBeGreaterThan(worker.indexOf("if (!resumedT) await logEvent(row.id, 'spam_blocked'"));
-    expect(i).toBeLessThan(worker.indexOf('const refined = await refineForSpam('));
-  });
-  it('★ 배포 2 Codex 2R — 진단 대기 뒤 T 근거 통과는 당일 검사로 치지 않는다(final_test_at 0 · 발송일 워커 B 가 검사)', () => {
-    expect(worker).toContain("const sameDaySend = detail?.resumedFrom !== 'diag' && isSameKstDay(passedAt, new Date(row.requested_at));");
-    expect(worker).toContain("testIds: [opts.resume.preferTestId], resumedFrom: 'diag'");
-  });
-  it('★ 배포 2 Codex 3R — 재개 첫 회차가 T 를 이어 본 통과도 진단 재개 표시(당일 검사 0)', () => {
-    const a = worker.indexOf('const resumedT = ');
-    const mark = worker.indexOf("if (resumedT) detail.resumedFrom = 'diag';");
-    expect(mark).toBeGreaterThan(a);
-    expect(mark).toBeLessThan(worker.indexOf("if (verdict === 'pass') return { verdict, passed: true, finalContent: content, rounds, detail, firstTest: firstTest ?? null };", a));   // ★ C167 통과에도 첫 회차
-  });
-  it('★ 1126 C164 · ★ 1222 C202 — 찾음 = 일감을 닫는 같은 트랜잭션에 찾은 글(diagFix) · 같은 row 에 얹어 이 주기의 검사 · 보류 저장이 본다 · 찾은 글은 이어 보기(resume)가 아니라 새 3사 검사 · 4a 0', () => {
-    const diag = read('utils/agency-spam-diag.ts');
-    const rel = diag.slice(diag.indexOf('export async function releaseAgencyDiag('), diag.indexOf('export async function agencyBlockSummary('));
-    const upd = rel.indexOf('UPDATE agency_send_requests SET last_test_result = $3::jsonb');
-    const close = rel.indexOf('await closeAgencyFix(String(row.id), hold.version, run);');
-    expect(upd).toBeGreaterThan(-1);
-    expect(close).toBeGreaterThan(upd);
-    expect(rel).toContain('return withTransaction(async (run) => {');
-    expect(rel.indexOf('if ((upd.rowCount ?? 0) === 0) return false;')).toBeLessThan(close);   // 접수를 놓쳤으면 남의 일감을 닫지 않는다
-    const a = worker.indexOf('const hold = diagHoldOf(row) ?? await recoverAgencyHold(row).catch(() => null);');
-    const blk = worker.slice(a, worker.indexOf('await runSpamRound(row, 0, { diag: true, resume });', a));
-    expect(blk).toContain("const fix: DiagFix | null = step.kind === 'found' ? { version: hold.version, content: step.content, rounds: hold.rounds } : null;");
-    expect(blk).toContain('await releaseAgencyDiag(row, token, hold, diagHoldJson(row, null, fix))');
-    expect(blk).toContain("row.last_test_result = { ...(row.last_test_result && typeof row.last_test_result === 'object' ? row.last_test_result : {}), diagHold: undefined, ...(fix ? { diagFix: fix } : {}) };");
-    expect(blk).toContain("else resume = { content: hold.content, rounds: hold.rounds, preferTestId: hold.parentTestId, passed: step.kind === 'pass' };");
-    expect(worker).not.toMatch(/settleDiag4a|resumeAvoid/);
-    // 재개 우선순위 = 검사 중이던 후보 > 찾은 글 > 지금 글(찾은 글은 후보 · 이어 보기가 없을 때만)
-    const round = worker.slice(worker.indexOf('async function runSpamRound('), worker.indexOf('let firstTest:'));
-    const held = round.indexOf('content = held.content;');
-    const fixAt = round.indexOf('const fix = diagFixOf(row);');
-    expect(held).toBeGreaterThan(-1);
-    expect(fixAt).toBeGreaterThan(held);
-    expect(round.slice(0, fixAt)).toContain('} else if (content === original) {');
-    // 결과 칸을 안 쓰는 두 반려만 찾은 글을 지운다(같은 칸 대입은 한 줄) · 장애 갈래는 지우지 않는다
-    expect((worker.match(/\{ dropDiagFix: true \}/g) || []).length).toBe(2);
-    expect(worker).toContain("sets.push(opts.dropDiagFix ? `last_test_result = last_test_result - 'spamOverridable' - 'diagFix'` : `last_test_result = last_test_result - 'spamOverridable'`);");
-    // 승인 링크 = 보여 준 글의 버전(savedVersion)으로 서명 · 바꾼 곳 줄 = 찾은 글을 거친 접수만 · 고객이 낸 글 ↔ 통과해 저장한 글
+  it('★ 1226 대행발송은 고치기 엔진을 부르지 않는다 — 막히면 다듬기로 · 처음 막힌 검사만 적는다(담당자 문자 · 회신 메일의 근거)', () => {
+    for (const f of ['utils/agency-send-worker.ts', 'utils/agency-send-change.ts', 'utils/agency-spam-diag.ts', 'utils/agency-send-notify.ts']) {
+      expect(read(f), f).not.toMatch(/spam-fix\/|diagHold|diagFix|startFixRun|closeAgencyFix/);
+    }
+    expect(worker.match(/runSpamRound\([^)]*\{ first: true/g)?.length).toBe(1);   // 워커 A 만 적는다
+    expect(worker).toContain('await runSpamRound(target, overridden ? MAX_TEST_ROUNDS - 1 : 0);');   // ★ 2026-11-24 그대로 보내기 버전 = 한 차례
+    const note = worker.indexOf('await noteAgencySpamHint(');
+    expect(note).toBeGreaterThan(worker.indexOf("await logEvent(row.id, 'spam_blocked'"));
+    expect(note).toBeLessThan(worker.indexOf('const refined = await refineForSpam('));
+    expect(worker).toContain('const sameDaySend = isSameKstDay(passedAt, new Date(row.requested_at));');
+    // 승인 링크 = 보여 준 글의 버전(savedVersion)으로 서명
     expect(worker).toContain('const linkRow = { ...((await freshLinkFields(row.id)) || row), content_version: savedVersion };');
-    expect(worker).toContain("const fixLines = viaFix ? agencyFixLines(String(row.original_content || ''), finalContent) : [];");
   });
   it('★ 배포 2 Codex 5R 구조 — 확인 문자 · 결과 행을 쓰는 문장(서버 전수) = 한 줄 키(id = $n) · 여러 줄은 한 단말 한 줄 보고뿐', () => {
     const walk = (dir: string): string[] => readdirSync(join(SRC, dir), { withFileTypes: true }).flatMap((d) =>
@@ -173,13 +95,6 @@ describe('배선(소스 계약)', () => {
     expect(probe).toContain("WHERE t.id = $3 AND p.result_id = t.id AND p.status IN ('received', 'expired')");
     expect(probe).toContain("WHERE p.id = $1 AND p.result_id = r.id AND p.status = 'claimed'");
     expect(read('utils/spam-test-queue.ts')).toContain('WHERE id = $1 AND received = false AND result IS NULL');
-  });
-  it('문안 수정 = 잠근 행에서 진단 대기를 읽고 같은 트랜잭션 COMMIT 앞에서 닫는다', () => {
-    const lock = change.indexOf('const openDiag = lockedRow.rows[0] ? diagHoldOf(lockedRow.rows[0]) : null;');
-    const close = change.indexOf('if (openDiag) await closeAgencyFix(input.requestId, openDiag.version, q);');
-    expect(lock).toBeGreaterThan(-1);
-    expect(close).toBeGreaterThan(lock);
-    expect(close).toBeLessThan(change.indexOf("await client.query('COMMIT'); committed = true;"));
   });
   it('메일 틱 = 회신 재시도 다음에 검사 결과 회신 패스(실패해도 틱을 멈추지 않음)', () => {
     expect(mail.indexOf('await sendPendingSpamResultMails(mailbox).catch(')).toBeGreaterThan(mail.indexOf('await retryPendingReplies(mailbox);'));
@@ -212,7 +127,7 @@ describe('★ 1124 회사 스위치(슈퍼관리자 · companies.spam_diag_enabl
       d.isDirectory() ? (d.name === '__tests__' ? [] : walk(`${dir}/${d.name}`)) : d.name.endsWith('.ts') ? [`${dir}/${d.name}`] : []);
     const all = ['utils', 'routes', 'services', 'config'].flatMap(walk);
     expect(all.filter((f) => /SPAM_DIAG_SENDS|diagSendsOn/.test(read(f)))).toEqual([]);
-    expect(all.filter((f) => /diagEnabledFor\(/.test(read(f))).sort()).toEqual(['routes/ai.ts', 'utils/spam-diag-gate.ts', 'utils/spam-diag.ts', 'utils/spam-fix/fix-run.ts']);
+    expect(all.filter((f) => /diagEnabledFor\(/.test(read(f))).sort()).toEqual(['routes/ai.ts', 'utils/spam-diag-gate.ts']);
     expect(read('utils/spam-diag-gate.ts')).toContain("(to_jsonb(c) ->> 'spam_diag_enabled') = 'true' AS on FROM companies c WHERE c.id = $1::uuid");
   });
   it('슈퍼관리자 API = GET · PATCH /companies/:id/spam-diag · 슈퍼관리자 · uuid · boolean 필수 · 칸 없음 503', () => {
@@ -267,8 +182,8 @@ describe('★ 1124 회사 스위치(슈퍼관리자 · companies.spam_diag_enabl
     expect(sw).toContain('스팸 문안 고치기');
     expect(sw).not.toMatch(/뺀 글|원인을 좁힙/);
     const card = fe('components/SpamBlockHintCard.tsx');
-    expect(read('utils/spam-diag.ts')).toContain('can: !isAutoSpamSource(h.parent.source) && await diagEnabledFor(h.parent.companyId)');
-    expect(card).toContain('{canAct && hints.fix?.can && (');
+    expect(read('utils/spam-diag.ts')).toContain("can: trial && trialFixLeft(h.fix) && await fixOpenFor('check', h.parent.companyId)");   // ★ 1226 막힌 무료 체험 검사만
+    expect(card).toContain('{canAct && (run ? run.end?.retry : hints.fix?.can && (!runId || !!gone)) && (');
     expect(card).toContain('const canAct = !!template && !!onApply;');
     expect(card).not.toMatch(/\/diagnose|주소 빼고|줄 빼고|빼니 도착|빼도 /);
   });

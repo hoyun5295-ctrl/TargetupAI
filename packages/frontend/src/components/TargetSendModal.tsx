@@ -371,12 +371,12 @@ export default function TargetSendModal({
     recipientsKey: `${extraction?.extractionId || ''}:${count}`,
     hasRecipients: count > 0 && !extractionExpired,
     // 스팸 검사에 싣는 글 = 첫 수신자 값으로 치환(옛 스팸필터 버튼과 같은 계산)
-    buildSpamTestContent: (body?: string) => {
-      const msg = body ?? (targetMessage || '');
+    buildSpamTestContent: () => {
+      const msg = targetMessage || '';
       const firstR = sample[0];
       const smsRaw = buildAdMessageFront(msg, 'SMS', adTextEnabled, optOutNumber);
       const lmsRaw = buildAdMessageFront(msg, 'LMS', adTextEnabled, optOutNumber);
-      return { smsMsg: replaceVars(smsRaw, firstR), lmsMsg: replaceVars(lmsRaw, firstR), firstR };
+      return { smsMsg: replaceVars(smsRaw, firstR), lmsMsg: replaceVars(lmsRaw, firstR), firstR, vars: variableFields.map((f) => f.variable), fill: (x: string) => replaceVars(x, firstR) };
     },
     // 단문 바이트 = 명단 최장 값(서버가 준 가장 긴 값 한 행) · (광고) · 수신거부 줄
     measureSmsBytes: (t: string) => calculateBytes(buildAdMessageFront(getMaxByteMessage(t, longestRowOf(extraction), targetVarMap), 'SMS', adTextEnabled, optOutNumber)),

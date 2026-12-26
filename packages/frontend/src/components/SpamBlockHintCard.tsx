@@ -3,19 +3,20 @@
  *   (★2026-11-24 · 설계서 docs/2026-11-23-spam-block-cause-hint-design.md §8-1 · ★2026-12-22 C202 찾기 = 스팸 문안 고치기 엔진 · 설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §7-1)
  *
  * 의심 부분 = 서버 GET /api/spam-filter/tests/:id 의 hints 그대로(기록으로 좁힌 조각). 찾기 = /api/spam-fix(진행 · 물음 · 결과 부품 = SpamFixView · 화면 /spam-fix 와 같은 것).
+ * 찾기 = 막힌 무료 체험 검사에서만(★2026-12-26 Harold · 유료 회사 = AI 오퍼레이터의 카드 /spam-fix · 열렸는지는 서버의 fix.can) · 막힌 검사마다 한 번 · 결과 아래 요금제 안내.
  * 찾기 단추 · [작성 칸에 넣기] = 검사 창을 연 화면이 원문(template)과 받기(onApply)를 넘길 때만.
  * ⛔ 추정과 확인을 섞지 않는다 — 의심 = 「막혔을 수 있는 부분」 · 확인 = 「도착했어요」 · 「막는 부분」.
  * ⛔ 모델명 · 우리 쪽 원인 단정 0 · 색 = 흰 바탕 · 검정 · 주황 하나.
  */
 import { useState, type ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import { carrierLabel } from '../utils/send-checks';
 import { studioPost } from '../lib/studio-api';
-import SpamFixView, { useFixRun, FIX_PRIMARY } from './spam-fix/SpamFixView';
+import SpamFixView, { useFixRun, FIX_GHOST, FIX_PRIMARY } from './spam-fix/SpamFixView';
 
 export interface SpamHintSuspect { token: string; kind: 'url' | 'new_vs_passed' | 'rule' | 'other'; line: number; demoted?: boolean }
 export interface SpamHintCarrier { carrier: string; suspects: SpamHintSuspect[]; baseline: { at: string } | null }
-/** fix = 이 창에서 찾기를 할 수 있는가(회사 스위치 · 사람이 건 검사) · 이 검사에서 시작한 찾기 */
+/** fix = 이 창에서 찾기를 새로 할 수 있는가(체험 검사 · 열린 회사 · 아직 안 써 본 검사) · 이 검사에서 시작한 찾기 */
 export interface SpamBlockHints { sendable: boolean; carriers: SpamHintCarrier[]; fix?: { can: boolean; runId: string | null } }
 
 /** 미리 보기 글에 칠할 조각 — 앞으로 둔 의심 조각(sus) · 뒤로 민 조각(dem) */
@@ -48,6 +49,11 @@ const kstMonthDay = (iso: string) => {
 };
 const uniq = (list: string[]) => [...new Set(list)];
 
+/** 요금제 안내 — 새 탭으로 연다(작성 중인 글 · 고친 글이 그대로 남는다) */
+export function PlanLink() {
+  return <a href="/pricing" target="_blank" rel="noreferrer" className={FIX_GHOST}>요금제 알아보기<ArrowRight className="w-4 h-4" /></a>;
+}
+
 function Codes({ items }: { items: string[] }) {
   return (
     <span className="flex flex-wrap gap-1 mt-1">
@@ -63,8 +69,8 @@ interface Props {
   hints: SpamBlockHints;
   isAd: boolean;
   /** 원문(변수 칸 그대로인 지금 작성 칸 글 · 제목) — 검사 창을 연 화면이 넘길 때만 찾기 · 넣기 단추가 보인다 */
-  template?: { body: string; subject: string } | null;
-  /** 넣기 — 고친 글을 작성 칸에 넣고 그 글로 다시 검사한다 · 못 넣으면 사유 문장을 돌려준다(없으면 null) */
+  template?: { body: string; subject: string; sample: Record<string, string> } | null;
+  /** 넣기 — 고친 글을 작성 칸에 넣는다(3사 도착을 이미 확인한 글이라 다시 검사하지 않는다) · 못 넣으면 사유 문장을 돌려준다(없으면 null) */
   onApply?: (body: string, subject: string | null) => string | null;
 }
 /** 서버가 일감에 담는 꼴(줄 끝 · 글 끝 빈칸) — 작성 칸 글이 시작한 글과 같은지 볼 때 */
@@ -94,11 +100,13 @@ export default function SpamBlockHintCard({ testId, hints, isAd, template, onApp
   const start = async () => {
     if (!template || busy) return;
     setBusy(true); setErr('');
-    const r = await studioPost('/api/spam-fix/runs', { testId, body: template.body, subject: template.subject, isAd });
+    const r = await studioPost('/api/spam-fix/runs', { testId, body: template.body, subject: template.subject, sample: template.sample, isAd });
     setBusy(false);
     if (r.ok) setStarted(r.data.id); else setErr(r.data.error || '지금은 찾을 수 없어요. 잠시 뒤 다시 해 주세요.');
   };
-  const canPut = !!hints.fix?.can && run?.end?.kind === 'found';
+  const canPut = run?.end?.kind === 'found';
+  // 이 체험 검사의 찾기를 썼다(답을 냈다) = 요금제 안내 · 답을 못 낸 끝(응답 없음 · 접수 거절 · 멈춤) = 다시 찾기
+  const used = !!run?.end && !run.end.retry;
   const apply = () => {
     if (!run?.end?.body || !template || !onApply) return;
     // 시작한 글과 지금 작성 칸 글이 다르면 넣지 않는다(그 사이 고친 글을 덮지 않는다)
@@ -139,10 +147,10 @@ export default function SpamBlockHintCard({ testId, hints, isAd, template, onApp
         </p>
       )}
 
-      {/* 도착하는 글 찾기 — 시작 전 · 다시 찾기(답을 못 준 끝) */}
-      {canAct && hints.fix?.can && (run ? run.end?.body === null : !runId || !!gone) && (
+      {/* 도착하는 글 찾기 — 시작 전 · 다시 찾기(답을 못 낸 끝) */}
+      {run?.end?.body === null && <p className="mt-3 text-[12.5px] font-semibold text-stone-800 leading-relaxed">{run.end.text}</p>}
+      {canAct && (run ? run.end?.retry : hints.fix?.can && (!runId || !!gone)) && (
         <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 flex flex-col gap-2">
-          {run?.end && <p className="text-[12.5px] font-semibold text-stone-800 leading-relaxed">{run.end.text}</p>}
           <button type="button" onClick={() => void start()} disabled={busy} className={`${FIX_PRIMARY} w-full`}>
             {busy && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}{run ? '다시 찾기' : '도착하는 글 찾기'}
           </button>
@@ -151,7 +159,13 @@ export default function SpamBlockHintCard({ testId, hints, isAd, template, onApp
       )}
       {run && run.end?.body !== null && (
         <div className="mt-3 rounded-xl border border-stone-200 px-3 py-3">
-          <SpamFixView run={run} again={again} quietCopy={canPut} actions={canPut && <button type="button" onClick={apply} className={FIX_PRIMARY}>작성 칸에 넣고 다시 검사</button>} />
+          <SpamFixView run={run} again={again} quietCopy={canPut} actions={canPut && <button type="button" onClick={apply} className={FIX_PRIMARY}>작성 칸에 넣기</button>} />
+        </div>
+      )}
+      {used && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="flex-1 min-w-[200px] text-[12.5px] text-stone-700 leading-relaxed">요금제에 가입하면 막힌 글을 AI 오퍼레이터에서 계속 고쳐 쓸 수 있어요.</p>
+          <PlanLink />
         </div>
       )}
 

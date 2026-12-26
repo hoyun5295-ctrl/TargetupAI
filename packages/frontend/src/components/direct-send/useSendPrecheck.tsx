@@ -19,6 +19,7 @@ import {
   markSpellRowFixed, markSpellRowsByteBlocked, runDirectSpellCheck,
   type RecentSpamCheck, type SendCheckStatus, type SpellIssue, type SpellQuota, type SpellRow,
 } from '../../utils/send-checks';
+import { hasLiteralVar } from '../../utils/formatDate';
 import { useAuthStore } from '../../stores/authStore';
 // ★ 2026-11-17 C140 — 대시보드 한 줄 배너에서 넘어온 한 줄을 AI 다듬기의 원문으로(넘김 규칙 = CT)
 import { planRefineHandoff } from '../../utils/line-trial';
@@ -40,8 +41,7 @@ export interface SendPrecheckInput {
   recipientsKey: unknown;
   hasRecipients: boolean;
   /** 스팸 검사에 싣는 글 — 검사 창과 최근 검사 조회가 같은 계산을 쓴다(두 벌이면 "검사했는데 안 했다"가 된다) */
-  /** ★ 2026-11-26 C164 — body 를 주면 그 글로 계산한다(스팸 검사에서 찾은 글을 넣은 직후 · 작성 칸 상태가 아직 안 바뀐 때) */
-  buildSpamTestContent: (body?: string) => { smsMsg: string; lmsMsg: string; firstR: any };
+  buildSpamTestContent: () => { smsMsg: string; lmsMsg: string; firstR: any; vars: string[]; fill: (text: string) => string };
   /** ★ 2026-11-26 C164 — 제목 넣기(스팸 검사에서 찾은 글이 제목도 바꿨을 때) */
   setSubject?: (s: string) => void;
   /** 단문 바이트(명단 최장 값 · (광고) · 수신거부 줄 포함) — 맞춤법 고치기 잠금 판정용 */
@@ -331,20 +331,19 @@ export function useSendPrecheck(input: SendPrecheckInput): SendPrecheck {
       return;
     }
     const cb = callback || '';
-    const { smsMsg, lmsMsg, firstR } = buildSpamTestContent();
+    const { smsMsg, lmsMsg, firstR, vars, fill } = buildSpamTestContent();
     setSpamFilterData({
       sms: smsMsg, lms: lmsMsg, callback: cb, msgType: msgType, subject: subject || '', isAd: adTextEnabled, firstRecipient: firstR || undefined,
-      // ★ 2026-11-26 C164(설계서 docs/2026-11-25-spam-diag-rewrite-design.md §6-1 · §9-1) — 도착하는 글 찾기의 원문(변수 칸 그대로인 지금 작성 칸 글 · 제목)
-      template: { body: message, subject: subject || '' },
-      // 받기 — 바꾼 글을 작성 칸 · 제목에 넣고 그 글의 검사 글을 돌려준다(검사 창이 그 글로 다시 검사) · 단문 길이를 넘으면 null(넣지 않는다)
+      // ★ 2026-11-26 C164(설계서 docs/2026-11-25-spam-diag-rewrite-design.md §6-1 · §9-1) — 도착하는 글 찾기의 원문(변수 칸 그대로인 지금 작성 칸 글 · 제목) · sample = 이 창이 그 글에 쓴 칸 이름 → 넣은 값(찾기가 같은 글로 시험한다)
+      template: { body: message, subject: subject || '', sample: Object.fromEntries(vars.filter((v) => hasLiteralVar(message, v)).map((v) => [v, fill(v)])) },
+      // 받기 — 고친 글을 작성 칸 · 제목에 넣는다(3사 도착을 확인한 글 · 다시 검사하지 않는다) · 단문 길이를 넘으면 false(넣지 않는다)
       onApplyFix: (body: string, nextSubject: string | null) => {
-        if (msgType === 'SMS' && measureSmsBytesRef.current(body) > 90) return null;
+        if (msgType === 'SMS' && measureSmsBytesRef.current(body) > 90) return false;
         const sub = nextSubject ?? (subject || '');
         setMessage(body);
         if (setSubject && sub !== (subject || '')) setSubject(sub);
-        const built = buildSpamTestContent(body);
-        setToast({ show: true, type: 'success', message: '바꾼 글을 넣었어요. 이 글로 다시 검사할게요.' });
-        return { sms: built.smsMsg, lms: built.lmsMsg, subject: sub, template: { body, subject: sub } };
+        setToast({ show: true, type: 'success', message: '고친 글을 작성 칸에 넣었어요.' });
+        return true;
       },
     });
     setShowSpamFilter(true);

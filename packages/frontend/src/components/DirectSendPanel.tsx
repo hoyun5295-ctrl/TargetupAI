@@ -349,8 +349,8 @@ export default function DirectSendPanel(props: DirectSendPanelProps) {
   // ============================================================
 
   /** 스팸 검사에 싣는 글 — 검사 창과 최근 검사 조회가 같은 계산을 쓴다(두 벌이면 "검사했는데 안 했다"가 된다) */
-  const buildSpamTestContent = (body?: string) => {
-    const msg = body ?? (directMessage || '');
+  const buildSpamTestContent = () => {
+    const msg = directMessage || '';
     const firstR = directRecipients[0];
     const replaceVars = (text: string) => {
       if (!text || !firstR) return text;
@@ -360,7 +360,7 @@ export default function DirectSendPanel(props: DirectSendPanelProps) {
     const lmsRaw = buildAdMessageFront(msg, 'LMS', adTextEnabled, optOutNumber);
     const smsMsg = replaceVars(smsRaw);
     const lmsMsg = replaceVars(lmsRaw);
-    return { smsMsg, lmsMsg, firstR };
+    return { smsMsg, lmsMsg, firstR, vars: DIRECT_VAR_MAP.map((v) => v.variable), fill: replaceVars };
   };
 
   const precheck = useSendPrecheck({

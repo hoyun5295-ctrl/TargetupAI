@@ -797,10 +797,16 @@ id company_id caller_phone customer_id(NULL 가능) transcript ai_response durat
 
 색인 = PK · `idx_event_pages_company_updated (company_id, updated_at DESC)`.
 
+### ai_video_jobs (영상 스튜디오 · 숏츠 CF · Team 영상 일 하나 한 줄 · C179-DDL-3 실행 끝 · 28칸 · 색인 7 · DDL = DEPLOY-LEDGER C179-DDL-3)
+- 칸 = `id uuid PK · company_id(회사 지우면 같이) · user_id NULL(Team 다리) · stage(draft 시안 · final 완성) · parent_id(완성의 시안) · attempt_key UNIQUE · state(queued · submitting · submitted · checking · finishing · saved · failed) · brief jsonb · plan jsonb · prompt_sha256 · engine_request_id UNIQUE · engine_corr_key UNIQUE · submit_check jsonb(시안 때 고정한 엔진 갈래) · checks jsonb · file_path · file_sha256 · bytes · seconds · credits · charge_key · error_code · error_text · holder · lease_until · swept_at · created_at · updated_at · ended_at`
+- 제약 = 회사마다 진행 중 일 하나(`company_live_uq`) · 시안 하나에 완성 하나(`final_parent_uq` · failed 제외) · `(stage = 'draft') = (parent_id IS NULL)`
+- `brief.cast`(C197) = 사람 · 상품 · 짝(여러 명 또는 상품 둘 이상) · `plan.outfits`(C210 · DDL 0) = 사람마다 `{ text, on }`(on = 그 옷을 정할 때 입는 상품의 종류 · 없으면 null) · `outfits` 가 없는 옛 줄 · Team 줄 = 무채색 고정 옷
+- 읽고 쓰는 곳 = `utils/video-cf-jobs.ts` 하나 · 기능 = docs/FEATURE-VIDEO-STUDIO.md
+
 ### spam_fix_runs · spam_fix_probes · spam_fix_facts (스팸 문안 고치기 · ★ 2026-12-23 실행 끝 · 29 · 18 · 13칸 · 색인 6 · 3 · 3 · DDL = DEPLOY-LEDGER C202-DDL-1)
 > 소유 = `utils/spam-fix/fix-run.ts`. 일반 검사 표(`spam_filter_tests`)와 섞지 않는다(짝짓기 · 판정 · 청구가 다르다). 칸 원문 = 원장 DDL 블록 한 곳.
 
-- **spam_fix_runs** = 일감 하나 한 줄. `id uuid PK · seed varchar(4) UNIQUE · rev · company_id · user_id · owner(card · check · agency) · parent_test_id · agency_request_id · agency_version · callback · message_type(SMS · LMS) · is_ad · subject · source_text · status(running · asking · done) · state jsonb · rounds · round_opened_at · last_round_at · ask_expires_at · result_subject · result_text · fixes jsonb · end_kind · end_text · created_at · updated_at · finished_at · released_at`. 부분 유일 색인 셋 = 회사마다 진행 중 화면 일감 하나 · 대행 일감 하나 · 전체에서 열린 묶음 하나.
+- **spam_fix_runs** = 일감 하나 한 줄. `id uuid PK · seed varchar(4) UNIQUE · rev · company_id · user_id · owner(card · check = 무료 체험 검사 · agency = ★1226 뒤로 새로 안 생김 · 지난 기록) · parent_test_id · agency_request_id · agency_version · callback · message_type(SMS · LMS) · is_ad · subject · source_text · status(running · asking · done) · state jsonb · rounds · round_opened_at · last_round_at · ask_expires_at · result_subject · result_text · fixes jsonb · end_kind · end_text · created_at · updated_at · finished_at · released_at`. 부분 유일 색인 셋 = 회사마다 진행 중 화면 일감 하나 · 대행 일감 하나 · 전체에서 열린 묶음 하나.
 - **spam_fix_probes** = 시험폰에 보낸 글 한 통. `id · run_id FK CASCADE · round · slot · kind · carrier · phone · message_type · tag varchar(6)(번호표 = 수신 보고 짝) · subject · body · decided_at · queued_at · ok_at · fail_code · phone_at · result · created_at` · UNIQUE(run_id, round, slot, phone).
 - **spam_fix_facts** = 회사 · 발신번호 · 통신사별로 기억한 막히는 말과 닿은 바꾼 말. `id bigserial · company_id · callback · carrier · kind · expr · replaced_to · verdict · seen · probe_run_id · probe_round · probe_slot · last_at` · UNIQUE(company_id, callback, carrier, kind, expr, replaced_to).
 
@@ -1616,7 +1622,7 @@ companies 5칸: `plan_term_expires_on date`(만료일 KST · NULL = 관리 대�
 | visible_seconds | integer NOT NULL DEFAULT 0 · CHECK 0 ~ 21600 · 화면이 보이던 시간 합(서버가 흐른 시간으로 자름) |
 | started_at · last_seen_at | timestamptz NOT NULL DEFAULT now() |
 | slide_seconds | integer[] · ★1223 C205-DDL-1(운영 실행 끝 1223) · 제안 페이지의 쪽마다 머문 초(0쪽부터 · 그 방문의 합) · Team 제안 페이지는 ★C209 부터 · JBN = 언제나 NULL |
-| events | jsonb · ★1224 C209-DDL-1(배포 앞 · 실행 전) · 제안 페이지에서 한 일 `[{ a 연 뒤 초, k s 본 쪽 / c 누름 / t 시도, i 쪽(0부터), l 글자 40자, d 머문 초(s 만) }]` · 100개까지 · JBN = NULL · NULL = 배포 전 방문 · 쓰는 곳 = `utils/public-visits.ts` · 읽는 곳 = `utils/pitch-watch.ts` |
+| events | jsonb · ★1224 C209-DDL-1(운영 실행 끝 1225) · 제안 페이지에서 한 일 `[{ a 연 뒤 초, k s 본 쪽 / c 누름 / t 시도, i 쪽(0부터), l 글자 40자, d 머문 초(s 만) }]` · 100개까지 · JBN = NULL · NULL = 배포 전 방문 · 쓰는 곳 = `utils/public-visits.ts` · 읽는 곳 = `utils/pitch-watch.ts` |
 | max_slide | smallint · ★1203 추가(원장 C174-DDL-1 · 1203 밤 운영 실행 · information_schema 확인) · 맞춤 제안 주소의 가장 멀리 간 쪽(0부터 · GREATEST 로만 올라감) · 제안 페이지 신호만 씀 · JBN 행 = NULL(설계서 docs/2026-12-03-pitch-template-design.md §10) |
 > 색인 = `idx_public_page_visits_page_started (page, started_at DESC)` · `idx_public_page_visits_page_browser (page, browser_key)` · 행 정체 = (id, browser_key, page) 셋(모든 쓰기의 ON CONFLICT WHERE · beat WHERE) · 보관 = 90일 지난 행 삭제(워커 `startPublicVisitRetentionWorker` · 파기 기록 audit_logs `privacy_purge` kind `public_page_visits`)
 
@@ -1763,7 +1769,7 @@ companies 5칸: `plan_term_expires_on date`(만료일 KST · NULL = 관리 대�
 
 > ★1217 C193 = 아침 묶음 그날 기록도 이 표를 쓴다(키 `digest:YYYY-MM-DD` · 보낸 날 · 보낼 줄이 없던 날).
 
-### system_alert_digest (정보성 운영 경보 아침 묶음 — ★2026-12-17 C193 · 배포 앞 DDL = DEPLOY-LEDGER C193-DDL-1 · 설계서 docs/2026-12-17-alert-digest-design.md)
+### system_alert_digest (정보성 운영 경보 아침 묶음 — ★2026-12-17 C193 · 실행 끝(1217 21:48 · 10칸) · DDL = DEPLOY-LEDGER C193-DDL-1 · 설계서 docs/2026-12-17-alert-digest-design.md)
 | 컬럼 | 타입 |
 |------|------|
 | id | bigserial PK |

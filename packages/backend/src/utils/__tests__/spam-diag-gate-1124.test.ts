@@ -37,17 +37,17 @@ describe('배선(소스 계약)', () => {
 
   it('시험 글 관문 = 저장점 → 스위치 → 권한(같은 연결) · 던지면 저장점으로 되돌리고 닫힘 · 적재(MySQL)는 트랜잭션 밖 한 곳', () => {
     const gate = fix.slice(fix.indexOf('async function gateOpen('), fix.indexOf('async function passGate('));
-    const order = ["await run('SAVEPOINT fix_gate');", 'diagEnabledFor(r.companyId, run)', 'diagCallbackAllowed(r.companyId, r.userId, r.callback, run)', "await run('ROLLBACK TO SAVEPOINT fix_gate');", 'return false;'];
+    const order = ["await run('SAVEPOINT fix_gate');", 'fixOpenFor(r.owner, r.companyId, run)', 'diagCallbackAllowed(r.companyId, r.userId, r.callback, run)', "await run('ROLLBACK TO SAVEPOINT fix_gate');", 'return false;'];
     let at = -1;
     for (const k of order) { const n = gate.indexOf(k, at + 1); expect(n, k).toBeGreaterThan(at); at = n; }
     const open = fix.slice(fix.indexOf('export async function openFixRound('), fix.indexOf('// ─────────────── 묶음 닫기'));
     expect((fix.match(/insertTestSmsQueue\(/g) || []).length).toBe(1);
     expect((open.match(/await passGate\(id, run, /g) || []).length).toBe(2);   // 묶음을 열 때 · 한 통마다
-    // 조건은 관문 하나만 부른다 · 관문 = 접수 행 → 일감 행 순 잠금 · 마지막 확인 등록도 같은 관문
+    // 조건은 관문 하나만 부른다 · 관문 = 일감 행을 잠근 뒤 · 3사 확인 등록도 같은 관문
     const pass = fix.slice(fix.indexOf('async function passGate('), fix.indexOf('interface Shot'));
     expect((fix.match(/gateOpen\(/g) || []).length).toBe(2);
-    expect(pass.indexOf('FOR SHARE')).toBeGreaterThan(-1);
-    expect(pass.indexOf('readFixRun(id, run, true)')).toBeGreaterThan(pass.indexOf('FOR SHARE'));
+    expect(pass.indexOf('readFixRun(id, run, true)')).toBeGreaterThan(-1);
+    expect(pass.indexOf('gateOpen(')).toBeGreaterThan(pass.indexOf('readFixRun(id, run, true)'));
     expect(fix).toContain('admit: async (run) => !!(await passGate(r.id, run,');
     expect(open.indexOf("return 'go';")).toBeGreaterThan(-1);
     expect(open.indexOf('insertTestSmsQueue(')).toBeGreaterThan(open.indexOf("if (go === 'skip') continue;"));

@@ -17,7 +17,7 @@ export interface FixRunView {
   source: { subject: string; body: string };
   found: Array<{ carriers: string[]; text: string }>;
   ask: { urls: string[]; carriers: string[] } | null;
-  end: { kind: string; text: string; body: string | null; subject: string | null; fixes: Array<{ field: 'subject' | 'body'; before: string; after: string }>; carriers: string[] } | null;
+  end: { kind: string; text: string; body: string | null; subject: string | null; fixes: Array<{ field: 'subject' | 'body'; before: string; after: string }>; carriers: string[]; retry: boolean } | null;
 }
 
 /** 일감 하나를 끝날 때까지 읽는다 — 앞 읽기가 끝난 뒤 3초(답이 뒤섞이지 않는다) · again = 지금 바로 다시 */

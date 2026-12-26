@@ -6,13 +6,16 @@
  *   judgeFixRound = 한 묶음의 판정(§4-1) · fixTagOf = 폰 보고가 시험 글의 것인가(§6-3 번호표) · factsOf = 기억할 사실(§5-1) · fixEndText = 끝 문장(§2-3).
  * DB · 문자 · AI 0. 그 일은 fix-run.ts(표 · 보내기 · 기억) · fix-words.ts(바꿀 말)가 한다.
  *
- * ⛔ 시험 글에는 늘 번호표 한 줄이 붙는다(보고의 주인을 글 내용으로 추측하지 않는다). 번호표 없는 글을 보내는 것은 마지막 확인 하나이고, 그것은 지금 있는 3사 일반 검사가 한다.
+ * 찾는 길 둘(★2026-12-26 · 설계서 §14):
+ *   묶음 = 번호표 한 줄을 붙인 글 여덟을 한꺼번에(빠르다 · 보고의 주인을 번호표로 안다).
+ *   한 통씩(bare) = 실제로 나갈 글자 · 유형 그대로 3사 일반 검사로(번호표 0). 번호표 붙인 글과 실제 글의 답이 다르거나(번호표 없는 글이 막힘), 번호표 때문에 SMS 가 LMS 로 바뀌면 이 길.
+ * ⛔ 「막는 부분」은 같은 조건의 막힌 글에서 그 부분을 뺐더니(또는 그 부분만 남겼더니) 답이 바뀐 것만이다. 조건(글자 · 유형)이 다른 답을 섞어 결론을 내지 않는다.
  * ⛔ 확인하지 않은 것을 「막힘」으로 적지 않는다(답 없음은 답 없음 · 뿌리 R36). 확인한 답은 다음 판단에 쓴다.
  */
 import { buildAdMessage, buildAdSubject, AD_REJECT_FOOTER_RE } from '../messageUtils';
-import { smsRowOverLimit } from '../message-byte';
+import { eucKrByteLength, smsRowOverLimit, SMS_MAX_BYTES } from '../message-byte';
 import { getCarrierLabel } from '../sms-result-map';
-import { findVarTokens, replaceVarTokens } from '../var-tokens';
+import { findVarTokens, hasLiteralVar, replaceLiteralVar, replaceVarTokens } from '../var-tokens';
 import { validateCustomShortLinkUrl } from '../dm/dm-custom-short-link-core';
 import { lineUrls, trimLinkTail } from '../link-segments';
 
@@ -25,8 +28,9 @@ export const FIX_GRACE_MS = 30_000;
 export const FIX_ROUND_WAIT_MS = 120_000;
 /** 바꿀 말을 찾는 횟수(막는 부분마다) */
 const FIX_WORD_TRIES = 2;
-/** 마지막 확인이 막혀도 다시 좁혀 보는 횟수 */
-const FIX_FINAL_TRIES = 2;
+/** 번호표 없는 3사 확인의 수(한 통씩 좁히기 + 마지막 확인 · 1224 실측 한 번 47초) · 한 통씩일 때 한 번에 받는 후보 수 */
+export const FIX_MAX_CHECKS = 20;
+const FIX_BARE_CANDS = 3;
 
 const FRAME_LINE = '안내드립니다.';
 const FRAME_SUBJECT = '안내';
@@ -39,30 +43,37 @@ const TAIL_EDGE_RE = new RegExp(`[${EDGE}]+$`);
  *   http · www 로 시작 · 도메인 뒤에 길 · 물음표 값이 붙음 = 글자 종류와 끝이 무엇이든(값은 거기에만 실린다) · 도메인만 = 끝이 영문 소문자거나 한글 최상위 도메인 넷(「있습니다.VIP」는 주소가 아니다).
  */
 export const FIX_URL_RE = /(?:[Hh][Tt]{2}[Pp][Ss]?:\/\/|[Ww]{3}\.)\S+|(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?[/?#]\S*|(?:[\p{L}\p{N}_-]+\.)+(?:(?:[Xx][Nn]--[\w-]+|[^\P{L}가-힣]{2,}|한국|삼성|닷컴|닷넷)(?::\d+)?[/?#]\S*|(?:xn--[a-z0-9-]+|[a-z]{2,}(?![A-Za-z]|:\/\/)|(?:한국|삼성|닷컴|닷넷)(?![가-힣]))(?::\d+)?)/u;
+/** 자리를 셀 때만 쓰는 꼴 — 이름에 빈칸이 있는 칸(「%최근 구매일%」)의 빈칸을 밑줄로(글자 수는 그대로) · 말 나누기 · 주소 찾기 · 주소 가림이 칸을 반으로 가르지 않게 이것을 거친다 */
+export const glueVars = (text: string, env: Pick<FixEnv, 'sample'>): string =>
+  Object.keys(env.sample ?? {}).filter((k) => /\s/.test(k)).reduce((x, k) => replaceLiteralVar(x, k, k.replace(/\s/g, '_')), text);
 /** 말 하나 속 주소 글자(막는 부분) — 끝 = link-segments 한 곳 · 뒤에 글자가 더 붙어 끝을 모르거나 http 로 시작하지 않으면 넓은 판정 그대로(짧은 주소로는 못 바꾼다) */
-export function urlOfWord(word: string): string | null {
-  const wide = FIX_URL_RE.exec(word)?.[0];
-  if (!wide) return null;
-  const u = lineUrls(wide)[0];
-  return u && wide.startsWith(u) && !/[\p{L}\p{N}]/u.test(wide.slice(u.length)) ? u : trimLinkTail(wide);
+export function urlOfWord(word: string, env: Pick<FixEnv, 'sample'>): string | null {
+  const hit = FIX_URL_RE.exec(glueVars(word, env));
+  if (!hit) return null;
+  const wide = hit[0]; const u = lineUrls(wide)[0];
+  const url = u && wide.startsWith(u) && !/[\p{L}\p{N}]/u.test(wide.slice(u.length)) ? u : trimLinkTail(wide);
+  return word.slice(hit.index, hit.index + url.length);
 }
 /**
  * 짧은 주소로 바꿔도 되는 주소(묻는 자리와 만드는 자리가 함께 쓴다) — http 로 시작 · 괄호 · 쉼표처럼 글의 구분자로도 읽히는 글자가 하나도 없고 영문 · 숫자 · 밑줄 · 빗금 · 등호로 끝남(어디까지가 주소인지 확실하다) ·
  *   받는 사람마다 같음 · 실제로 만들 수 있음. 그 밖은 묻지 않고 못 찾음으로 끝낸다(다른 곳으로 가는 주소를 고객 글에 넣지 않는다).
  */
-export function canShorten(u: string): boolean {
-  return /^https?:\/\/[\w.-]+(?::\d+)?(?:[/?#][\w./?#&=+%@-]*)?(?<=[\w/=])$/i.test(u) && findVarTokens(u).length === 0 && validateCustomShortLinkUrl(u).ok;
+export function canShorten(u: string, env: Pick<FixEnv, 'sample'>): boolean {
+  return /^https?:\/\/[\w.-]+(?::\d+)?(?:[/?#][\w./?#&=+%@-]*)?(?<=[\w/=])$/i.test(u) && findVarTokens(u).length === 0
+    && !Object.keys(env.sample ?? {}).some((k) => hasLiteralVar(u, k)) && validateCustomShortLinkUrl(u).ok;
 }
 const HARD_RE = /\d|%/;
 
-export type FixOwner = 'card' | 'check' | 'agency';
+/** 시작한 자리 — card = AI 오퍼레이터의 카드(요금제) · check = 무료 체험 검사 창(막힌 체험 검사마다 한 번). 표에는 옛 agency(대행 · 1226 뺌)가 남아 있다 */
+export type FixOwner = 'card' | 'check';
 export type FixEndKind = 'as_is' | 'found' | 'not_found' | 'no_reply' | 'failed' | 'refused' | 'stopped';
 export type FixAnswer = 'pass' | 'blocked';
 export type FixProbeKind = 'whole' | 'memory' | 'frame' | 'part' | 'drop' | 'swap';
 
 /** 글 한 벌(고객이 넣은 꼴 그대로) + 시험 글을 만드는 데 드는 값 */
 export interface FixText { body: string; subject: string }
-export interface FixEnv { ad: boolean; lms: boolean; opt080: string; sample: Record<string, string> }
+/** sample = 발송 창이 그 글에 실제로 쓴 칸 이름(「%이름%」 글자 그대로) → 넣은 값 · null = 받는 사람이 없다(카드에 붙여 넣은 글) */
+export interface FixEnv { ad: boolean; lms: boolean; opt080: string; sample: Record<string, string> | null }
 /** 말 하나 = 제목(s) · 본문(b)의 한 줄 속 자리 · 조각 = 말 번호 목록 */
 interface Word { f: 's' | 'b'; line: number; from: number; to: number }
 type Piece = number[];
@@ -91,23 +102,29 @@ export interface FixState {
   memory: FixText | null; usedMemory: boolean;
   frameBlocked: string[]; hunts: Hunt[]; causes: FixCause[];
   round: RoundPlan | null; rounds: number;
-  /** 마지막 확인이 막힌 횟수 · 장애로 끝난 횟수 */
-  finals: number; checkErrors: number;
+  /** 번호표 없는 3사 확인 — 답이 온 수 · 장애로 끝난 수(둘의 합 + 1 = 다음 확인의 번호 · fix-run stepCheck) · 바로 앞이 장애였나 */
+  finals: number; checkErrors: number; retried?: boolean;
   /** 번호표 = 일감 글자 넷 + 두 자리(시험 글마다 하나) */
   seed: string; tags: number;
-  /** 번호표 없이 나간 본문(부모 검사 · 앞선 마지막 확인) — 제목만 바꿔 다시 보내면 어느 글이 도착했는지 가를 수 없다 */
-  plain: string[];
+  /**
+   * 번호표 없이 나가 막힌 글(부모 검사 · 앞선 3사 확인) — 「통신사|공백 뺀 본문」 → 그 글(sentKey).
+   *   폰 보고는 본문으로 맞춘다(제목 · 공백은 보지 않는다 · spam-test-queue normalizeContent) → 본문이 같은 다른 글을 그 통신사에 보내면 늦은 보고가 어느 글의 것인지 가를 수 없다.
+   */
+  plain: Record<string, string>;
+  /** 한 통씩 좁히는 길 · 지금 답을 기다리는 글 · 답을 받은 글(「제목⏎본문」 = 실제로 나간 글자 → 막은 통신사) */
+  bare?: boolean; probe?: FixText | null; seen?: Record<string, string[]>;
   end: { kind: FixEndKind; carriers: string[]; exprs: string[]; reason?: string } | null;
 }
 
 export interface FixSend { probe: number; kind: FixProbeKind; tag: string; lms: boolean; body: string; subject: string; carriers: string[] }
-export interface FixWordAsk { cause: number; field: 's' | 'b'; row: number; line: string; from: number; to: number; target: string; tried: string[] }
+/** room = 그 자리에 쓸 수 있는 바이트(SMS 만 · 막는 부분이 여럿이면 남은 길이를 나눈 몫) */
+export interface FixWordAsk { cause: number; field: 's' | 'b'; row: number; line: string; from: number; to: number; target: string; tried: string[]; room?: number }
 export type FixStep =
   | { do: 'recall'; text: FixText }
   | { do: 'send'; probes: FixSend[]; control: { tag: string; body: string } }
   | { do: 'words'; asks: FixWordAsk[]; per: number }
   | { do: 'ask'; urls: string[] }
-  /** 마지막 확인 = 고친 글 그대로 3사 일반 검사 한 번 */
+  /** 3사 확인 = 실제로 나갈 글 그대로 3사 일반 검사 한 번(한 통씩 좁히기 · 마지막 확인) */
   | { do: 'check'; body: string; subject: string }
   | { do: 'end' };
 
@@ -131,11 +148,11 @@ const sameText = (a: FixText, b: FixText) => a.body === b.body && a.subject === 
 /** 고객이 넣은 글에 광고 표기가 있는가(켬 · 끔과 무관하게 광고로 시험한다) */
 export const hasAdHead = (body: string): boolean => AD_HEAD_RE.test(body);
 
-/** 조각이 될 말들 — 법정 표기(광고 머리말 · 수신거부 줄)는 뺀다 */
-export function wordsOf(t: FixText): Word[] {
+/** 조각이 될 말들 — 법정 표기(광고 머리말 · 수신거부 줄)는 뺀다 · 이름에 빈칸이 있는 칸(「%최근 구매일%」)은 한 덩어리(반쪽만 남은 글을 만들지 않는다) */
+export function wordsOf(t: FixText, env: Pick<FixEnv, 'sample'>): Word[] {
   const out: Word[] = [];
-  const add = (f: 's' | 'b', line: number, text: string, skip: number) => {
-    for (const m of text.slice(skip).matchAll(/\S+/g)) out.push({ f, line, from: skip + m.index!, to: skip + m.index! + m[0].length });
+  const add = (f: 's' | 'b', line: number, raw: string, skip: number) => {
+    for (const m of glueVars(raw, env).slice(skip).matchAll(/\S+/g)) out.push({ f, line, from: skip + m.index!, to: skip + m.index! + m[0].length });
   };
   add('s', 0, t.subject, adHeadOf(t.subject).length);
   t.body.split('\n').forEach((l, i) => { if (!isLegalLine(l)) add('b', i, l, i === 0 ? adHeadOf(l).length : 0); });
@@ -205,12 +222,20 @@ function layout(t: FixText, words: Word[], ctx: Ctx, edits: ReadonlyArray<Edit> 
   return { subject, body: rows.join('\n') };
 }
 
-/** 폰으로 나갈 글 — 자리(%이름%)에 값을 넣고 광고 표기를 붙인다(발송과 같은 조립) · tag = 시험 글의 번호표 한 줄((광고) 바로 뒤 첫 줄) */
+/**
+ * 폰으로 나갈 글 — 발송과 같은 조립(messageUtils prepareSendMessage): 본문 = 쓴 칸 이름을 글자 그대로 바꾸고(replaceLiteralVar) 남은 칸은 지운다 · 제목 = 칸을 바꾸지 않는다 · 광고 표기.
+ *   받는 사람이 없으면(카드) 칸마다 「고객」. ⛔ 어디가 칸인지 여기서 짐작하지 않는다(쓴 이름은 발송 창이 준다). tag = 시험 글의 번호표 한 줄((광고) 바로 뒤 첫 줄)
+ */
 export function assembleFix(t: FixText, env: FixEnv, tag = ''): FixText {
-  const fill = (x: string) => replaceVarTokens(x, (name) => env.sample[`%${name}%`] ?? '고객');   // 자리 판정 = 발송과 같은 함수(「10%~30%」 · 주소의 %EC%9D%B4 는 자리가 아니다)
+  const named = Object.entries(env.sample ?? {}).reduce((x, [name, value]) => replaceLiteralVar(x, name, value), t.body);
   const type = env.lms ? 'LMS' : 'SMS';
-  const body = fill(t.body); const head = adHeadOf(body);
-  return { body: buildAdMessage(tag ? `${head}[검사 ${tag}]\n${body.slice(head.length)}` : body, type, env.ad, env.opt080), subject: env.lms ? buildAdSubject(fill(t.subject), type, env.ad) : '' };
+  const body = replaceVarTokens(named, () => (env.sample ? '' : '고객')); const head = adHeadOf(body);
+  return { body: buildAdMessage(tag ? `${head}[검사 ${tag}]\n${body.slice(head.length)}` : body, type, env.ad, env.opt080), subject: env.lms ? buildAdSubject(t.subject, type, env.ad) : '' };
+}
+/** 부모 검사가 실제로 보낸 글과 같은 글인가(공백은 보지 않는다) — 화면이 채우지 못한 칸이 남은 글 = 서버가 회사 칸으로 채우거나 지워 보낸 글이라 저장된 글로는 알 수 없다(같다고 하지 않는다) */
+export function sameAsSent(t: FixText, env: FixEnv, sent: string): boolean {
+  const bare = (x: string) => x.replace(/\s+/g, '');
+  return findVarTokens(sent).length === 0 && bare(assembleFix(t, env).body) === bare(sent);
 }
 
 /** 막는 부분 자리에 후보를 넣은 글(뜻 검사용) */
@@ -279,29 +304,35 @@ function kidsOf(piece: Piece, words: Word[], t: FixText, n: number, hot: Readonl
 // ─────────────── 시작 · 기억 ───────────────
 
 export function startFixState(i: { owner: FixOwner; all: string[]; carriers: string[]; source: FixText; env: FixEnv; known: FixState['known']; seed: string }): FixState {
-  const s: FixState = {
+  const s0: FixState = {
     v: 1, owner: i.owner, all: i.all, carriers: i.carriers, source: i.source, text: i.source, env: i.env, stage: 'first',
     known: i.known, memory: null, usedMemory: false, frameBlocked: [], hunts: [], causes: [], round: null, rounds: 0, finals: 0, checkErrors: 0, seed: i.seed, tags: 0,
-    plain: i.owner === 'card' ? [] : [i.source.body], end: null,
+    plain: {}, end: null,
   };
+  const s = i.owner === 'card' ? s0 : noteBlocked(s0, i.source, i.carriers);   // 검사 창 = 부모 검사가 이미 이 글로 막혔다
   return recallText(s) ? { ...s, stage: 'recall' } : s;
 }
-/** 지난번에 통한 바꿈을 이 글에 넣은 글(대행 = 제목은 그대로) · 넣을 것이 없으면 null */
+/** 지난번에 통한 바꿈을 이 글에 넣은 글 · 넣을 것이 없으면 null */
 function recallText(s: FixState): FixText | null {
   const map = new Map(s.known.swaps.map((x) => [x.expr, x.to]));
-  const words = wordsOf(s.source);
-  const edits = words.flatMap((w, i) => { if (s.owner === 'agency' && w.f === 's') return []; const raw = wordText(s.source, w); const to = map.get(fixExpr(raw)); return to ? [{ piece: [i], to: withJosa(raw, to) }] : []; });
+  const words = wordsOf(s.source, s.env);
+  const edits = words.flatMap((w, i) => { const raw = wordText(s.source, w); const to = map.get(fixExpr(raw)); return to ? [{ piece: [i], to: withJosa(raw, to) }] : []; });
   const text = applyEdits(s.source, words, edits);
-  return sameText(text, s.source) || titleOnly(s, text) ? null : text;
+  return sameText(text, s.source) || unsure(s, text) ? null : text;
 }
-/** 제목만 바뀐 글인데 그 본문이 번호표 없이 이미 나갔다 — 늦은 보고가 어느 제목의 것인지 가를 수 없어 확인하지 않는다 */
-const titleOnly = (s: FixState, next: FixText) => next.body === s.text.body && s.plain.includes(next.body);
+/** 실제로 나가는 글자(표기 · 자리 값까지) · 그 본문의 자리 */
+const sentKey = (s: FixState, t: FixText) => { const a = assembleFix(t, s.env); return `${a.subject}\n${a.body}`; };
+const bodyKey = (s: FixState, t: FixText, c: string) => `${c}|${assembleFix(t, s.env).body.replace(/\s+/g, '')}`;
+const noteBlocked = (s: FixState, t: FixText, cs: readonly string[]): FixState => ({ ...s, plain: { ...Object.fromEntries(cs.map((c) => [bodyKey(s, t, c), sentKey(s, t)])), ...s.plain } });
+/** 본문이 같은 다른 글(제목 · 공백만 다름)이 이 통신사에서 이미 막혔다 — 도착해도 어느 글의 보고인지 가를 수 없어 묻지 않는다 */
+const unsureOn = (s: FixState, t: FixText, c: string) => { const was = s.plain[bodyKey(s, t, c)]; return was !== undefined && was !== sentKey(s, t); };
+const unsure = (s: FixState, t: FixText) => s.all.some((c) => unsureOn(s, t, c));
 
 /** 이 묶음의 답에서 기억할 사실(§5-1) — 혼자 = 뼈대가 통과한 통신사에서 말 하나만 든 조각 글 · 바꿈 = 말 하나를 바꾼 줄. 여러 말 조각 · 빼기 = 쌓지 않는다 */
 export function factsOf(s: FixState): Array<{ kind: 'alone' | 'swap'; carrier: string; expr: string; to: string; verdict: FixAnswer; probe: number }> {
   const r = s.round;
   if (!r) return [];
-  const words = wordsOf(s.text);
+  const words = wordsOf(s.text, s.env);
   const frame = r.refs.find((x) => x.kind === 'frame');
   const out: ReturnType<typeof factsOf> = [];
   for (const x of r.refs) {
@@ -327,7 +358,7 @@ export function factsOf(s: FixState): Array<{ kind: 'alone' | 'swap'; carrier: s
 // ─────────────── 답 넣기 ───────────────
 
 const finish = (s: FixState, kind: FixEndKind, carriers: string[] = [], reason?: string): FixState => ({
-  ...s, round: null, end: { kind, carriers, exprs: [...new Set(s.causes.filter((c) => c.to === null).map((c) => rangeOf(s.text, wordsOf(s.text), c).target))], ...(reason ? { reason } : {}) },
+  ...s, round: null, probe: null, end: { kind, carriers, exprs: [...new Set(s.causes.filter((c) => c.to === null).map((c) => rangeOf(s.text, wordsOf(s.text, s.env), c).target))], ...(reason ? { reason } : {}) },
 });
 /** 못 찾음 문장의 통신사 — 아직 풀지 못한 통신사 */
 const stuckOf = (s: FixState): string[] => [...new Set([...s.hunts.map((h) => h.c), ...s.causes.filter((c) => c.to === null).flatMap((c) => Object.keys(c.by))])];
@@ -357,16 +388,15 @@ export function recordAsk(s: FixState, links: Record<string, string> | null): Fi
   const n = { ...s, causes };
   return causes.some((c) => c.url && c.cands.length === 0 && c.to === null) ? finish(n, 'not_found', stuckOf(n)) : { ...n, stage: 'words' };
 }
-/** 마지막 확인(3사 일반 검사)의 답 — 막은 통신사(없으면 통과) · 장애 = 한 번 더, 두 번째면 끝 · 접수 거절(failed) = 바로 끝 */
+/** 3사 확인(번호표 없는 일반 검사)의 답 — 막은 통신사(없으면 도착)를 그 글의 답으로 적는다 · 장애 = 같은 글 한 번 더, 이어서 또면 끝 · 접수 거절(failed) = 바로 끝 */
 export function recordCheck(s: FixState, r: { blocked: string[] } | { error: 'no_reply' | 'failed'; carriers: string[]; reason?: string }): FixState {
-  if ('error' in r) return r.error === 'failed' || s.checkErrors >= 1 ? finish(s, r.error, r.carriers, r.reason) : { ...s, checkErrors: s.checkErrors + 1 };
-  if (r.blocked.length === 0) return finish(s, sameText(s.text, s.source) ? 'as_is' : 'found');
-  s = { ...s, plain: [...s.plain, s.text.body] };
-  if (s.finals >= FIX_FINAL_TRIES) return finish(s, 'not_found', r.blocked);
-  return { ...s, finals: s.finals + 1, stage: 'narrow', hunts: r.blocked.map((c) => wholeHunt(s, c)) };
+  if ('error' in r) return r.error === 'failed' || s.retried ? finish(s, r.error, r.carriers, r.reason) : { ...s, checkErrors: s.checkErrors + 1, retried: true };
+  const t = s.probe ?? s.text;
+  // 도착을 보고한 통신사에는 늦게 올 보고가 없다 → 막은 통신사만 적어 둔다
+  return noteBlocked({ ...s, probe: null, retried: false, finals: s.finals + 1, seen: { ...s.seen, [sentKey(s, t)]: r.blocked } }, t, r.blocked);
 }
 /** 막힌 글 전체에서 하나씩 빼 보기 */
-const wholeHunt = (s: FixState, c: string): Hunt => { const all = wordsOf(s.text).map((_w, i) => i); return { c, mode: 'drop', piece: all, ctx: { base: 'whole', keep: all } }; };
+const wholeHunt = (s: FixState, c: string): Hunt => { const all = wordsOf(s.text, s.env).map((_w, i) => i); return { c, mode: 'drop', piece: all, ctx: { base: 'whole', keep: all } }; };
 
 // ─────────────── 다음 할 일(§4-3) ───────────────
 
@@ -375,6 +405,12 @@ export function nextFixStep(s0: FixState): { state: FixState; step: FixStep } {
   let s = s0;
   for (let guard = 0; guard < 200; guard++) {
     if (s.end) return { state: s, step: { do: 'end' } };
+    if (s.probe) {
+      // 상한 = 3사 확인으로 나간 수 전부(답이 없어 다시 보내는 것까지) — 여기 한 곳에서만 본다
+      if (s.finals + s.checkErrors < FIX_MAX_CHECKS) return { state: s, step: { do: 'check', ...assembleFix(s.probe, s.env) } };
+      const stuck = stuckOf(s);
+      s = finish(s, s.retried ? 'no_reply' : 'not_found', stuck.length > 0 ? stuck : s.carriers); continue;
+    }
     if (s.round) {
       const r = s.round;
       const miss = r.probes.map((p, i) => ({ p, i, cs: p.carriers.filter((c) => !r.got[`${i}|${c}`]) })).filter((x) => x.cs.length > 0);
@@ -386,38 +422,127 @@ export function nextFixStep(s0: FixState): { state: FixState; step: FixStep } {
       return { state: s, step: { do: 'send', probes: miss.map((m) => ({ probe: m.i, kind: m.p.kind, tag: m.p.tag, lms: m.p.lms, body: m.p.body, subject: m.p.subject, carriers: m.cs })), control: { tag, body: `[한줄로 검사 확인] ${tag}` } } };
     }
     if (s.stage === 'recall') { const t = recallText(s); if (t) return { state: s, step: { do: 'recall', text: t } }; s = { ...s, stage: 'first' }; continue; }
-    if (s.stage === 'first') { s = openFirst(s); continue; }
-    if (s.stage === 'narrow') { s = openNarrow(s); continue; }
+    if (s.stage === 'first') { s = s.bare || !tagFits(s) ? checkWhole(s) : openFirst(s); continue; }
+    if (s.stage === 'narrow') { s = s.bare ? bareNarrow(s) : openNarrow(s); continue; }
     if (s.stage === 'ask') {
-      // 대행은 제목을 바꾸지 않는다(지금과 같음) · 막는 부분이 제목뿐이고 그 본문이 번호표 없이 이미 나갔으면 바꿔도 확인할 수 없다
-      const inTitle = s.causes.map((c) => wordsOf(s.text)[c.piece[0]].f === 's');
-      if (inTitle.length > 0 && (s.owner === 'agency' ? inTitle.includes(true) : !inTitle.includes(false) && titleOnly(s, s.text))) { s = finish(s, 'not_found', stuckOf(s)); continue; }
+      // 막는 부분이 제목뿐이고 그 본문이 번호표 없이 이미 막혔으면 바꿔도 확인할 수 없다
+      if (s.causes.length > 0 && s.causes.every((c) => wordsOf(s.text, s.env)[c.piece[0]].f === 's') && s.all.some((c) => bodyKey(s, s.text, c) in s.plain)) { s = finish(s, 'not_found', stuckOf(s)); continue; }
       const urls = [...new Set(s.causes.filter((c) => c.url && c.to === null && c.cands.length === 0).map((c) => c.url!))];
       // 짧은 주소로 바꿀 수 없는 주소가 섞이면 묻지 않고 못 찾음(받는 사람마다 달라지는 주소는 하나로 바꾸면 그 값이 사라진다)
-      if (!urls.every(canShorten)) { s = finish(s, 'not_found', stuckOf(s)); continue; }
+      if (!urls.every((u) => canShorten(u, s.env))) { s = finish(s, 'not_found', stuckOf(s)); continue; }
       if (urls.length > 0) return { state: s, step: { do: 'ask', urls } };
       s = { ...s, stage: 'words' }; continue;
     }
     if (s.stage === 'words') {
-      const words = wordsOf(s.text);
+      const words = wordsOf(s.text, s.env);
       const open = s.causes.filter((c) => c.to === null).length;
       const need = s.causes.map((c, i) => ({ c, i })).filter((x) => x.c.to === null && x.c.cands.length === 0);
       if (need.length === 0) { s = { ...s, stage: 'swap' }; continue; }
       if (need.some((x) => x.c.asks >= FIX_WORD_TRIES)) { s = finish(s, 'not_found', stuckOf(s)); continue; }
-      const asks = need.map(({ c, i }) => { const r = rangeOf(s.text, words, c); return { cause: i, field: r.f, row: r.line, line: linesOf(s.text, r.f)[r.line], from: r.from, to: r.to, target: r.target, tried: c.tried }; });
-      return { state: s, step: { do: 'words', asks, per: perCause(open) } };
+      // SMS = 남은 길이를 막는 부분 수로 나눠 자리마다 쓸 수 있는 바이트를 알려 준다(모두 바꿔도 90바이트 안)
+      const spare = s.env.lms ? null : Math.floor((SMS_MAX_BYTES - eucKrByteLength(assembleFix(s.text, s.env).body)) / s.causes.length);
+      const asks = need.map(({ c, i }) => { const r = rangeOf(s.text, words, c); return { cause: i, field: r.f, row: r.line, line: linesOf(s.text, r.f)[r.line], from: r.from, to: r.to, target: r.target, tried: c.tried, ...(spare === null ? {} : { room: eucKrByteLength(r.target) + spare }) }; });
+      return { state: s, step: { do: 'words', asks, per: s.bare ? FIX_BARE_CANDS : perCause(open) } };
     }
-    if (s.stage === 'swap') { s = openSwap(s); continue; }
-    // ⑤ 마지막 확인 — 고른 말을 글에 넣고, 고객이 복사할 글 그대로 3사 일반 검사 한 번
-    if (s.causes.length > 0) { s = { ...s, text: applyEdits(s.text, wordsOf(s.text), s.causes.map((c) => ({ piece: c.piece, to: c.to!, url: c.url }))), causes: [] }; continue; }
-    return { state: s, step: { do: 'check', ...assembleFix(s.text, s.env) } };
+    if (s.stage === 'swap') { s = s.bare ? bareSwap(s) : openSwap(s); continue; }
+    // ⑤ 마지막 확인 — 고른 말을 글에 넣고, 고객이 복사할 글 그대로 3사 일반 검사 한 번(한 통씩 좁히며 이미 본 글이면 그 답)
+    if (s.causes.length > 0) { s = { ...s, text: chosenText(s), causes: [] }; continue; }
+    s = checkWhole(s);
   }
   throw new Error('fix-plan: 상태가 나아가지 않습니다');
 }
+/** 고른 말까지 넣은 글 */
+const chosenText = (s: FixState): FixText => applyEdits(s.text, wordsOf(s.text, s.env), s.causes.filter((c) => c.to !== null).map((c) => ({ piece: c.piece, to: c.to!, url: c.url })));
 /** 막는 부분 하나에 줄 후보 수(하나뿐이면 일곱) */
 const perCause = (open: number) => (open <= 1 ? FIX_SLOTS - 1 : Math.max(1, Math.floor(FIX_SLOTS / open)));
 
-/** 시험 글 목록 → 글자가 같은 글은 하나로(통신사 합침) · 글마다 번호표 하나 · SMS 글이 번호표 때문에 90바이트를 넘으면 그 시험 글만 LMS */
+// ─────────────── 한 통씩(번호표 없이) ───────────────
+
+/** 번호표를 붙여도 실제로 나갈 유형 그대로인가 — 가장 긴 시험 글(뼈대 + 글 전부 + 번호표)까지 SMS 라야 묶음으로 본다. 넘으면 LMS 로 나가 통신사 답이 달라진다(1224 실측 90 → 104바이트) */
+function tagFits(s: FixState): boolean {
+  if (s.env.lms) return true;
+  const words = wordsOf(s.text, s.env);
+  return !smsRowOverLimit('S', assembleFix(layout(s.text, words, { base: 'frame', keep: words.map((_w, i) => i) }), s.env, tagOf(s.seed, 1)).body);
+}
+/** 그 통신사에서 그 글의 답 — null = 물어도 가를 수 없는 글(unsureOn) · undefined = 아직 안 물었다 */
+function answerOf(s: FixState, t: FixText, c: string): FixAnswer | null | undefined {
+  if (unsureOn(s, t, c)) return null;
+  const got = s.seen?.[sentKey(s, t)];
+  return got && (got.includes(c) ? 'blocked' : 'pass');
+}
+/** 그 글을 3사 확인으로 묻는다(상한은 nextFixStep 이 본다) */
+const askPlain = (s: FixState, t: FixText): FixState => ({ ...s, probe: t });
+/** 지금 글 그대로 3사 확인 — 도착 = 끝 · 막힘 = 같은 조건의 막힌 글이 생겼다 → (지난번에 통한 바꿈이 있으면 그 글을 먼저) 그 글에서 한 통씩 좁힌다 */
+function checkWhole(s: FixState): FixState {
+  if (unsure(s, s.text)) return finish(s, 'not_found', s.carriers);
+  const got = s.seen?.[sentKey(s, s.text)];
+  if (!got) return askPlain(s, s.text);
+  if (got.length === 0) return finish(s, sameText(s.text, s.source) ? 'as_is' : 'found');
+  if (s.memory && !s.usedMemory && sameText(s.text, s.source) && !unsure(s, s.memory)) return { ...s, carriers: got, text: s.memory, usedMemory: true };
+  return { ...s, bare: true, carriers: got, stage: 'narrow', hunts: got.map((c) => wholeHunt(s, c)) };
+}
+/** 숫자 · 주소가 든 조각(바꾸기 어렵다 → 다른 조각이 있으면 그쪽을 먼저) */
+const hardPiece = (s: FixState, words: Word[], p: Piece) => Number(p.some((i) => { const t = wordText(s.text, words[i]); return HARD_RE.test(t) || FIX_URL_RE.test(t); }));
+/** 바꾸기 쉬운 쪽 · 짧은 쪽 · 앞쪽 */
+const easyFirst = (s: FixState, words: Word[], ps: Piece[]) => ps.map((p) => ({ p, h: hardPiece(s, words, p) })).sort((a, b) => a.h - b.h || a.p.length - b.p.length || a.p[0] - b.p[0]).map((x) => x.p);
+
+/**
+ * 한 통씩 좁히기 — 막힌 글(ctx)에서 조각(piece)을 반으로 나눠 한쪽씩 빼 본다. 빼니 도착하면 그쪽으로 좁힌다.
+ *   어느 쪽을 빼도 막히면 = 양쪽에 막는 말이 따로 있다(둘 다 빼면 도착하는지 먼저 본다) → 한쪽씩 뺀 글을 새 기준으로 둘 다 찾는다.
+ *   둘 다 빼도 막히거나(표기 · 080 줄) 더 나눌 수 없으면 = 가려낼 수 없다(막는 부분이라고 말하지 않는다).
+ */
+function bareNarrow(s: FixState): FixState {
+  const [h, ...rest] = s.hunts;
+  if (!h) return { ...s, stage: 'ask' };
+  const words = wordsOf(s.text, s.env);
+  // 본문 말을 다 빼면 빈 글이 된다 → 뼈대 한 줄(안내드립니다)로 실제로 물어본다(묻지 않고 도착으로 치지 않는다)
+  const without = (p: Piece): Ctx => { const keep = h.ctx.keep.filter((i) => !p.includes(i)); return { base: keep.some((i) => words[i].f === 'b') ? h.ctx.base : 'frame', keep }; };
+  const kids = easyFirst(s, words, kidsOf(h.piece, words, s.text, 2, new Set()));
+  let both = kids.length === 2;
+  for (const k of kids) {
+    const t = layout(s.text, words, without(k)); const got = answerOf(s, t, h.c);
+    if (got === undefined) return askPlain(s, t);
+    if (got === null) both = false;
+    if (got !== 'pass') continue;
+    // 줄 하나(또는 세 말까지)면 그만 좁힌다 · 주소가 섞였으면 주소만 남을 때까지
+    const row = words.filter((w) => sameLine(w, words[k[0]])).length;
+    const done = k.length === 1 || (oneLine(words, k) && (k.length <= 3 || k.length === row) && !k.some((i) => FIX_URL_RE.test(wordText(s.text, words[i]))));
+    return done ? addCause({ ...s, hunts: rest }, words, k, h.c, h.ctx) : { ...s, hunts: [{ ...h, piece: k }, ...rest] };
+  }
+  if (both) {
+    const t = layout(s.text, words, without(h.piece)); const got = answerOf(s, t, h.c);
+    if (got === undefined) return askPlain(s, t);
+    if (got === 'pass') return { ...s, hunts: [{ ...h, piece: kids[1], ctx: without(kids[0]) }, { ...h, piece: kids[0], ctx: without(kids[1]) }, ...rest] };
+  }
+  return finish(s, 'not_found', stuckOf(s));
+}
+
+/**
+ * 한 통씩 바꿔 보기 — 막는 부분 하나씩 · 후보 하나씩(막혔던 글 안에서 그 부분만 바꾼 글).
+ *   한 번 물으면 세 통신사 답이 다 온다 → 아직 남은 막는 부분의 몫이 아닌 통신사가 막으면 그 후보가 새로 막은 것이다(버린다).
+ *   앞서 막혔던 글로 되돌아가는 후보도 여기서 걸린다 → 새로 좁히기는 늘 새 확인 한 번을 쓴다(상한 안에 끝난다).
+ */
+function bareSwap(s: FixState): FixState {
+  const at = s.causes.findIndex((c) => c.to === null);
+  if (at < 0) return { ...s, stage: 'final' };
+  const c = s.causes[at]; const [cand, ...more] = c.cands;
+  if (cand === undefined) return { ...s, stage: 'words' };
+  const put = (x: Partial<FixCause>): FixState => ({ ...s, causes: s.causes.map((y, i) => (i === at ? { ...y, ...x } : y)) });
+  const left = new Set(s.causes.filter((x, i) => i !== at && x.to === null).flatMap((x) => Object.keys(x.by)));
+  const newly = (t: FixText) => (s.seen?.[sentKey(s, t)] ?? []).some((cc) => !left.has(cc));
+  const drop = put({ tried: [...c.tried, cand], cands: more });
+  for (const [cc, ctx] of Object.entries(c.by)) {
+    const t = swapText(s, wordsOf(s.text, s.env), c, ctx, cand); const got = answerOf(s, t, cc);
+    if (got === undefined) return askPlain(s, t);
+    if (got !== 'pass' || newly(t)) return drop;
+  }
+  const next = put({ to: cand, cands: [] });
+  return newly(chosenText(next)) ? drop : next;
+}
+
+// ─────────────── 묶음(번호표) ───────────────
+
+/** 시험 글 목록 → 글자가 같은 글은 하나로(통신사 합침) · 글마다 번호표 하나 · 바꾼 말이 길어 번호표까지 90바이트를 넘는 SMS 글만 LMS(결론은 3사 확인이 낸다) */
 function openRound(s: FixState, list: ReadonlyArray<Omit<Ref, 'probe'> & { text: FixText }>, groups: Group[] = []): FixState {
   const probes: PlanProbe[] = []; const refs: Ref[] = []; const keys: string[] = []; let tags = s.tags;
   for (const { text, ...x } of list) {
@@ -436,7 +561,7 @@ function openRound(s: FixState, list: ReadonlyArray<Omit<Ref, 'probe'> & { text:
 
 /** ① 처음 — 원래 글 · 뼈대 · (기억) · 조각 글 */
 function openFirst(s: FixState): FixState {
-  const words = wordsOf(s.text);
+  const words = wordsOf(s.text, s.env);
   const all = words.map((_w, i) => i);
   const kids = kidsOf(all, words, s.text, FIX_SLOTS - 2 - (s.memory ? 1 : 0), new Set(s.known.blocked));
   return openRound(s, [
@@ -451,7 +576,7 @@ const huntKey = (h: { mode: string; piece: Piece; ctx: Ctx }) => `${h.mode}|${h.
 
 /** ② 나누기 · ③ 빼기 — 말 하나로 좁혀진 것은 보내지 않고 막는 부분으로 */
 function openNarrow(s: FixState): FixState {
-  const words = wordsOf(s.text);
+  const words = wordsOf(s.text, s.env);
   const sure = s.hunts.filter((h) => h.piece.length === 1);
   if (sure.length > 0) return sure.reduce((n, h) => addCause(n, words, h.piece, h.c, h.ctx), { ...s, hunts: s.hunts.filter((h) => h.piece.length > 1) });
   if (s.hunts.length === 0) return { ...s, stage: 'ask' };
@@ -473,7 +598,7 @@ function openNarrow(s: FixState): FixState {
 /** 막는 부분 더하기 — 숫자 · 자리가 든 말이면 그 줄 전체로 · 같은 줄에서 겹치면 넓은 쪽 하나로 · 말 하나가 주소면 주소 */
 function addCause(s: FixState, words: Word[], piece: Piece, c: string, ctx: Ctx): FixState {
   const line = words.map((_w, i) => i).filter((i) => sameLine(words[i], words[piece[0]]));
-  const urlOf = (p: Piece) => (p.length === 1 ? urlOfWord(wordText(s.text, words[p[0]])) : null);
+  const urlOf = (p: Piece) => (p.length === 1 ? urlOfWord(wordText(s.text, words[p[0]]), s.env) : null);
   let range = !urlOf(piece) && piece.some((i) => HARD_RE.test(wordText(s.text, words[i]))) ? line : piece;
   let by: Record<string, Ctx> = { [c]: ctx };
   const rest: FixCause[] = [];
@@ -486,12 +611,22 @@ function addCause(s: FixState, words: Word[], piece: Piece, c: string, ctx: Ctx)
   return { ...s, causes: [...rest, { piece: range, by, url: urlOf(range), cands: [], tried: [], asks: 0, to: null }].sort((a, b) => a.piece[0] - b.piece[0]) };
 }
 
-/** ④ 바꿀 말 — 막혔던 글 안에서 막는 부분만 바꾼다. 조각 글 쪽 = 그 줄 전체(그 줄의 다른 막는 부분은 고른 말로 · 아직 없으면 뺀다) */
+/** 막혔던 글(ctx) 안에서 막는 부분만 후보로 바꾼 글 — 다른 막는 부분은 고른 말로. 조각 글 쪽 = 그 줄 전체(그 줄의 다른 막는 부분이 아직이면 뺀다) */
+function swapText(s: FixState, words: Word[], c: FixCause, ctx: Ctx, to: string): FixText {
+  const others = s.causes.filter((x) => x !== c);
+  const edits: Edit[] = [{ piece: c.piece, to, url: c.url }, ...others.filter((x) => x.to !== null).map((x) => ({ piece: x.piece, to: x.to!, url: x.url }))];
+  if (ctx.base === 'whole' && ctx.keep.length === words.length) return applyEdits(s.text, words, edits);
+  const cut = new Set(ctx.base === 'whole' ? [] : others.filter((x) => x.to === null).flatMap((x) => x.piece));
+  const add = ctx.base === 'whole' ? c.piece : words.map((_w, x) => x).filter((x) => sameLine(words[x], words[c.piece[0]]));
+  return layout(s.text, words, { base: ctx.base, keep: [...new Set([...ctx.keep, ...add])].filter((x) => !cut.has(x)).sort((a, b) => a - b) }, edits);
+}
+
+/** ④ 바꿀 말 — 후보마다 막혔던 글 안에서 막는 부분만 바꾼 글 */
 function openSwap(s: FixState): FixState {
   const open = s.causes.map((c, i) => ({ c, i })).filter((x) => x.c.to === null);
   if (open.length === 0) return { ...s, stage: 'final' };
   if (open.some((x) => x.c.cands.length === 0)) return { ...s, stage: 'words' };
-  const words = wordsOf(s.text);
+  const words = wordsOf(s.text, s.env);
   const list: Array<Omit<Ref, 'probe'> & { text: FixText }> = [];
   for (let k = 0; k < FIX_SLOTS; k++) {
     for (const { c, i } of open) {
@@ -500,14 +635,7 @@ function openSwap(s: FixState): FixState {
       for (const [cc, ctx] of Object.entries(c.by)) { const id = `${ctx.base}|${ctx.keep.join()}`; const x = seen.get(id); if (x) x.cs.push(cc); else seen.set(id, { ctx, cs: [cc] }); }
       // 후보의 답은 그 부분을 막은 통신사 전부에서 나와야 한다 → 다 못 실으면 이번 묶음에 싣지 않는다
       if (list.length + seen.size > FIX_SLOTS) continue;
-      const others = s.causes.filter((x) => x !== c);
-      const edits: Edit[] = [{ piece: c.piece, to: c.cands[k], url: c.url }, ...others.filter((x) => x.to !== null).map((x) => ({ piece: x.piece, to: x.to!, url: x.url }))];
-      const line = words.map((_w, x) => x).filter((x) => sameLine(words[x], words[c.piece[0]]));
-      const cut = new Set(others.filter((x) => x.to === null).flatMap((x) => x.piece));
-      for (const { ctx, cs } of seen.values()) {
-        const keep = ctx.base === 'whole' ? ctx.keep : [...new Set([...ctx.keep, ...line])].filter((x) => !cut.has(x)).sort((a, b) => a - b);
-        list.push({ kind: 'swap', carriers: cs, cause: i, cand: k, text: layout(s.text, words, { base: ctx.base, keep }, edits) });
-      }
+      for (const { ctx, cs } of seen.values()) list.push({ kind: 'swap', carriers: cs, cause: i, cand: k, text: swapText(s, words, c, ctx, c.cands[k]) });
     }
   }
   return openRound(s, list);
@@ -518,7 +646,7 @@ function absorb(s: FixState): FixState {
   const r = s.round!;
   const n0: FixState = { ...s, round: null };
   const ans = (x: Ref | undefined, c: string): FixAnswer | undefined => (x ? r.got[`${x.probe}|${c}`] : undefined);
-  const words = wordsOf(s.text);
+  const words = wordsOf(s.text, s.env);
   if (s.stage === 'swap') {
     const causes = s.causes.map((c, i) => {
       const mine = r.refs.filter((x) => x.cause === i);
@@ -554,10 +682,8 @@ function absorb(s: FixState): FixState {
         else hunt({ c, mode: 'drop', piece: g.piece, ctx: { base: 'frame', keep: g.piece } });
         continue;
       }
-      const ok = hits('pass');
-      const hard = (k: Piece) => Number(k.some((i) => { const t = wordText(s.text, words[i]); return HARD_RE.test(t) || FIX_URL_RE.test(t) || (s.owner === 'agency' && words[i].f === 's'); }));
-      if (ok.length > 0) {
-        const pick = [...ok].sort((a, b) => hard(a) - hard(b) || a.length - b.length || a[0] - b[0])[0];
+      const [pick] = easyFirst(s, words, hits('pass'));
+      if (pick) {
         if (oneLine(words, pick)) n = addCause(n, words, pick, c, g.ctx); else hunt({ c, mode: 'drop', piece: pick, ctx: g.ctx });
       } else if (g.kids.length >= 3 && !s.frameBlocked.includes(c)) {
         const cut = new Set(g.kids[0]);
@@ -570,9 +696,9 @@ function absorb(s: FixState): FixState {
 
 /** 화면의 진행(§2-2) — 네 단계 중 어디 · 지금까지 찾은 막는 부분 · 이 글에 든 「지난번에 막힌 말」 */
 export function fixProgress(s: FixState): { phase: 'resend' | 'find' | 'words' | 'check'; found: Array<{ carriers: string[]; text: string }>; known: string[]; urls: string[] } {
-  const words = wordsOf(s.text);
+  const words = wordsOf(s.text, s.env);
   const phase = s.stage === 'recall' || s.stage === 'first' ? 'resend' : s.stage === 'narrow' || s.stage === 'ask' ? 'find' : s.stage === 'final' ? 'check' : 'words';
-  const mine = new Set(wordsOf(s.source).map((w) => fixExpr(wordText(s.source, w))));
+  const mine = new Set(wordsOf(s.source, s.env).map((w) => fixExpr(wordText(s.source, w))));
   // 같은 말이 여러 자리(제목 · 본문)를 막으면 한 줄로
   const by = new Map<string, Set<string>>();
   for (const c of s.causes) { const t = rangeOf(s.text, words, c).target; by.set(t, new Set([...(by.get(t) ?? []), ...Object.keys(c.by)])); }
@@ -622,7 +748,7 @@ export function judgeFixRound(rows: ReadonlyArray<FixRow>, openedAtMs: number, n
 }
 
 /**
- * 마지막 확인(3사 일반 검사)의 답(§6-5) — 아직이면 null · 성공 = **모든 통신사**의 결과가 있고 전부 통과.
+ * 3사 확인(일반 검사)의 답(§6-5) — 아직이면 null · 성공 = **모든 통신사**의 결과가 있고 전부 통과.
  *   확인 중 행이 있으면 기다린다 · 빠지거나 못 가린 통신사가 하나라도 있으면 장애(막은 통신사가 함께 있어도 · 같은 글을 한 번 더 본다) · 모두 가려졌을 때만 막힘.
  */
 export function judgeFixCheck(status: string, rows: ReadonlyArray<{ carrier: string; result: string | null }>, all: ReadonlyArray<string>): { blocked: string[] } | { error: 'no_reply'; carriers: string[] } | null {

@@ -40,6 +40,15 @@ export async function diagEnabledFor(companyId: string, run?: (sql: string, para
 }
 
 /**
+ * 무료 체험 검사 창의 고치기를 모든 체험 회사에 여는가(★2026-12-26 Harold 「체험은 꺼 둡니다」 · 서버 환경 SPAM_FIX_TRIAL=true 일 때만 · 기본 꺼짐).
+ *   꺼져 있어도 회사 스위치를 켠 체험 회사 하나는 열린다(열기 전 시험).
+ */
+export const fixTrialOpen = (): boolean => process.env.SPAM_FIX_TRIAL === 'true';
+/** 그 자리(card = AI 오퍼레이터 · check = 체험 검사 창)에서 이 회사가 고치기를 쓸 수 있는가 — 시작 · 한 통마다의 관문 · 화면 표시가 모두 이것을 본다 */
+export const fixOpenFor = async (owner: 'card' | 'check', companyId: string, run?: (sql: string, params?: any[]) => Promise<{ rows: any[] }>): Promise<boolean> =>
+  (owner === 'check' && fixTrialOpen()) || diagEnabledFor(companyId, run);
+
+/**
  * 지금 발신번호 권한(엄격) — 일감의 회사 · 시작한 계정(user_id) · 발신번호. 배정 칸 확인 실패를 회사 전체 목록으로 내리지 않는다(strict).
  *   run 없음(전역 연결) = 조회가 던지면 false(= 거부 · 보내지 않는다).
  *   run 있음(잠금을 쥔 트랜잭션 연결 · ★Codex 구현 2R) = 던진다 — 그 트랜잭션은 실패 상태라 부르는 쪽이 저장점으로 되돌린 뒤 거부로 닫는다.

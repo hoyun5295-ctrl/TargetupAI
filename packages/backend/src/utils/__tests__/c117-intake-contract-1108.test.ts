@@ -84,7 +84,7 @@ describe('J1 · R84 — 검사 등록 이름표 칸에 다른 축 식별자 0', 
     const sites = callSites('enqueueSpamTest');
     expect(sites.length).toBeGreaterThanOrEqual(4);
     const withVariant = sites.filter((s) => /\bvariantId\b/.test(s.args));
-    // ★ 2026-12-22 C202 스팸 문안 고치기의 마지막 확인 = variant_id 에 회차(FIX1 · AFX1 · batch_id = 일감) — 같은 축(검사의 변형 이름표)
+    // ★ 2026-12-22 C202 스팸 문안 고치기의 마지막 확인 = variant_id 에 회차(FIX1 · 체험 TFX1 · batch_id = 일감) — 같은 축(검사의 변형 이름표)
     expect(withVariant.map((s) => s.rel).sort()).toEqual(['backend/src/utils/spam-fix/fix-run.ts', 'backend/src/utils/spam-test-queue.ts']);
   });
   it('D2 — 등록 실패 문장에 오류 원문 0 · ENQUEUE_FAILED', () => {

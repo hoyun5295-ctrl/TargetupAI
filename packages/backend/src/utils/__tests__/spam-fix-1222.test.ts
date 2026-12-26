@@ -10,12 +10,14 @@ import { join } from 'path';
 vi.mock('../../config/database', () => ({ default: { connect: vi.fn(), query: vi.fn() }, query: vi.fn(async () => ({ rows: [] })), mysqlQuery: vi.fn(), withTransaction: vi.fn() }));
 
 import {
-  FIX_MAX_ROUNDS, FIX_SLOTS, FIX_URL_RE, canShorten, urlOfWord, fixExpr, assembleFix, changedLines, factsOf, fixEndText, fixProgress, fixSeed, fixTagOf, judgeFixCheck, judgeFixRound, nextFixStep,
-  recordAsk, recordCheck, recordRecall, recordRound, recordWords, roundSent, startFixState, wordsOf, type FixEnv, type FixOwner, type FixState, type FixText,
+  FIX_MAX_CHECKS, FIX_MAX_ROUNDS, FIX_SLOTS, FIX_URL_RE, canShorten, urlOfWord, fixExpr, assembleFix, changedLines, factsOf, fixEndText, fixProgress, fixSeed, fixTagOf, judgeFixCheck, judgeFixRound, nextFixStep,
+  recordAsk, recordCheck, recordRecall, recordRound, recordWords, roundSent, sameAsSent, startFixState, wordsOf, type FixEnv, type FixOwner, type FixState, type FixText,
 } from '../spam-fix/fix-plan';
 import { urlMask, fixWords, keepsMeaning, keepsWhole } from '../spam-fix/fix-words';
 import { FIX_REFUSE_RE } from '../spam-fix/fix-run';
 import { mergeSpamHeads, pickNextSpamTest } from '../spam-test-queue';
+import { hasLiteralVar } from '../var-tokens';
+import { DIRECT_VAR_MAP, buildAdMessageFront, replaceDirectVars, replaceVarsByFieldMeta } from '../../../../frontend/src/utils/formatDate';
 
 const ALL = ['SKT', 'KT', 'LGU'];
 type Blocks = (text: string, carrier: string) => boolean;
@@ -26,10 +28,10 @@ const SUBJ = (t: string) => t.split('\n')[0];
 const REPL: Record<string, string[]> = { 혜택: ['특전', '우대', '이벤트'], 공식몰: ['본사몰'], 최대: ['많게는'], 단독: ['특별'] };
 const talk = (target: string) => { const k = Object.keys(REPL).find((x) => target.includes(x)); return k ? REPL[k].map((y) => target.replace(k, y)) : ['다른 말 하나', '다른 말 둘']; };
 
-interface Opt { owner?: FixOwner; carriers?: string[]; known?: FixState['known']; words?: (target: string, tried: string[]) => string[]; link?: boolean; answer?: 'none' | 'failed'; check?: Array<'no_reply'> }
+interface Opt { owner?: FixOwner; carriers?: string[]; known?: FixState['known']; words?: (target: string, tried: string[]) => string[]; link?: boolean; answer?: 'none' | 'failed'; check?: Array<'no_reply' | null> }
 /** 가짜 통신사로 끝까지 — 돌려줌 = 마지막 상태 · 문자 수 · 쌓은 사실 · 마지막 확인으로 보낸 글들 */
 function run(source: FixText, block: Blocks, o: Opt = {}, env: Partial<FixEnv> = {}) {
-  const E: FixEnv = { ad: true, lms: true, opt080: '080-000-0000', sample: {}, ...env };
+  const E: FixEnv = { ad: true, lms: true, opt080: '080-000-0000', sample: null, ...env };
   let s = startFixState({ owner: o.owner ?? 'card', all: ALL, carriers: o.carriers ?? ALL, source, env: E, known: o.known ?? { blocked: [], swaps: [] }, seed: 'KQRT' });
   const tags = new Map<string, string>(); const checks: FixText[] = []; const facts: ReturnType<typeof factsOf> = []; const steps: string[] = [];
   let sent = 0; const errors = [...(o.check ?? [])];
@@ -59,6 +61,7 @@ function run(source: FixText, block: Blocks, o: Opt = {}, env: Partial<FixEnv> =
   }
   expect(s.end).not.toBeNull();
   expect(s.rounds).toBeLessThanOrEqual(FIX_MAX_ROUNDS);
+  expect(checks.length).toBeLessThanOrEqual(FIX_MAX_CHECKS);   // 답이 없어 다시 보낸 것까지
   return { s, end: s.end!, sent, facts, checks, steps };
 }
 /** 고객이 복사할 글(표기까지 붙인 꼴)이 세 통신사를 모두 지나는가 */
@@ -113,7 +116,8 @@ describe('상태표 — 막는 부분을 찾아 그 부분만 바꾼다', () => 
   it('자리 = 발송과 같은 판정 — 퍼센트 범위 · 주소의 인코딩 글자는 그대로 나간다 · %이름% 만 값으로', () => {
     const body = '10%~30% 할인 %이름%님\nhttps://a.example/%EC%9D%B4벤트?code=%기타1%';
     const E: FixEnv = { ad: false, lms: true, opt080: '', sample: { '%기타1%': 'AB12' } };
-    expect(assembleFix({ body, subject: '' }, E).body).toBe('10%~30% 할인 고객님\nhttps://a.example/%EC%9D%B4벤트?code=AB12');
+    expect(assembleFix({ body, subject: '' }, E).body).toBe('10%~30% 할인 님\nhttps://a.example/%EC%9D%B4벤트?code=AB12');   // 창이 쓰지 않은 칸 = 발송처럼 지운다
+    expect(assembleFix({ body, subject: '%이름%님 소식' }, { ...E, sample: null })).toEqual({ body: '10%~30% 할인 고객님\nhttps://a.example/%EC%9D%B4벤트?code=고객', subject: '%이름%님 소식' });   // 카드 = 받는 사람 없음 · 제목의 칸은 발송도 바꾸지 않는다
   });
 
   it('주소 판정 하나 — 도메인 끝이 무엇이든 뒤의 길 · 물음표 값까지 한 덩어리 · 마침표 뒤에 붙은 말은 주소가 아니다', () => {
@@ -130,13 +134,13 @@ describe('상태표 — 막는 부분을 찾아 그 부분만 바꾼다', () => 
           for (const tail of ['?key=K7M4', '/booking?key=K7M4', '/a_(1997)?key=K7M4', '/event?ids=[101,102]&key=K7M4', '/event?key=K7M4&ids=[101,102]', '/K7M4_(film)', '#K7M4', '/기획전/K7M4', "/it's?key=K7M4"])
             for (const post of ['', ')', '」', ']', '.', ',', '!', '~', ';', '에서', ')에서', ' 에서', ',https://b.example/K7M4', ',www.b.example/K7M4', '(1)']) {
               const url = scheme + host + tail; const text = pre + url + post;
-              expect(urlMask().hide(text), text).not.toContain('K7M4');
-              const u = urlOfWord(text.split(' ').find((x) => x.includes(host))!)!;
-              if (canShorten(u)) { offered++; expect(u, text).toBe(url); expect(fixExpr(text), text).toBe(host.toLowerCase()); }
+              expect(urlMask({ sample: null }).hide(text), text).not.toContain('K7M4');
+              const u = urlOfWord(text.split(' ').find((x) => x.includes(host))!, { sample: null })!;
+              if (canShorten(u, { sample: null })) { offered++; expect(u, text).toBe(url); expect(fixExpr(text), text).toBe(host.toLowerCase()); }
               else if (/^http/i.test(scheme) && /^[a-z][\x21-\x7e]+$/.test(host) && /^[\w./?#&=+%@-]+$/.test(tail) && !/^(;|\)?에서|,[hw]|\(1)/.test(post)) throw new Error(`바꿀 수 있어야 하는 주소: ${text}`);
             }
     expect(offered).toBeGreaterThan(1000);
-    for (const u of ['https://hlj.kr/a1b2c3', 'https://a.example/x?c=%기타1%', 'bit.ly/4qH9JuU', 'https://a.example/x,https://b.example/y']) expect(canShorten(u), u).toBe(false);
+    for (const u of ['https://hlj.kr/a1b2c3', 'https://a.example/x?c=%기타1%', 'bit.ly/4qH9JuU', 'https://a.example/x,https://b.example/y']) expect(canShorten(u, { sample: null }), u).toBe(false);
     for (const [u, asked] of [['https://a.example/x?c=1&d=%2F', true], ['https://youtu.be/dQw4w9WgXc_', true], ['https://a.example/event?ids=[1,2]', false], ['쇼핑몰.한국/c?t=1', false]] as const) {
       const r = run({ subject: '', body: `겨울 소식을 전해 드립니다\n보러 가기 ${u}\n매장에서 만나요` }, only('KT', has(u)));
       expect(r.steps.includes('ask'), u).toBe(asked);
@@ -144,28 +148,24 @@ describe('상태표 — 막는 부분을 찾아 그 부분만 바꾼다', () => 
     }
   });
 
-  it('받는 사람마다 달라지는 주소가 막으면 짧은 주소로 바꾸지 않는다(묻지 않고 못 찾음 · 카드 · 대행)', () => {
+  it('받는 사람마다 달라지는 주소가 막으면 짧은 주소로 바꾸지 않는다(묻지 않고 못 찾음 · 카드 · 검사 창)', () => {
     const src: FixText = { subject: '', body: '겨울 소식을 전해 드립니다\n쿠폰 받기 https://shop.example.com/c?code=%기타1%\n매장에서 만나요' };
-    for (const owner of ['card', 'agency'] as const) {
+    for (const owner of ['card', 'check'] as const) {
       const r = run(src, only('KT', has('shop.example.com')), { owner });
       expect(r.end).toMatchObject({ kind: 'not_found', carriers: ['KT'], exprs: ['https://shop.example.com/c?code=%기타1%'] });
       expect(r.steps).not.toContain('ask');
     }
   });
 
-  it('대행은 기억으로도 제목을 바꾸지 않는다 · 카드는 제목까지', () => {
+  it('지난번에 통한 바꿈은 제목까지 넣어 먼저 본다', () => {
     const src: FixText = { subject: '회원 혜택', body: '겨울 혜택 안내\n매장에서 만나요' }; const known = { blocked: ['혜택'], swaps: [{ expr: '혜택', to: '특전' }] };
     const block = only('KT', (t) => t.split('\n').slice(1).join('\n').includes('혜택'));
-    const a = run(src, block, { owner: 'agency', carriers: ['KT'], known });
-    expect(a.end.kind).toBe('found');
-    expect(a.s.text).toEqual({ subject: '회원 혜택', body: '겨울 특전 안내\n매장에서 만나요' });
-    expect(run(src, block, { known }).s.text.subject).toBe('회원 특전');
+    expect(run(src, block, { known }).s.text).toEqual({ subject: '회원 특전', body: '겨울 특전 안내\n매장에서 만나요' });
   });
 
-  it('검사 창 · 대행 = 제목만 바꾼 글은 내놓지 않는다(부모 검사와 본문이 같아 도착한 글을 가를 수 없다) · 카드는 바꾼다', () => {
+  it('검사 창 = 제목만 바꾼 글은 내놓지 않는다(부모 검사와 본문이 같아 도착한 글을 가를 수 없다) · 카드는 바꾼다', () => {
     const block = only('KT', (t: string) => SUBJ(t).includes('공식몰'));
     expect(run(T, block, { owner: 'check', carriers: ['KT'] }).end.kind).toBe('not_found');
-    expect(run(T, block, { owner: 'agency', carriers: ['KT'] }).end.kind).toBe('not_found');
     const card = run(T, block);
     expect(card.end.kind).toBe('found');
     expect(card.checks).toHaveLength(1);   // 본문이 같고 제목만 다른 확인을 두 번 하지 않는다
@@ -191,17 +191,181 @@ describe('상태표 — 막는 부분을 찾아 그 부분만 바꾼다', () => 
     for (let i = 0; i < 400; i++) {
       const lines = Array.from({ length: 1 + rnd(12) }, () => Array.from({ length: rnd(9) }, () => V[rnd(V.length)]).join(' '));
       const src: FixText = { subject: rnd(3) ? `${V[rnd(28)]} ${V[rnd(28)]}` : '', body: lines.join('\n') + (rnd(2) ? '\n무료수신거부 080-000-0000' : '') };
-      if (!wordsOf(src).some((w) => w.f === 'b')) continue;
+      if (!wordsOf(src, { sample: null }).some((w) => w.f === 'b')) continue;
       const mine = [...new Set(`${src.subject} ${lines.join(' ')}`.split(/\s+/).filter(Boolean))];
       const rules = Array.from({ length: rnd(4) }, () => only(ALL[rnd(3)], has(...Array.from({ length: 1 + rnd(3) }, () => mine[rnd(mine.length)].replace('%이름%', '고객')))));
       const block = or(...rules);
-      const r = run(src, block, { owner: (['card', 'check', 'agency'] as const)[rnd(3)], carriers: rnd(2) ? ALL : [ALL[rnd(3)]], words: (_t, tried) => Array.from({ length: 7 }, (_x, k) => `새말${tried.length + k}`) }, { ad: !!rnd(2) });
+      const r = run(src, block, { owner: (['card', 'check'] as const)[rnd(2)], carriers: rnd(2) ? ALL : [ALL[rnd(3)]], words: (_t, tried) => Array.from({ length: 7 }, (_x, k) => `새말${tried.length + k}`) }, { ad: !!rnd(2) });
       kinds[r.end.kind] = (kinds[r.end.kind] || 0) + 1;
       if (r.end.kind === 'found' || r.end.kind === 'as_is') expect(arrives(r.s, block), src.body).toBe(true);
       expect(['found', 'as_is', 'not_found']).toContain(r.end.kind);
     }
     expect(kinds.found).toBeGreaterThan(kinds.not_found);   // 표본이 한쪽 끝으로만 흐르지 않았는지
     expect(kinds.as_is).toBeGreaterThan(20);
+  });
+});
+
+// ★ 2026-12-26 — 시험 글(번호표 · 유형)과 실제로 나갈 글은 통신사에게 다른 글이다. 같은 조건의 막힌 글과 견준 답만 결론에 쓴다.
+describe('같은 조건 — 번호표 붙인 글은 도착하는데 실제로 나갈 글만 막힌다', () => {
+  const TAGGED = /\[검사 [A-Z]{4}\d\d\]/;
+  const real = (f: Blocks): Blocks => (t, c) => !TAGGED.test(t) && f(t, c);
+  /** 1224 대행 접수 실측 — 광고 · 080 까지 딱 90바이트 · 번호표를 붙이면 104바이트(LMS) */
+  const R: FixText = { subject: '', body: '(광고) 랜드로바 진주점 최대30%\n브랜드데이 세일 12/25~31\n금강상품권 가능\n무료거부0806449247' };
+  const SMS: Partial<FixEnv> = { ad: true, lms: false, opt080: '0806449247' };
+
+  it('1224 실측 글 그대로 — 원문만 KT 가 막고 바꿀 말이 하나도 없던 날 = 근거 없는 「막는 부분」을 말하지 않는다', () => {
+    const one = assembleFix(R, { ad: true, lms: false, opt080: '0806449247', sample: null }).body;
+    // 줄 하나를 빼면 도착한다(그날 답) — 같은 유형의 막힌 글과 견준 답이라 그 줄을 말해도 된다
+    const r = run(R, only('KT', (t) => t.includes(one)), { carriers: ['KT'], words: () => [] }, SMS);
+    expect(r.end).toMatchObject({ kind: 'not_found', carriers: ['KT'] });
+    expect(r.s.rounds).toBe(0);
+    expect(r.checks[0].body).toBe(one);
+    for (const x of r.end.exprs) expect(r.checks.some((c) => !c.body.includes(x)), x).toBe(true);
+  });
+  it('1224 실측 글 — 줄이 하나라도 남으면 막힌다(줄 하나 탓이 아니다) = 막는 부분을 말하지 않는다', () => {
+    const r = run(R, only('KT', real((t) => /랜드로바|브랜드데이|금강상품권|무료거부/.test(t))), { carriers: ['KT'] }, SMS);
+    expect(r.end).toMatchObject({ kind: 'not_found', carriers: ['KT'], exprs: [] });
+    expect(fixEndText(r.end)).toBe('KT에 도착하는 글을 찾지 못했어요. 막는 부분을 가려내지 못했어요.');
+  });
+  it('1224 실측 글 — 막는 말이 하나면 그 줄을 찾아 바꾸고, 시험한 글은 전부 실제로 나갈 유형 · 글자다(번호표 0)', () => {
+    const block = only('KT', real(has('금강상품권')));
+    const r = run(R, block, { carriers: ['KT'], words: () => ['금강 상품권 됨', '상품권도 됩니다'] }, SMS);
+    expect(r.end.kind).toBe('found');
+    expect(arrives(r.s, block)).toBe(true);
+    expect(r.s.rounds).toBe(0);
+    expect(r.checks.length).toBeLessThanOrEqual(6);
+    expect(changedLines(R, r.s.text).map((x) => x.before)).toEqual(['금강상품권 가능']);
+  });
+  it('★ Codex 1R #3 — 통신사마다 막는 말이 서로 반대인 후보 = 앞 글로 되돌아가지 않고 다음 후보로 · 후보가 그 둘뿐이면 끝낸다', () => {
+    const block = or(only('KT', real(has('혜택'))), only('LGU', real(has('특전'))));
+    const swap = (more: string[]) => (t: string) => [t.replace(/혜택|특전/, (x) => (x === '혜택' ? '특전' : '혜택')), ...more.map((x) => t.replace(/혜택|특전/, x))];
+    const src: FixText = { subject: '', body: '겨울 혜택 안내\n매장으로 오세요' };
+    const r = run(src, block, { words: swap(['우대']) }, { ad: false, lms: false });
+    expect([r.end.kind, r.s.text.body]).toEqual(['found', src.body.replace('혜택', '우대')]);
+    const none = run(src, block, { words: swap([]) }, { ad: false, lms: false });
+    expect(none.end).toMatchObject({ kind: 'not_found', carriers: ['KT'] });
+    expect(none.steps.filter((x) => x === 'words')).toHaveLength(2);
+    expect(new Set(none.checks.map((x) => x.body)).size).toBe(none.checks.length);
+  });
+  it('★ Codex 1R #4 — 말이 하나뿐인 글 = 빈 글을 도착으로 치지 않고 뼈대 한 줄로 실제로 물어본다(무엇이든 막히면 막는 부분을 말하지 않는다)', () => {
+    const src: FixText = { subject: '', body: `https://shop.example/${'a'.repeat(55)}` }; const env = { ad: false, lms: false };
+    const all = run(src, only('KT', real(() => true)), { link: false }, env);
+    expect(all.end).toMatchObject({ kind: 'not_found', carriers: ['KT'], exprs: [] });
+    expect(all.checks.map((x) => x.body)).toEqual([src.body, '안내드립니다.']);
+    const block = only('KT', real(has('shop.example')));
+    const one = run(src, block, {}, env);
+    expect([one.end.kind, one.s.text.body]).toEqual(['found', 'https://hlj.kr/a1b2c3']);
+  });
+  it('★ Codex 1R #5 — 3사 확인 상한 = 답이 없어 다시 보낸 것까지 센다(스무 번째가 답 없음이면 더 보내지 않는다)', () => {
+    const block = or(only('KT', real(has('혜택'))), only('LGU', real(has('온라인'))), only('SKT', real(has('최대'))), only('KT', real(has('새말'))), only('LGU', real(has('새말'))));
+    const words = (_t: string, tried: string[]) => ['가', '나', '다'].map((x) => `새말${x}${tried.length}`);
+    const r = run(T, block, { words, check: Array.from({ length: 40 }, (_x, i) => (i % 2 ? 'no_reply' : null)) });
+    expect(r.checks).toHaveLength(FIX_MAX_CHECKS);
+    expect(r.end.kind).toBe('no_reply');
+  });
+  it.each<[string, Blocks]>([
+    ['말 하나', only('KT', has('사은품'))],
+    ['둘이 합쳐야 막힘', only('KT', has('공식몰 혜택', '최대'))],
+    ['따로따로 둘이 막음', or(only('KT', has('혜택')), only('KT', has('온라인')))],
+    ['통신사마다 다른 말', or(only('KT', has('혜택')), only('LGU', has('최대')))],
+    ['주소', only('SKT', has('tinyurl'))],
+  ])('장문 · %s = 번호표 붙인 글이 모두 도착해도 실제 글로 다시 좁혀 찾는다', (_n, f) => {
+    const r = run(T, real(f), { words: (_t, tried) => ['가나다', '라마바', '사아자'].map((x) => `${x}${tried.length}`) });
+    expect(r.end.kind).toBe('found');
+    expect(arrives(r.s, real(f))).toBe(true);
+  });
+  it('무작위 — 번호표 붙인 답이 전부 거짓이어도 상한 안에 끝나고, 찾은 글은 실제로 도착하고, 「막는 부분」은 막는 말을 담은 줄만 말한다', () => {
+    let seed = 104729; const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+    const V = '가나 다라 마바 사아 자차 카타 파하 거너 더러 머버 서어 저처 커터 퍼허 고노 도로 모보 소오 조초 코토 포호 구누 두루 무부 수우 주추 쿠투 푸후'.split(' ');
+    const kinds: Record<string, number> = {};
+    for (let i = 0; i < 400; i++) {
+      const sms = !!rnd(2);
+      const lines = Array.from({ length: 1 + rnd(sms ? 3 : 10) }, () => Array.from({ length: 1 + rnd(sms ? 3 : 7) }, () => V[rnd(V.length)]).join(' '));
+      const src: FixText = { subject: '', body: lines.join('\n') };
+      const mine = lines.join(' ').split(' ');
+      const bad = Array.from({ length: 1 + rnd(2) }, () => ({ c: ALL[rnd(3)], w: Array.from({ length: 1 + rnd(2) }, () => mine[rnd(mine.length)]) }));
+      const block = real(or(...bad.map((b) => only(b.c, has(...b.w)))));
+      const r = run(src, block, { owner: rnd(2) ? 'card' : 'check', words: (_t, tried) => (rnd(4) ? ['새말', '딴말'].map((x) => `${x}${tried.length}`) : []) }, { ad: !!rnd(2), lms: !sms });
+      kinds[r.end.kind] = (kinds[r.end.kind] || 0) + 1;
+      if (r.end.kind === 'found') expect(arrives(r.s, block), src.body).toBe(true);
+      expect(['found', 'not_found'], src.body).toContain(r.end.kind);
+      for (const x of r.end.exprs) expect(bad.some((b) => b.w.some((w) => x.includes(w))), `${src.body}\n→ ${x}`).toBe(true);
+    }
+    expect(kinds.found).toBeGreaterThan(200);
+  });
+});
+
+describe('받는 사람 값 — 칸을 찾는 규칙은 발송과 하나(★ Codex 1R #1 · 2R #1 · 3R #1 뿌리 = 엔진이 칸을 생김새로 짐작)', () => {
+  const OPT = '080-000-0000';
+  interface Win { vars: string[]; fill: (x: string) => string }
+  /** 직접발송 창 = 정해진 칸 다섯 · 직접 타겟 발송 창 = 그 회사가 붙인 이름(빈칸 · 숫자로 시작 · 스무 자 넘음 · 영문) */
+  const people = { name: '홍길동', phone: '01000000000', extra1: '대출 상담', extra2: 'AB12', extra3: '30% 할인' };
+  const direct: Win = { vars: DIRECT_VAR_MAP.map((v) => v.variable), fill: (x) => replaceDirectVars(x, people, '0212345678') };
+  const meta = [['name', '고객명'], ['custom_1', '최근 구매일'], ['custom_2', '1차 등급'], ['custom_3', '아주아주아주아주아주아주아주긴이름의항목'], ['custom_4', 'VIP'], ['custom_5', '할인율(%)']].map(([field_key, n]) => ({ field_key, variable: `%${n}%` }));
+  const buyer = { name: '홍길동', custom_fields: { custom_1: '2026-12-01', custom_2: '골드 회원', custom_3: '값', custom_4: 'A7', custom_5: '30%' } };
+  const target: Win = { vars: meta.map((m) => m.variable), fill: (x) => replaceVarsByFieldMeta(x, buyer, meta) };
+  /** 화면과 같은 순서 — 표기를 붙이고 값을 넣어 검사에 싣고(DirectSendPanel · TargetSendModal) · 쓴 칸의 값을 넘긴다(useSendPrecheck) */
+  const sentOf = (w: Win, body: string, ad: boolean, lms: boolean) => w.fill(buildAdMessageFront(body, lms ? 'LMS' : 'SMS', ad, OPT));
+  const sampleOf = (w: Win, body: string) => Object.fromEntries(w.vars.filter((v) => hasLiteralVar(body, v)).map((v) => [v, w.fill(v)]));
+  const LINK = 'https://a.example/%EC%9D%B4벤트?c=';
+  const DIRECT = ['%이름%님 겨울 혜택', '%기타1%\n%이름%님, %기타1% 안내입니다.', '안녕하세요 %이름%님\n%기타1% 안내\n\n%이름%님만 최대 30%~50%\n\n', '%이름%%기타1%', '끝이 값 %기타3%', '(광고) %이름%님\n무료수신거부 0801234567', '값이 없는 글',
+    '쿠폰번호 2026%기타2%', '30%할인+10%적립 %이름%님', '10%%이름%', `${LINK}1%기타2%`, '%없는칸% %이름%님', DIRECT_VAR_MAP.map((v) => `가${v.variable}나`).join('\n')];
+  const TARGET = ['%고객명%님 안내', '%고객명%님 %최근 구매일% 구매', '%1차 등급% 고객님', '쿠폰 2026%VIP% 사용', '%아주아주아주아주아주아주아주긴이름의항목% 안내', '%할인율(%)% 혜택', `${LINK}%VIP%`, '최대 30% 할인 20% 적립 %1차 등급%'];
+  it('두 발송 창이 만든 검사 글과 같은 글 = 시작한다 · 광고 켬 · 끔 · 단문 · 장문 · 숫자 바로 뒤의 칸 · 이름에 빈칸 · 숫자로 시작 · 이어진 칸 · 퍼센트 글자', () => {
+    for (const [w, bodies] of [[direct, DIRECT], [target, TARGET]] as const) for (const raw of bodies) for (const ad of [true, false]) for (const lms of [true, false]) {
+      const src: FixText = { subject: '', body: raw.replace(/\s+$/, '') };
+      expect(sameAsSent(src, { ad, lms, opt080: OPT, sample: sampleOf(w, raw) }, sentOf(w, raw, ad, lms)), `${raw} ${ad} ${lms}`).toBe(true);
+    }
+  });
+  it('다른 글 · 다른 값 · 값을 안 준 칸 · 창이 못 채운 칸이 남은 글 · 표기가 다른 글 = 시작하지 않는다', () => {
+    const body = '%이름%님 %기타1% 안내'; const src: FixText = { subject: '', body }; const env: FixEnv = { ad: false, lms: true, opt080: OPT, sample: sampleOf(direct, body) };
+    const sent = sentOf(direct, body, false, true);
+    expect(sameAsSent(src, env, sent)).toBe(true);
+    expect(sameAsSent(src, env, `${sent} 더`)).toBe(false);
+    expect(sameAsSent(src, { ...env, sample: {} }, sent)).toBe(false);
+    expect(sameAsSent(src, { ...env, ad: true }, sent)).toBe(false);
+    expect(sameAsSent({ subject: '', body: '%전화번호% 안내' }, { ...env, sample: {} }, sentOf(target, '%전화번호% 안내', false, true))).toBe(false);   // 서버가 회사 칸으로 채워 보낸 글
+  });
+  it('이름에 빈칸이 있는 칸 = 한 덩어리 — 시험 글 어디에도 반쪽이 나가지 않는다 · 고친 글에도 칸이 글자 그대로 남는다', () => {
+    const src: FixText = { subject: '', body: '%고객명%님 안녕하세요\n%최근 구매일% 구매 감사 혜택 안내\n쿠폰 2026%VIP% 드려요' };
+    const env: Partial<FixEnv> = { sample: sampleOf(target, src.body) };
+    expect(wordsOf(src, { sample: env.sample! }).map((w) => src.body.split('\n')[w.line].slice(w.from, w.to))).toEqual(['%고객명%님', '안녕하세요', '%최근 구매일%', '구매', '감사', '혜택', '안내', '쿠폰', '2026%VIP%', '드려요']);
+    for (const lms of [true, false]) for (const hit of ['혜택', '감사', '2026-12-01', '쿠폰', 'A7']) {
+      const half: string[] = [];
+      const block: Blocks = (t, c) => { if (/최근|구매일|%/.test(t)) half.push(t); return c === 'KT' && t.includes(hit); };
+      const words = (x: string) => talk(x).filter((y) => Object.keys(env.sample!).every((v) => x.includes(v) === y.includes(v)));   // fixWords 의 글자 검사(아래 시험)를 지난 후보만
+      const r = run(src, block, { words }, { ...env, lms });
+      expect(half, hit).toEqual([]);
+      if (r.end.kind === 'found') for (const v of Object.keys(env.sample!)) expect(r.s.text.body.split(v).length, `${hit} ${v}`).toBe(src.body.split(v).length);
+    }
+  });
+  it('바꿀 말이 칸 이름을 건드리면 버린다 · 받는 사람마다 다른 주소(숫자 바로 뒤의 칸)는 짧은 주소로 바꾸지 않는다', () => {
+    const env: FixEnv = { ad: false, lms: true, opt080: '', sample: { '%최근 구매일%': '2026-12-01', '%VIP%': 'A7' } };
+    const a: FixText = { subject: '', body: '%최근 구매일% 구매 감사 혜택' };
+    expect(keepsMeaning(a, { ...a, body: '%최근 구매일% 구매 고마운 혜택' }, env)).toBe(true);
+    expect(keepsMeaning(a, { ...a, body: '%최근 구매 날짜% 구매 감사 혜택' }, env)).toBe(false);
+    expect(canShorten('https://a.example/1%VIP%/x', env)).toBe(false);
+    expect(canShorten('https://a.example/1/x', env)).toBe(true);
+  });
+  it('★ Codex 4R #1 — 주소 안에 이름에 빈칸이 있는 칸 = 주소를 칸 가운데서 자르지 않는다 · 짧은 주소를 묻지 않는다 · AI 에는 주소 통째로 가린다', () => {
+    const link = 'https://shop.example/c?code=%VIP 코드%'; const env = { sample: { '%VIP 코드%': 'A7' } };
+    expect(urlOfWord(link, env)).toBe(link);
+    expect(canShorten(urlOfWord(link, env)!, { ...env })).toBe(false);
+    expect(urlMask(env).hide(`혜택 ${link} 확인 %VIP 코드%`)).toBe('혜택 (주소1) 확인 %VIP 코드%');
+    const r = run({ subject: '', body: `겨울 소식 안내\n${link}\n매장에서 만나요` }, only('KT', has('shop.example')), {}, env);
+    expect(r.steps).not.toContain('ask');
+    expect(r.end.kind).toBe('not_found');
+    expect(r.end.exprs).toEqual([link]);
+  });
+  it('배선 — 두 창이 등록한 칸 이름과 검사 글을 만든 그 치환을 넘긴다 · 찾기 요청에 실린다 · 서버는 본문에 글자 그대로 있는 이름만 받는다 · 엔진에 생김새 짐작이 없다', () => {
+    const fe = (f: string) => readFileSync(join(__dirname, '../../../../frontend/src', f), 'utf8');
+    expect(fe('components/DirectSendPanel.tsx')).toContain('firstR, vars: DIRECT_VAR_MAP.map((v) => v.variable), fill: replaceVars };');
+    expect(fe('components/TargetSendModal.tsx')).toContain('firstR, vars: variableFields.map((f) => f.variable), fill: (x: string) => replaceVars(x, firstR) };');
+    expect(fe('components/direct-send/useSendPrecheck.tsx')).toContain('sample: Object.fromEntries(vars.filter((v) => hasLiteralVar(message, v)).map((v) => [v, fill(v)]))');
+    expect(fe('components/SpamBlockHintCard.tsx')).toContain('sample: template.sample');
+    const route = readFileSync(join(__dirname, '../../routes/spam-fix.ts'), 'utf8');
+    expect(route).toContain('sent: parent.sent, sample: sampleOf(b)');
+    expect(route).toContain('hasLiteralVar(str(b.body), x[0])');
   });
 });
 
@@ -229,7 +393,7 @@ describe('배움 — 확인한 답을 다음 글에 쓴다(뿌리 = 결과를 �
     expect(run(T, block).facts.some((f) => f.kind === 'alone' && f.verdict === 'pass' && f.expr === '특전')).toBe(false);
   });
   it('화면 진행 = 이 글에 든 지난번 막힌 말만', () => {
-    const s = startFixState({ owner: 'card', all: ALL, carriers: ALL, source: NEXT, env: { ad: true, lms: true, opt080: '', sample: {} }, known: { blocked: ['혜택', '단독'], swaps: [] }, seed: 'KQRT' });
+    const s = startFixState({ owner: 'card', all: ALL, carriers: ALL, source: NEXT, env: { ad: true, lms: true, opt080: '', sample: null }, known: { blocked: ['혜택', '단독'], swaps: [] }, seed: 'KQRT' });
     expect(fixProgress(s)).toMatchObject({ phase: 'resend', known: ['혜택'], found: [] });
   });
   it('같은 말이 제목과 본문을 함께 막아도 화면 · 끝 문장에는 한 번만', () => {
@@ -296,7 +460,7 @@ describe('묶음 판정 · 마지막 확인 판정', () => {
 });
 
 describe('뜻 지키기 — 바꾼 말이 약속을 바꾸면 버린다', () => {
-  const E: FixEnv = { ad: true, lms: true, opt080: '080-000-0000', sample: {} };
+  const E: FixEnv = { ad: true, lms: true, opt080: '080-000-0000', sample: null };
   const t = (body: string): FixText => ({ subject: '', body });
   it.each([
     ['전 품목 무료 배송', '전 품목 배송'], ['회원 혜택 안내', '회원 할인 안내'], ['회원 전용 쿠폰', '고급 쿠폰'], ['최대 30% 할인', '최대 40% 할인'], ['12월 24일까지', '곧 끝나요'],
@@ -344,6 +508,17 @@ describe('뜻 지키기 — 바꾼 말이 약속을 바꾸면 버린다', () => 
     expect(got).toEqual({ 0: ['12월 행사 참여 쇼핑몰.한국/apply 취소 쇼핑몰.한국/cancel'] });
     expect(same.join()).toContain('앞: 12월 행사 신청 (주소1) 취소 (주소2)');
     expect(users[0]).toContain('피할 말: 단독');
+  });
+  it('★ 1226 단문 = 그 자리에 쓸 수 있는 바이트를 함께 묻는다 · 장문은 묻지 않는다 · 가린 주소는 가린 글자로 센다', async () => {
+    const users: string[] = [];
+    const w = who((system, user) => { if (!system.includes('같은 약속')) users.push(user); return '{}'; });
+    await fixWords(w, { ...base, asks: [{ ...asks[0], room: 6 }] });
+    expect(users[0]).toContain('쓸 수 있는 길이: 6바이트(지금 4바이트)');
+    await fixWords(w, base);
+    expect(users[1]).not.toContain('쓸 수 있는 길이');
+    const line = '보기 https://a.example/xyz';
+    await fixWords(w, { ...base, text: t(line), asks: [{ ...asks[0], line, from: 0, to: line.length, target: line, room: line.length + 2 + 10 }] });   // 한글 2자 = 2바이트 더
+    expect(users[2]).toContain('쓸 수 있는 길이: 22바이트(지금 12바이트)');
   });
   it('막힌 적 있는 바꿈은 다시 내지 않는다 · AI 장애 = 빈 목록 · 뜻 확인 장애 = 쓰지 않는다', async () => {
     const ok = who((s) => (s.includes('같은 약속') ? '{"1": true}' : '{"1": ["특전"]}'));
@@ -405,9 +580,14 @@ describe('배선(소스 계약)', () => {
     const old = /sendDiagTestRow|sendDiagProbe|registerPlate|startSpamRewriteWorker|closeDiagnosis\b|diagLockKey|judgeDiag(?:Test|Probe)Send|\/tests\/:id\/(rewrite|fix-apply)|diag_plan/;
     expect([...all, 'app.ts'].filter((f) => old.test(read(f)))).toEqual([]);
   });
-  it('엔진 하나 — 시작하는 곳 셋(카드 · 검사 창 = 라우트 하나 · 대행) · 이어 돌리기 = app 한 줄', () => {
+  it('엔진 하나 — 시작하는 곳은 라우트 하나(카드 = 요금제 문 · 체험 검사 창) · 대행에서는 부르지 않는다 · 이어 돌리기 = app 한 줄', () => {
     const callers = ['utils', 'routes', 'services'].flatMap(walk).filter((f) => f !== 'utils/spam-fix/fix-run.ts' && /\bstartFixRun\(/.test(read(f)));
-    expect(callers.sort()).toEqual(['routes/spam-fix.ts', 'utils/agency-spam-diag.ts']);
+    expect(callers).toEqual(['routes/spam-fix.ts']);
+    const post = read('routes/spam-fix.ts');
+    const gate = post.indexOf('if (!parent && await aiZonePlanBlocked(req, res)) return undefined;');
+    expect(gate).toBeGreaterThan(post.indexOf("router.post('/runs', demoBlock"));
+    expect(gate).toBeLessThan(post.indexOf('await startFixRun('));
+    expect((post.match(/aiZonePlanBlocked\(/g) || []).length).toBe(1);   // 보기 · 멈춤 · 주소 답은 열어 둔다
     expect(read('app.ts')).toContain('startSpamFixWorker();');
     expect(read('app.ts')).toContain("app.use('/api/spam-fix', spamFixRoutes);");
     // 검사 창 = 발신번호 · 유형 · 막힌 통신사를 화면 값이 아니라 그 검사에서
@@ -424,7 +604,14 @@ describe('배선(소스 계약)', () => {
     const modal = fe('components/SpamFilterTestModal.tsx');
     const on = modal.slice(modal.indexOf('onApply={onApplyFix ? (body, sub) => {'));
     expect(on.indexOf('if (!mountedRef.current || liveIdRef.current !== testId) return null;')).toBeGreaterThan(-1);
-    expect(on.indexOf('if (!mountedRef.current || liveIdRef.current !== testId) return null;')).toBeLessThan(on.indexOf('const next = onApplyFix(body, sub);'));
+    expect(on.indexOf('if (!mountedRef.current || liveIdRef.current !== testId) return null;')).toBeLessThan(on.indexOf('if (!onApplyFix(body, sub)) return'));
+    // ★ 1226 넣기 = 넣고 닫는다 · 다시 검사하지 않는다(체험 횟수 0) · 결과 아래 요금제 안내
+    const put = on.slice(0, on.indexOf('} : undefined} />'));
+    expect(put).toContain('onClose();');
+    expect(put).not.toMatch(/startTest|resetForRetest/);
+    expect(card).toContain('const used = !!run?.end && !run.end.retry;');
+    expect(card).toMatch(/\{used && \([\s\S]*<PlanLink \/>/);
+    expect(modal).toContain("{errorKind === 'trial' && <div className=\"mt-2.5\"><PlanLink /></div>}");
     for (const f of ['components/spam-fix/SpamFixView.tsx', 'pages/SpamFixPage.tsx', 'components/SpamBlockHintCard.tsx']) {
       expect((fe(f).replace(/\/\*[\s\S]*?\*\//g, '').match(/'[^'\n]*'|`[^`\n]*`|>[^<>{}\n]+</g) || []).join('\n'), f).not.toMatch(/테스트폰|Claude|Anthropic|GPT|Sonnet|Opus|Haiku|—/);
       expect(fe(f), f).not.toMatch(/window\.(alert|confirm)|\balert\(|\bconfirm\(/);

@@ -48,8 +48,6 @@ export interface AgencyNotifyContext {
   overridden?: boolean;
   /** ★ 2026-11-25 「문안에 채우지 않은 자리(OOO점)가 있습니다. 승인 전에 확인해 주세요.」(agencyBlankApprovalLine · 없으면 '' · 설계서 §5-4) */
   blankLine?: string;
-  /** ★ 2026-11-26 C164(설계서 docs/2026-11-25-spam-diag-rewrite-design.md §9-2 · §10-2) — 스팸 검사에서 찾은 글을 거친 접수의 「바꾼 곳」 줄(agency-spam-diag agencyFixLines · 승인 = 이 바꿈에 대한 동의) */
-  fixLines?: string[];
   /**
    * ★ 2026-11-27 C167-C(R113 · 설계서 docs/2026-11-27-c167-agency-spam-choice-design.md §5-4) — 바꾸기 전 글이 막혀 한줄로가 고친 글로 승인을 묻는다.
    *   값 = spamOverrideOf 의 표시 재료 · 판정(label · choosable = ok · retime) · 고를 수 있는지와 따로 첫 줄은 늘 「무엇이 막혔는지」를 말한다.
@@ -157,7 +155,6 @@ export function buildPassedNotify(ctx: AgencyNotifyContext): string {
       ...(ctx.charLines || []),
       ctx.optOutLine || '',
     ctx.blankLine || '',
-    ...(ctx.fixLines || []),
     ctx.spellCount && ctx.spellCount > 0 ? `맞춤법을 확인할 곳이 ${Number(ctx.spellCount).toLocaleString()}곳 있습니다. 승인 전에 확인해 주세요.` : '',
       ctx.rewrite ? rewriteApproveLine(ctx.rewrite, !!ctx.approveUrl) : '',
       ctx.approveUrl
@@ -177,7 +174,6 @@ export function buildPassedNotify(ctx: AgencyNotifyContext): string {
     ...(ctx.charLines || []),
     ctx.optOutLine || '',
     ctx.blankLine || '',
-    ...(ctx.fixLines || []),
     ctx.spellCount && ctx.spellCount > 0 ? `맞춤법을 확인할 곳이 ${Number(ctx.spellCount).toLocaleString()}곳 있습니다. 승인 전에 확인해 주세요.` : '',
     ctx.rewrite
       ? rewriteApproveLine(ctx.rewrite, !!ctx.approveUrl)

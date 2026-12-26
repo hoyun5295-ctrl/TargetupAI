@@ -550,7 +550,7 @@ describe('③ 소스 계약', () => {
     expect((s.match(/notAutoSpamSourceSql\(/g) || []).length).toBe(1);
     // ★ 2026-12-22 C202 — 검사 창의 고치기가 사람 검사만 받는 판정 = readFixParent 한 곳
     expect(read('routes/spam-fix.ts')).toContain('await readFixParent(testId, u.companyId, resolveOwnerScope(req))');
-    expect(read('utils/spam-diag.ts')).toContain("${spamCustomerTestSql('t')} AND ${notAutoSpamSourceSql('t.source')}");
+    expect(read('utils/spam-diag.ts')).toContain('AND t.source = $4`');   // ★ 1226 찾기의 시작점 = 무료 체험 검사만
     expect((s.match(/MANUAL_SPAM_IN_PROGRESS_SQL, \[userId\]|manualSpamInProgressInTx\(/g) || []).length).toBe(3);
     expect(read('utils/spam-test-queue.ts')).toMatch(/export const MANUAL_SPAM_IN_PROGRESS_SQL = `[^`]*\$\{notAutoSpamSourceSql\(\)\}/);
   });

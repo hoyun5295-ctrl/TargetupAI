@@ -12,8 +12,8 @@ import { resolveCopyIntent } from '../copy-content-type';
 import { recordAiCall } from '../ai-rate-limit';
 import { extractJsonFromAiText } from '../ai-json';
 import { cleanSmsTextAll } from '../message-sanitizer';
-import { smsRowOverLimit } from '../message-byte';
-import { FIX_URL_RE, assembleFix, changedLines, fixExpr, putWord, withJosa, type FixEnv, type FixText, type FixWordAsk } from './fix-plan';
+import { eucKrByteLength, smsRowOverLimit } from '../message-byte';
+import { FIX_URL_RE, assembleFix, changedLines, fixExpr, glueVars, putWord, withJosa, type FixEnv, type FixText, type FixWordAsk } from './fix-plan';
 
 export const SPAM_FIX_AI_SOURCE = 'spam-fix-words';
 type CallModel = (system: string, user: string) => Promise<{ text: string; inputTokens: number; outputTokens: number }>;
@@ -33,6 +33,7 @@ export function keepsMeaning(before: FixText, after: FixText, env: FixEnv): bool
   if (cleanSmsTextAll(whole(after)) !== whole(after)) return false;
   if (!env.lms && smsRowOverLimit('S', assembleFix(after, env).body)) return false;
   if (!checkRefined(whole(before), whole(after)).ok) return false;
+  if (Object.keys(env.sample ?? {}).some((k) => whole(before).split(k).length !== whole(after).split(k).length)) return false;   // 쓴 칸은 있던 만큼 글자 그대로
   const had = extractAnchors(whole(before));
   if ([...extractAnchors(whole(after))].some((x) => !had.has(x))) return false;
   return changedLines(before, after).every((l) => l.after.trim() !== '' && sameGroups(l.before, l.after));
@@ -40,9 +41,16 @@ export function keepsMeaning(before: FixText, after: FixText, env: FixEnv): bool
 
 const URLS_RE = new RegExp(FIX_URL_RE.source, 'gu');
 /** 주소 가림 하나(AI 에는 가림만) — 같은 주소 = 같은 번호 · show = 돌아온 후보의 가림이 바꿀 자리와 순서까지 같을 때만 원래 주소로(없어짐 · 뒤바뀜 · 새 주소 = null = 버린다) */
-export const urlMask = () => {
+export const urlMask = (env: Pick<FixEnv, 'sample'>) => {
   const urls: string[] = [];
-  const hide = (t: string) => t.replace(URLS_RE, (u) => `(주소${(urls.indexOf(u) + 1) || urls.push(u)})`);
+  const hide = (t: string) => {
+    let out = ''; let at = 0;
+    for (const m of glueVars(t, env).matchAll(URLS_RE)) {
+      const end = m.index! + m[0].length; const u = t.slice(m.index!, end);
+      out += `${t.slice(at, m.index!)}(주소${(urls.indexOf(u) + 1) || urls.push(u)})`; at = end;
+    }
+    return out + t.slice(at);
+  };
   const slots = (t: string) => (hide(t).match(/\(주소\d*\)/g) ?? []).join();
   return { hide, show: (c: string, target: string) => (slots(c) === slots(target) ? c.replace(/\(주소(\d+)\)/g, (_m, n) => urls[Number(n) - 1]) : null) };
 };
@@ -66,15 +74,15 @@ const SAME_RULES = [
   '출력은 JSON 하나입니다. 예: {"1": true, "2": false}. 다른 말은 쓰지 않습니다.',
 ].join('\n');
 /** 뜻 확인(AI) — 짝마다 「같다」만 참 · 장애 · 모르겠다 = 거짓 */
-export async function sameMeaning(who: FixWho, pairs: ReadonlyArray<{ before: string; after: string }>): Promise<boolean[]> {
+export async function sameMeaning(who: FixWho, pairs: ReadonlyArray<{ before: string; after: string }>, env: FixEnv): Promise<boolean[]> {
   if (pairs.length === 0) return [];
-  const got = await ask(who, SAME_RULES, pairs.map((p, i) => { const m = urlMask(); return `[${i + 1}]\n앞: ${m.hide(p.before)}\n뒤: ${m.hide(p.after)}`; }).join('\n\n'));
+  const got = await ask(who, SAME_RULES, pairs.map((p, i) => { const m = urlMask(env); return `[${i + 1}]\n앞: ${m.hide(p.before)}\n뒤: ${m.hide(p.after)}`; }).join('\n\n'));
   return pairs.map((_p, i) => got?.[String(i + 1)] === true);
 }
 
 /** 바꾼 글 전체가 뜻을 지키는가(기억으로 만든 글) */
 export async function keepsWhole(who: FixWho, before: FixText, after: FixText, env: FixEnv): Promise<boolean> {
-  return keepsMeaning(before, after, env) && (await sameMeaning(who, changedLines(before, after))).every(Boolean);
+  return keepsMeaning(before, after, env) && (await sameMeaning(who, changedLines(before, after), env)).every(Boolean);
 }
 
 const WORD_RULES = [
@@ -84,6 +92,7 @@ const WORD_RULES = [
   '2. 막힌 자리에 있던 숫자, 날짜, 금액, 퍼센트로 감싼 낱말(예: %이름%)은 글자 그대로 넣습니다. (주소1)처럼 가린 자리도 있던 만큼, 있던 순서대로 넣습니다.',
   '3. 띄어쓰기를 벌리거나, 특수문자를 끼우거나, 자음과 모음을 쪼개서 막힌 말을 숨기지 않습니다. 정상적인 다른 낱말로 바꿉니다.',
   '4. 이미 막힌 말과 피할 말은 쓰지 않습니다. 후보끼리도 서로 다른 낱말을 씁니다.',
+  '5. 「쓸 수 있는 길이」가 적힌 자리는 그 바이트 안으로 씁니다. 한글과 전각 글자는 2바이트, 영문, 숫자, 띄어쓰기, 문장부호는 1바이트입니다. 넘긴 후보는 버려집니다.',
 ].join('\n');
 /** 후보를 넉넉히 받는 수(검사에서 떨어질 몫) */
 const SPARE = 3;
@@ -98,12 +107,17 @@ export async function fixWords(who: FixWho, i: {
   swaps: ReadonlyArray<{ expr: string; to: string }>; dead: ReadonlySet<string>; blocked: ReadonlyArray<string>;
 }): Promise<Record<number, string[]>> {
   const out: Record<number, string[]> = Object.fromEntries(i.asks.map((a) => [a.cause, []]));
-  const masks = i.asks.map(() => urlMask());
+  const masks = i.asks.map(() => urlMask(i.env));
   const avoid = i.blocked.filter((x) => !FIX_URL_RE.test(x)).slice(0, 20);
-  const user = i.asks.map((a, n) => [
-    `[${n + 1}] ${masks[n].hide(a.line.slice(0, a.from))}【${masks[n].hide(a.target)}】${masks[n].hide(a.line.slice(a.to))}`,
-    ...(a.tried.length > 0 ? [`이미 막힌 말: ${a.tried.map(masks[n].hide).join(', ')}`] : []),
-  ].join('\n')).join('\n\n') + (avoid.length > 0 ? `\n\n피할 말: ${avoid.join(', ')}` : '');
+  const user = i.asks.map((a, n) => {
+    const [head, shown, tail] = [a.line.slice(0, a.from), a.target, a.line.slice(a.to)].map(masks[n].hide);
+    const now = eucKrByteLength(shown);   // 가린 주소는 가린 글자로 센다(AI 가 보는 글자와 같은 자)
+    return [
+      `[${n + 1}] ${head}【${shown}】${tail}`,
+      ...(a.room === undefined ? [] : [`쓸 수 있는 길이: ${a.room - eucKrByteLength(a.target) + now}바이트(지금 ${now}바이트)`]),
+      ...(a.tried.length > 0 ? [`이미 막힌 말: ${a.tried.map(masks[n].hide).join(', ')}`] : []),
+    ].join('\n');
+  }).join('\n\n') + (avoid.length > 0 ? `\n\n피할 말: ${avoid.join(', ')}` : '');
   const { system } = await composeVoicePrompt({
     companyId: who.companyId, brandUserId: who.userId, producer: 'spam-fix-words', mode: 'rewrite', kind: resolveCopyIntent({ isAd: i.env.ad }).kind,
     basePrompt: WORD_RULES, outputFormat: `[출력 다시 확인] 줄 번호마다 후보 ${i.per + SPARE}개를 담은 JSON 하나만 출력한다. 예: {"1": ["후보", "후보"]}`,
@@ -116,7 +130,7 @@ export async function fixWords(who: FixWho, i: {
     return [...new Set([...known, ...fresh])].filter((c) => c && c !== a.target && !a.tried.includes(c) && !i.dead.has(`${e}|${fixExpr(c)}`) && !/[【】\n]/.test(c)
       && keepsMeaning(i.text, putWord(i.text, a, c), i.env)).slice(0, i.per + SPARE).map((c) => ({ a, c, line: a.line.slice(0, a.from) + c + a.line.slice(a.to) }));
   }).flat();
-  const ok = await sameMeaning(who, list.map((x) => ({ before: x.a.line, after: x.line })));
+  const ok = await sameMeaning(who, list.map((x) => ({ before: x.a.line, after: x.line })), i.env);
   list.forEach((x, n) => { if (ok[n] && out[x.a.cause].length < i.per) out[x.a.cause].push(x.c); });
   return out;
 }

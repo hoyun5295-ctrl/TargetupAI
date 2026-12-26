@@ -1040,7 +1040,7 @@ export function pickNextSpamTest(heads: readonly SpamQueueHead[], cursor: SpamQu
 /** (줄 · 회사)마다 가장 오래된 queued 한 건 */
 export async function spamQueueHeads(): Promise<SpamQueueHead[]> {
   const r = await query(
-    // ★ 2026-12-22 C202 — 스팸 문안 고치기의 마지막 확인(FIX1 ~ · 화면 앞에서 기다리는 사람) = 사람 줄
+    // ★ 2026-12-22 C202 — 스팸 문안 고치기의 3사 확인(FIX1 ~ · 화면 앞에서 기다리는 사람) = 사람 줄 · 무료 체험에서 시작한 것(TFX1 ~)은 그 뒤(자동 줄)
     `SELECT DISTINCT ON (lane, company_id) id, company_id, lane, created_at
        FROM (SELECT id, company_id, created_at,
                     CASE WHEN source IN ('manual', 'trial') OR variant_id LIKE 'FIX%' THEN 0 ELSE 1 END AS lane
