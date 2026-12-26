@@ -17,6 +17,7 @@ import { aiZonePlanBlocked } from '../utils/plan-guard';
 import { readFixParent } from '../utils/spam-diag';
 import { hasLiteralVar } from '../utils/var-tokens';
 import { answerFixUrl, fixRunView, listFixRuns, readFixRunFor, startFixRun, stopFixRun, type FixRun } from '../utils/spam-fix/fix-run';
+import { FIX_SHORT_HOSTS } from '../utils/spam-fix/fix-plan';
 
 const router = Router();
 router.use(authenticate);
@@ -56,6 +57,7 @@ router.post('/runs', demoBlock, guard(async (req, res) => {
   if (!parent && await aiZonePlanBlocked(req, res)) return undefined;
   const r = await startFixRun({
     companyId: u.companyId, userId: u.userId, owner: parent ? 'check' : 'card', body: str(b.body), subject: str(b.subject), callback: parent ? parent.callback : str(b.callback), isAd: b.isAd === true,
+    ...(typeof b.swapLinks === 'boolean' ? { swapLinks: b.swapLinks } : {}),
     ...(parent ? { parentTestId: parent.id, carriers: parent.blocked, lms: parent.messageType === 'LMS', sent: parent.sent, sample: sampleOf(b) } : {}),
   });
   if (r.ok) return res.json({ success: true, id: r.id });
@@ -65,7 +67,7 @@ router.post('/runs', demoBlock, guard(async (req, res) => {
 }));
 
 router.get('/runs', guard(async (req, res) => {
-  res.json({ success: true, runs: await listFixRuns(userOf(req).companyId, resolveOwnerScope(req)) });
+  res.json({ success: true, runs: await listFixRuns(userOf(req).companyId, resolveOwnerScope(req)), shortHosts: FIX_SHORT_HOSTS });
 }));
 
 router.get('/runs/:id', guard(async (req, res) => {
@@ -76,8 +78,8 @@ router.get('/runs/:id', guard(async (req, res) => {
 router.post('/runs/:id/url', demoBlock, guard(async (req, res) => {
   const r = await mine(req, res);
   if (!r) return;
-  if (typeof req.body?.swap !== 'boolean') return bad(res, 400, 'BAD_INPUT', '바꿀지 그대로 둘지 골라 주세요.');
-  if (!(await answerFixUrl(r.id, req.body.swap))) return bad(res, 409, 'FIX_LATE', '시간이 지나 멈췄어요. 다시 시작해 주세요.');
+  if (typeof req.body?.swap !== 'boolean' || !Array.isArray(req.body.urls)) return bad(res, 400, 'BAD_INPUT', '바꿀지 그대로 둘지 골라 주세요.');
+  if (!(await answerFixUrl(r.id, req.body.swap, req.body.urls))) return bad(res, 409, 'FIX_LATE', '시간이 지나 멈췄어요. 다시 시작해 주세요.');
   return res.json({ success: true });
 }));
 

@@ -63,14 +63,26 @@ export function urlOfWord(word: string, env: Pick<FixEnv, 'sample'>): string | n
   const url = u && wide.startsWith(u) && !/[\p{L}\p{N}]/u.test(wide.slice(u.length)) ? u : trimLinkTail(wide);
   return word.slice(hit.index, hit.index + url.length);
 }
+/** 남의 단축 URL 서비스 — 같은 곳으로 가는 한줄로 짧은 주소로 먼저 바꿔 보는 곳(★1227 실측 = 주소만 바꾼 짝에서 bit.ly 막힘 · hlj.kr 도착). 모두 https 로 열린다(1227 확인) · 포털과 SNS 가 스스로 내는 짧은 주소(naver.me · youtu.be)는 뺀다 */
+export const FIX_SHORT_HOSTS = ['bit.ly', 'tinyurl.com', 'b.link', 'buly.kr', 'url.kr', 'me2.do', 'han.gl', 'vo.la', 'abit.ly', 'c11.kr', 'lrl.kr', 't.ly', 'is.gd', 'v.gd', 'cutt.ly', 'rebrand.ly', 'ow.ly', 'shorturl.at', 'zrr.kr', 'muz.so', 'tiny.cc'];
+const HTTP_RE = /^https?:\/\//i;
+const isShortLink = (u: string) => FIX_SHORT_HOSTS.includes(u.replace(HTTP_RE, '').split(/[/?#:]/)[0].toLowerCase());
+/** 짧은 주소의 목적지 — http 없이 적은 단축 URL 에는 https 를 붙인다 */
+export const linkTarget = (u: string): string => (HTTP_RE.test(u) || !isShortLink(u) ? u : `https://${u}`);
 /**
  * 짧은 주소로 바꿔도 되는 주소(묻는 자리와 만드는 자리가 함께 쓴다) — http 로 시작 · 괄호 · 쉼표처럼 글의 구분자로도 읽히는 글자가 하나도 없고 영문 · 숫자 · 밑줄 · 빗금 · 등호로 끝남(어디까지가 주소인지 확실하다) ·
  *   받는 사람마다 같음 · 실제로 만들 수 있음. 그 밖은 묻지 않고 못 찾음으로 끝낸다(다른 곳으로 가는 주소를 고객 글에 넣지 않는다).
  */
 export function canShorten(u: string, env: Pick<FixEnv, 'sample'>): boolean {
-  return /^https?:\/\/[\w.-]+(?::\d+)?(?:[/?#][\w./?#&=+%@-]*)?(?<=[\w/=])$/i.test(u) && findVarTokens(u).length === 0
-    && !Object.keys(env.sample ?? {}).some((k) => hasLiteralVar(u, k)) && validateCustomShortLinkUrl(u).ok;
+  const to = linkTarget(u);
+  return /^https?:\/\/[\w.-]+(?::\d+)?(?:[/?#][\w./?#&=+%@-]*)?(?<=[\w/=])$/i.test(to) && findVarTokens(u).length === 0
+    && !Object.keys(env.sample ?? {}).some((k) => hasLiteralVar(u, k)) && validateCustomShortLinkUrl(to).ok;
 }
+/** 글 속 남의 단축 URL 가운데 바꿀 수 있는 것(글자 그대로 · 한 번씩) — 서비스 이름만 있고 길이 없는 것(「https://bit.ly」)은 아니다 */
+export const shortLinksOf = (t: FixText, env: Pick<FixEnv, 'sample'>): string[] => [...new Set(wordsOf(t, env).flatMap((w) => {
+  const u = urlOfWord(wordText(t, w), env);
+  return u && isShortLink(u) && /[^/]\/\w/.test(u) && canShorten(u, env) ? [u] : [];
+}))];
 const HARD_RE = /\d|%/;
 
 /** 시작한 자리 — card = AI 오퍼레이터의 카드(요금제) · check = 무료 체험 검사 창(막힌 체험 검사마다 한 번). 표에는 옛 agency(대행 · 1226 뺌)가 남아 있다 */
@@ -101,9 +113,9 @@ export interface FixCause {
 }
 /**
  * 넓게 고치기 — 말 하나로 풀리지 않는 글(광고 말이 많음 · 글 전체 모양 · 막는 말이 여럿)은 줄마다 고쳐 쓴 글로 본다.
- *   from = 시작한 글(통한 말 · 바꾼 주소까지) · was = 뜻을 견줄 글(바꾼 주소까지만) · versions = 줄 차례(rowsOf)대로 새 글자(null = 원래 줄) · cur = 지금 판(되돌리는 동안은 막힌 통신사의 답만 본 글) · sure = 되돌리기 전의 판(세 통신사에 다 도착) · back = 원래대로 되돌려 볼 줄 묶음 · at = 도착했을 때의 확인 수
+ *   from = 시작한 글(통한 말 · 바꾼 주소까지) · was = 뜻을 견줄 글(바꾼 주소까지만) · versions = 줄 차례(rowsOf)대로 새 글자(null = 원래 줄) · cur = 지금 판(되돌리는 동안은 막힌 통신사의 답만 본 글) · sure = 되돌리기 전의 판(세 통신사에 다 도착) · back = 원래대로 되돌려 볼 줄 묶음 · at = 도착했을 때의 확인 수 · spent = 보내 봤지만 막힌 판(다시 쓸 때 알려 준다) · retold = 한 번 더 썼다
  */
-interface Wide { from: FixText; was: FixText; stuck: string[]; versions: Array<Array<string | null>> | null; cur: Array<string | null> | null; sure?: Array<string | null>; back: number[][]; at: number }
+interface Wide { from: FixText; was: FixText; stuck: string[]; versions: Array<Array<string | null>> | null; cur: Array<string | null> | null; sure?: Array<string | null>; back: number[][]; at: number; spent?: Array<Array<string | null>>; retold?: true }
 interface PlanProbe { kind: FixProbeKind; carriers: string[]; tag: string; lms: boolean; body: string; subject: string }
 /** 시험 글을 만든 까닭 — 글자가 같아 합쳐진 시험 글도 까닭마다 한 줄 */
 interface Ref { probe: number; kind: FixProbeKind; carriers: string[]; g?: number; k?: number; cause?: number; cand?: number; word?: number }
@@ -112,6 +124,8 @@ interface RoundPlan { probes: PlanProbe[]; refs: Ref[]; groups: Group[]; got: Re
 export interface FixState {
   v: 1; owner: FixOwner; all: string[]; carriers: string[];
   source: FixText; text: FixText; env: FixEnv;
+  /** 남의 단축 URL 부터 바꾼다 — yes = 시작할 때 골랐다 · ask = 먼저 묻는다 · 원문이 막힌 것을 본 뒤 한 번 쓰고 지운다 · linked = 바꾼 글(있으면 여기서부터 찾는다) */
+  linkFirst?: 'yes' | 'ask'; linked?: FixText;
   /** wide = 말 하나로는 풀리지 않는다 → 글 전체를 넓게 고쳐 본다 · drop = 그것도 안 된다 → 막는 부분을 뺀 글이 도착하는지 본다 */
   stage: 'recall' | 'first' | 'narrow' | 'ask' | 'words' | 'swap' | 'wide' | 'drop' | 'final';
   /** 한 일감에 한 번(있으면 이미 해 봤다) */
@@ -142,8 +156,8 @@ export interface FixState {
   aiDown?: number;
   /** 찾는 동안 묻지 않던 통신사가 새로 막아 첫 선택부터 다시 본 수(두 번까지) — 그만큼 넓게 고치기로 늦게 넘어간다 */
   again?: number;
-  /** without = 못 찾았지만 막는 부분을 빼면 세 통신사에 도착한 글(실제로 보내 본 그 글) · sender = 문구를 한 줄로 줄여도 막혔다(문구보다 번호 쪽) */
-  end: { kind: FixEndKind; carriers: string[]; exprs: string[]; reason?: string; without?: FixText; sender?: true } | null;
+  /** without = 못 찾았지만 막는 부분을 빼면 세 통신사에 도착한 글(실제로 보내 본 그 글) · sender = 문구를 한 줄로 줄여도 막혔다(문구보다 번호 쪽) · more = 막는 부분을 뺀 글도 막혔다(다른 곳도 막는다) */
+  end: { kind: FixEndKind; carriers: string[]; exprs: string[]; reason?: string; without?: FixText; sender?: true; more?: true } | null;
 }
 
 export interface FixSend { probe: number; kind: FixProbeKind; tag: string; lms: boolean; body: string; subject: string; carriers: string[] }
@@ -155,8 +169,9 @@ export type FixStep =
   | { do: 'recall'; from: FixText; text: FixText }
   | { do: 'send'; probes: FixSend[]; control: { tag: string; body: string } }
   /** wide = 줄마다 하나(넓게 고치기) · from = 그 줄들이 든 글 · was = 뜻을 견줄 글(고친 말이 없는 글) */
-  | { do: 'words'; asks: FixWordAsk[]; wide?: { from: FixText; was: FixText } }
-  | { do: 'ask'; urls: string[] }
+  | { do: 'words'; asks: FixWordAsk[]; wide?: { from: FixText; was: FixText; spent?: Array<Array<string | null>> } }
+  /** auto = 시작할 때 바꾸기로 골랐다(묻지 않고 바꾼다) */
+  | { do: 'ask'; urls: string[]; auto?: boolean }
   /** 확인 = 실제로 나갈 글 그대로 일반 검사 한 번 · carriers = 물을 통신사(찾는 동안 = 막힌 통신사만 · 원문과 마지막 = 세 통신사) */
   | { do: 'check'; body: string; subject: string; carriers: string[] }
   | { do: 'end' };
@@ -336,22 +351,25 @@ function kidsOf(piece: Piece, words: Word[], t: FixText, n: number, hot: Readonl
 
 // ─────────────── 시작 · 기억 ───────────────
 
-export function startFixState(i: { owner: FixOwner; all: string[]; carriers: string[]; source: FixText; env: FixEnv; known: FixState['known']; seed: string }): FixState {
+export function startFixState(i: { owner: FixOwner; all: string[]; carriers: string[]; source: FixText; env: FixEnv; known: FixState['known']; seed: string; links?: 'yes' | 'ask' }): FixState {
   const s0: FixState = {
     v: 1, owner: i.owner, all: i.all, carriers: i.carriers, source: i.source, text: i.source, env: i.env, stage: 'first',
     known: i.known, memory: null, usedMemory: false, frameBlocked: [], hunts: [], causes: [], round: null, rounds: 0, finals: 0, checkErrors: 0, seed: i.seed, tags: 0,
-    plain: {}, end: null,
+    plain: {}, end: null, ...(i.links && shortLinksOf(i.source, i.env).length > 0 ? { linkFirst: i.links } : {}),
   };
   const s = i.owner === 'card' ? s0 : noteBlocked(s0, i.source, i.carriers);   // 검사 창 = 부모 검사가 이미 이 글로 막혔다
   return recallText(s) ? { ...s, stage: 'recall' } : s;
 }
+/** 찾기를 시작하는 글 = 단축 URL 을 바꿨으면 그 글 · 아니면 고객이 넣은 글 */
+const startText = (s: FixState): FixText => s.linked ?? s.source;
 /** 지난번에 통한 바꿈을 이 글에 넣은 글 · 넣을 것이 없으면 null */
 function recallText(s: FixState): FixText | null {
+  const base = startText(s);
   const map = new Map(s.known.swaps.map((x) => [x.expr, x.to]));
-  const words = wordsOf(s.source, s.env);
-  const edits = words.flatMap((w, i) => { const raw = wordText(s.source, w); const to = map.get(fixExpr(raw)); return to ? [{ piece: [i], to: withJosa(raw, to) }] : []; });
-  const text = applyEdits(s.source, words, edits);
-  return sameText(text, s.source) || unsure(s, text) ? null : text;
+  const words = wordsOf(base, s.env);
+  const edits = words.flatMap((w, i) => { const raw = wordText(base, w); const to = map.get(fixExpr(raw)); return to ? [{ piece: [i], to: withJosa(raw, to) }] : []; });
+  const text = applyEdits(base, words, edits);
+  return sameText(text, base) || unsure(s, text) ? null : text;
 }
 /** 실제로 나가는 글자(표기 · 자리 값까지) · 그 본문의 자리 */
 const sentKey = (s: FixState, t: FixText) => { const a = assembleFix(t, s.env); return `${a.subject}\n${a.body}`; };
@@ -449,8 +467,18 @@ export function recordWords(s: FixState, found: FixFound): FixState {
   if (!found) return { ...s, aiDown: (s.aiDown ?? 0) + 1 };
   return { ...s, stage: 'swap', aiDown: 0, causes: s.causes.map((c, i) => (i in found ? { ...c, asks: c.asks + 1, cands: found[i].cands.filter((x) => !c.tried.includes(x)), missed: [...new Set([...(c.missed ?? []), ...found[i].missed])].slice(-20) } : c)) };
 }
-/** 주소 물음의 답 — links = 원래 주소 → 짧은 주소 · null = 그대로 두기 · 하나라도 못 바꾸면 못 찾음 */
+/** 주소 물음의 답 — links = 원래 주소 → 짧은 주소 · null = 그대로 두기 · 하나라도 못 바꾸면 못 찾음(먼저 바꾸는 길 = 주소를 두고 찾는다) */
 export function recordAsk(s: FixState, links: Record<string, string> | null): FixState {
+  if (s.linkFirst) {
+    const { linkFirst: _used, ...n } = s; const words = wordsOf(s.source, s.env);
+    const edits = words.flatMap((w, i) => { const url = urlOfWord(wordText(s.source, w), s.env); return url && links?.[url] ? [{ piece: [i], to: links[url], url }] : []; });
+    const linked = applyEdits(s.source, words, edits);
+    if (edits.length === 0 || (!s.env.lms && smsRowOverLimit('S', assembleFix(linked, s.env).body))) return n;   // 단문은 90바이트를 넘기지 않는다
+    // 바꾼 글로 처음부터 — 번호표 글은 원문을 막은 통신사에만(다른 통신사는 마지막 세 통신사 확인이 본다) · 번호표 글의 답이 실제 글과 달랐던 날(bare)은 그대로 한 통씩
+    // 지난번 바꿈도 바꾼 글에서 다시 본다(합친 글의 뜻 · 길이 = recall 한 길)
+    const next: FixState = { ...n, linked, text: linked, stage: 'first', sorted: undefined, memory: null };
+    return recallText(next) ? { ...next, stage: 'recall' } : next;
+  }
   const causes = s.causes.map((c) => (c.url && links?.[c.url] ? { ...c, cands: [links[c.url]], asks: FIX_WORD_TRIES } : c));
   const n = { ...s, causes };
   return causes.some((c) => c.url && c.cands.length === 0 && c.to === null) ? finish(n, 'not_found', stuckOf(n)) : { ...n, stage: 'words' };
@@ -491,12 +519,14 @@ export function nextFixStep(s0: FixState): { state: FixState; step: FixStep } {
       const tag = tagOf(s.seed, 99 - s.rounds);
       return { state: s, step: { do: 'send', probes: miss.map((m) => ({ probe: m.i, kind: m.p.kind, tag: m.p.tag, lms: m.p.lms, body: m.p.body, subject: m.p.subject, carriers: m.cs })), control: { tag, body: `[한줄로 검사 확인] ${tag}` } } };
     }
-    if (s.stage === 'recall') { const t = recallText(s); if (t) return { state: s, step: { do: 'recall', from: s.source, text: t } }; s = { ...s, stage: 'first' }; continue; }
+    // 남의 단축 URL 부터 — 원문이 막힌 것을 본 바로 뒤 한 번(도착하는 글의 주소는 건드리지 않는다)
+    if (s.linkFirst && (s.owner === 'check' || s.sorted || seenOn(s, s.source)?.length)) return { state: s, step: { do: 'ask', urls: shortLinksOf(s.source, s.env), auto: s.linkFirst === 'yes' } };
+    if (s.stage === 'recall') { const t = recallText(s); if (t) return { state: s, step: { do: 'recall', from: startText(s), text: t } }; s = { ...s, stage: 'first' }; continue; }
     if (s.stage === 'first') {
       // 원문은 세 통신사에 한 통씩 먼저 — 그 뒤의 시험 글은 막은 통신사에만(검사 창 = 부모 검사가 이미 가렸다)
-      const stuck = s.owner === 'card' && !s.sorted ? seenOn(s, s.text) : s.carriers;
+      const stuck = (s.owner === 'card' || s.linked) && !s.sorted ? seenOn(s, s.text) : s.carriers;
       // 제목이 있으면 번호표를 붙여 묻는다 — 그대로 막힌 뒤에는 본문이 같고 제목만 바꾼 글을 물을 수 없다(unsureOn · 폰 보고에 제목이 없다)
-      if (!stuck && !s.bare && s.text.subject && tagFits(s)) { s = openRound(s, [{ kind: 'whole', carriers: s.all, text: s.text }]); continue; }
+      if (!stuck && !s.bare && s.text.subject && tagFits(s)) { s = openRound(s, [{ kind: 'whole', carriers: s.carriers, text: s.text }]); continue; }
       s = s.bare || !stuck?.length || !tagFits(s) ? checkWhole(s) : openFirst({ ...s, carriers: stuck }); continue;
     }
     if (s.stage === 'narrow') { s = !s.bare ? openNarrow(s) : !s.wide && s.finals + s.checkErrors >= FIX_WIDE_AT + (s.again ?? 0) ? giveUp(s) : bareNarrow(s); continue; }
@@ -532,7 +562,7 @@ export function nextFixStep(s0: FixState): { state: FixState; step: FixStep } {
       if (t && !got) { s = askPlain(s, t); continue; }
       const more = s.bare && got && s.causes.some((c) => c.to !== null) ? withFresh(s, got) : null;
       if (more) { s = swapAgain(s, more); continue; }
-      s = finish(s, 'not_found', stuckOf(s)); if (t && got?.length === 0) s = { ...s, end: { ...s.end!, without: t } };
+      s = finish(s, 'not_found', stuckOf(s)); if (t && got) s = { ...s, end: { ...s.end!, ...(got.length === 0 ? { without: t } : { more: true as const }) } };
       continue;
     }
     // ⑤ 마지막 확인 — 고른 말을 글에 넣고, 고객이 복사할 글 그대로 3사 일반 검사 한 번(한 통씩 좁히며 이미 본 글이면 그 답)
@@ -572,15 +602,26 @@ const aiGone = (s: FixState): FixState => finish(s, 'stopped', stuckOf(s), '바�
 
 /** 광고 말이 없는 영문뿐인 줄 = 브랜드 구호(「SUPERNATURAL」) · 글 끝의 「톤28 드림」 = 맺음말 */
 const SLOGAN = (l: string) => /[a-z]/i.test(l) && !/[가-힣\d]/.test(l) && !/sale|off|free|event|coupon|gift/i.test(l);
-const SIGN_OFF = (l: string) => /(드림|올림|배상)\s*[.~]?\s*$/.test(l) && !/쿠폰|할인|증정|혜택|무료|적립|선물|사은품|특가|소식|안내/.test(l);
-/** 고쳐 쓸 줄 — 줄 하나 = 그 줄의 말 전부(여는 괄호 · 느낌표까지) · 주소뿐인 줄 · 구호 · 맺음말은 뺀다(★1227 실측 「드림 → 드립니다」 · 막는 부분으로 찾은 줄이면 바꾼다) */
-function wideRows(s: FixState): Word[] {
-  const t = s.wide!.from; const { env } = s; const words = wordsOf(s.text, env);
-  const hit = (r: Word) => s.causes.some((c) => !c.url && sameLine(words[c.piece[0]], r));
+const OFFER_RE = /쿠폰|할인|증정|혜택|무료|적립|선물|사은품|특가|소식|안내/;
+const SIGN_OFF = (l: string) => /(드림|올림|배상)\s*[.~]?\s*$/.test(l) && !OFFER_RE.test(l);
+/** 글 끝에 혼자 선 상호 — 세 마디까지 · 글 속에 또 나온다(「폴라초이스」) · 혜택 말은 아니다 */
+const BRAND = (l: string, t: FixText) => { const n = core(l); return n.length > 1 && n.split(/\s+/).length <= 3 && !HARD_RE.test(n) && !FIX_URL_RE.test(n) && !OFFER_RE.test(n) && `${t.subject}\n${t.body}`.split(n).length > 2; };
+/** 글자가 있는 줄 — 줄 하나 = 그 줄의 말 전부(여는 괄호 · 느낌표까지) · 주소뿐인 줄은 뺀다 */
+function textRows(t: FixText, env: FixEnv): Word[] {
   const rows: Word[] = [];
   for (const w of wordsOf(t, env)) { const last = rows[rows.length - 1]; if (last && sameLine(last, w)) last.to = w.to; else rows.push({ ...w }); }
-  const said = rows.filter((r) => /[\p{L}\p{N}]/u.test(glueVars(linesOf(t, r.f)[r.line], env).slice(r.from, r.to).replace(FIX_URLS_RE, '')));
-  return said.filter((r, i) => { const l = linesOf(t, r.f)[r.line]; return hit(r) || (!SLOGAN(l) && !(i > 0 && i === said.length - 1 && SIGN_OFF(l))); });
+  return rows.filter((r) => /[\p{L}\p{N}]/u.test(glueVars(linesOf(t, r.f)[r.line], env).slice(r.from, r.to).replace(FIX_URLS_RE, '')));
+}
+/** 이름뿐인 줄(구호 · 맺음말 · 끝에 선 상호) — 생김새로 짐작한 것이라 차례만 미룬다(막는 곳을 고를 때 나중 · 넓게 고칠 때 막는 부분일 때만) · 바꾸지 못하게 막지 않는다 */
+const nameRows = (t: FixText, env: FixEnv): Word[] => textRows(t, env).filter((r, i, all) => {
+  const l = linesOf(t, r.f)[r.line];
+  return SLOGAN(l) || (i > 0 && i === all.length - 1 && r.f === 'b' && (SIGN_OFF(l) || BRAND(l, t)));
+});
+/** 고쳐 쓸 줄 — 이름뿐인 줄은 막는 부분으로 찾은 줄일 때만(★1227 실측 「드림 → 드립니다」) */
+function wideRows(s: FixState): Word[] {
+  const t = s.wide!.from; const words = wordsOf(s.text, s.env); const names = nameRows(t, s.env);
+  const hit = (r: Word) => s.causes.some((c) => !c.url && sameLine(words[c.piece[0]], r));
+  return textRows(t, s.env).filter((r) => !names.some((x) => sameLine(x, r)) || hit(r));
 }
 /** 줄마다 고른 글자를 넣은 글 */
 const wideText = (s: FixState, picks: ReadonlyArray<string | null>): FixText =>
@@ -633,10 +674,12 @@ function wideStep(s: FixState): FixState | FixWordAsk[] {
     return rows.map((r, i) => askOf(w.from, r, { cause: i, tried: dead(r), missed: [], per: FIX_WIDE_VERSIONS }, spare));
   }
   const [v, ...rest] = w.versions;
+  // 판이 모두 막혔다 → 그 판들을 알려 주고 한 번 더(★1227 톤28 = 확인이 열 번 남았는데 네 판에서 끝났다) — 새 네 판 · 세 통신사 확인 · 끝 글 확인 · 뺀 글 확인이 상한 안일 때만
+  if (!v && w.spent && !w.retold && FIX_MAX_CHECKS - s.finals - s.checkErrors >= FIX_WIDE_VERSIONS + 3) return { ...s, wide: { ...w, versions: null, retold: true } };
   if (!v) return s.causes.some((c) => c.to === null) ? { ...s, stage: 'drop' } : finish(s, 'not_found', w.stuck);
   const t = wideText(s, v); const got = blockedBy(t);
   if (!got) return askPlain(s, t, blockedBy(t, s.carriers) ? undefined : s.carriers);
-  if (got.length > 0) return { ...s, wide: { ...w, versions: rest } };
+  if (got.length > 0) return { ...s, wide: { ...w, versions: rest, spent: [...(w.spent ?? []), v] } };
   return { ...s, wide: { ...w, versions: [], cur: v, at: s.finals, back: backOf(v) } };
 }
 /** 막는 부분 하나에 줄 후보 수(하나뿐이면 일곱) */
@@ -666,13 +709,15 @@ function checkWhole(s: FixState): FixState {
   const got = seenOn(s, s.text);   // 이미 본 답이 먼저다(뒤에 제목만 다른 글이 막혀도 앞의 도착은 그대로)
   if (!got) return unsure(s, s.text) ? finish(s, 'not_found', s.carriers) : askPlain(s, s.text);
   if (got.length === 0) return finish(s, sameText(s.text, s.source) ? 'as_is' : 'found');
-  if (s.memory && !s.usedMemory && sameText(s.text, s.source) && !unsure(s, s.memory)) return { ...s, carriers: got, text: s.memory, usedMemory: true };
+  if (s.memory && !s.usedMemory && sameText(s.text, startText(s)) && !unsure(s, s.memory)) return { ...s, carriers: got, text: s.memory, usedMemory: true };
   return { ...s, bare: true, carriers: got, stage: 'narrow', hunts: got.map((c) => wholeHunt(s, c)) };
 }
 /** 숫자 · 주소가 든 조각(바꾸기 어렵다 → 다른 조각이 있으면 그쪽을 먼저) */
 const hardPiece = (s: FixState, words: Word[], p: Piece) => Number(p.some((i) => { const t = wordText(s.text, words[i]); return HARD_RE.test(t) || FIX_URL_RE.test(t); }));
-/** 바꾸기 쉬운 쪽 · 짧은 쪽 · 앞쪽 */
-const easyFirst = (s: FixState, words: Word[], ps: Piece[]) => ps.map((p) => ({ p, h: hardPiece(s, words, p) })).sort((a, b) => a.h - b.h || a.p.length - b.p.length || a.p[0] - b.p[0]).map((x) => x.p);
+/** 짧은 주소로 바꿀 수 없는 주소 하나뿐인 조각 — 고르면 거기서 끝난다 */
+const deadUrl = (s: FixState, words: Word[], p: Piece) => { const u = p.length === 1 && urlOfWord(wordText(s.text, words[p[0]]), s.env); return !!u && !canShorten(u, s.env); };
+/** 바꾸기 쉬운 쪽(이름뿐인 줄은 나중 · 바꿔도 풀리지 않고 어색해진다 · 못 바꾸는 주소는 맨 나중) · 짧은 쪽 · 앞쪽 */
+const easyFirst = (s: FixState, words: Word[], ps: Piece[]) => ps.map((p) => ({ p, h: deadUrl(s, words, p) ? 3 : p.every((i) => nameRows(s.text, s.env).some((r) => sameLine(r, words[i]))) ? 2 : hardPiece(s, words, p) })).sort((a, b) => a.h - b.h || a.p.length - b.p.length || a.p[0] - b.p[0]).map((x) => x.p);
 
 /**
  * 한 통씩 좁히기 — 막힌 글(ctx)에서 조각(piece)을 반으로 나눠 한쪽씩 빼 본다. 빼니 도착하면 그쪽으로 좁힌다.
@@ -885,17 +930,23 @@ function absorb(s: FixState): FixState {
   return lost.length > 0 ? giveUp(n, [...new Set([...lost, ...stuckOf(n)])]) : n;
 }
 
-/** 화면의 진행(§2-2) — 네 단계 중 어디 · 지금까지 찾은 막는 부분 · 이 글에 든 「지난번에 막힌 말」 */
-export function fixProgress(s: FixState): { phase: 'resend' | 'find' | 'words' | 'check'; found: Array<{ carriers: string[]; text: string }>; known: string[]; urls: string[] } {
+/** 화면의 진행(§2-2) — 네 단계 중 어디 · 앞 단계로 되돌아갔거나 오래 걸리는 까닭(note) · 지금까지 찾은 막는 부분 · 이 글에 든 「지난번에 막힌 말」 */
+export function fixProgress(s: FixState): { phase: 'resend' | 'find' | 'words' | 'check'; note: string | null; found: Array<{ carriers: string[]; text: string }>; known: string[]; urls: string[] } {
   const words = wordsOf(s.text, s.env);
   const phase = s.stage === 'recall' || s.stage === 'first' ? 'resend' : s.stage === 'narrow' || s.stage === 'ask' ? 'find' : s.stage === 'final' || s.stage === 'drop' || s.wide?.versions ? 'check' : 'words';
+  const where = names(s.carriers);
+  const note = s.stage === 'wide' ? (s.wide!.cur ? '도착하는 글을 찾았어요. 원래대로 두어도 되는 줄을 확인하고 있어요.' : '한 곳만 바꿔서는 도착하지 않아서 글 전체를 고쳐 쓰고 있어요.')
+    : phase !== 'find' ? null
+      : s.linked && sameText(s.text, s.linked) ? `단축 URL을 바꿔도 ${where}가 막아서 다른 곳을 찾고 있어요.`
+        : !sameText(s.text, s.source) ? `바꾼 글도 ${where}가 막아서 다른 곳을 찾고 있어요.`
+          : s.bare ? '실제로 나갈 글 그대로 한 통씩 보내며 찾고 있어요. 조금 더 걸려요.' : null;
   const mine = new Set(wordsOf(s.source, s.env).map((w) => fixExpr(wordText(s.source, w))));
   // 같은 말이 여러 자리(제목 · 본문)를 막으면 한 줄로
   const by = new Map<string, Set<string>>();
   for (const c of s.causes) { const t = rangeOf(s.text, words, c).target; by.set(t, new Set([...(by.get(t) ?? []), ...Object.keys(c.by)])); }
   return {
-    phase, found: [...by].map(([text, cs]) => ({ carriers: s.all.filter((x) => cs.has(x)), text })),
-    known: s.known.blocked.filter((x) => mine.has(x)), urls: [...new Set(s.causes.filter((c) => c.url && c.to === null).map((c) => c.url!))],
+    phase, note, found: [...by].map(([text, cs]) => ({ carriers: s.all.filter((x) => cs.has(x)), text })),
+    known: s.known.blocked.filter((x) => mine.has(x)), urls: s.linkFirst ? shortLinksOf(s.source, s.env) : [...new Set(s.causes.filter((c) => c.url && c.to === null).map((c) => c.url!))],
   };
 }
 
@@ -966,5 +1017,5 @@ export function fixEndText(end: NonNullable<FixState['end']>, formal = false): s
   const parts = end.exprs.slice(0, 3).map((x) => `‘${x.length > 30 ? `${x.slice(0, 30)}…` : x}’`).join(', ');
   const all = `${parts}${end.exprs.length > 3 ? ` 외 ${end.exprs.length - 3}곳` : ''}`;
   if (end.without) return say(`${all} 대신 쓸 말을 찾지 못했어요. 이 부분을 뺀 아래 글은 세 통신사에 모두 도착했어요.`, `${all} 대신 쓸 말을 찾지 못했습니다. 이 부분을 뺀 아래 글은 세 통신사에 모두 도착했습니다.`);
-  return `${say(`${where}에 도착하는 글을 찾지 못했어요.`, `${where}에 도착하는 글을 찾지 못했습니다.`)} ${parts ? `막는 부분: ${parts}` : say('막는 부분을 가려내지 못했어요.', '막는 부분을 가려내지 못했습니다.')}`;
+  return `${say(`${where}에 도착하는 글을 찾지 못했어요.`, `${where}에 도착하는 글을 찾지 못했습니다.`)} ${parts ? `막는 부분: ${parts}` : say('막는 부분을 가려내지 못했어요.', '막는 부분을 가려내지 못했습니다.')}${end.more && parts ? say('. 이 부분을 빼도 막혔어요. 막는 곳이 여러 군데인 글이에요.', '. 이 부분을 빼도 막혔습니다. 막는 곳이 여러 군데인 글입니다.') : ''}`;
 }

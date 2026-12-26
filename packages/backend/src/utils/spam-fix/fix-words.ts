@@ -104,12 +104,15 @@ const askCount = (per: number, asks: number) => Math.max(per + 3, Math.min(12, M
 /** 같은 말인가 — 대소문자 · 띄어쓰기 · 문장부호만 다르면 같은 말 = 한 번만 보낸다 */
 const bare = (c: string) => c.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const hasWord = (list: readonly string[], c: string) => list.some((x) => bare(x) === bare(c));
+const tight = (c: string) => c.replace(/\s/g, '');
 
-/** 보내기 전에 떨어지는 까닭 — 빈 글자 = 지난다 */
-function unfit(base: FixText, a: FixWordAsk, c: string, env: FixEnv, dead: ReadonlySet<string>): string {
+/** 보내기 전에 떨어지는 까닭 — 빈 글자 = 지난다 · stuck = 바꿀 자리가 막힌 말 그 자체인가 */
+function unfit(base: FixText, a: FixWordAsk, c: string, env: FixEnv, dead: ReadonlySet<string>, stuck: boolean): string {
   const over = a.room === undefined ? 0 : eucKrByteLength(c) - a.room;
   if (hasWord(a.tried, c) || dead.has(`${fixExpr(a.target)}|${fixExpr(c)}`)) return '이미 막힘';
   if (over > 0) return `${over}바이트 넘음`;
+  // 막힌 말이 통째로 든 후보는 바꾼 말이 아니다(★1227 폴라초이스 = 「폴라초이스입니다」 여섯이 시험 글로는 도착했지만 실제 글은 막혔다)
+  if (stuck && c !== a.target && tight(c).includes(tight(a.target))) return '막힌 말이 그대로 들어 있음';
   return c === a.target || /[【】\n]/.test(c) || !keepsMeaning(base, putWord(base, a, c), env) ? '뜻이나 꼭 남길 글자가 달라짐' : '';
 }
 
@@ -148,7 +151,7 @@ export async function fixWords(who: FixWho, i: {
     const mine = out[a.cause] = { cands: [] as string[], missed: [] as string[] };
     const fresh = (Array.isArray(got?.[String(n + 1)]) ? got[String(n + 1)] : []).filter((x: unknown): x is string => typeof x === 'string').slice(0, count)
       .flatMap((x: string) => { const c = masks[n].show(x.trim(), a.target); if (c === null) mine.missed.push(`${x.trim()} (가린 주소가 달라짐)`); return c ?? []; });
-    return [...new Set([...known, ...fresh])].filter(Boolean).filter((c) => { const no = unfit(i.text, a, c, i.env, i.dead); if (no) mine.missed.push(`${c} (${no})`); return !no; })
+    return [...new Set([...known, ...fresh])].filter(Boolean).filter((c) => { const no = unfit(i.text, a, c, i.env, i.dead, true); if (no) mine.missed.push(`${c} (${no})`); return !no; })
       .map((c) => ({ mine, per: a.per, c, before: a.line, after: a.line.slice(0, a.from) + c + a.line.slice(a.to) }));
   });
   const ok = await sameMeaning(who, list, i.env);
@@ -176,6 +179,8 @@ const WIDE_RULES = [
   '7. 낱말만 비슷한 말로 갈아 끼우지 않습니다. 광고 문자에서 실제로 쓰는 말로 문장을 새로 씁니다. 나쁜 예: 모든 혜택에 → 모든 우대 사항에, 60% 할인 → 60퍼센트 값 내림, 추가 증정 → 별도로 드리는 선물. 자연스러운 말이 없는 줄은 억지로 바꾸지 말고 【 】 안을 원문 그대로 적습니다.',
   '8. 「쓸 수 있는 길이」가 적힌 줄은 반드시 그 안으로 씁니다. 한글과 전각 글자는 2바이트, 영문, 숫자, 띄어쓰기, 문장부호는 1바이트입니다. 「이미 막힌 말」과 「피할 말」은 쓰지 않습니다.',
 ].join('\n');
+/** 한 번 더 쓸 때만 붙는다(★1227 톤28 = 네 판이 모두 막혔는데 막힌 줄 모르고 끝났다) */
+const WIDE_AGAIN = '9. 「통째로 막힌 글」은 앞서 이렇게 고쳐 썼지만 또 막힌 글입니다. 그 글들에 되풀이해 나온 낱말과 문장 모양을 피하고, 6과 달리 1판부터 크게 다르게 씁니다. 1부터 8은 그대로 지킵니다.';
 const READ_RULES = [
   '회사가 고객에게 보낼 문자를 보내기 전에 읽어 보는 사람입니다. 원문과, 같은 뜻으로 고쳐 쓴 판들을 줍니다. 판마다 처음부터 끝까지 이어 읽고 어색한 줄의 번호를 모두 적습니다.',
   '어색한 줄은 이런 줄입니다. 우리말로 이상하거나 뜻이 바로 잡히지 않는 줄. 낱말만 비슷한 말로 갈아 끼워 광고 문자에서 실제로 쓰지 않는 말이 된 줄(예: 모든 우대 사항에, 60퍼센트 값 내림, 별도로 드리는 선물). 조사나 어미가 빠지거나 겹친 줄. 앞뒤 줄과 이어지지 않는 줄. 문장 끝 말투가 원문과 다른 줄(「합니다」 글에 「해요」가 섞인 줄). 상호, 브랜드 구호, 상품 이름, 맺음말을 바꾸거나 풀이를 붙인 줄.',
@@ -189,9 +194,9 @@ const READ_RULES = [
  *   null = AI 가 답하지 않았다(「고칠 것이 없다」와 다르다).
  */
 export async function fixWide(who: FixWho, i: {
-  env: FixEnv; asks: ReadonlyArray<FixWordAsk>; wide: { from: FixText; was: FixText }; dead: ReadonlySet<string>; blocked: ReadonlyArray<string>;
+  env: FixEnv; asks: ReadonlyArray<FixWordAsk>; wide: { from: FixText; was: FixText; spent?: ReadonlyArray<ReadonlyArray<string | null>> }; dead: ReadonlySet<string>; blocked: ReadonlyArray<string>;
 }): Promise<Array<Array<string | null>> | null> {
-  const { from, was } = i.wide; const m = urlMask(i.env); const N = Array.from({ length: FIX_WIDE_VERSIONS }, (_x, k) => k);
+  const { from, was, spent = [] } = i.wide; const m = urlMask(i.env); const N = Array.from({ length: FIX_WIDE_VERSIONS }, (_x, k) => k);
   /** 글 통째로 — 고칠 줄에는 번호 · put = 그 줄에 넣을 글자(없으면 바꿀 자리를 표시) */
   const sheet = (put?: (n: number) => string | null) => (['s', 'b'] as const).flatMap((f) => (f === 's' ? (from.subject ? [from.subject] : []) : from.body.split('\n')).map((line, row) => {
     const n = i.asks.findIndex((a) => a.field === f && a.row === row); const a = i.asks[n]; const name = f === 's' ? '제목: ' : '';
@@ -210,14 +215,14 @@ export async function fixWide(who: FixWho, i: {
   const format = '판 번호마다, 줄 번호마다 【 】 안에 들어갈 글자를 담은 JSON 하나만 출력한다. 번호가 붙은 줄을 모두 적는다. 예: {"1": {"1": "글자", "2": "글자"}, "2": {"1": "글자", "2": "글자"}, "3": {"1": "글자", "2": "글자"}, "4": {"1": "글자", "2": "글자"}}';
   const { system } = await composeVoicePrompt({
     companyId: who.companyId, brandUserId: who.userId, producer: 'spam-fix-words', mode: 'rewrite', kind: resolveCopyIntent({ isAd: i.env.ad }).kind,
-    basePrompt: `${WIDE_RULES}\n\n[출력] ${format}`, outputFormat: `[출력 다시 확인] ${format}`,
+    basePrompt: `${WIDE_RULES}${spent.length > 0 ? `\n${WIDE_AGAIN}` : ''}\n\n[출력] ${format}`, outputFormat: `[출력 다시 확인] ${format}`,
   });
-  const got = await ask(who, system, `${sheet()}${notes.length > 0 ? `\n\n${notes.join('\n')}` : ''}`, true);
+  const got = await ask(who, system, [sheet(), ...(notes.length > 0 ? [notes.join('\n')] : []), ...spent.map((v) => `== 통째로 막힌 글\n${sheet((n) => v[n])}`)].join('\n\n'), true);
   if (!got) return null;
   /** 판마다 줄마다 — null = 원문 그대로 두었다 · undefined = 쓸 수 없다 */
   const raw = N.map((k) => i.asks.map((a, n) => {
     const x = got[String(k + 1)]?.[String(n + 1)]; const c = typeof x === 'string' ? m.show(x.trim(), a.target) : null;
-    return c === a.target ? null : c && !unfit(from, a, c, i.env, i.dead) ? c : undefined;
+    return c === a.target ? null : c && !unfit(from, a, c, i.env, i.dead, hasWord(a.tried, a.target)) ? c : undefined;
   }));
   const lines = i.asks.flatMap((a, n) => [...new Set(raw.map((v) => v[n]).filter((c): c is string => !!c))].map((c) => ({ n, c, before: a.field === 's' ? was.subject : was.body.split('\n')[a.row], after: a.line.slice(0, a.from) + c + a.line.slice(a.to) })));
   const same = await sameMeaning(who, lines, i.env);

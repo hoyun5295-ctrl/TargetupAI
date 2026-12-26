@@ -29,6 +29,9 @@ export default function SpamFixPage() {
   const [body, setBody] = useState('');
   const [subject, setSubject] = useState('');
   const [isAd, setIsAd] = useState(true);
+  /** 남의 단축 URL 을 한줄로 주소로 먼저 바꾼다 · 어느 서비스인지는 서버가 준다 */
+  const [swapLinks, setSwapLinks] = useState(true);
+  const [shortHosts, setShortHosts] = useState<string[]>([]);
   const [callback, setCallback] = useState('');
   const [numbers, setNumbers] = useState<Array<{ phone: string; label: string }> | null>(null);
   const [recent, setRecent] = useState<Recent[] | null>(null);
@@ -39,6 +42,7 @@ export default function SpamFixPage() {
     const r = await studioFetch('/api/spam-fix/runs', {}, 20_000);
     if (!r.ok) { setRecent((old) => old ?? []); return null; }
     setRecent(r.data.runs);
+    setShortHosts(Array.isArray(r.data.shortHosts) ? r.data.shortHosts : []);
     return r.data.runs;
   }, []);
   // 처음 한 번 — 발신번호(마지막에 쓴 번호 → 기본 번호 → 첫 번호) · 진행 중인 일감이 있으면 그것을 연다
@@ -60,17 +64,18 @@ export default function SpamFixPage() {
   useEffect(() => { if (status === 'done') void loadRecent(); }, [status, loadRecent]);
 
   const long = !!subject || calculateSmsBytes(buildAdMessageFront(body, 'SMS', isAd, '0800000000')) > 90;
+  const shortLink = `${subject} ${body}`.toLowerCase().match(/[\w.-]+(?=\/\w)/g)?.find((h) => shortHosts.includes(h));
   const start = async () => {
     if (busy) return;
     setBusy(true); setErr('');
-    const r = await studioPost('/api/spam-fix/runs', { body, subject: long ? subject : '', callback, isAd });
+    const r = await studioPost('/api/spam-fix/runs', { body, subject: long ? subject : '', callback, isAd, ...(shortLink ? { swapLinks } : {}) });
     setBusy(false);
     if (r.ok) { show(r.data.id); void loadRecent(); return; }
     if (r.data.runId) { toast.info('지금 고치는 글이 있어 그 글을 열었어요.'); show(r.data.runId); return; }
     setErr(r.data.error || '시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
   };
   const reuse = () => { if (run) { setBody(run.source.body); setSubject(run.source.subject); setIsAd(run.isAd); } setErr(''); show(null); };
-  const fresh = () => { setBody(''); setSubject(''); setErr(''); show(null); };
+  const fresh = () => { setSwapLinks(true); setBody(''); setSubject(''); setErr(''); show(null); };
 
   return (
     <ZoneFrame moduleId="spam-fix" sub={id ? '고친 기록' : null} onBack={id ? fresh : undefined}>
@@ -100,6 +105,12 @@ export default function SpamFixPage() {
                 <input type="checkbox" checked={isAd} onChange={(e) => setIsAd(e.target.checked)} className="mt-0.5 w-[18px] h-[18px] accent-amber-500 shrink-0" />
                 <span className="text-[13px] text-stone-800 leading-relaxed"><b>광고 문자예요</b><span className="block text-stone-600">확인할 때 (광고)와 무료수신거부 번호를 붙여 보내요. 돌려드리는 글에는 붙이지 않아요.</span></span>
               </label>
+              {shortLink && (
+                <label className="mt-3 flex items-start gap-2.5 cursor-pointer">
+                  <input type="checkbox" checked={swapLinks} onChange={(e) => setSwapLinks(e.target.checked)} className="mt-0.5 w-[18px] h-[18px] accent-amber-500 shrink-0" />
+                  <span className="text-[13px] text-stone-800 leading-relaxed"><b>단축 URL을 한줄로 주소로 먼저 바꿔요</b><span className="block text-stone-600">{shortLink} 주소는 통신사가 막는 경우가 있어요. 글이 막히면 같은 곳으로 가는 hlj.kr 주소로 바꿔 보내 봐요. {shortLink}의 클릭 집계도 그대로 쌓여요.</span></span>
+                </label>
+              )}
               {err && <p role="alert" className="mt-3 text-[13px] font-semibold text-rose-700">{err}</p>}
               <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <button type="submit" disabled={busy || !body.trim() || !callback} className={`${FIX_PRIMARY} h-12 min-w-[140px] text-[15px]`}>

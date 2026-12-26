@@ -13,10 +13,11 @@ import { useResultOf } from '../../hooks/useResultOf';
 import { useToast } from '../ToastProvider';
 
 export interface FixRunView {
-  id: string; status: 'running' | 'asking' | 'done'; phase: 'resend' | 'find' | 'words' | 'check'; waiting: number; /** 이 글에 보낸 시험 문자 수 */ sent: number; known: string[]; callback: string; isAd: boolean;
+  id: string; status: 'running' | 'asking' | 'done'; phase: 'resend' | 'find' | 'words' | 'check'; /** 앞 단계로 되돌아갔거나 오래 걸리는 까닭 */ note?: string | null; waiting: number; /** 이 글에 보낸 시험 문자 수 */ sent: number; known: string[]; callback: string; isAd: boolean;
   source: { subject: string; body: string };
   found: Array<{ carriers: string[]; text: string }>;
-  ask: { urls: string[]; carriers: string[] } | null;
+  /** first = 찾기 전에 묻는다 */
+  ask: { urls: string[]; carriers: string[]; first?: boolean } | null;
   end: { kind: string; text: string; body: string | null; subject: string | null; fixes: Array<{ field: 'subject' | 'body'; before: string; after: string }>; carriers: string[]; retry: boolean; without: { subject: string; body: string } | null } | null;
 }
 
@@ -69,6 +70,7 @@ function Progress({ run }: { run: FixRunView }) {
           );
         })}
       </ol>
+      {run.note && run.status === 'running' && <p aria-live="polite" className="mt-3 text-[12.5px] font-semibold text-stone-800 leading-relaxed">{run.note}</p>}
       {run.known.length > 0 && <p className="mt-3 text-[12.5px] text-stone-600 leading-relaxed">지난번에 막힌 말이 들어 있어요: <b className="text-stone-900">{run.known.slice(0, 5).join(', ')}</b></p>}
       {run.found.length > 0 && (
         <ul className="mt-3 flex flex-col gap-1.5">
@@ -180,11 +182,11 @@ export default function SpamFixView({ run, again, actions, quietCopy }: { run: F
       <Progress run={run} />
       {run.ask && (
         <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/60 px-3.5 py-3">
-          <p className="text-[13px] text-stone-900 leading-relaxed">글 속 주소를 {run.ask.carriers.join(', ')}가 막고 있어요. 같은 곳으로 가는 한줄로 짧은 주소로 바꿀까요?</p>
+          <p className="text-[13px] text-stone-900 leading-relaxed">{run.ask.first ? '글 속 단축 URL은 통신사가 막는 경우가 있어요. 같은 곳으로 가는 한줄로 짧은 주소로 먼저 바꿔 볼까요?' : `글 속 주소를 ${run.ask.carriers.join(', ')}가 막고 있어요. 같은 곳으로 가는 한줄로 짧은 주소로 바꿀까요?`}</p>
           <span className="mt-1.5 flex flex-wrap gap-1">{run.ask.urls.map((u) => <code key={u} className="text-[11.5px] font-mono bg-white text-stone-800 ring-1 ring-inset ring-stone-200 rounded-[6px] px-1.5 py-0.5 break-all">{u}</code>)}</span>
           <div className="mt-2.5 flex flex-wrap gap-2">
-            <button type="button" disabled={!!busy} onClick={() => void post('url', { swap: true }, 'swap')} className={FIX_PRIMARY}>{spin('swap')}바꿔서 확인</button>
-            <button type="button" disabled={!!busy} onClick={() => void post('url', { swap: false }, 'keep')} className={FIX_GHOST}>{spin('keep')}주소는 그대로 둘게요</button>
+            <button type="button" disabled={!!busy} onClick={() => void post('url', { swap: true, urls: run.ask!.urls }, 'swap')} className={FIX_PRIMARY}>{spin('swap')}바꿔서 확인</button>
+            <button type="button" disabled={!!busy} onClick={() => void post('url', { swap: false, urls: run.ask!.urls }, 'keep')} className={FIX_GHOST}>{spin('keep')}주소는 그대로 둘게요</button>
           </div>
         </div>
       )}

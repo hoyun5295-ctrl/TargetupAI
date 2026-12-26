@@ -29,7 +29,7 @@ import { enqueueSpamTest, fetchSpamQtmsgRows, spamGatewayRejectionOf, registerSp
 import { createCustomShortLink, customShortLinkUrl } from '../dm/dm-custom-short-link';
 import {
   FIX_ROUND_WAIT_MS, assembleFix, changedLines, factsOf, fixEndText, fixProgress, fixSeed, fixTagOf, hasAdHead, judgeFixCheck, judgeFixRound, nextFixStep,
-  canShorten, recordAsk, recordCheck, recordRecall, recordRound, recordWide, recordWords, roundSent, sameAsSent, startFixState, wordsOf,
+  canShorten, linkTarget, recordAsk, recordCheck, recordRecall, recordRound, recordWide, recordWords, roundSent, sameAsSent, startFixState, wordsOf,
   type FixEnv, type FixOwner, type FixRow, type FixState, type FixText,
 } from './fix-plan';
 import { fixWide, fixWords, keepsWhole } from './fix-words';
@@ -139,9 +139,10 @@ const digits = (v: string) => String(v || '').replace(/\D/g, '');
 /** 이 회사 · 이 발신번호의 기억 — 혼자 막힌 말 · 통한 바꿈(막힌 적 있는 바꿈은 뺀다) · 막힌 바꿈 */
 export async function readFixFacts(companyId: string, callback: string): Promise<{ blocked: string[]; swaps: Array<{ expr: string; to: string }>; dead: Set<string> }> {
   const r = await query(
-    `SELECT kind, expr, replaced_to, BOOL_OR(verdict = 'blocked') AS blocked, BOOL_OR(verdict = 'pass') AS passed, SUM(seen)::int AS seen, MAX(last_at) AS last_at
-       FROM spam_fix_facts WHERE company_id = $1::uuid AND callback = $2 AND last_at > NOW() - INTERVAL '${FIX_MEMORY_DAYS} days'
-      GROUP BY kind, expr, replaced_to ORDER BY SUM(seen) DESC, MAX(last_at) DESC, MIN(probe_slot)`,
+    `SELECT f.kind, f.expr, f.replaced_to, BOOL_OR(f.verdict = 'blocked') AS blocked, BOOL_OR(f.verdict = 'pass' AND r.end_kind = 'found') AS passed
+       FROM spam_fix_facts f LEFT JOIN spam_fix_runs r ON r.id = f.probe_run_id
+      WHERE f.company_id = $1::uuid AND f.callback = $2 AND f.last_at > NOW() - INTERVAL '${FIX_MEMORY_DAYS} days'
+      GROUP BY f.kind, f.expr, f.replaced_to ORDER BY SUM(f.seen) DESC, MAX(f.last_at) DESC, MIN(f.probe_slot)`,
     [companyId, digits(callback)],
   );
   const swaps: Array<{ expr: string; to: string }> = []; const dead = new Set<string>(); const blocked: string[] = [];
@@ -180,6 +181,8 @@ export async function startFixRun(i: {
   companyId: string; userId: string; owner: FixOwner; body: string; subject?: string | null; callback: string; isAd: boolean; lms?: boolean; carriers?: string[];
   /** 부모 체험 검사 — sent = 그 검사가 보낸 글 · sample = 화면이 그 글을 만들 때 쓴 칸 이름 → 넣은 값 */
   parentTestId?: string | null; sent?: string; sample?: Record<string, string>;
+  /** 남의 단축 URL 을 한줄로 짧은 주소로 먼저 바꾼다(카드의 선택) — 안 주면 찾기 전에 화면이 묻는다 */
+  swapLinks?: boolean;
 }): Promise<FixStart> {
   if (!(await fixSchemaReady())) return no('schema', '지금은 고칠 수 없어요. 잠시 뒤 다시 해 주세요.');
   if (await isDemoCompany(i.companyId)) return no('demo', '시연 계정에서는 문자를 보내지 않아요.');
@@ -232,7 +235,7 @@ export async function startFixRun(i: {
     if (Number(cnt.rows[0]?.cb || 0) >= FIX_CAP_PER_CALLBACK) return no('cap', '이 번호로 오늘 고칠 수 있는 횟수를 다 썼어요. 내일 다시 해 주세요.');
     for (let n = 0; n < 20; n++) {
       const seed = fixSeed(randomInt);
-      const state = startFixState({ owner: i.owner, all, carriers, source, env, known: { blocked: facts.blocked, swaps: facts.swaps }, seed });
+      const state = startFixState({ owner: i.owner, all, carriers, source, env, known: { blocked: facts.blocked, swaps: facts.swaps }, seed, links: i.swapLinks === undefined ? 'ask' : i.swapLinks ? 'yes' : undefined });
       const ins = await run(
         `INSERT INTO spam_fix_runs (seed, company_id, user_id, owner, parent_test_id, callback, message_type, is_ad, subject, source_text, state)
          VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7, $8, $9, $10, $11::jsonb) ON CONFLICT (seed) DO NOTHING RETURNING id`,
@@ -396,17 +399,23 @@ function think(r: FixRun, work: () => Promise<FixState>): void {
   void work().then((next) => saveState(r, next)).catch((e: any) => console.error(`${LOG} 바꿀 말 오류 run=${r.id}:`, e?.message || e)).finally(() => _thinking.delete(r.id));
 }
 
-/** 막는 부분인 주소들을 한줄로 짧은 주소로(하나라도 못 만들면 null) — 부르는 쪽 트랜잭션 안에서 만든다(되돌리면 링크도 사라진다) */
+/** 주소들을 한줄로 짧은 주소로(하나라도 못 만들면 null · http 없이 적은 주소는 그 꼴 그대로) — 부르는 쪽 트랜잭션 안에서 만든다(되돌리면 링크도 사라진다) */
 async function shortLinks(r: FixRun, urls: readonly string[], run: TxRun): Promise<Record<string, string> | null> {
   const out: Record<string, string> = {};
   await run('SAVEPOINT fix_links');
   for (const u of urls) {
-    const link = canShorten(u, r.state.env) ? await createCustomShortLink({ companyId: r.companyId, userId: r.userId, targetUrl: u, title: FIX_LINK_TITLE, run }) : null;
-    const to = link ? customShortLinkUrl(link.code) : null;
+    const link = canShorten(u, r.state.env) ? await createCustomShortLink({ companyId: r.companyId, userId: r.userId, targetUrl: linkTarget(u), title: FIX_LINK_TITLE, run }) : null;
+    const full = link ? customShortLinkUrl(link.code) : null; const to = full && linkTarget(u) !== u ? full.replace(/^https:\/\//, '') : full;
     if (!to) { await run('ROLLBACK TO SAVEPOINT fix_links'); return null; }
     out[u] = to;
   }
   return out;
+}
+/** 주소 물음을 닫는다(고객의 답 · 시작할 때 고른 것) — 잠근 일감에서만 부른다 · 만들었지만 글에 넣지 못한 링크(단문 90바이트)는 되돌린다 */
+async function settleUrls(r: FixRun, state: FixState, urls: readonly string[] | null, run: TxRun): Promise<boolean> {
+  const links = urls && await shortLinks(r, urls, run); const next = recordAsk(state, links);
+  if (links && state.linkFirst && !next.linked) await run('ROLLBACK TO SAVEPOINT fix_links');
+  return saveState(r, next, {}, run);
 }
 
 /**
@@ -454,7 +463,9 @@ async function stepRun(id: string): Promise<void> {
     return;
   }
   if (step.do === 'check') { await stepCheck(r, state, step); return; }
-  if (step.do === 'ask') await saveState(r, state, { status: 'asking' });
+  if (step.do !== 'ask') return;
+  if (!step.auto) { await saveState(r, state, { status: 'asking' }); return; }
+  await withTransaction(async (run) => { const now = await readFixRun(id, run, true); if (now?.status === 'running' && now.rev === r.rev) await settleUrls(now, state, step.urls, run); });
 }
 
 let _running = false;
@@ -516,10 +527,11 @@ export async function fixRunView(r: FixRun) {
   const label = (cs: readonly string[]) => cs.map(getCarrierLabel);
   const done = r.status === 'done';
   return {
-    id: r.id, status: r.status, owner: r.owner, phase: p.phase, waiting, sent, known: p.known, callback: r.callback, isAd: r.state.env.ad, createdAt: r.createdAt,
+    id: r.id, status: r.status, owner: r.owner, phase: p.phase, note: p.note, waiting, sent, known: p.known, callback: r.callback, isAd: r.state.env.ad, createdAt: r.createdAt,
     source: { subject: r.state.source.subject, body: r.state.source.body },
     found: p.found.map((x) => ({ carriers: label(x.carriers), text: x.text })),
-    ask: r.status === 'asking' ? { urls: p.urls, carriers: label([...new Set(r.state.causes.filter((c) => c.url && c.to === null).flatMap((c) => Object.keys(c.by)))]), expiresAt: r.askExpiresAt } : null,
+    // first = 찾기 전에 묻는다(아직 어느 통신사가 그 주소를 막는지 모른다)
+    ask: r.status === 'asking' ? { first: !!r.state.linkFirst, urls: p.urls, carriers: label([...new Set(r.state.causes.filter((c) => c.url && c.to === null).flatMap((c) => Object.keys(c.by)))]), expiresAt: r.askExpiresAt } : null,
     end: done ? { kind: r.endKind, text: r.endText, body: r.resultText, subject: r.resultSubject, fixes: r.resultText === null ? [] : changedLines(r.state.source, { body: r.resultText, subject: r.resultSubject ?? '' }), carriers: label(r.state.all), retry: trialFixLeft(r), without: r.state.end?.without ?? null } : null,
   };
 }
@@ -542,13 +554,13 @@ export async function listFixRuns(companyId: string, ownerId: string | null): Pr
 }
 /** [그만하기] — 닫고 커밋한 뒤 돌려준다(그 뒤 새로 관문을 지나는 글 0) */
 export const stopFixRun = (id: string): Promise<boolean> => stopById(id, '그만했어요.');
-/** 주소 물음의 답 — 물음이 열려 있고 기한 안일 때만 · 거짓 = 늦었다 */
-export async function answerFixUrl(id: string, swap: boolean): Promise<boolean> {
+/** 주소 물음의 답 — 물음이 열려 있고 기한 안이고 고객이 본 그 주소들일 때만(한 일감에 두 번 물을 수 있다 · 열어 둔 다른 창의 앞 물음) · 거짓 = 늦었다 */
+export async function answerFixUrl(id: string, swap: boolean, urls: readonly unknown[]): Promise<boolean> {
   return withTransaction(async (run) => {
     const r = await readFixRun(id, run, true);
     if (!r || r.status !== 'asking' || Date.parse(r.askExpiresAt!) <= Date.now()) return false;
     const { state, step } = nextFixStep(r.state);
-    if (step.do !== 'ask') return false;
-    return saveState(r, recordAsk(state, swap ? await shortLinks(r, step.urls, run) : null), {}, run);
+    if (step.do !== 'ask' || JSON.stringify(step.urls) !== JSON.stringify(urls)) return false;
+    return settleUrls(r, state, swap ? step.urls : null, run);
   });
 }

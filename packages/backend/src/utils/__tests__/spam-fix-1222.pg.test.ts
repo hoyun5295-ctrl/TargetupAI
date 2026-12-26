@@ -164,6 +164,10 @@ describe('처음부터 끝까지', () => {
     const f = await readFixFacts(CO, cb);
     expect(f.blocked).toContain('혜택');
     expect(f.swaps).toContainEqual({ expr: '혜택', to: '특전' });
+    // 통한 바꿈 = 찾아낸 글에서 나온 것만 — 시험 글만 도착하고 실제 글은 막혔던 바꿈(★1227 「폴라초이스입니다」)은 다시 쓰지 않는다
+    await pool.query(`UPDATE spam_fix_runs SET end_kind = 'stopped' WHERE id = $1`, [id]);
+    expect(await readFixFacts(CO, cb)).toMatchObject({ blocked: f.blocked, swaps: [] });
+    await pool.query(`UPDATE spam_fix_runs SET end_kind = 'found' WHERE id = $1`, [id]);
     expect((await readFixFacts(OTHER, cb)).blocked).toEqual([]);
     expect((await readFixFacts(CO, await callback())).blocked).toEqual([]);
     const second = await begin({ callback: cb, body: '새해 혜택을 준비했습니다\n따뜻한 겨울을 위한 새 상품이 나왔습니다\n매장에서 만나요\n무료수신거부 080-000-0000' });
@@ -208,8 +212,10 @@ describe('처음부터 끝까지', () => {
     expect(r.status).toBe('asking');
     expect((await fixRunView(r)).ask).toMatchObject({ urls: ['https://tinyurl.example/zz9'], carriers: ['KT'] });
     expect(await links()).toEqual([]);   // 묻기 전에는 만들지 않는다
-    expect(await answerFixUrl(yes, true)).toBe(true);
-    expect(await answerFixUrl(yes, true)).toBe(false);   // 두 번 누름 = 링크 하나
+    const seen = (await fixRunView(r)).ask!.urls;
+    expect(await answerFixUrl(yes, true, ['https://bit.ly/other'])).toBe(false);   // 고객이 본 주소가 아니다
+    expect(await answerFixUrl(yes, true, seen)).toBe(true);
+    expect(await answerFixUrl(yes, true, seen)).toBe(false);   // 두 번 누름 = 링크 하나
     expect(await links()).toEqual([{ target_url: 'https://tinyurl.example/zz9' }]);
     await drive(yes, block);
     r = (await readFixRun(yes))!;
@@ -218,16 +224,76 @@ describe('처음부터 끝까지', () => {
 
     const keep = await begin({ callback: await callback(), body });
     await drive(keep, block);
-    expect(await answerFixUrl(keep, false)).toBe(true);
+    expect(await answerFixUrl(keep, false, seen)).toBe(true);
     expect((await readFixRun(keep))!.endKind).toBe('not_found');
     expect(await links()).toHaveLength(1);
 
     const late = await begin({ callback: await callback(), body });
     await drive(late, block);
     await pool.query(`UPDATE spam_fix_runs SET ask_expires_at = NOW() - INTERVAL '1 second' WHERE id = $1`, [late]);
-    expect(await answerFixUrl(late, true)).toBe(false);
+    expect(await answerFixUrl(late, true, seen)).toBe(false);
     await runSpamFixCycle();
     expect((await readFixRun(late))!).toMatchObject({ status: 'done', endKind: 'stopped', endText: '시간이 지나 멈췄어요. 다시 시작해 주세요.' });
+  });
+});
+
+describe('단축 URL 먼저(★1227)', () => {
+  const body = '겨울 소식\n보러 가기 https://bit.ly/4CDK3pE\n쿠폰 bit.ly/3YsEZ4M\n무료수신거부 080-000-0000'; const url: Blocks = (t, c) => c === 'KT' && t.includes('bit.ly');
+  const links = async () => (await pool.query(`SELECT target_url FROM dm_custom_short_links WHERE company_id = $1 AND title = $2 AND target_url LIKE '%bit.ly%' ORDER BY target_url`, [CO, FIX_LINK_TITLE])).rows.map((x) => x.target_url);
+  it('시작할 때 골랐으면 = 원문이 막힌 뒤 묻지 않고 바꾼다 · 여섯 통에 찾음 · 묶음 0 · 도착하는 글 = 링크 0', async () => {
+    const calm = await begin({ callback: await callback(), body, swapLinks: true });
+    await drive(calm, () => false);
+    expect([(await readFixRun(calm))!.endKind, await links()]).toEqual(['as_is', []]);
+    const id = await begin({ callback: await callback(), body, swapLinks: true });
+    await drive(id, url);
+    const r = (await readFixRun(id))!;
+    expect([r.status, r.endKind, r.rounds, ctl.ai]).toEqual(['done', 'found', 0, 0]);
+    expect(r.resultText).toMatch(/^겨울 소식\n보러 가기 https:\/\/hlj\.kr\/\S+\n쿠폰 hlj\.kr\/\S+\n무료수신거부 080-000-0000$/);
+    expect(await links()).toEqual(['https://bit.ly/3YsEZ4M', 'https://bit.ly/4CDK3pE']);
+    const v = await fixRunView(r);
+    expect([v.sent, v.end!.fixes.length]).toEqual([6, 2]);
+  });
+  it('한 일감에 두 번 물어도 앞 물음의 답(열어 둔 다른 창)이 뒤 물음의 주소를 바꾸지 않는다(Codex 1R #3)', async () => {
+    const two = body.replace('쿠폰 bit.ly/3YsEZ4M', '쿠폰 https://brand.example/coupon'); const either: Blocks = (t, c) => c === 'KT' && /bit\.ly|brand\.example/.test(t); const had = (await links()).length;
+    const id = await begin({ callback: await callback(), body: two });
+    await drive(id, either);
+    const first = (await fixRunView((await readFixRun(id))!)).ask!.urls;
+    expect(await answerFixUrl(id, true, first)).toBe(true);
+    await drive(id, either);
+    const r = (await readFixRun(id))!; const second = (await fixRunView(r)).ask!;
+    expect([r.status, first, second.first, second.urls]).toEqual(['asking', ['https://bit.ly/4CDK3pE'], false, ['https://brand.example/coupon']]);
+    expect(await answerFixUrl(id, true, first)).toBe(false);
+    expect((await readFixRun(id))!.status).toBe('asking');
+    expect(await links()).toHaveLength(had + 1);
+    expect(await answerFixUrl(id, true, second.urls)).toBe(true);
+    await drive(id, either);
+    expect((await readFixRun(id))!.endKind).toBe('found');
+  });
+  it('안 골랐으면 찾기 전에 묻는다(어느 통신사가 막는다고 말하지 않는다) · 그대로 두면 이어서 찾고 링크 0 · 끄고 시작하면 묻지 않는다 · 못 만들면 주소를 두고 찾는다', async () => {
+    const had = (await links()).length; const word: Blocks = (t, c) => c === 'KT' && t.includes('혜택'); const mixed = body.replace('겨울 소식', '겨울 혜택');
+    const id = await begin({ callback: await callback(), body: mixed });
+    await drive(id, word);
+    let r = (await readFixRun(id))!;
+    expect(r.status).toBe('asking');
+    expect((await fixRunView(r)).ask).toMatchObject({ first: true, urls: ['https://bit.ly/4CDK3pE', 'bit.ly/3YsEZ4M'], carriers: [] });
+    expect(await answerFixUrl(id, false, (await fixRunView(r)).ask!.urls)).toBe(true);
+    await drive(id, word);
+    r = (await readFixRun(id))!;
+    expect([r.endKind, r.resultText]).toEqual(['found', mixed.replace('혜택', '특전')]);
+    const off = await begin({ callback: await callback(), body: mixed, swapLinks: false });
+    await drive(off, word);
+    expect((await readFixRun(off))!.endKind).toBe('found');
+    const base = process.env.DM_SHORT_LINK_BASE; delete process.env.DM_SHORT_LINK_BASE;
+    try {
+      const none = await begin({ callback: await callback(), body: mixed, swapLinks: true });
+      await drive(none, word);
+      expect((await readFixRun(none))!.resultText).toBe(mixed.replace('혜택', '특전'));
+    } finally { process.env.DM_SHORT_LINK_BASE = base; }
+    // 단문 = 바꾸면 90바이트를 넘는다 → 만들었던 링크도 되돌린다
+    const sms = await begin({ callback: await callback(), isAd: false, body: '겨울 회원 혜택을 오늘 매장에서 만나요 따뜻한 새 상품도 모두 준비해 두었습니다 bit.ly/ab', swapLinks: true });
+    await drive(sms, word);
+    expect((await readFixRun(sms))!.endKind).toBe('found');
+    expect(await links()).toHaveLength(had);
   });
 });
 
