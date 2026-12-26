@@ -2,9 +2,9 @@
  * ★ 2026-12-07 숏츠 CF 화면 라우트(설계서 = team-hanjullo docs/design.md §26-8 A · B-1 · D-1 · F) · /api/video-cf
  *   판정 · 접수 · 일 = CT utils/video-cf.ts · utils/video-cf-jobs.ts(Team 다리가 같은 함수) · 라우트 = 꼴 받기 + 답만.
  *   GET  /quote          → { ready, prices: { draft, final }, brand, form: { industries, briefLimits, planLimits }, recipes }(C182 예시 · 브랜드 미리 채움)
- *   POST /plan           { brief(recipeId?), hasProduct }              → { plan, flags, syllables }(글 AI 한 번 · 0크레딧 · 문 = AI 존 + 엔진 준비 · recipeId = 레시피 입력 계약)
- *   POST /check          { brief, plan, hasProduct }                   → { flags, syllables }(고친 칸 다시 판정 · AI 0)
- *   POST /photos/read    { productTempIds, people?, fixed? }           → { photos, pairs, flags }(★ C197 사진 읽기 · 짝 먼저 채우기 · 0크레딧)
+ *   POST /plan           { brief(recipeId?), hasProduct, productTempIds? } → { plan, flags, syllables }(글 AI 한 번 · 0크레딧 · 문 = AI 존 + 엔진 준비 · recipeId = 레시피 입력 계약 · ★ C210 출연 + productTempIds = 사람마다 옷도 정함)
+ *   POST /check          { brief, plan, hasProduct, productTempIds? }  → { flags, syllables }(고친 칸 다시 판정 · AI 0)
+ *   POST /photos/read    { productTempIds, people?, fixed?, slots? }   → { photos, pairs, flags }(★ C197 사진 읽기 · 짝 먼저 채우기 · 0크레딧 · ★ C210 slots = 칸 방식)
  *   POST /draft          { brief, plan, productTempId? | productTempIds?, attemptKey } → 202 { jobId }(제품 사진 = /api/image-studio/upload-product 의 tempId · ★ C197 입구 = admitCfDraft)
  *   POST /jobs/:id/reuse                                              → { photos, brief, photosUnknown? } · 410 PRODUCT_EXPIRED(★ C197 다시 만들기 사진 되살리기)
  *   POST /final          { draftJobId, heard, attemptKey }             → 202 { jobId }
@@ -24,7 +24,7 @@ import { readCfBrief, readCfPlan, planCf, cfFlagsOf, cfLineSyllables, cfFormOf }
 import { CF_RECIPES, recipeOf } from '../utils/video-cf-recipes';
 import { brandDisplayNameOf } from '../utils/brand-scope';   // ★ 2026-12-16 C190
 import { readProductTempIds } from '../utils/image-studio';
-import { cfReadPhotos } from '../utils/video-cf-photo';   // ★ C197
+import { cfCastReads, cfReadPhotos } from '../utils/video-cf-photo';   // ★ C197 · C210
 import {
   admitVideoJob, admitCfDraft, reuseVideoJob, isVideoCfReady, videoCfGate, readVideoJob, listVideoJobs, videoJobFile, videoJobView, CF_PRICE_KEY, VIDEO_MSG,
 } from '../utils/video-cf-jobs';
@@ -90,7 +90,10 @@ videoCfRouter.post('/plan', videoCfHandlers.plan = async (req: any, res: Respons
     const b = readCfBrief(req.body?.brief);
     if (!b.ok) return bad(res, 'CF_BRIEF_INVALID', `${b.field} · ${b.message}`);
     // 출연 = 사진 유무를 출연 상품 수가 정함(planCf 출연 갈래 · hasProduct 는 한 명 길에만)
-    const out = await planCf(b.value, { hasProduct: req.body?.hasProduct === true, companyId, userId, recipe: recipeOf(b.value.recipeId) ?? undefined });
+    // ★ C210 출연 + productTempIds = 사진 읽기 답을 붙이고 사람마다 옷도 정함(칸 없음 = 지금 그대로)
+    const c = await cfCastReads(companyId, req.body, b.value, true);
+    if (!c.ok) return bad(res, c.code, c.message, c.status);
+    const out = await planCf(c.brief, { hasProduct: req.body?.hasProduct === true, companyId, userId, recipe: recipeOf(b.value.recipeId) ?? undefined, dress: c.dress });
     if (!out.ok) return bad(res, out.code, out.message);
     res.json({ success: true, plan: out.plan, flags: out.flags, syllables: cfLineSyllables(out.plan) });
   } catch (err) {
@@ -103,7 +106,13 @@ videoCfRouter.post('/check', videoCfHandlers.check = async (req: any, res: Respo
   if (!b.ok) return bad(res, 'CF_BRIEF_INVALID', `${b.field} · ${b.message}`);
   const p = readCfPlan(req.body?.plan);
   if (!p.ok) return bad(res, 'CF_PLAN_INVALID', `${p.field} · ${p.message}`);
-  res.json({ success: true, flags: cfFlagsOf(p.value, b.value, req.body?.hasProduct === true), syllables: cfLineSyllables(p.value) });
+  try {
+    const c = await cfCastReads(req.user.companyId, req.body, b.value, false);
+    if (!c.ok) return bad(res, c.code, c.message, c.status);
+    res.json({ success: true, flags: [...c.flags, ...cfFlagsOf(p.value, c.brief, req.body?.hasProduct === true)], syllables: cfLineSyllables(p.value) });
+  } catch (err) {
+    sendError(res, err);
+  }
 });
 
 // ── ★ C197 사진 읽기(사진마다 얼굴 · 종류 · 누구 것 + 짝 먼저 채우기 · 0크레딧) ──
@@ -113,7 +122,7 @@ videoCfRouter.post('/photos/read', videoCfHandlers.read = async (req: any, res: 
   if (!ids || !ids.length) return bad(res, 'BAD_INPUT', '사진을 1장부터 4장까지 골라 주세요.');
   try {
     if (await videoCfGate(companyId, req.user, res)) return;
-    res.json({ success: true, ...(await cfReadPhotos(companyId, ids, req.body?.people, req.body?.fixed)) });
+    res.json({ success: true, ...(await cfReadPhotos(companyId, ids, req.body?.people, req.body?.fixed, undefined, req.body?.slots === true)) });
   } catch (err) {
     sendError(res, err);
   }

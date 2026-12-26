@@ -17,7 +17,9 @@ export type CfBrief = {
   cast?: CfCast;
 };
 export type CfCut = { t0: number; t1: number; shot: string; pov: string; action: string; left: string; right: string; product: string; speaks: number | null; who?: number[] };
-export type CfPlan = { concept: string; script: Array<{ line: string; cut: number; by?: number }>; cuts: CfCut[]; outfit: string; place: string; notNumbers: Array<{ line: number; word: string }>; castKey?: string };
+export type CfPlan = { concept: string; script: Array<{ line: string; cut: number; by?: number }>; cuts: CfCut[]; outfit: string; place: string; notNumbers: Array<{ line: number; word: string }>; castKey?: string;
+  /** ★ C210 사람마다 입을 옷(people 순서 · on = 그 사람이 입는 상품 종류 · 없음 = 옛 출연 대본 = 고정 의상) */
+  outfits?: Array<{ on: string | null; text: string }> };
 export type CfFlag = { field: string; code: string; message: string; lock: boolean; notNumber?: { line: number; word: string } };
 export type CfGate = { gate: string; ok: boolean; notes: string[]; at: number[] };
 export type CfJob = {
@@ -93,13 +95,13 @@ export function cfResolveCalls(form: CfCastForm, people: string[], family: boole
     return d;
   });
 }
-/** 사진 읽기 답(서버 /photos/read · 사진마다 쓸 수 없는 까닭 block · 짝 먼저 채우기 pairs · 같은 상품 · 비슷함 flags) */
+/** 사진 읽기 답(서버 /photos/read · 사진마다 쓸 수 없는 까닭 block · 짝 pairs · 같은 상품 · 비슷함 · 한 칸에 같은 종류 둘 flags) · ★ C210 slots = fixed 는 사진이 놓인 칸 · kind 없음 = 사진 종류가 정함 */
 export type CfPhotoAnswer = { tempId: string; kind: string | null; wear: boolean | null; block: { code: string; message: string } | null };
 export type CfPairOut = { tempId: string; owner: number | null; kind: CfPairKind; auto: boolean };
 export type CfPhotoFlag = { code: string; message: string; tempIds: string[] };
-export async function cfReadPhotos(tempIds: string[], people: string[], fixed: Array<{ tempId: string; model: string | null; kind: CfPairKind }>):
+export async function cfReadPhotos(tempIds: string[], people: string[], fixed: Array<{ tempId: string; model: string | null; kind?: CfPairKind }>):
   Promise<{ ok: true; photos: CfPhotoAnswer[]; pairs: CfPairOut[]; flags: CfPhotoFlag[] } | { ok: false; message: string }> {
-  const r = await studioPost('/api/video-cf/photos/read', { productTempIds: tempIds, people, fixed });
+  const r = await studioPost('/api/video-cf/photos/read', { productTempIds: tempIds, people, fixed, slots: true });
   if (!r.ok) return { ok: false, message: r.data?.error || '사진을 읽지 못했어요. 다시 올려 주세요.' };
   return { ok: true, photos: r.data.photos ?? [], pairs: r.data.pairs ?? [], flags: r.data.flags ?? [] };
 }
@@ -129,8 +131,13 @@ export function cfNameJosa(name: string, josa: '로' | '가'): string {
 }
 /** 미성년 × 피부과 장면(서버 readCfBrief 판정을 화면이 미리 알림 · 서버가 진실) */
 export const CF_MINOR_CLINIC = '피부과 영상에는 10대 · 어린이 모델을 쓸 수 없어요.';
+/** ★ C210 어른 없는 출연 × 혜택 · 기간(서버 readCfCast 와 같은 글 · 진실 = 서버) */
+export const CF_KIDS_PROMO = '어른 모델이 없으면 혜택 · 기간을 말할 수 없어요.';
 export const cfMinorClinic = (m: CfModelCard | null, industry: string | undefined, recipe: { industry: string } | null | undefined) =>
   !!m?.minor && (industry === 'clinic' || recipe?.industry === 'clinic');
+
+/** ★ C210 대본 · 판정에 함께 보내는 상품 사진(출연만 · 0장 = 빈 배열 = 사람마다 옷을 정하는 길) · 한 명 의뢰 = 칸 없음(지금 요청 그대로) */
+export const cfCastPhotos = (brief: CfBrief, tempIds: string[]) => (brief.cast ? { productTempIds: tempIds } : {});
 
 /** 아직 끝나지 않은 일 상태(서버 VIDEO_LIVE_STATES 와 같은 값) */
 export const CF_LIVE = ['queued', 'submitting', 'submitted', 'checking', 'finishing'];

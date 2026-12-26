@@ -26,7 +26,7 @@ import { aiZonePlanBlockedFor } from './plan-guard';
 import { UserFacingError } from './http-error';
 import type { Response } from 'express';
 import {
-  writeCfPrompt, writeCfCastPrompt, checkCfFile, judgeCfCuts, judgeCfSpeech, judgeCfFrames, judgeCfDraft, judgeCfMinorContent, cfFailMessage, cfProductMode, jsonOf, sha256,
+  writeCfPrompt, writeCfCastPrompt, checkCfFile, judgeCfCuts, judgeCfSpeech, judgeCfFrames, judgeCfDraft, judgeCfMinorContent, judgeCfOutfits, CF_OUTFIT_JUDGE_FAILED_MSG, cfFailMessage, cfProductMode, jsonOf, sha256,
   type CfBrief, type CfPlan, type CfCheck,
 } from './video-cf';
 import {
@@ -36,7 +36,7 @@ import {
 import { recipeOf } from './video-cf-recipes';
 import { cfModelOf } from './video-cf-models';
 // ★ C197 출연 규칙(CT) · 사진 읽기 문
-import { cfCastHasMinor, cfCastModels, judgeCfCastFrames, withCfReads } from './video-cf-cast';
+import { CF_OUTFIT_WHY, cfCastHasMinor, cfCastModels, cfOutfitFlags, judgeCfCastFrames, withCfReads, type CfCast } from './video-cf-cast';
 import { cfPhotoGate } from './video-cf-photo';
 
 export type VideoStage = 'draft' | 'final';
@@ -251,7 +251,7 @@ const draftsInFlight = new Map<string, Promise<{ jobId: string; existing: boolea
 
 /**
  * ★ C197 시안 접수 입구 하나(§3-8 · 라우트 /draft · Team runVideo 가 같이 부름) — 같은 시도 키 = 한 번만 처리(처리 중 = 그 결과 · 커밋됨 = 그 일) →
- * 대본 판정 → 사진 수 = 출연 상품 수 → 사진 문(AI · 트랜잭션 밖) → 출연이면 서버가 사진 읽기 답을 붙임 · 사진 수 기록 → 미성년 출연 = 뜻 판정 → 접수 트랜잭션.
+ * 대본 판정 → 사진 수 = 출연 상품 수 → 사진 문(AI · 트랜잭션 밖) → 출연이면 서버가 사진 읽기 답을 붙임 · 사진 수 기록 → 미성년 출연 = 뜻 판정 · ★ C210 사람마다 옷 = 옷 판정 → 접수 트랜잭션.
  * 거절 = VideoCfError(차감 0).
  */
 export function admitCfDraft(input: AdmitDraftInput, inTx?: TxHook): Promise<{ jobId: string; existing: boolean }> {
@@ -262,6 +262,12 @@ export function admitCfDraft(input: AdmitDraftInput, inTx?: TxHook): Promise<{ j
   draftsInFlight.set(key, p);
   return p;
 }
+
+/** ★ C210 「지안 옷: 」(깃발 칸 outfits.N → 그 사람 이름 · 줄 수 틀림 = 이름 없음) */
+const outfitName = (cast: CfCast, field: string): string => {
+  const m = field.startsWith('outfits.') ? cfCastModels(cast)[Number(field.slice(8)) - 1] : undefined;
+  return m ? `${m.name} 옷: ` : '';
+};
 
 async function admitCfDraftOnce(input: AdmitDraftInput, inTx?: TxHook): Promise<{ jobId: string; existing: boolean }> {
   const base = { companyId: input.companyId, userId: input.userId, stage: 'draft' as const, attemptKey: input.attemptKey };
@@ -275,10 +281,14 @@ async function admitCfDraftOnce(input: AdmitDraftInput, inTx?: TxHook): Promise<
   const gate = await cfPhotoGate(input.companyId, ids, j.brief);
   if (!gate.ok) throw new VideoCfError(gate.status, gate.code, gate.message);
   const brief: CfBrief = { ...withCfReads(j.brief, cast ? gate.reads : []), photoCount: ids.length };
-  if (cast && cfCastHasMinor(cast)) {
-    const v = await judgeCfMinorContent(j.plan, brief, { companyId: input.companyId, userId: input.userId });
-    if (!v.ok) throw new VideoCfError(400, v.code, v.message);
-  }
+  // ★ C210 사람마다 옷(plan.outfits 가 있을 때만) = 읽기 답을 붙인 의뢰로 기계 판정 한 번 더(입는 상품 종류가 바뀜) → 뜻 판정(미성년 뜻 판정과 나란히)
+  const outfitFlag = cast ? cfOutfitFlags(j.plan, brief)[0] : undefined;
+  if (outfitFlag) throw new VideoCfError(400, outfitFlag.code, `${outfitName(cast!, outfitFlag.field)}${outfitFlag.message}`);
+  const who = { companyId: input.companyId, userId: input.userId };
+  const [v, o] = await Promise.all([cast && cfCastHasMinor(cast) ? judgeCfMinorContent(j.plan, brief, who) : null, cast && j.plan.outfits ? judgeCfOutfits(j.plan, brief, who) : null]);
+  if (v && !v.ok) throw new VideoCfError(400, v.code, v.message);
+  if (o && !o.ok) throw new VideoCfError(400, 'CAST_OUTFIT_JUDGE_FAILED', CF_OUTFIT_JUDGE_FAILED_MSG);
+  if (o?.ok && o.bad.length) throw new VideoCfError(400, 'CAST_OUTFIT', `${outfitName(cast!, `outfits.${o.bad[0].n}`)}${CF_OUTFIT_WHY[o.bad[0].why]}`);
   return admitVideoJob({ ...base, brief, plan: j.plan, ...(cast ? { productTempIds: ids } : { productTempId: ids[0] ?? null }) }, inTx);
 }
 

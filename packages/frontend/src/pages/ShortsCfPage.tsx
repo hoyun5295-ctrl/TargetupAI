@@ -17,7 +17,7 @@ import { studioFetch, studioPost, newStudioAttempt } from '../lib/studio-api';
 import { useDialogKeys } from '../lib/dialog-keys';
 // ★ C182 꼴 · 재생 파일 · 내려받기 · SNS 옮기기 = 영상 스튜디오와 같은 한 곳
 import {
-  CF_GATE_LABEL as GATE_LABEL, CF_LIVE as LIVE, CF_MINOR_CLINIC, CF_MODEL_GONE, cfMinorClinic, cfModelCardOf, cfModelImg, cfNameJosa, cfToSnsDraft, downloadCf, useCfJobVideo,
+  CF_GATE_LABEL as GATE_LABEL, CF_LIVE as LIVE, CF_MINOR_CLINIC, CF_MODEL_GONE, cfCastPhotos, cfMinorClinic, cfModelCardOf, cfModelImg, cfNameJosa, cfToSnsDraft, downloadCf, useCfJobVideo,
   type CfBrief as Brief, type CfCut as Cut, type CfFlag as Flag, type CfJob as Job, type CfPlan as Plan, type CfQuote as Quote,
 } from '../lib/video-cf';
 import { CfModelGrid, cfTogglePick } from '../components/make/hub/CfModelGrid';
@@ -36,6 +36,8 @@ function fieldLabel(field: string): string {
   if (head === 'script') return n ? `대사 ${n}줄` : '대사';
   if (head === 'cuts') return n ? `컷 ${n}` : '컷';
   if (head === 'outfit') return '의상';
+  if (head === 'outfits') return n ? `입을 옷 ${n}번` : '입을 옷';   // ★ C210
+  if (head === 'photos') return '제품 사진';
   if (head === 'place') return '장소';
   if (head === 'concept') return '한 줄 콘셉트';
   if (head === 'plan') return '대본 · 컷';   // ★ C195 PLAN_MODEL(모델을 바꾼 뒤 옛 대본)
@@ -66,7 +68,7 @@ export default function ShortsCfPage() {
   const [brief, setBrief] = useState<Brief>(EMPTY_BRIEF);
   // ★ C197 고른 모델(번호 순서 · 빈 = 기본 모델 한 명) · 2명 이상 = 출연
   const [people, setPeople] = useState<string[]>([]);
-  const [mallOpen, setMallOpen] = useState(false);
+  const [mall, setMall] = useState<{ slot: string | null; max: number } | null>(null);   // ★ C210 넣을 칸 · 그 칸에 더 넣을 수 있는 수
   const [plan, setPlan] = useState<Plan | null>(null);
   const [flags, setFlags] = useState<Flag[]>([]);
   const [syllables, setSyllables] = useState<number[]>([]);
@@ -147,7 +149,7 @@ export default function ShortsCfPage() {
     const seq = ++checkSeq.current;
     setChecking(true);
     const t = setTimeout(async () => {
-      const r = await studioPost('/api/video-cf/check', { brief: reqBrief, plan, hasProduct });
+      const r = await studioPost('/api/video-cf/check', { brief: reqBrief, plan, hasProduct, ...cfCastPhotos(reqBrief, photos.photos.map((p) => p.tempId)) });
       if (seq !== checkSeq.current) return;
       if (r.ok) { setFlags(r.data.flags || []); setSyllables(r.data.syllables || []); }
       else setFlags([{ field: '', code: r.data?.code || 'CHECK_FAILED', message: r.data?.error || '다시 판정하지 못했어요.', lock: true }]);
@@ -177,8 +179,9 @@ export default function ShortsCfPage() {
 
   const removeProduct = () => { if (product) photos.remove(product.tempId); };
   const pickMall = async (picked: Parameters<typeof photos.mall>[0]) => {
-    setMallOpen(false);
-    const name = await photos.mall(picked);
+    const slot = mall?.slot;
+    setMall(null);
+    const name = await photos.mall(picked, { slot });
     if (name && !brief.product.name.trim()) setB({ product: { ...brief.product, name: Array.from(name).slice(0, limits.productName ?? 30).join('') } });
   };
 
@@ -186,7 +189,7 @@ export default function ShortsCfPage() {
     if (photosPending) return;
     if (pickWhy) { toast.info(pickWhy); return; }
     setPlanning(true);
-    const r = await studioPost('/api/video-cf/plan', { brief: reqBrief, hasProduct });
+    const r = await studioPost('/api/video-cf/plan', { brief: reqBrief, hasProduct, ...cfCastPhotos(reqBrief, photos.photos.map((p) => p.tempId)) });
     setPlanning(false);
     if (!r.ok) { toast.error(r.data?.error || '대본을 짜지 못했어요.'); return; }
     skipCheck.current = true;
@@ -237,9 +240,8 @@ export default function ShortsCfPage() {
     }
     if (j.plan) setPlan(j.plan);
     editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const ids = await photos.restore(j.id);
-    cast.load(b?.cast, ids ?? []);
-    return ids !== null;
+    cast.load(b?.cast);
+    return photos.restore(j.id, b?.cast);
   };
 
   const download = () => { if (shown && job) downloadCf(shown, job.id); };
@@ -459,13 +461,13 @@ export default function ShortsCfPage() {
             {cast.on && castForm ? (
               <div className="mh mh-video">
                 <CfCastBoard form={castForm} models={models} people={castPeople} photos={photos} cast={cast} maxPhotos={photoMax} disabled={planning}
-                  onPeople={() => editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} onMall={() => setMallOpen(true)} />
+                  onPeople={() => editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} onMall={(slot, max) => setMall({ slot, max })} />
               </div>
             ) : (
               <div>
                 <p className="mb-1.5 text-[12.5px] font-semibold text-slate-700">제품 사진 <span className="font-normal text-slate-400">고르면 영상 속 제품이 사진과 같아져요</span></p>
                 {/* 바꾸기 = 그 자리 바꿔 끼움(상한 2 여도 덧붙지 않음) · ★ R9 상품 하나 더 = 덧붙임 → 사진 둘 = 출연 판(둘째를 빼면 이 칸으로 돌아옴) */}
-                <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void photos.upload(f, product?.tempId); }} />
+                <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void photos.upload(f, { swapId: product?.tempId }); }} />
                 <input ref={moreRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void photos.upload(f); }} />
                 {product ? (
                   <div className="flex flex-wrap items-center gap-2">
@@ -560,8 +562,22 @@ export default function ShortsCfPage() {
                 ))}
               </div>
 
+              {/* ★ C210 출연 대본 = 사람마다 입을 옷(AI 가 정함 · 고치면 그대로 입고 나옴) · 옷 칸이 없는 옛 출연 대본 = 고정 의상(고쳐도 영상에 안 들어감 = 읽기만) */}
+              {plan.outfits && (
+                <div className="space-y-2">
+                  <p className="text-[12.5px] font-semibold text-slate-700">입을 옷 <span className="font-normal text-slate-400">상품 말고 함께 입을 옷 · AI가 분위기에 맞춰 골랐어요</span></p>
+                  {plan.outfits.map((o, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <span className="shrink-0 w-16 text-[12px] font-semibold text-slate-500 break-keep">{castForm?.calls[cast.calls[i]]?.ko ?? `${i + 1}번`}</span>
+                      <input value={o.text} maxLength={planLimits.outfit} aria-label={`${castForm?.calls[cast.calls[i]]?.ko ?? `${i + 1}번`} 입을 옷`} onChange={(e) => setPlan({ ...plan, outfits: plan.outfits!.map((x, k) => (k === i ? { ...x, text: e.target.value } : x)) })} className={INPUT} />
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Field label="의상" value={plan.outfit} max={planLimits.outfit} onChange={(v) => setPlan({ ...plan, outfit: v })} />
+                {plan.outfits ? null : plan.castKey
+                  ? <div className="min-w-0"><p className="mb-1 text-[12.5px] font-semibold text-slate-700">의상</p><p className="min-h-10 px-3 py-2.5 rounded-lg bg-slate-50 text-[13px] leading-5 text-slate-600 break-keep">{plan.outfit} · 다시 짜기를 누르면 사람마다 옷을 정해요</p></div>
+                  : <Field label="의상" value={plan.outfit} max={planLimits.outfit} onChange={(v) => setPlan({ ...plan, outfit: v })} />}
                 <Field label="장소" value={plan.place} max={planLimits.place} onChange={(v) => setPlan({ ...plan, place: v })} />
               </div>
             </section>
@@ -595,7 +611,7 @@ export default function ShortsCfPage() {
         onCancel={() => setConfirm(null)}
       />
 
-      <MallProductPickerModal open={mallOpen} onClose={() => setMallOpen(false)} max={Math.max(1, photoMax - photos.photos.length)} confirmLabel="상품 넣기" onPick={(p) => void pickMall(p)} />
+      <MallProductPickerModal open={mall !== null} onClose={() => setMall(null)} max={mall?.max ?? 1} confirmLabel="상품 넣기" onPick={(p) => void pickMall(p)} />
 
       {planning && (
         <div ref={busyRef} tabIndex={-1} className="fixed inset-0 z-[2500] flex items-center justify-center bg-slate-900/60 px-4 outline-none" role="status" aria-live="polite">

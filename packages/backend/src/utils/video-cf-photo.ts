@@ -5,17 +5,18 @@
  * 답은 그 임시 사진 곁 `<tempId>.cfread.json`(파일 지문 sha256 · 지문이 같을 때만 다시 씀 · 사이드카 `<tempId>.json` 은 건드리지 않음 ·
  * 정리 = 임시 폴더 7일 스윕이 같이 지움 · 용량 셈은 .json 을 빼므로 0).
  *   - 화면 · Team 다리 = cfReadPhotos(사진마다 답 + 짝 먼저 채우기 + 같은 상품 · 비슷함)
+ *   - ★ C210 대본 짜기 · 다시 판정에 읽기 답 붙이기 = cfCastReads(사람마다 옷을 정하는 길의 문)
  *   - 접수 문(진실) = cfPhotoGate(얼굴 · 미성년 × 수영복 · 속옷 · 술 · 같은 상품 · 읽기 실패 = 거절 · 화면 값을 믿지 않음)
  */
 import fsp from 'fs/promises';
 import path from 'path';
 import { callAIWithFallback } from '../services/ai';
-import { findTempFile, hasBenefitPattern } from './image-studio';
+import { findTempFile, hasBenefitPattern, readProductTempIds } from './image-studio';
 import { alertPassFailures } from './system-alert';
-import { jsonOf, sha256, type CfBrief } from './video-cf';
+import { jsonOf, sha256, type CfBrief, type CfFlag } from './video-cf';
 import { cfModelOf, pickableCfModel, type CfModel } from './video-cf-models';
 import {
-  CF_PHOTO_KINDS, cfCastModels, cfMinorWearBlocked, cfSameNoun, cfSimilar, isPhotoKind, suggestCfPairs,
+  CF_CAST_LIMITS, CF_PAIR_FULL_MSG, CF_PHOTO_KINDS, cfCastModels, cfMinorWearBlocked, cfSameNoun, cfSimilar, isPhotoKind, suggestCfPairs, withCfReads,
   type CfPairKind, type CfPairOut, type CfPhotoKind, type CfPhotoRead, type CfWearer,
 } from './video-cf-cast';
 
@@ -51,17 +52,24 @@ export type PhotoReadOut = { ok: true; read: CfPhotoFull } | { ok: false; gone: 
 /** 읽기 답 보관본 판(종류 표가 바뀌면 올림 · 2 = ★ Codex 구현 1R #1 술 종류 · 3 = ★ 1221 exposed 칸 · 옛 판 답 = 다시 읽음) */
 const CF_READ_V = 3;
 
+type TempFile = NonNullable<ReturnType<typeof findTempFile>>;
+const sideOf = (f: TempFile, tempId: string) => path.join(path.dirname(f.absPath), `${tempId}.cfread.json`);
+/** 보관된 답(지문 · 판이 같을 때만 · 없음 = null · AI 0) */
+async function storedCfRead(f: TempFile, tempId: string, sha: string): Promise<CfPhotoFull | null> {
+  try {
+    const c = JSON.parse(await fsp.readFile(sideOf(f, tempId), 'utf8'));
+    return c?.v === CF_READ_V && c.sha256 === sha ? cfPhotoReadOf(c) : null;
+  } catch { return null; }
+}
+
 /** 사진 한 장 읽기(지문이 같은 답이 있으면 그 답 · 없거나 다르면 그림 AI 한 번 · 실패 = 알림 묶음 한 줄) */
 export async function readCfPhoto(companyId: string, tempId: string, call: typeof callAIWithFallback = callAIWithFallback): Promise<PhotoReadOut> {
   const f = findTempFile(companyId, tempId);
   if (!f) return { ok: false, gone: true };
   const buf = await fsp.readFile(f.absPath);
   const sha = sha256(buf);
-  const side = path.join(path.dirname(f.absPath), `${tempId}.cfread.json`);
-  try {
-    const c = JSON.parse(await fsp.readFile(side, 'utf8'));
-    if (c?.v === CF_READ_V && c.sha256 === sha) { const r = cfPhotoReadOf(c); if (r) return { ok: true, read: r }; }
-  } catch { /* 답 없음 = 읽음 */ }
+  const stored = await storedCfRead(f, tempId, sha);
+  if (stored) return { ok: true, read: stored };
   let read: CfPhotoFull | null = null;
   try {
     const out = await call({
@@ -74,7 +82,7 @@ export async function readCfPhoto(companyId: string, tempId: string, call: typeo
     await alertPassFailures({ pass: 'video-cf-photo', title: '영상 상품 사진 읽기', failures: [{ companyId, error: '사진 읽기 답을 받지 못함(꼴 밖 · AI 오류)', key: `video-cf-photo:${companyId}` }], action: '서버 로그 · AI 원천 video-cf-photo-read 답 확인' }).catch(() => undefined);
     return { ok: false, gone: false };
   }
-  await fsp.writeFile(side, JSON.stringify({ v: CF_READ_V, sha256: sha, ...read })).catch(() => undefined);
+  await fsp.writeFile(sideOf(f, tempId), JSON.stringify({ v: CF_READ_V, sha256: sha, ...read })).catch(() => undefined);
   return { ok: true, read };
 }
 
@@ -84,7 +92,7 @@ const BLOCK_MSG = {
   CAST_MINOR_WEAR: '아이가 나오는 영상에는 수영복 · 속옷 · 술 상품을 쓸 수 없어요.',
   PRODUCT_READ_FAILED: '사진을 읽지 못했어요. 다시 올려 주세요.',
   PRODUCT_GONE: '제품 사진을 찾지 못했어요. 다시 올려 주세요.',
-  CAST_SAME_NOUN: '같은 상품을 여러 명이 입는 영상은 준비 중이에요.',
+  CAST_SAME_NOUN: '같은 상품을 여러 명이 입거나 드는 영상은 준비 중이에요.',
 } as const;
 type BlockCode = keyof typeof BLOCK_MSG;
 
@@ -93,8 +101,9 @@ export interface CfPhotoAnswer { tempId: string; face: boolean | null; kind: CfP
 /**
  * 화면 · Team 다리의 사진 읽기(§3-3 · /api/video-cf/photos/read · /v1/video/read) — 사진마다 답 · block(쓸 수 없는 까닭) ·
  * people(모델 id 순서 · 없으면 한 명 영상 = 짝 0) 가 오면 짝 먼저 채우기 · 같은 상품 · 비슷함.
+ * ★ C210 slots = 칸 방식(새 화면만 · fixed = 사진이 놓인 칸 · kind 없음 = 사진 종류가 정함) · 한 칸에 같은 종류 둘 = CAST_PERSON_FULL.
  */
-export async function cfReadPhotos(companyId: string, tempIds: string[], rawPeople: unknown, rawFixed: unknown, call: typeof callAIWithFallback = callAIWithFallback): Promise<{ photos: CfPhotoAnswer[]; pairs: CfPairOut[]; flags: Array<{ code: string; message: string; tempIds: string[] }> }> {
+export async function cfReadPhotos(companyId: string, tempIds: string[], rawPeople: unknown, rawFixed: unknown, call: typeof callAIWithFallback = callAIWithFallback, slots = false): Promise<{ photos: CfPhotoAnswer[]; pairs: CfPairOut[]; flags: Array<{ code: string; message: string; tempIds: string[] }> }> {
   const people: CfModel[] = Array.isArray(rawPeople) ? rawPeople.flatMap((id) => { const m = pickableCfModel(id); return m ? [m] : []; }) : [];
   const outs = await Promise.all(tempIds.map((id) => readCfPhoto(companyId, id, call)));
   const reads = outs.map((o) => (o.ok ? o.read : null));
@@ -107,15 +116,39 @@ export async function cfReadPhotos(companyId: string, tempIds: string[], rawPeop
   });
   const usable = photos.flatMap((p, i) => (!p.block || p.block.code === 'CAST_MINOR_WEAR' ? [{ tempId: p.tempId, kind: reads[i]!.kind, wearer: reads[i]!.wearer }] : []));
   const fixed = Array.isArray(rawFixed)
-    ? rawFixed.flatMap((f: any) => (f && typeof f.tempId === 'string' && (f.kind === 'wear' || f.kind === 'hold') && (f.model === null || typeof f.model === 'string') ? [{ tempId: f.tempId, model: f.model as string | null, kind: f.kind as CfPairKind }] : []))
+    ? rawFixed.flatMap((f: any) => (f && typeof f.tempId === 'string' && (f.kind === 'wear' || f.kind === 'hold' || (slots && f.kind === undefined)) && (f.model === null || typeof f.model === 'string') ? [{ tempId: f.tempId, model: f.model as string | null, kind: f.kind as CfPairKind | undefined }] : []))
     : [];
-  const pairs = people.length ? suggestCfPairs(people, usable, fixed).pairs : [];
+  const { pairs, full } = people.length ? suggestCfPairs(people, usable, fixed, slots) : { pairs: [], full: [] };
   const flags: Array<{ code: string; message: string; tempIds: string[] }> = [];
+  if (full.length) flags.push({ code: 'CAST_PERSON_FULL', message: CF_PAIR_FULL_MSG, tempIds: full });
   const same = cfSameNoun(reads);
   if (same.length && people.length) flags.push({ code: 'CAST_SAME_NOUN', message: BLOCK_MSG.CAST_SAME_NOUN, tempIds: same.map((i) => tempIds[i]) });
   const similar = cfSimilar(reads);
   if (similar.length && people.length) flags.push({ code: 'CAST_SIMILAR', message: '비슷한 상품이 있어요. 영상에서 바뀌어 보일 수 있으니 색이 다른 사진을 권해요.', tempIds: similar.map((i) => tempIds[i]) });
   return { photos, pairs, flags };
+}
+
+export type CastReadsOut = { ok: true; brief: CfBrief; dress: boolean; flags: CfFlag[] } | { ok: false; status: number; code: 'BAD_INPUT' | 'PRODUCT_GONE' | 'PRODUCT_READ_FAILED'; message: string };
+/**
+ * ★ C210 출연 의뢰에 사진 읽기 답 붙이기(설계서 §2-1 · /plan · /check) — productTempIds 칸을 안 보낸 요청(Team · 옛 화면) · 한 명 의뢰 = 그대로(dress false = 고정 의상) ·
+ * 보낸 요청 = 옛 길로 떨어지지 않음: 꼴 · 수가 출연 상품과 다름 = 400 · read(짜기) = 없는 답은 읽음 · 못 읽으면 거절 ·
+ * read 아님(고칠 때마다 다시 판정) = 보관된 답만(AI 0) · 없으면 잠금 깃발(접수의 답과 갈리지 않게).
+ */
+export async function cfCastReads(companyId: string, body: unknown, brief: CfBrief, read: boolean, call: typeof callAIWithFallback = callAIWithFallback): Promise<CastReadsOut> {
+  if (!brief.cast || !Object.hasOwn((body ?? {}) as object, 'productTempIds')) return { ok: true, brief, dress: false, flags: [] };
+  const ids = readProductTempIds(body, { many: 'productTempIds', max: CF_CAST_LIMITS.products });
+  if (!ids || ids.length !== brief.cast.products.length) return { ok: false, status: 400, code: 'BAD_INPUT', message: '상품 사진 수가 출연 상품 수와 달라요.' };
+  const outs: PhotoReadOut[] = await Promise.all(ids.map(async (id) => {
+    if (read) return readCfPhoto(companyId, id, call);
+    const f = findTempFile(companyId, id);
+    const r = f ? await storedCfRead(f, id, sha256(await fsp.readFile(f.absPath))) : null;
+    return r ? { ok: true, read: r } : { ok: false, gone: !f };
+  }));
+  const miss = outs.find((o) => !o.ok) as { ok: false; gone: boolean } | undefined;
+  if (!miss) return { ok: true, brief: withCfReads(brief, outs.map((o) => (o as { ok: true; read: CfPhotoFull }).read)), dress: true, flags: [] };
+  const code = miss.gone ? 'PRODUCT_GONE' : 'PRODUCT_READ_FAILED';
+  if (read) return { ok: false, status: miss.gone ? 404 : 400, code, message: BLOCK_MSG[code] };
+  return { ok: true, brief, dress: true, flags: [{ field: 'photos', code, message: BLOCK_MSG[code], lock: true }] };
 }
 
 export type PhotoGateOut = { ok: true; reads: CfPhotoFull[] } | { ok: false; status: number; code: BlockCode; message: string };

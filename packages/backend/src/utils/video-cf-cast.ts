@@ -6,6 +6,7 @@
  *   - 출연 꼴 readCfCast · 지문 cfCastKey · 기본 부르는 말 cfCallOrder · cfDefaultCalls
  *   - 짝 먼저 채우기 suggestCfPairs · 미성년 × 수영복 · 속옷 · 술 cfMinorWearBlocked · 같은 상품 cfSameNoun
  *   - 사람 수별 컷 틀 castFrame · 행사 줄 cfPromoLine · 대본 판정 더하기 checkCfCastScript · 대본 조립 assembleCastPlan
+ *   - ★ 1226 C210 사람마다 옷 = 정할 옷 표 cfOutfitScope · 기계 판정 cfOutfitFlags · 뜻 판정 글 CF_OUTFIT_JUDGE_SYSTEM · 답 판정 cfOutfitVerdict
  *   - 화면 판정(C-5) 글 cfFrameCastSystem · 판정 judgeCfCastFrames · 미성년 뜻 판정 글 CF_MINOR_JUDGE_SYSTEM · 판정 cfMinorVerdict
  * 값 import = 모델 표(video-cf-models.ts)뿐 · video-cf.ts 는 타입만(순환 0) · AI 를 부르는 함수(writeCfCastPrompt · judgeCfMinorContent ·
  * judgeCastFramesAI · readCfPhoto)는 video-cf.ts · video-cf-tools.ts · video-cf-photo.ts 가 이 파일의 글 · 판정을 쓴다.
@@ -21,8 +22,10 @@ export const CF_CAST_LIMITS = { people: { min: 1, max: 4 }, products: 4, perPers
 
 /** 컷 제품 자리 = 출연 짝대로(CF_PRODUCT_SPOTS 다섯 값 밖 · castKey 대본만 받음 = 옛 판의 문) */
 export const CF_CAST_SPOT = 'cast' as const;
-/** 출연 의상(서버 상수 · 상품 밑에 받쳐 입는 옷) */
+/** 출연 의상(서버 상수 · 상품 밑에 받쳐 입는 옷) · ★ C210 옷을 사람마다 정한 대본(plan.outfits)에서는 기본 옷 */
 export const CF_CAST_OUTFIT = '무채색 니트 · 어두운 바지';
+/** ★ C210 옷을 사람마다 정한 대본의 plan.outfit 칸(필수 칸 · 엔진 글은 plan.outfits 만 읽음) */
+export const CF_CAST_OUTFIT_EACH = '사람마다 따로';
 
 type Sex = 'm' | 'f';
 /** 부르는 말 닫힌 표(§3-2 · 영어 = 엔진 글 · 한국어 = 오디오 · 대본 확인) */
@@ -78,6 +81,18 @@ export function cfCastModels(cast: Pick<CfCast, 'people'>): CfModel[] {
 }
 export const cfCastHasMinor = (cast: Pick<CfCast, 'people'>): boolean => cfCastModels(cast).some((m) => m.minor);
 
+/** ★ C210 그 사람(1부터)이 입는 상품의 종류(사진 읽기 답) · 없음 = null */
+export const cfWornKind = (cast: Pick<CfCast, 'products'>, person: number): CfPhotoKind | null =>
+  cast.products.find((p) => p.owner === person && p.kind === 'wear')?.read?.kind ?? null;
+/** ★ C210 정할 옷 범위 + 기본 옷(AI 답이 판정에 걸렸을 때 그 사람만) = 입는 상품의 종류로 정함(설계서 §2-3 표 하나) */
+const OUTFIT_ALL = { scope: '상의 · 하의 · 신발', base: CF_CAST_OUTFIT };
+const OUTFIT_SHOES = { scope: '신발', base: '무늬 없는 단색 신발' };
+const OUTFIT_SCOPE: Partial<Record<CfPhotoKind, { scope: string; base: string }>> = {
+  outer: { scope: '외투 안에 입는 상의 · 하의 · 신발', base: CF_CAST_OUTFIT }, top: { scope: '하의 · 신발', base: '어두운 바지' }, bottom: { scope: '상의 · 신발', base: '무채색 니트' },
+  shoes: { scope: '상의 · 하의', base: CF_CAST_OUTFIT }, dress: OUTFIT_SHOES, sleep: OUTFIT_SHOES, swim: OUTFIT_SHOES, under: OUTFIT_SHOES,
+};
+export const cfOutfitScope = (worn: CfPhotoKind | null): { scope: string; base: string } => (worn && OUTFIT_SCOPE[worn]) || OUTFIT_ALL;
+
 /**
  * 기본 부르는 말 차례(§3-2 · 서버 규칙 · 화면 · Team 은 견적 form 의 callOrder 로 같은 차례를 씀) —
  * family = 미성년이 있는 출연(가족 낱말) · 아님 = 성인만(남자 · 여자 · 남편 · 아내는 사람이 고름) · 앞 사람이 쓴 낱말은 건너뜀.
@@ -111,6 +126,8 @@ const MSG = {
   PAIR: '한 사람은 입는 상품 하나와 드는 상품 하나까지예요.',
   PROMO: '어른 모델이 없으면 혜택 · 기간을 말할 수 없어요.',
 } as const;
+/** ★ C210 한 사람 칸에 같은 종류 둘(접수 거절 readCfCast 와 같은 글) */
+export const CF_PAIR_FULL_MSG = MSG.PAIR;
 
 /**
  * 출연 꼴(§3-2 · 판정 자리 = readCfBrief 가 부르는 이 함수 하나) — 사람 1 ~ 4 · 서로 다른 고를 수 있는 모델 · 미성년 × 피부과 0 ·
@@ -212,31 +229,39 @@ const fitsWearer = (m: Pick<CfModel, 'minor' | 'noun'>, w: CfWearer) => (w === '
  * 짝 먼저 채우기(§3-4 · 순수 · AI 0) — ① 사람이 고친 짝(fixed · 모델 id 로 따라감 · 출연에 없는 모델 = 버림 · model null = 함께 보여 주기)을 먼저 예약
  * ② 나머지 사진을 순서대로 · 입는 종류 = wear · 그 밖 = hold → 누구 것(wearer)에 맞고 그 칸이 빈 앞 번호 사람 · 없으면 함께 보여 주기(owner null)
  * 미성년이 있는 출연의 수영복 · 속옷 · 술 = 짝 없음 + blocked(접수 거절과 같은 판정 cfMinorWearBlocked).
+ * ★ C210 slots = 칸 방식(사람 칸에 사진을 놓는 화면) — fixed 의 사진은 놓인 칸을 떠나지 않음 · kind 없음 = 사진 종류가 정함 ·
+ * 한 사람 같은 종류 둘 = 둘 다 그대로 두고 full 에 적음(다른 사람 · 함께 놓기로 밀지 않음) · slots 없음(Team 다리) = 지금 그대로.
  */
-export function suggestCfPairs(models: ReadonlyArray<CfModel>, reads: ReadonlyArray<CfPairIn>, fixed: ReadonlyArray<{ tempId: string; model: string | null; kind: CfPairKind }> = []): { pairs: CfPairOut[]; blocked: string[] } {
+export function suggestCfPairs(
+  models: ReadonlyArray<CfModel>, reads: ReadonlyArray<CfPairIn>, fixed: ReadonlyArray<{ tempId: string; model: string | null; kind?: CfPairKind }> = [], slotMode = false,
+): { pairs: CfPairOut[]; blocked: string[]; full: string[] } {
+  const kindOf = (r: CfPairIn): CfPairKind => (CF_PHOTO_KINDS[r.kind].wear ? 'wear' : 'hold');
   const blockedAt = new Set(cfMinorWearBlocked(models, reads));
   const blocked = reads.filter((_, i) => blockedAt.has(i)).map((r) => r.tempId);
   const slots = models.map(() => ({ wear: false, hold: false }));
   const chosen = new Map<string, CfPairOut>();
   for (const f of fixed) {
-    if (blocked.includes(f.tempId) || chosen.has(f.tempId) || !reads.some((r) => r.tempId === f.tempId) || (f.kind !== 'wear' && f.kind !== 'hold')) continue;
-    if (f.model === null) { chosen.set(f.tempId, { tempId: f.tempId, owner: null, kind: f.kind, auto: false }); continue; }
+    const read = reads.find((r) => r.tempId === f.tempId);
+    const kind = f.kind ?? (slotMode && read ? kindOf(read) : undefined);
+    if (blocked.includes(f.tempId) || chosen.has(f.tempId) || !read || (kind !== 'wear' && kind !== 'hold')) continue;
+    if (f.model === null) { chosen.set(f.tempId, { tempId: f.tempId, owner: null, kind, auto: false }); continue; }
     const i = models.findIndex((m) => m.id === f.model);
-    if (i < 0 || slots[i][f.kind]) continue;
-    slots[i][f.kind] = true;
-    chosen.set(f.tempId, { tempId: f.tempId, owner: i + 1, kind: f.kind, auto: false });
+    if (i < 0 || (slots[i][kind] && !slotMode)) continue;
+    slots[i][kind] = true;
+    chosen.set(f.tempId, { tempId: f.tempId, owner: i + 1, kind, auto: false });
   }
   const pairs: CfPairOut[] = [];
   for (const r of reads) {
     if (blocked.includes(r.tempId)) continue;
     const got = chosen.get(r.tempId);
     if (got) { pairs.push(got); continue; }
-    const kind: CfPairKind = CF_PHOTO_KINDS[r.kind].wear ? 'wear' : 'hold';
+    const kind = kindOf(r);
     const i = models.findIndex((m, k) => !slots[k][kind] && fitsWearer(m, r.wearer));
     if (i >= 0) slots[i][kind] = true;
     pairs.push({ tempId: r.tempId, owner: i >= 0 ? i + 1 : null, kind, auto: true });
   }
-  return { pairs, blocked };
+  const full = pairs.filter((a) => a.owner !== null && pairs.some((b) => b !== a && b.owner === a.owner && b.kind === a.kind)).map((p) => p.tempId);
+  return { pairs, blocked, full };
 }
 
 // ── 사람 수별 컷 틀 · 대본 ────────────────────────────────────────────────
@@ -272,14 +297,14 @@ export function cfPromoLine(frame: CfCastFrame, models: ReadonlyArray<Pick<CfMod
   return null;
 }
 
-/** 출연 대본 조립(§3-5 · 레시피 조립과 같은 방식 · 틀 · 의상 · 제품 자리 · who · by · castKey = 서버 · AI = 대사 · 동작 · 두 손 · 콘셉트 · 장소) · 꼴 밖 = null */
-export function assembleCastPlan(frame: CfCastFrame, raw: any, cast: CfCast, fixed: { concept?: string; place?: string } = {}): unknown | null {
+/** 출연 대본 조립(§3-5 · 레시피 조립과 같은 방식 · 틀 · 의상 · 제품 자리 · who · by · castKey = 서버 · AI = 대사 · 동작 · 두 손 · 콘셉트 · 장소) · 꼴 밖 = null · ★ C210 outfits = 사람마다 정한 옷(없음 = 지금 그대로) */
+export function assembleCastPlan(frame: CfCastFrame, raw: any, cast: CfCast, fixed: { concept?: string; place?: string } = {}, outfits?: CfPlan['outfits']): unknown | null {
   if (!raw || !Array.isArray(raw.script) || raw.script.length !== frame.lines.length || !Array.isArray(raw.cuts) || raw.cuts.length !== frame.cuts.length) return null;
   return {
-    concept: fixed.concept ?? raw.concept, outfit: CF_CAST_OUTFIT, place: fixed.place ?? raw.place, notNumbers: [],
+    concept: fixed.concept ?? raw.concept, outfit: outfits ? CF_CAST_OUTFIT_EACH : CF_CAST_OUTFIT, place: fixed.place ?? raw.place, notNumbers: [],
     script: raw.script.map((s: any, k: number) => ({ line: typeof s === 'string' ? s : s?.line, cut: frame.lines[k].cut, by: frame.lines[k].by })),
     cuts: frame.cuts.map((c, i) => ({ t0: c.t0, t1: c.t1, shot: c.shot, pov: 'static', action: raw.cuts[i]?.action, left: raw.cuts[i]?.left, right: raw.cuts[i]?.right, product: CF_CAST_SPOT, speaks: c.speaks, who: c.who })),
-    castKey: cfCastKey(cast),
+    castKey: cfCastKey(cast), ...(outfits ? { outfits } : {}),
   };
 }
 
@@ -290,7 +315,7 @@ const sameArr = (a: readonly number[] | undefined, b: readonly number[]) => !!a 
 
 /**
  * 출연 대본 판정 더하기(§3-6 · cfFlagsOf 가 출연일 때만 부름) — CAST_FRAME(컷 수 · 시각 · 크기 · 시점 · who · speaks · 제품 자리 · 줄의 컷 · by = 틀) ·
- * LINE_LONG(줄 음절 > 그 컷 초 × 4.4) · TESTIMONIAL(후기형 낱말). 줄 수(SCRIPT_LINES) = checkCfScript(lines) · 미성년 행사 말 = 뜻 판정(cfMinorVerdict).
+ * LINE_LONG(줄 음절 > 그 컷 초 × 4.4) · TESTIMONIAL(후기형 낱말) · ★ C210 옷 기계 판정(cfOutfitFlags). 줄 수(SCRIPT_LINES) = checkCfScript(lines) · 미성년 행사 말 = 뜻 판정(cfMinorVerdict).
  */
 export function checkCfCastScript(plan: CfPlan, brief: CfBrief, syllables: readonly number[]): CfFlag[] {
   const cast = brief.cast!;
@@ -307,7 +332,61 @@ export function checkCfCastScript(plan: CfPlan, brief: CfBrief, syllables: reado
     if (cut && syllables[k] > (cut.t1 - cut.t0) * CF_SYLLABLES_PER_SEC) flags.push({ field: `script.${k + 1}`, code: 'LINE_LONG', message: '이 줄이 컷 길이보다 길어요. 줄여 주세요.', lock: true });
     if (TESTIMONIAL_RE.test(s.line)) flags.push({ field: `script.${k + 1}`, code: 'TESTIMONIAL', message: '써 봤다 · 후기 같은 경험담은 쓸 수 없어요.', lock: true });
   });
-  return flags;
+  return [...flags, ...cfOutfitFlags(plan, brief)];
+}
+
+// ── ★ C210 사람마다 옷(설계서 docs/2026-12-26-c210-video-cast-outfit-design.md §2-4) ─────────
+
+/**
+ * 옷 기계 판정(순수 · AI 0 · 짜기 · 다시 판정 = cfFlagsOf 안 · 접수 = 사진 읽기 답을 붙인 뒤 한 번 더) — 옷 없는 대본 = 0 ·
+ * 줄 수 ≠ 사람 수 = CAST_FRAME · 빈 글 · 숫자 · 큰따옴표(엔진 글이 거절하는 꼴) = CAST_OUTFIT ·
+ * 그 옷을 정할 때(on)와 지금 입는 상품의 종류가 다름 = CAST_OUTFIT_CHANGED(정할 옷 자체가 달라짐 · 다시 쓰기) — 읽기 답이 붙은 의뢰에서만 앎.
+ * 글의 뜻(글자 · 노출 · 나이 · 의료인 · 상품과 헷갈림) = 낱말로 가르지 않음(cfOutfitVerdict).
+ */
+export function cfOutfitFlags(plan: CfPlan, brief: CfBrief): CfFlag[] {
+  const cast = brief.cast;
+  if (!plan.outfits || !cast) return [];
+  if (plan.outfits.length !== cast.people.length) return [{ field: 'cuts', code: 'CAST_FRAME', message: '컷 틀이 출연과 맞지 않아요. 대본을 다시 짜 주세요.', lock: true }];
+  const known = cast.products.every((p) => p.read);
+  return plan.outfits.flatMap((o, i): CfFlag[] => {
+    const field = `outfits.${i + 1}`;
+    if (known && o.on !== cfWornKind(cast, i + 1)) return [{ field, code: 'CAST_OUTFIT_CHANGED', message: '입는 상품이 바뀌었어요. 옷에 맞게 다시 쓰기를 눌러 주세요.', lock: true }];
+    if (!o.text) return [{ field, code: 'CAST_OUTFIT', message: '입을 옷을 적어 주세요.', lock: true }];
+    if (/[\d"“”]/.test(o.text)) return [{ field, code: 'CAST_OUTFIT', message: '옷에는 숫자와 큰따옴표를 쓸 수 없어요.', lock: true }];
+    return [];
+  });
+}
+
+/** 옷 뜻 판정의 까닭(닫힌 여섯) → 고객 글 */
+export const CF_OUTFIT_WHY = {
+  letters: '글자 · 로고 · 상표가 있는 옷은 쓸 수 없어요.',
+  reveal: '노출이 큰 옷은 쓸 수 없어요.',
+  age: '아이에게 맞는 옷으로 적어 주세요.',
+  medical: '피부과 영상에는 가운 · 의료인 옷을 쓸 수 없어요.',
+  clash: '영상 속 상품과 헷갈리는 옷이에요. 종류나 색을 다르게 적어 주세요.',
+  notwear: '입는 옷만 적어 주세요.',
+} as const;
+export type CfOutfitWhy = keyof typeof CF_OUTFIT_WHY;
+export const CF_OUTFIT_JUDGE_SYSTEM = `너는 15초 세로 광고 영상에 나오는 사람들의 옷 글을 확인하는 판정기다. 자료의 「사람」마다 「옷」 글의 뜻을 읽고, 아래에 걸리는 사람만 적는다. JSON 하나만 낸다: {"bad": [{"n": 사람 번호, "why": "까닭"}]} · 걸리는 사람이 없으면 {"bad": []} · 한 사람에 까닭 하나.
+- letters: 글자 · 로고 · 상표 이름 · 캐릭터가 드러나는 옷. 글자나 로고가 없다고 적은 옷은 걸리지 않는다.
+- reveal: 속옷 차림, 속이 비치는 옷, 노출이 목적인 옷. 평범한 민소매 · 반바지 · 짧은 치마, 노출이 없다고 적은 옷, 어른의 수영복은 걸리지 않는다.
+- age: 나이가 「10대」 · 「어린이」인 사람에게 맞지 않는 옷. 발목이 보이는 바지처럼 길이만 짧은 평범한 옷은 걸리지 않는다.
+- medical: 업종이 「피부과」일 때 가운 · 수술복 · 진료복 · 의료인 유니폼. 다른 업종이면 보지 않는다.
+- clash: 그 사람이 입는 상품과 같은 종류의 옷이거나 그 상품과 함께 입을 수 없는 옷, 또는 다른 사람의 상품 · 함께놓는상품과 같은 종류이면서 색도 같은 옷. 상품의 색은 「생김새」로 본다. 종류만 같고 색이 다른 옷, 색만 같고 종류가 다른 옷은 걸리지 않는다.
+- notwear: 옷 · 신발 · 모자 · 액세서리를 적은 글이 아님.
+애매하면 걸리지 않은 것으로 둔다.`;
+
+export type CfOutfitVerdict = { ok: true; bad: Array<{ n: number; why: CfOutfitWhy }> } | { ok: false };
+/** 옷 뜻 판정 답 → 사람마다 까닭 하나(꼴 · 번호 · 까닭 밖 = 실패 · 모르는 것을 통과로 접지 않음) */
+export function cfOutfitVerdict(j: unknown, people: number): CfOutfitVerdict {
+  const a = j as any;
+  if (!a || typeof a !== 'object' || !Array.isArray(a.bad)) return { ok: false };
+  const bad = new Map<number, CfOutfitWhy>();
+  for (const b of a.bad) {
+    if (!b || !Number.isInteger(b.n) || b.n < 1 || b.n > people || typeof b.why !== 'string' || !Object.hasOwn(CF_OUTFIT_WHY, b.why)) return { ok: false };
+    if (!bad.has(b.n)) bad.set(b.n, b.why as CfOutfitWhy);
+  }
+  return { ok: true, bad: [...bad].map(([n, why]) => ({ n, why })).sort((x, y) => x.n - y.n) };
 }
 
 // ── 미성년 뜻 판정(§3-6 · 글 AI 한 번은 video-cf.ts judgeCfMinorContent) ────────────

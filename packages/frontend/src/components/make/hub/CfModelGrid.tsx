@@ -56,8 +56,8 @@ export function CfModelGrid({ models, picks, max, onToggle, onView, blocked, com
   );
 }
 
-/** 입구 가운데 큰 카드 = 얼굴 여섯 · 5초마다 한 칸씩 다음 모델(줄임 움직임 = 멈춤) */
-export function HubModelCard({ models, onOpen }: { models: CfModelCard[]; onOpen: () => void }) {
+/** 입구 가운데 큰 카드 = 얼굴 여섯 · 5초마다 한 칸씩 다음 모델(줄임 움직임 = 멈춤) · max = 함께 나올 수 있는 수(★ C210) */
+export function HubModelCard({ models, max, onOpen }: { models: CfModelCard[]; max: number; onOpen: () => void }) {
   const n = models.length;
   const k = Math.min(6, n);
   const [slots, setSlots] = useState<number[]>([]);
@@ -95,7 +95,7 @@ export function HubModelCard({ models, onOpen }: { models: CfModelCard[]; onOpen
         </div>
       </div>
       <div className="mh-cap">
-        <div className="min-w-0"><h3>모델 보고 CF 만들기</h3><p className="mh-keep">얼굴을 보고 골라 그 모델이 소개하는 15초 CF를 만들어요</p></div>
+        <div className="min-w-0"><h3>모델 보고 CF 만들기</h3><p className="mh-keep">얼굴을 보고 고른 모델이 소개하는 15초 CF{max > 1 ? ` · ${max}명까지 함께 나와요` : '를 만들어요'}</p></div>
         <span className="mh-go" aria-hidden="true"><ArrowRight className="w-[18px] h-[18px]" /></span>
       </div>
     </button>

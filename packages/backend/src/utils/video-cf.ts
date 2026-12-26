@@ -20,9 +20,11 @@ import { recipeOf, cfRecipeOutfit, cfRecipePins, type CfRecipe } from './video-c
 import { CF_DEFAULT_MODEL, CF_MODEL_BANDS, cfModelCards, cfModelOf, cfPronouns, findCfModel, pickableCfModel, type CfModel, type CfPronouns } from './video-cf-models';
 // ★ C197 출연(여러 모델 × 여러 제품) 규칙 = CT 하나(video-cf-cast.ts · 순수 · 이 파일 값을 import 하지 않음)
 import {
-  CF_CAST_CALLS, CF_CAST_SPOT, CF_MINOR_JUDGE_SYSTEM, assembleCastPlan, castFrame, cfCastForm, cfCastKey, cfCastModels, cfMinorLines, cfMinorVerdict, cfPromoLine,
-  checkCfCastScript, readCfCast, type CfCast, type CfMinorVerdict,
+  CF_CAST_CALLS, CF_CAST_SPOT, CF_MINOR_JUDGE_SYSTEM, CF_OUTFIT_JUDGE_SYSTEM, CF_OUTFIT_WHY, CF_PHOTO_KINDS, assembleCastPlan, castFrame, cfCastForm, cfCastKey, cfCastModels, cfMinorLines,
+  cfMinorVerdict, cfOutfitScope, cfOutfitVerdict, cfPromoLine, cfWornKind, checkCfCastScript, isPhotoKind, readCfCast,
+  type CfCast, type CfCastProduct, type CfMinorVerdict, type CfOutfitVerdict, type CfPhotoKind,
 } from './video-cf-cast';
+import { getSeasonContext } from './season-context';   // ★ C210 옷 = 계절 CT
 
 // ── 꼴 상수 ─────────────────────────────────────────────────────────────
 
@@ -87,9 +89,11 @@ export interface CfPlan {
   model?: string;
   /** ★ C197 이 대본을 짠 출연 · 짝 지문(출연 대본만) · 의뢰 출연과 다르면 잠금(cfFlagsOf CAST_CHANGED · 양방향) */
   castKey?: string;
+  /** ★ C210 사람마다 옷(출연 대본만 · 사람 순서) · on = 그 옷을 정할 때 그 사람이 입는 상품의 종류(없음 = null · 서버 값) · 없음 = 고정 의상(Team · 옛 대본) */
+  outfits?: Array<{ on: CfPhotoKind | null; text: string }>;
 }
 export interface CfFlag {
-  /** 칸 = brief.* · script.N · cuts.N · plan */
+  /** 칸 = brief.* · script.N · cuts.N · plan · ★ C210 outfits.N · outfits · photos */
   field: string;
   code: string;
   message: string;
@@ -223,9 +227,21 @@ export function readCfPlan(raw: unknown): Read<CfPlan> {
     const word = text(n?.word);
     if (Number.isInteger(line) && line >= 1 && word && word.length <= 20) notNumbers.push({ line, word });
   }
+  // ★ C210 사람마다 옷 = 출연 대본만(castKey 없음 = 버림) · 빈 글은 통과(cfOutfitFlags 가 그 칸 이름과 함께 막음)
+  let outfits: CfPlan['outfits'];
+  if (castKey && p.outfits !== undefined) {
+    if (!Array.isArray(p.outfits) || !p.outfits.length || p.outfits.length > 4) return { ok: false, field: 'outfits', message: '입을 옷을 읽지 못했어요.' };
+    outfits = [];
+    for (const [i, o] of p.outfits.entries()) {
+      const t = text(o?.text);
+      if (o?.on !== null && !isPhotoKind(o?.on)) return { ok: false, field: `outfits.${i + 1}`, message: '입을 옷을 읽지 못했어요.' };
+      if (Array.from(t).length > PLAN_LIMITS.outfit) return { ok: false, field: `outfits.${i + 1}`, message: `옷은 ${PLAN_LIMITS.outfit}자까지예요.` };
+      outfits.push({ on: o.on, text: t });
+    }
+  }
   // ★ C195 짠 모델 = 표에 있는 id 만 그대로(없음 · 모르는 값 = 칸 없음 = 기본)
   const model = findCfModel(p.model);
-  return { ok: true, value: { concept, script, cuts, outfit, place, notNumbers, ...(model ? { model: model.id } : {}), ...(castKey ? { castKey } : {}) } };
+  return { ok: true, value: { concept, script, cuts, outfit, place, notNumbers, ...(model ? { model: model.id } : {}), ...(castKey ? { castKey } : {}), ...(outfits ? { outfits } : {}) } };
 }
 
 // ── 읽는 소리 · 발음 꼴 · 수량(⑥ · C-3 이 같이 쓴다) ─────────────────────────
@@ -431,6 +447,7 @@ export function checkCfScript(plan: CfPlan, brief: CfBrief, lines = 3): CfFlag[]
     ['script', plan.script.map((s) => s.line).join('\n')],
     ['cuts', plan.cuts.map((c) => c.action).join('\n')],
     ['plan', [plan.concept, plan.outfit, plan.place].join('\n')],
+    ...(plan.outfits ?? []).map((o, i): [string, string] => [`outfits.${i + 1}`, o.text]),   // ★ C210
   ];
   for (const [field, t] of targets) {
     const invented = findInventedBenefits(t, ground);
@@ -547,13 +564,16 @@ export const CF_PLAN_RECIPE_SYSTEM = cfPlanRecipeSystem();
 /**
  * ★ C197 출연 대본 시스템 글(§3-5) — 틀(시각 · 크기 · 나오는 사람 · 말하는 사람 · 줄 · 의상)은 서버 · AI = 대사 N 줄 · 컷마다 동작 · 두 손 · 콘셉트 · 장소(예시면 콘셉트 · 장소도 틀).
  * 사람은 표의 부르는 말로만 · 행사 말 = 자료의 행사줄에만 · 후기형 금지 · 미성년이 있으면 연애 · 몸 닿기 · 술 0(R2③).
+ * ★ C210 dress = 사람마다 옷도 AI 가 정함(의상 = 틀이라는 문장을 빼고 [옷] 규칙 · palette · outfits 칸) · 기본 = 지금 글자 그대로.
  */
-export const cfPlanCastSystem = (lines: number, minor: boolean, pinned: boolean): string => `너는 한줄로AI 의 15초 세로 숏츠 CF 대본 · 동작 작성 엔진이다. 출연은 자료의 「사람」 표에 있는 사람뿐이고, 사람은 표의 부르는 말로만 부른다(이름 · 다른 호칭 금지). 컷 틀(시각 · 크기 · 나오는 사람 · 말하는 줄 · 말하는 사람) · 의상${pinned ? ' · 콘셉트 · 장소' : ''}은 자료의 「틀」에 정해져 있다. 틀은 바꾸지 않고 빈칸만 채운다.
-[꼴] JSON 하나만 낸다. {${pinned ? '' : '"concept": 한 줄 80자, "place": 장소 80자, '}"script": [대사 ${lines}줄(글만 · 순서대로)], "cuts": [{"action": 동작 60자, "left": 왼손 할 일 30자, "right": 오른손 할 일 30자}] 틀의 컷 수 그대로 · 틀의 순서 그대로}
+const CF_PLAN_DRESS_RULES = `[옷] 먼저 palette 에 모두가 함께 쓸 색 분위기를 정하고, 그 안에서 사람마다 서로 다른 옷을 outfits 에 한 줄씩 정한다. 자료의 「옷자료」에 있는 그 사람의 「정할옷」만 빠짐없이 정한다. 입는 상품이 있는 사람은 상품이 주인공이 되도록 나머지를 상품 색에 어울리게 차분하게 입힌다. 그 밖의 사람은 업종 · 상품 · 장소 · 계절 · 나이에 맞는 한 벌을 입힌다. 무늬 없는 단색 위주로 하고, 누구도 영상 속 상품과 같은 종류이면서 같은 색인 옷을 입지 않는다(상품의 색은 「생김새」로 본다). 색 · 재질 · 종류만 적는다. 상표 이름 · 숫자 · 글자나 그림이 있는 옷 · 몸이 드러나는 옷 · 옷이 아닌 물건은 적지 않는다. 의뢰 글이나 상품에 드러난 계절을 먼저 따르고, 없으면 옷자료의 계절을 따른다. 옷자료의 계절과 영어 이름은 대사에 옮기지 않는다. 피부과는 일상복을 입힌다. 아이는 평소 입는 편한 옷을 입힌다.
+`;
+export const cfPlanCastSystem = (lines: number, minor: boolean, pinned: boolean, dress = false): string => `너는 한줄로AI 의 15초 세로 숏츠 CF 대본 · 동작 작성 엔진이다. 출연은 자료의 「사람」 표에 있는 사람뿐이고, 사람은 표의 부르는 말로만 부른다(이름 · 다른 호칭 금지). 컷 틀(시각 · 크기 · 나오는 사람 · 말하는 줄 · 말하는 사람)${dress ? (pinned ? ' · 콘셉트 · 장소는' : '은') : ` · 의상${pinned ? ' · 콘셉트 · 장소' : ''}은`} 자료의 「틀」에 정해져 있다. 틀은 바꾸지 않고 빈칸만 채운다.
+[꼴] JSON 하나만 낸다. {${pinned ? '' : '"concept": 한 줄 80자, "place": 장소 80자, '}"script": [대사 ${lines}줄(글만 · 순서대로)], "cuts": [{"action": 동작 60자, "left": 왼손 할 일 30자, "right": 오른손 할 일 30자}] 틀의 컷 수 그대로 · 틀의 순서 그대로${dress ? ', "palette": 함께 쓸 색 한 줄, "outfits": [옷 60자(글만)] 사람 수만큼 · 사람 번호 순서' : ''}}
 [줄 순서] 줄 k 는 틀의 그 줄 말하는 사람이 말한다. 첫 줄 = 브랜드와 제품 이름. 그 뒤 = 쓰는 법 · 입은 모습 · 함께 쓰는 즐거움. 행사 말(혜택 · 기간)은 자료의 「행사줄」 번호 줄에만 쓰고, 행사줄이 없으면 행사 말을 넣지 않는다. 써 봤다 · 입어 봤다 · 먹어 봤다 · 후기 같은 경험담을 쓰지 않는다. 말이 없는 컷은 표정과 동작만.
 ${cfPlanLineRules(LINE_WORD[lines] ?? String(lines))}
-[손 · 상품] ${CF_PLAN_ONE_JOB} 입는 상품은 그 주인이 늘 입고 있고 손에 들지 않는다. 드는 상품은 늘 그 주인의 한 손에 있다. 함께 보여 주는 상품은 마지막 컷에 받침 위에 놓여 있다. 사람끼리 몸이 닿지 않고 상품을 주고받지 않는다. 혼자 나오는 컷의 동작은 그 사람과 그 사람의 상품만 말한다. 동작에 의상을 새로 정하지 않는다.
-[화면] 화면에 글자 · 자막 · 로고 · 간판 · 휴대폰 · 거울을 두지 않는다. 사람은 표의 사람뿐이다.${pinned ? '' : ' 장소 = 밝은 실내 자연광 · 업종 · 상품에 맞는 자리.'} 음악 · 효과음 없음.
+[손 · 상품] ${CF_PLAN_ONE_JOB} 입는 상품은 그 주인이 늘 입고 있고 손에 들지 않는다. 드는 상품은 늘 그 주인의 한 손에 있다. 함께 보여 주는 상품은 마지막 컷에 받침 위에 놓여 있다. 사람끼리 몸이 닿지 않고 상품을 주고받지 않는다. 혼자 나오는 컷의 동작은 그 사람과 그 사람의 상품만 말한다. ${dress ? '동작에는 입는 상품 말고 다른 옷을 적지 않는다.' : '동작에 의상을 새로 정하지 않는다.'}
+${dress ? CF_PLAN_DRESS_RULES : ''}[화면] 화면에 글자 · 자막 · 로고 · 간판 · 휴대폰 · 거울을 두지 않는다. 사람은 표의 사람뿐이다.${pinned ? '' : ' 장소 = 밝은 실내 자연광 · 업종 · 상품에 맞는 자리.'} 음악 · 효과음 없음.
 ${minor ? '[아이] 아이가 나오는 영상에는 연애 · 데이트 · 사람끼리 몸이 닿는 것(어깨동무 · 안기 · 손잡기 포함) · 술을 넣지 않는다. 아이가 말하는 줄에는 사라고 권하거나 할인 · 행사 · 기간을 말하지 않는다.\n' : ''}${CF_PLAN_EFFICACY}`;
 
 /** AI 답의 JSON 한 덩이(코드 울타리 · 앞뒤 글 뺌) */
@@ -582,7 +602,7 @@ export function assembleRecipePlan(recipe: CfRecipe, raw: any, hasProduct: boole
 }
 
 /** 대본 · 컷 짜기(A-2) — 글 AI 한 번(원천 video-cf-plan · 단가표 미등록 = 0크레딧 · 캐시 0) → 꼴 → 판정 · 꼴 밖 = 다시 짜기 0 · 레시피 = 입력 계약(C182 §3-3) */
-export async function planCf(brief: CfBrief, opts: { hasProduct: boolean; companyId: string; userId?: string | null; recipe?: CfRecipe | null }, call: typeof callAIWithFallback = callAIWithFallback): Promise<PlanOut> {
+export async function planCf(brief: CfBrief, opts: { hasProduct: boolean; companyId: string; userId?: string | null; recipe?: CfRecipe | null; dress?: boolean }, call: typeof callAIWithFallback = callAIWithFallback): Promise<PlanOut> {
   if (brief.cast) return planCfCast(brief, opts, call);   // ★ C197 출연 = 틀 · 조립 · 판정이 다른 갈래(한 명 = 아래 그대로)
   const fail: PlanOut = { ok: false, code: 'CF_PLAN_FAILED', message: '대본을 짜지 못했어요. 다시 눌러 주세요.' };
   const recipe = opts.recipe ?? null;
@@ -614,8 +634,18 @@ export async function planCf(brief: CfBrief, opts: { hasProduct: boolean; compan
 }
 
 const KO_CALL = (cast: CfCast, by: number) => CF_CAST_CALLS[cast.people[by - 1].call].ko;
-/** ★ C197 출연 대본 짜기(§3-5) — 틀 = castFrame · AI = 빈칸 · 조립 = assembleCastPlan · 미성년이 있으면 짠 직후 뜻 판정 한 번(걸림 = 잠금 깃발) */
-async function planCfCast(brief: CfBrief, opts: { companyId: string; userId?: string | null; recipe?: CfRecipe | null }, call: typeof callAIWithFallback): Promise<PlanOut> {
+/** ★ C210 옷 자료의 상품 한 벌(종류 · 이름 · 생김새 = 사진 읽기 답 · 색은 생김새에 있음) */
+const outfitItem = (p: CfCastProduct) => ({ 쓰임: p.kind === 'wear' ? '입는 상품' : '드는 상품', ...(p.read ? { 종류: CF_PHOTO_KINDS[p.read.kind].ko, 이름: p.read.noun, 생김새: p.read.look } : {}) });
+/** ★ C210 옷 짜기 · 옷 뜻 판정이 같이 쓰는 자료(사람마다 상품 · 정할옷 + 함께 놓는 상품) */
+const outfitMaterial = (cast: CfCast) => ({
+  사람: cast.people.map((p, i) => ({ 번호: i + 1, 부르는말: CF_CAST_CALLS[p.call].ko, 상품: cast.products.filter((q) => q.owner === i + 1).map(outfitItem), 정할옷: cfOutfitScope(cfWornKind(cast, i + 1)).scope })),
+  함께놓는상품: cast.products.filter((p) => p.owner === null).map(outfitItem),
+});
+/**
+ * ★ C197 출연 대본 짜기(§3-5) — 틀 = castFrame · AI = 빈칸 · 조립 = assembleCastPlan · 미성년이 있으면 짠 직후 뜻 판정 한 번(걸림 = 잠금 깃발)
+ * ★ C210 dress(사진 읽기 답이 붙은 의뢰 · cfCastReads) = 사람마다 옷도 정함 → 기계 판정 · 뜻 판정에 걸린 사람만 기본 옷(cfOutfitScope) → 바꾼 뒤 한 번 더 판정 · 그래도 걸리면 그 사람 칸 잠금 · 판정 실패 = 잠금 깃발.
+ */
+async function planCfCast(brief: CfBrief, opts: { companyId: string; userId?: string | null; recipe?: CfRecipe | null; dress?: boolean }, call: typeof callAIWithFallback): Promise<PlanOut> {
   const fail: PlanOut = { ok: false, code: 'CF_PLAN_FAILED', message: '대본을 짜지 못했어요. 다시 눌러 주세요.' };
   const cast = brief.cast!;
   const recipe = opts.recipe ?? null;
@@ -623,14 +653,16 @@ async function planCfCast(brief: CfBrief, opts: { companyId: string; userId?: st
   const frame = castFrame(models);
   const promo = cfPromoLine(frame, models);
   const minor = models.some((x) => x.minor);
-  const ownKo = (i: number) => cast.products.flatMap((p) => (p.owner === i + 1 ? [p.kind === 'wear' ? '입는 상품' : '드는 상품'] : []));
+  const dress = opts.dress === true;
+  const ownKo = (i: number) => cast.products.flatMap((p) => (p.owner === i + 1 ? [`${p.kind === 'wear' ? '입는 상품' : '드는 상품'}${dress && p.read ? `(${CF_PHOTO_KINDS[p.read.kind].ko})` : ''}`] : []));
   const material = {
     업종: CF_INDUSTRIES[brief.industry], 브랜드: brief.brand, 제품: brief.product.name, 쓰는법: brief.product.use || null,
     행사: brief.event.what || null, 혜택: brief.event.benefit || null, 기간: brief.event.period || null, 말할것: brief.message, 분위기: brief.tone || null, 장소생각: brief.place || null,
     사람: cast.people.map((p, i) => ({ 번호: i + 1, 부르는말: CF_CAST_CALLS[p.call].ko, 모습: models[i].tag, 아이: models[i].minor, 상품: ownKo(i) })),
     함께보여주는상품수: cast.products.filter((p) => p.owner === null).length,
+    ...(dress ? { 옷자료: { 계절: getSeasonContext(new Date()).season, ...outfitMaterial(cast) } } : {}),
     틀: {
-      의상: '무채색 니트 · 어두운 바지(상품 밑에 받쳐 입음)', 행사줄: promo ?? '없음',
+      ...(dress ? {} : { 의상: '무채색 니트 · 어두운 바지(상품 밑에 받쳐 입음)' }), 행사줄: promo ?? '없음',
       컷: frame.cuts.map((c) => ({ t0: c.t0, t1: c.t1, shot: c.shot, 나오는사람: c.who.map((w) => KO_CALL(cast, w)), 말하는줄: c.speaks })),
       줄: frame.lines.map((l, k) => ({ 줄: k + 1, 컷: l.cut, 말하는사람: KO_CALL(cast, l.by) })),
       ...(recipe ? { 콘셉트: recipe.frame.concept, 장소: recipe.frame.place } : {}),
@@ -638,19 +670,65 @@ async function planCfCast(brief: CfBrief, opts: { companyId: string; userId?: st
   };
   let out: string;
   try {
-    const { system } = await composeVoicePrompt({ companyId: opts.companyId, brandUserId: opts.userId ?? null, producer: 'video-cf-plan', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: cfPlanCastSystem(frame.lines.length, minor, !!recipe) });
-    out = await call({ system, userMessage: `자료(JSON):\n${JSON.stringify(material)}`, maxTokens: 2000, temperature: 0.5, companyId: opts.companyId, userId: opts.userId ?? undefined, source: 'video-cf-plan', noCache: true });
+    const { system } = await composeVoicePrompt({ companyId: opts.companyId, brandUserId: opts.userId ?? null, producer: 'video-cf-plan', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: cfPlanCastSystem(frame.lines.length, minor, !!recipe, dress) });
+    out = await call({ system, userMessage: `자료(JSON):\n${JSON.stringify(material)}`, maxTokens: dress ? 2500 : 2000, temperature: 0.5, companyId: opts.companyId, userId: opts.userId ?? undefined, source: 'video-cf-plan', noCache: true });
   } catch {
     return fail;
   }
-  const r = readCfPlan(assembleCastPlan(frame, jsonOf(out), cast, recipe ? { concept: recipe.frame.concept, place: recipe.frame.place } : {}));
+  const raw = jsonOf(out);
+  // ★ C210 AI 옷 = 글 · 길이 안만 · 그 밖 = 그 사람 기본 옷
+  const base = (i: number) => cfOutfitScope(cfWornKind(cast, i + 1)).base;
+  const outfits = dress ? cast.people.map((_, i) => {
+    const t = text(raw?.outfits?.[i]);
+    return { on: cfWornKind(cast, i + 1), text: t && Array.from(t).length <= PLAN_LIMITS.outfit ? t : base(i) };
+  }) : undefined;
+  const r = readCfPlan(assembleCastPlan(frame, raw, cast, recipe ? { concept: recipe.frame.concept, place: recipe.frame.place } : {}, outfits));
   if (!r.ok) return fail;
-  const flags = cfFlagsOf(r.value, brief, cast.products.length > 0);
-  if (minor) {
-    const v = await judgeCfMinorContent(r.value, brief, { companyId: opts.companyId, userId: opts.userId ?? null }, call);
-    if (!v.ok) flags.push({ field: v.field, code: v.code, message: v.message, lock: true });
+  let plan = r.value;
+  let flags = cfFlagsOf(plan, brief, cast.products.length > 0);
+  const who = { companyId: opts.companyId, userId: opts.userId ?? null };
+  const [v, first] = await Promise.all([minor ? judgeCfMinorContent(plan, brief, who, call) : null, dress ? judgeCfOutfits(plan, brief, who, call) : null]);
+  let o = first;
+  if (o) {
+    const hit = new Set([...flags.flatMap((f) => (f.field.startsWith('outfits.') ? [Number(f.field.slice(8))] : [])), ...(o.ok ? o.bad.map((b) => b.n) : [])]);
+    if (hit.size) {
+      plan = { ...plan, outfits: plan.outfits!.map((x, i) => (hit.has(i + 1) ? { ...x, text: base(i) } : x)) };
+      flags = cfFlagsOf(plan, brief, cast.products.length > 0);
+      if (o.ok) o = await judgeCfOutfits(plan, brief, who, call);   // 바꿔 넣은 기본 옷까지 한 번 더(접수의 답과 갈리지 않게)
+      if (o.ok) flags.push(...o.bad.map((b): CfFlag => ({ field: `outfits.${b.n}`, code: 'CAST_OUTFIT', message: CF_OUTFIT_WHY[b.why], lock: true })));
+    }
+    if (!o.ok) flags.push({ field: 'outfits', code: 'CAST_OUTFIT_JUDGE_FAILED', message: CF_OUTFIT_JUDGE_FAILED_MSG, lock: true });
   }
-  return { ok: true, plan: r.value, flags };
+  if (v && !v.ok) flags.push({ field: v.field, code: v.code, message: v.message, lock: true });
+  return { ok: true, plan, flags };
+}
+
+export const CF_OUTFIT_JUDGE_FAILED_MSG = '옷을 확인하지 못했어요. 다시 눌러 주세요.';
+/**
+ * ★ C210 옷 뜻 판정(§2-4 나 · 글 AI 한 번 · 원천 video-cf-outfit-judge · 단가표 미등록 = 0크레딧 · 캐시 0) — 대본 짜기 · 접수 입구 admitCfDraft 가 부름(plan.outfits 가 있을 때만).
+ * 판정 = cfOutfitVerdict(닫힌 답 · 꼴 밖 · AI 오류 = 실패) · 기본 옷(서버 상수) = 「상품과 헷갈림」만 받음(그 밖의 까닭은 글이 고정이라 해당 없음 · Codex 구현 1R #2) ·
+ * 모두 기본 옷이고 상품도 없음 = AI 0.
+ */
+export async function judgeCfOutfits(plan: CfPlan, brief: CfBrief, opts: { companyId: string; userId?: string | null }, call: typeof callAIWithFallback = callAIWithFallback): Promise<CfOutfitVerdict> {
+  const cast = brief.cast!;
+  const models = cfCastModels(cast);
+  const outfits = plan.outfits!;
+  const asked = outfits.map((o, i) => o.text !== cfOutfitScope(cfWornKind(cast, i + 1)).base);
+  if (!asked.some(Boolean) && !cast.products.length) return { ok: true, bad: [] };
+  const m = outfitMaterial(cast);
+  const material = {
+    업종: CF_INDUSTRIES[brief.industry],
+    사람: m.사람.map((p, i) => ({ ...p, 나이: !models[i].minor ? '어른' : models[i].band === 'kid' ? '어린이' : '10대', 옷: outfits[i].text })),
+    함께놓는상품: m.함께놓는상품,
+  };
+  let out: string;
+  try {
+    out = await call({ system: CF_OUTFIT_JUDGE_SYSTEM, userMessage: `자료(JSON):\n${JSON.stringify(material)}`, maxTokens: 400, temperature: 0, companyId: opts.companyId, userId: opts.userId ?? undefined, source: 'video-cf-outfit-judge', noCache: true });
+  } catch {
+    return { ok: false };
+  }
+  const v = cfOutfitVerdict(jsonOf(out), cast.people.length);
+  return v.ok ? { ok: true, bad: v.bad.filter((b) => asked[b.n - 1] || b.why === 'clash') } : v;
 }
 
 /**
@@ -828,7 +906,8 @@ export function cfLineCheck(prompt: string, plan: CfPlan): void {
 
 // ── ★ C197 출연 엔진 글(§3-7 · 1220 실측 prompt-a 뼈대) ─────────────────────────────
 
-export interface CfCastPromptParts { style: string; narrative: string; static: string; surface: string; cuts: Array<{ t0: number; t1: number; action: string }> }
+/** ★ C210 outfits = 사람마다 옷 구절(영어 · 사람 순서 · plan.outfits 가 있을 때만) */
+export interface CfCastPromptParts { style: string; narrative: string; static: string; surface: string; cuts: Array<{ t0: number; t1: number; action: string }>; outfits?: string[] }
 
 /** 출연 금지 줄 = CF_FORBID 에서 두 구절만 바꿈(사람마다 같은 얼굴 · 상품 · N+1 번째 사람 없음 · 짝 바꿈 0 · 몸 닿기 0) + 미성년 줄 */
 export function cfCastForbid(people: number, minor: boolean): string {
@@ -838,16 +917,17 @@ export function cfCastForbid(people: number, minor: boolean): string {
   return minor ? `${s} No kissing, no hugging, no alcohol.` : s;
 }
 
-/** 출연 엔진 글 쓰기 시스템 글(영어 · 대사 0 · 사람 = 부르는 말로만 · 동작 = 동사로 시작) · pinned = 예시(style · static 은 묻지 않음) · shared = 함께 보여 주는 상품 있음(surface) */
-export const cfCastPromptSystem = (pinned: boolean, shared: boolean): string => [
+/** 출연 엔진 글 쓰기 시스템 글(영어 · 대사 0 · 사람 = 부르는 말로만 · 동작 = 동사로 시작) · pinned = 예시(style · static 은 묻지 않음) · shared = 함께 보여 주는 상품 있음(surface) · ★ C210 dress = 사람마다 옷 구절(outfits) */
+export const cfCastPromptSystem = (pinned: boolean, shared: boolean, dress = false): string => [
   'You write the visual parts of a 15-second vertical Korean short-form video ad prompt with several people. The people are named only by the role words given in the material, such as the father; nobody else ever appears.',
-  `Return one JSON object only: {${pinned ? '' : '"style": string, '}"narrative": string, "cuts": [{"t0": number, "t1": number, "action": string}]${pinned ? '' : ', "static": string'}${shared ? ', "surface": string' : ''}}.`,
+  `Return one JSON object only: {${pinned ? '' : '"style": string, '}"narrative": string, "cuts": [{"t0": number, "t1": number, "action": string}]${pinned ? '' : ', "static": string'}${shared ? ', "surface": string' : ''}${dress ? ', "outfits": [string]' : ''}}.`,
   'Rules: English only. No double quotes inside strings. No digits anywhere except the t0 and t1 number fields. Never write dialogue, captions or any on-screen text. Never mention prices, discounts, coupons, free gifts or sales. Never call a person anything but the given role words.',
   ...(pinned ? [] : ['style: a bright, fresh phone-camera look sentence for the brand category, high-key natural daylight from a window, crisp whites, deep focus, natural skin texture with no smoothing, vertical social format.']),
   'narrative: one sentence with no final period about what they do in this clip, starting with where they are, such as: in a bright entrance hall the family steps out together in their new winter coats.',
   "cuts: exactly the given cuts with the same t0 and t1. action: translate the given action and hand jobs into one present-tense phrase that starts with a verb, never with a role word, a name or a pronoun, such as: zips up the navy padded jacket and smiles at the camera. A cut with one person describes only that person and only that person's own products. Each hand does one job. Nobody touches anyone else.",
   ...(pinned ? [] : ['static: the place as one paragraph: bright airy interior in natural daylight, plain walls with no lettering, a few fresh green plants, no screens, no mirror in frame, nothing reflective facing the camera.']),
   ...(shared ? ['surface: where the shared products stand in the last cut, such as the low oak bench by the door.'] : []),
+  ...(dress ? ["outfits: exactly one phrase per person, in the order of people. Translate that person's outfit faithfully into a noun phrase that reads naturally after the word wears. Add nothing: no product, no brand name, no logo, no lettering, no person."] : []),
 ].join('\n');
 
 const CAST_PERSON_RE = /\b(crowds?|customers?|strangers?|bystanders?|passers?-?by|audience|shoppers?|visitors?)\b|\banother\s+(person|man|woman|girl|boy|child|kid)\b|\b(other|extra|more)\s+(people|persons?)\b|\b(two|three|four|five|six|several|many)\s+(people|persons|men|women|girls|boys|kids|children)\b/i;
@@ -866,13 +946,16 @@ export function checkCfCastPromptParts(parts: CfCastPromptParts, plan: CfPlan, c
   const minor = cfCastModels(cast).some((m) => m.minor);
   const inCast = new Set(cast.people.map((p) => p.call));
   const outsiders = Object.entries(CF_CAST_CALLS).filter(([k]) => !inCast.has(k as never)).map(([, c]) => wordRe(c.en));
-  const fields: Array<[string, string]> = [['style', parts.style], ['narrative', parts.narrative], ['static', parts.static], ['surface', parts.surface], ...parts.cuts.map((c, i) => [`cut${i + 1}`, c.action] as [string, string])];
+  const outfits = plan.outfits ? parts.outfits ?? [] : [];
+  if (plan.outfits && outfits.length !== cast.people.length) return 'outfits: 사람 수';
+  const fields: Array<[string, string]> = [['style', parts.style], ['narrative', parts.narrative], ['static', parts.static], ['surface', parts.surface], ...outfits.map((o, i) => [`outfit${i + 1}`, o] as [string, string]), ...parts.cuts.map((c, i) => [`cut${i + 1}`, c.action] as [string, string])];
   for (const [k, v] of fields) {
     const issue = partIssue(k, v, k !== 'surface' || shared);
     if (issue) return issue;
     const pv = v.replace(CAST_NO_PERSON_RE, ' ');
     if (CAST_PERSON_RE.test(pv) || outsiders.some((re) => re.test(pv))) return `${k}: 출연 밖 사람`;
-    if (minor && CAST_MINOR_SCENE_RE.test(v)) return `${k}: 아이 장면 금지 말`;
+    if (minor && !k.startsWith('outfit') && CAST_MINOR_SCENE_RE.test(v)) return `${k}: 아이 장면 금지 말`;   // ★ C210 옷 = 장면이 아님(와인색 = wine)
+    if (k.startsWith('outfit') && v.length > 200) return `${k}: 너무 길어요`;
   }
   if (parts.surface.length > 80) return 'surface: 너무 길어요';
   if (parts.cuts.length !== plan.cuts.length) return 'cuts: 컷 수';
@@ -898,6 +981,7 @@ const CAST_FULL_OUTFIT: readonly string[] = ['bottom', 'dress', 'sleep', 'swim',
 /**
  * 출연 조립(§3-7 · 1220 실측 prompt-a 뼈대) — Style → References(사람마다 시트 · 상품 사진 차례) → 짝 줄 → Narrative → Hands → Dynamic(혼자 · 함께 말하는 · 마지막 단체) → Static → 오디오(사람마다 목소리 · 말하는 사람이 붙은 대사) → 금지 줄.
  * 대사 = plan 글자 그대로 · 짝 · 생김새 · 목소리 = 서버(출연 · 사진 읽기 답 · 모델 표) · AI 몫 = parts.
+ * ★ C210 상품을 누가 갖는지 말하는 문장(짝 목록 · 상품 사진 · 고정 옷 · each with their own · 쉬는 손 · Hands)은 모두 owns · wears · shared 한 번 센 값에서 만듦(설계서 §2-6 나 표).
  */
 export function buildCfCastPrompt(parts: CfCastPromptParts, plan: CfPlan, cast: CfCast, opts: { industry: CfIndustry; ambience?: string }): string {
   const models = cfCastModels(cast);
@@ -915,23 +999,35 @@ export function buildCfCastPrompt(parts: CfCastPromptParts, plan: CfPlan, cast: 
     ...(P === 1 ? [`The product photo shows: ${reads[0].look.trim().replace(/[.\s]+$/, '')}.`] : P ? [`The ${COUNT_WORD[P]} product photos, in order, show: ${reads.map((r) => r.look.trim().replace(/[.\s]+$/, '')).join('; ')}.`] : []),
   ].join(' ');
   const surface = parts.surface.trim();
-  const base = cast.products.some((p) => p.kind === 'wear' && p.read && CAST_FULL_OUTFIT.includes(p.read.kind))
-    ? 'Apart from their own products, everyone wears plain, dark, unbranded everyday clothes.'
-    : P ? 'Under the products everyone wears plain dark knitwear and dark trousers.' : 'Everyone wears plain dark knitwear and dark trousers.';
+  const people = cast.people.map((_, i) => i + 1);
+  const owns = (w: number) => cast.products.some((p) => p.owner === w);
+  const wears = (w: number) => cast.products.some((p) => p.owner === w && p.kind === 'wear');
+  const shared = cast.products.some((p) => p.owner === null);
+  const fullWear = cast.products.some((p) => p.kind === 'wear' && p.read && CAST_FULL_OUTFIT.includes(p.read.kind));
+  const PLAIN = 'Everyone wears plain dark knitwear and dark trousers.';
+  const base = plan.outfits
+    ? `Outfits (fixed, the same in every cut, plain with no logo and no lettering${P ? ', always quieter than the products' : ''}): ${people.map((w) => `the ${call(w).en} ${wears(w) ? 'also wears' : 'wears'} ${(parts.outfits?.[w - 1] ?? '').trim().replace(/^wears\s+/i, '').replace(/[.;\s]+$/, '')}`).join('; ')}.`
+    : fullWear ? 'Apart from their own products, everyone wears plain, dark, unbranded everyday clothes.'
+      : people.every(wears) ? 'Under the products everyone wears plain dark knitwear and dark trousers.'
+        : people.some(wears) ? `${PLAIN} A worn product goes over it.` : PLAIN;
   const pairing = P
-    ? `Products in this clip (fixed pairing, never swapped): ${cast.products.map((p, i) => (p.owner === null ? `the ${reads[i].noun} stands on ${surface} in the last cut` : `the ${call(p.owner).en} ${p.kind === 'wear' ? 'wears' : 'holds'} the ${reads[i].noun}`)).join('; ')}. Each product matches its product photo exactly, plain and unprinted with no label, and stays with that same person in every cut. ${base}`
+    ? `Products in this clip (fixed pairing, never swapped): ${cast.products.map((p, i) => (p.owner === null ? `the ${reads[i].noun} stands on ${surface} in the last cut` : `the ${call(p.owner).en} ${p.kind === 'wear' ? 'wears' : 'holds'} the ${reads[i].noun}`)).concat(people.filter((w) => !owns(w)).map((w) => `the ${call(w).en} carries no product`)).join('; ')}. Each product matches its product photo exactly, plain and unprinted with no label${shared
+      ? `.${people.some(owns) ? ' A worn or held product stays with that same person in every cut.' : ''} Every shared product stays on ${surface} and nobody picks it up.`
+      : ', and stays with that same person in every cut.'} ${base}`
     : base;
-  const own = P ? ', each with their own product' : '';
+  const ownOf = (who: readonly number[]) => (who.every(owns) ? ', each with their own product' : '');
   // ★ U1 ② 실측(1220 · 단체 컷 어깨에 팔 · 손잡기) — 둘 이상 나오는 컷마다 서버가 떨어져 서기를 적음(금지 줄만으로는 엔진이 어김)
   // ★ 해피완 ② 실측(부모 손잡기) — 금지 문장만으로는 어김 · 손이 할 일을 정해 줌(동작에 쓰지 않는 손 = 자기 주머니 · 자기 상품)
-  const apart = 'They stay a small step apart; any hand not busy with the action stays in their own pocket or holds only their own product, and nobody holds hands, links arms or puts an arm around anyone.';
+  // ★ C210 모두 바지를 입는다고 서버가 정한 글이 아니면(사람별 옷 · 원피스 상품) 주머니가 있다고 말할 수 없음 = 몸 옆에 늘어뜨림을 더함
+  const rest = plan.outfits || fullWear ? 'rests in their own pocket, hangs relaxed at their own side or holds only their own product' : 'stays in their own pocket or holds only their own product';
+  const apart = `They stay a small step apart; any hand not busy with the action ${rest}, and nobody holds hands, links arms or puts an arm around anyone.`;
   const cutLines = plan.cuts.map((c, i) => {
     const head = `Cut ${i + 1} (${sec(c.t0)}-${sec(c.t1)}s): ${CF_SHOTS[c.shot]}, STATIC: `;
     const action = parts.cuts[i].action.trim().replace(/[.;\s]+$/, '');
     const who = c.who ?? [];
     const names = who.map((w) => `the ${call(w).en}`);
     if (i === n - 1) {
-      const lead = N === 1 ? `the ${call(1).en} ${action}` : `${N === 2 ? 'both' : `all ${COUNT_WORD[N]}`} of them ${action}, ${andList(names)} from left to right${own}`;
+      const lead = N === 1 ? `the ${call(1).en} ${action}` : `${N === 2 ? 'both' : `all ${COUNT_WORD[N]}`} of them ${action}, ${andList(names)} from left to right${ownOf(who)}`;
       return `${head}${lead}.${N === 1 ? '' : ` ${apart}`} This last cut lasts the final ${(c.t1 - c.t0).toFixed(1)} seconds. Nobody speaks and everyone's lips stay closed; the clip ends on their smiles, mid-motion.`;
     }
     const by = c.speaks !== null ? plan.script[c.speaks - 1]?.by ?? who[0] : null;
@@ -940,7 +1036,7 @@ export function buildCfCastPrompt(parts: CfCastPromptParts, plan: CfPlan, cast: 
       return `${head}the ${call(who[0]).en} alone ${action}. ${say} Hard cut to.`;
     }
     const say = by !== null ? `Only the ${call(by).en} speaks: ${pro(by).sub} says the ${ORDINAL[(c.speaks as number) - 1]} line while ${who.length === 2 ? 'the other keeps their lips closed' : 'the others keep their lips closed'}.` : "Nobody speaks and everyone's lips stay closed.";
-    return `${head}${andList(names)} together, ${action}${own}. ${apart} ${say} Hard cut to.`;
+    return `${head}${andList(names)} together, ${action}${ownOf(who)}. ${apart} ${say} Hard cut to.`;
   });
   const voices = cast.people.map((p, i) => `${topic(CF_CAST_CALLS[p.call].ko)} ${models[i].castVoice}로`).join(', ');
   const audio = [
@@ -949,9 +1045,10 @@ export function buildCfCastPrompt(parts: CfCastPromptParts, plan: CfPlan, cast: 
     ...plan.script.map((s) => `컷 ${s.cut} ${CF_CAST_CALLS[cast.people[(s.by ?? 1) - 1].call].ko}: "${s.line}"`),
     `컷 ${n}에서는 아무도 말하지 않고 모두 입을 다물고 있다. 영어 단어, 번역, 덧붙인 말, 인사, 군말은 넣지 않는다. 말하는 사람의 입 모양은 목소리와 정확히 맞고, 말하지 않는 사람은 입을 다물고 있다.`,
   ].join('\n');
-  const hands = cast.products.some((p) => p.kind === 'hold')
-    ? 'Hands: each person has exactly two hands and each hand does one job at a time; a held product is always in one hand of its owner; it never floats and is never passed to anyone else.'
-    : '';
+  const HANDS = 'Hands: each person has exactly two hands and each hand does one job at a time';
+  const hands = cast.products.some((p) => p.kind === 'hold' && p.owner !== null)
+    ? `${HANDS}; a held product is always in one hand of its owner; it never floats and is never passed to anyone else.`
+    : cast.products.some((p) => p.kind === 'hold') ? `${HANDS}.` : '';
   const forbid = [cfCastForbid(N, minor), P ? 'Every product appears exactly once, never duplicated, with no label, no printed text and no logo.' : '', opts.industry === 'clinic' ? CF_FORBID_CLINIC : ''].filter(Boolean).join(' ');
   return [
     `Style & Mood: ${parts.style.trim()} STATIC POV: locked-off static camera cuts.`,
@@ -1026,16 +1123,17 @@ export async function writeCfCastPrompt(input: { plan: CfPlan; brief: CfBrief; c
   const shared = cast.products.some((p) => p.owner === null);
   const pins = input.recipe ? cfRecipePins(input.recipe, CF_DEFAULT_MODEL, 'them') : null;
   const role = (i: number) => CF_CAST_CALLS[cast.people[i - 1].call].en;
+  const outfits = input.plan.outfits;   // ★ C210
   const material = {
     category: input.brief.industry,
-    people: cast.people.map((p, i) => ({ role: CF_CAST_CALLS[p.call].en, age: models[i].minor ? (models[i].band === 'kid' ? 'child' : 'teenager') : 'adult', products: cast.products.flatMap((q) => (q.owner === i + 1 ? [`${q.kind === 'wear' ? 'wears' : 'holds'} the ${q.read!.noun}`] : [])) })),
+    people: cast.people.map((p, i) => ({ role: CF_CAST_CALLS[p.call].en, age: models[i].minor ? (models[i].band === 'kid' ? 'child' : 'teenager') : 'adult', products: cast.products.flatMap((q) => (q.owner === i + 1 ? [`${q.kind === 'wear' ? 'wears' : 'holds'} the ${q.read!.noun}`] : [])), ...(outfits ? { outfit: outfits[i]?.text } : {}) })),
     sharedProducts: cast.products.flatMap((q) => (q.owner === null ? [q.read!.noun] : [])),
     place: input.plan.place, concept: input.plan.concept,
     cuts: input.plan.cuts.map((c) => ({ t0: c.t0, t1: c.t1, shot: c.shot, people: (c.who ?? []).map(role), action: c.action, leftHand: c.left, rightHand: c.right })),
   };
   let out: string;
   try {
-    out = await call({ system: cfCastPromptSystem(!!pins, shared), userMessage: `Material (JSON, Korean values to translate):\n${JSON.stringify(material)}`, maxTokens: 2500, temperature: 0.4, companyId: input.companyId, source: 'video-cf-prompt', noCache: true });
+    out = await call({ system: cfCastPromptSystem(!!pins, shared, !!outfits), userMessage: `Material (JSON, Korean values to translate):\n${JSON.stringify(material)}`, maxTokens: 2500, temperature: 0.4, companyId: input.companyId, source: 'video-cf-prompt', noCache: true });
   } catch {
     return fail;
   }
@@ -1044,6 +1142,7 @@ export async function writeCfCastPrompt(input: { plan: CfPlan; brief: CfBrief; c
   const parts: CfCastPromptParts = {
     style: pins ? pins.style : String(j.style ?? ''), narrative: String(j.narrative ?? ''), static: pins ? pins.static : String(j.static ?? ''), surface: shared ? String(j.surface ?? '') : '',
     cuts: j.cuts.map((c: any) => ({ t0: Number(c?.t0), t1: Number(c?.t1), action: String(c?.action ?? '') })),
+    ...(outfits ? { outfits: Array.isArray(j.outfits) ? j.outfits.map((o: unknown) => String(o ?? '')) : [] } : {}),
   };
   if (checkCfCastPromptParts(parts, input.plan, cast)) return fail;
   const prompt = buildCfCastPrompt(parts, input.plan, cast, { industry: input.brief.industry, ...(pins ? { ambience: pins.ambience } : {}) });

@@ -21,7 +21,7 @@ vi.mock('../brand-voice-prompt', () => ({ composeVoicePrompt: async (i: any) => 
 const ANS = vi.hoisted(() => ({} as Record<string, unknown>));
 vi.mock('../../services/ai', async (orig) => ({
   ...(await orig() as any),
-  callAIWithFallback: async (p: any) => (p.source === 'video-cf-minor-judge' ? '{"promo":[],"scene":[]}' : JSON.stringify(ANS[p.images?.[0]?.data] ?? null)),
+  callAIWithFallback: async (p: any) => (p.source === 'video-cf-minor-judge' ? '{"promo":[],"scene":[]}' : p.source === 'video-cf-outfit-judge' ? JSON.stringify({ bad: p.userMessage.includes('로고') ? [{ n: 1, why: 'letters' }] : [] }) : JSON.stringify(ANS[p.images?.[0]?.data] ?? null)),
 }));
 
 import crypto from 'crypto';
@@ -46,6 +46,7 @@ afterAll(() => fs.rmSync(BASE, { recursive: true, force: true }));
 const CO = 'c1970000-0000-4000-8000-0000000000a1';
 const CO2 = 'c1970000-0000-4000-8000-0000000000a2';
 const CO3 = 'c1970000-0000-4000-8000-0000000000a3';
+const CO4 = 'c1970000-0000-4000-8000-0000000000a4';
 const photo = (co: string, seed: string) => {
   const buf = Buffer.from(`img-${seed}`);
   ANS[buf.toString('base64')] = { face: false, exposed: false, kind: 'outer', wearer: 'any', length: 'long', noun: `${seed} coat`, look: `a plain ${seed} coat with no label` };
@@ -91,5 +92,23 @@ describe('C197 출연 접수 · 되돌리기 확인 — 실 PG', () => {
     expect((await pool.query(CAST_LIVE_SQL)).rows[0].n).toBe(2);
     await pool.query(`UPDATE ai_video_jobs SET state = 'failed', ended_at = now() WHERE id = $1`, [cast.jobId]);
     expect((await pool.query(CAST_LIVE_SQL)).rows[0].n).toBe(1);
+  });
+
+  // ★ 1226 C210 T9(설계서 docs/2026-12-26-c210-video-cast-outfit-design.md §5)
+  it('C210 사람마다 옷 = plan jsonb 에 그대로 저장 · 옷 판정에 걸림 = 일 0건', async () => {
+    await insertMinimalRow(pool, 'companies', { id: CO4, company_name: '라 상사', status: 'active' });
+    const castRaw = { people: ['doyun', 'jian'].map((model) => ({ model })), products: [{ owner: 1, kind: 'wear' }] };
+    const b = readCfBrief({ ...BRIEF, cast: castRaw });
+    if (!b.ok) throw new Error(b.message);
+    const frame = castFrame(cfCastModels(b.value.cast!));
+    const outfits = [{ on: 'outer' as const, text: '크림 니트와 회색 바지' }, { on: null, text: '베이지 니트 원피스와 갈색 부츠' }];
+    const plan = readCfPlan(assembleCastPlan(frame, { concept: '겨울 나들이', place: '집 앞', script: ['온겨울이에요', '함께 걸어요', '오늘도 좋아요'], cuts: frame.cuts.map(() => ({ action: '웃는다', left: '내린다', right: '내린다' })) }, b.value.cast!, {}, outfits));
+    if (!plan.ok) throw new Error(plan.message);
+    const send = (p: typeof plan.value, seed: string) => admitCfDraft({ companyId: CO4, userId: null, attemptKey: crypto.randomUUID(), brief: { ...BRIEF, cast: castRaw }, plan: p, productTempIds: [photo(CO4, seed)] });
+    await expect(send({ ...plan.value, outfits: [{ on: 'outer', text: '로고 티셔츠와 바지' }, outfits[1]] }, 'qa')).rejects.toMatchObject({ code: 'CAST_OUTFIT' });
+    expect((await pool.query(`SELECT count(*)::int AS n FROM ai_video_jobs WHERE company_id = $1`, [CO4])).rows[0].n).toBe(0);
+    const ok = await send(plan.value, 'qb');
+    const row = (await pool.query(`SELECT plan FROM ai_video_jobs WHERE id = $1`, [ok.jobId])).rows[0];
+    expect([row.plan.outfit, row.plan.outfits]).toEqual(['사람마다 따로', outfits]);
   });
 });
