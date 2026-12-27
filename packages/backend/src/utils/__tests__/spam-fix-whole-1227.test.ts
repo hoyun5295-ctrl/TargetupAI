@@ -94,6 +94,18 @@ describe('글자 검사 — 실제로 도착한 글은 지나고, 약속 하나�
     const S: FixEnv = { ...E, lms: false, opt080: '0806449247' }; const from = t('(광고) 랜드로바 진주점 최대30%\n브랜드데이 세일 12/25~31\n금강상품권 가능\n무료거부0806449247');
     expect(wholeUnfit(from, t('(광고) 랜드로바 진주점\n브랜드데이 세일\n12/25~31 최대30%\n금강상품권 가능\n무료거부0806449247'), S)).toMatch(/그대로 남음\(금강상품권 가능\)/);
   });
+  it.each(['최대 30%', '10,000원 쿠폰', '60~30% 할인', '3만원 이상 10% 할인', '12/25 ~ 12/31', '10시 ~ 20시'])('단문의 숫자가 든 줄(약속)은 그대로 둬도 된다(1227 「많게는 30%」) — %s', (line) => {
+    const S: FixEnv = { ...E, lms: false, opt080: '0806449247' }; const from = t(`(광고) 다온가구 진주점 봄 행사\n${line}\n카드 결제 가능\n무료거부0806449247`);
+    expect(wholeUnfit(from, t(`(광고) 다온가구 진주점\n봄 행사 안내\n${line}\n카드도 받습니다\n무료거부0806449247`), S)).toBe('');
+    expect(wholeUnfit(from, t(`(광고) 다온가구 진주점\n봄 행사 안내\n${line}\n카드 결제 가능\n무료거부0806449247`), S)).toBe('원문 줄이 그대로 남음(카드 결제 가능)');
+  });
+  it('약속으로만 된 단문도 쓸 글이 있다 · 숫자가 든 줄이라도 절반 넘게 남으면 버린다(1227 미용실 글 = 쓸 판 0)', () => {
+    const S: FixEnv = { ...E, lms: false, opt080: '' }; const from = t('(광고) 라온헤어 송도점\n염색 30% 할인\n첫 방문 5,000원 쿠폰\n예약 필수');
+    expect(wholeUnfit(from, t('(광고) 라온헤어 송도점 안내\n염색 30% 할인\n첫 방문 5,000원 쿠폰\n꼭 예약해 주세요'), S)).toBe('');
+    expect(wholeUnfit(t('다온가구 봄 행사\n예약 https://a.example/r7\n소파 할인'), t('다온가구 소식\n예약 https://a.example/r7\n소파를 할인합니다'), S)).toBe('원문 줄이 그대로 남음(예약 (주소1))');   // 주소 속 숫자는 약속이 아니다
+    const all = t('(광고) 다온가구\n소파 30% 할인\n식탁 20% 할인\n의자 5,000원 쿠폰');
+    expect(wholeUnfit(all, t('(광고) 다온가구 안내\n소파 30% 할인\n식탁 20% 할인\n의자 쿠폰은 5,000원'), S)).toMatch(/그대로 남음\(소파 30% 할인 \/ 식탁 20% 할인\)/);
+  });
   it('대문자가 섞인 주소도 그대로 있으면 지난다', () => {
     const u = 'https://hlj.kr/bAHgWdrl'; const from = t(`(광고) [다온] 세일 20% 시작\n올겨울 니트를 준비했어요.\n${u}\n\n무료거부 0805404256`);
     expect(wholeUnfit(from, n(`(광고) 다온 겨울 세일 안내\n니트를 20% 할인된 가격으로 만나 보세요.\n${u}\n\n무료거부 0805404256`), { ...E, opt080: '0805404256' })).toBe('');
@@ -147,6 +159,13 @@ describe('새로 쓰기', () => {
     const body = '(광고) 랜드로바 진주점 최대30%\n브랜드데이 세일 12/25~31\n금강상품권 가능\n무료거부0806449247'; const { who, asked } = ai();
     await fixWhole(who, { text: t(body), env: { ...E, lms: false, opt080: '0806449247' } });
     expect(asked[0]).toContain(`${90 - eucKrByteLength('(광고) ') - eucKrByteLength('\n무료거부0806449247')}바이트 안으로`);
+  });
+  it('단문은 할인율 · 금액 표기를 두라고 시키고, 억지로 바꾼 말은 읽기에서 버리게 한다 · 장문의 규칙은 그대로', async () => {
+    const S: FixEnv = { ...E, lms: false, opt080: '' }; const { who, asked } = ai('{"1": {"body": "다온가구 소식\\n최대 30%"}}', '{"1": "ok"}', '{}');
+    await fixWhole(who, { text: t('다온가구 봄 행사\n최대 30%'), env: S });
+    expect(asked[0]).toMatch(/원문 표기 그대로 둡니다/); expect(asked[0]).toMatch(/상호와 지점 이름은 한 줄에 붙여/); expect(asked[0]).toMatch(/숫자가 없는 줄은 모두/); expect(asked[1]).toMatch(/그 혜택의 크기로 읽히는 줄/); expect(asked[1]).toMatch(/상호와 지점 이름이 떨어진/); expect(asked[0]).toMatch(/나쁜 예: 최대 20% → 많게는 20%/); expect(asked[1]).toMatch(/억지로 바꾼 말/);
+    const long = ai(versions(mask(INNER)), '{"1": "ok"}', '{}'); await fixWhole(long.who, { text: t(FROM), env: E });
+    for (const q of long.asked) expect(q).not.toMatch(/많게는|억지로 바꾼 말|상호와 지점/);
   });
   it('장문은 원문에 제목이 없어도 새로 쓴다(없으면 보내지 못한다) · 긴 제목은 버린다 · 단문은 제목이 없다', async () => {
     for (const subject of ['', '가장 특별한 혜택']) {

@@ -73,8 +73,9 @@ export function wholeUnfit(before: FixText, after: FixText, env: FixEnv): string
   if (bare(a.split('\n')[0]) === bare(b.split('\n')[0])) return '첫 줄이 원문 그대로';
   const m = urlMask(env);
   if (m.show(m.hide(b), a) === null) return '주소가 빠지거나 순서가 바뀜';
-  const left = leftLines(a, b);   // 실제 기록 = 절반 넘게 남긴 판은 11% 만 도착 · 단문은 한 줄만 남아도 같은 글이다
-  if (left.length > (env.lms ? phrases(a).length / 2 : 0)) return `원문 줄이 그대로 남음(${left.slice(0, 2).map((l) => m.hide(l.trim())).join(' / ')})`;   // 까닭은 다시 쓸 때 AI 가 읽는다 → 주소를 가린다
+  // 실제 기록 = 절반 넘게 남긴 판은 11% 만 도착 · 단문은 숫자가 없는 줄이 하나만 남아도 같은 글이다. 숫자가 든 줄(할인율 · 금액 · 날짜)은 약속이라 억지로 바꾸면 어색해진다(1227 「많게는 30%」 · 「최대 30%」 로 되돌려도 3사 도착)
+  const left = leftLines(a, b); const stuck = env.lms ? [] : left.filter((l) => !/\d/.test(l.replace(FIX_URLS_RE, '')));
+  if (stuck.length > 0 || left.length > phrases(a).length / 2) return `원문 줄이 그대로 남음(${(stuck.length > 0 ? stuck : left).slice(0, 2).map((l) => m.hide(l.trim())).join(' / ')})`;   // 까닭은 다시 쓸 때 AI 가 읽는다 → 주소를 가린다
   const plain = (t: FixText) => (DATED_RE.test(one(before)) ? one(t).replace(COUNTDOWN_RE, ' ') : one(t)); const ground = `${one(before)}\n${one(before).replace(/[()（）]/g, ' ')}\n${nearRates(a)}`;
   const kept = checkRefined(plain(before), plain(after), ground);
   if (kept.reason === 'benefit-invented') return `원문과 다르게 적은 값이나 혜택(${findInventedBenefits(plain(after), ground).slice(0, 3).join(', ')})`;
@@ -102,14 +103,15 @@ const WRITE_RULES = [
   '9. (광고) 표시와 수신거부 번호는 우리가 붙이므로 쓰지 않습니다.',
 ].join('\n');
 const WRITE_LONG = `10. ${WHOLE_VERSIONS}판을 씁니다. 판끼리 첫 줄과 문장 모양이 서로 달라야 합니다. 1판은 인사 한 줄로 시작하는 안내문, 2판은 인사 없이 항목으로 간단히 적은 안내문, 3판은 항목 없이 문장으로 이어 쓴 글, 4판은 꼭 필요한 내용만 남긴 가장 짧은 글입니다. 모든 판이 회사가 고객에게 실제로 보낼 만한 글이어야 합니다.`;
-const WRITE_SHORT = (room: number) => `10. 90바이트 안에 들어가야 하는 SMS입니다. 글 전체를 줄바꿈까지 넣어 ${room}바이트 안으로 씁니다. 한글과 전각 글자는 2바이트, 영문, 숫자, 띄어쓰기, 문장부호, 줄바꿈은 1바이트입니다. 넘긴 판은 버려집니다. 인사와 맺는 말을 넣지 않고 문장 끝도 짧게 끊습니다. 예: 다온가구 봄 행사 12/3까지. 순서만 바꾸거나 줄만 다시 나눈 판은 같은 글이라 또 막힙니다. 이름, 날짜, 숫자를 뺀 나머지 말은 모두 다른 말로 바꾸고, 원문의 줄을 통째로 남기지 않습니다. 예: 세일 → 할인, 최대 20% → 20%까지, 카드 결제 가능 → 카드도 받습니다. 첫 줄에는 보내는 곳이나 행사 이름을 씁니다. ${WHOLE_VERSIONS}판을 쓰되 판끼리 첫 줄과 낱말이 서로 달라야 합니다.`;
+const WRITE_SHORT = (room: number) => `10. 90바이트 안에 들어가야 하는 SMS입니다. 글 전체를 줄바꿈까지 넣어 ${room}바이트 안으로 씁니다. 한글과 전각 글자는 2바이트, 영문, 숫자, 띄어쓰기, 문장부호, 줄바꿈은 1바이트입니다. 넘긴 판은 버려집니다. 인사와 맺는 말을 넣지 않고 문장 끝도 짧게 끊습니다. 예: 다온가구 봄 행사 12/3까지. 순서만 바꾸거나 줄만 다시 나눈 판은 같은 글이라 또 막힙니다. 이름, 날짜, 할인율, 금액, 쿠폰은 원문 표기 그대로 둡니다(최대 20%, 5,000원 쿠폰, 오늘). 상호와 지점 이름은 한 줄에 붙여 둡니다(다온가구 강남점). 숫자가 없는 줄은 모두 다른 말로 바꿉니다. 숫자가 든 줄은 그대로 둬도 되지만 원문 줄의 절반 넘게 남기지 않고, 판마다 남기는 줄을 달리합니다. 조건의 세기는 그대로 둡니다. 예: 예약 필수 → 꼭 예약해 주세요. 바꾼 말은 사람들이 문자에서 늘 쓰는 말이어야 합니다. 예: 세일 → 할인, 카드 결제 가능 → 카드도 받습니다. 나쁜 예: 최대 20% → 많게는 20%, 5,000원 쿠폰 → 쿠폰 5,000원. 할인율은 행사나 상품, 기간 옆에 두거나 따로 한 줄로 적습니다. 다른 혜택 옆에 붙이면 그 혜택의 크기로 읽힙니다. 나쁜 예: 최대 20% 카드 받습니다. 첫 줄에는 보내는 곳이나 행사 이름을 씁니다. ${WHOLE_VERSIONS}판을 쓰되 판끼리 첫 줄과 낱말이 서로 달라야 합니다.`;
 const WRITE_TITLE = '11. 제목도 판마다 새로 씁니다. 원문에 제목이 없어도 씁니다. 보내는 곳과 용건만 20자 안으로 적습니다. 예: 다온가구 봄 행사 안내';
 const WRITE_AGAIN = '12. 「또 막힌 글」은 앞서 이렇게 새로 썼지만 다시 막힌 글입니다. 그 글들에 되풀이해 나온 낱말과 문장 모양을 피하고 더 크게 다르게 씁니다. 「버려진 판」은 괄호 안의 까닭으로 쓰지 못했습니다. 같은 까닭이 되풀이되지 않게 씁니다. 앞의 규칙은 그대로 지킵니다.';
 
-const READ_RULES = [
+const readRules = (lms: boolean) => [
   '회사가 고객에게 보낼 문자를 내보내기 전에 마지막으로 보는 사람입니다. 원문과, 같은 내용으로 새로 쓴 판들을 줍니다. 판마다 처음부터 끝까지 읽고 원문과 견줍니다.',
   '버릴 판은 셋입니다. 빠짐: 원문의 혜택, 금액, 조건, 받는 대상, 기한, 상품 이름, 행사 이름, 상호, 장소 가운데 하나라도 없어졌거나 흐려졌습니다. 보탬: 원문에 없던 약속, 조건, 대상, 효능이 생겼거나 더 좋은 조건으로 읽힙니다. 어색: 회사가 실제로 보내지 않을 말, 뜻이 바로 잡히지 않는 문장, 앞뒤가 맞지 않는 줄, 한 글에 섞인 말투가 있습니다.',
   '흠이 아닌 것도 있습니다. 줄을 합치거나 순서를 바꾼 것, 인사를 넣은 것, 「놓치지 마세요」, 「지금 바로」, 「깜짝」, 「특별한 혜택」처럼 분위기만 내는 말을 뺀 것, 「한정」을 「수량이 정해진」으로, 「종료」를 「까지 진행」으로 푼 것, 끝나는 날짜가 있어 「마지막 3일」이나 「D-3」을 뺀 것, 값이 같은 다른 표기, 짧은 문자에서 문장 끝을 끊은 것입니다.',
+  ...(lms ? [] : ['할인율, 금액, 쿠폰의 표기를 원문보다 어색하게 억지로 바꾼 말은 흠입니다. 값이 같아도 「어색」으로 버립니다. 예: 최대 30% → 많게는 30%, 10,000원 쿠폰 → 쿠폰 10,000원. 「30%까지」는 괜찮습니다. 할인율이 다른 혜택 옆에 붙어 그 혜택의 크기로 읽히는 줄(예: 20%까지 카드 결제)과 상호와 지점 이름이 떨어진 글(예: 첫 줄 강남점 봄 행사, 둘째 줄 다온가구 12/3까지)도 버립니다.']),
   '출력은 JSON 하나입니다. 괜찮은 판은 "ok", 버릴 판은 까닭을 짧게 적습니다. 예: {"1": "ok", "2": "빠짐: 5만원 이상 조건"}. 조금이라도 걸리면 버립니다. 다른 말은 쓰지 않습니다.',
 ].join('\n');
 
@@ -153,7 +155,7 @@ export async function fixWhole(who: FixWho, i: { text: FixText; env: FixEnv; spe
       return [next];
     });
     if (fresh.length === 0) { heard = true; continue; }
-    const said = await ask(who, READ_RULES, [`== 원문\n${show(text)}`, ...fresh.map((t, k) => `== ${k + 1}판\n${show(t)}`)].join('\n\n'));
+    const said = await ask(who, readRules(env.lms), [`== 원문\n${show(text)}`, ...fresh.map((t, k) => `== ${k + 1}판\n${show(t)}`)].join('\n\n'));
     if (!said) continue;
     heard = true;
     fresh.forEach((t, k) => { const v = said[String(k + 1)]; if (v === 'ok') texts.push(t); else dropped.push({ text: show(t), why: typeof v === 'string' ? v : '읽지 못함' }); });
