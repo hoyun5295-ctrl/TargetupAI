@@ -37,7 +37,7 @@ import { recipeOf } from './video-cf-recipes';
 import { cfModelOf } from './video-cf-models';
 // ★ C197 출연 규칙(CT) · 사진 읽기 문
 import { CF_OUTFIT_WHY, cfCastHasMinor, cfCastModels, cfOutfitFlags, judgeCfCastFrames, withCfReads, type CfCast } from './video-cf-cast';
-import { cfPhotoGate } from './video-cf-photo';
+import { cfAiPhoto, cfPhotoGate } from './video-cf-photo';
 
 export type VideoStage = 'draft' | 'final';
 export type VideoState = 'queued' | 'submitting' | 'submitted' | 'checking' | 'finishing' | 'saved' | 'failed';
@@ -495,7 +495,8 @@ export async function stepVideoJob(job: VideoJobRow, holder = HOLDER, now = new 
           const product = productFileOf(job.company_id, job.id);
           const productBuf = product ? await fsp.readFile(product.abs) : null;
           const m = cfModelOf(brief.model);   // ★ C195 고른 모델(없음 = 기본 = 지금 시트 · 글)
-          const p = await writeCfPrompt({ plan, industry: brief.industry, productImage: product && productBuf ? { media_type: product.mime, data: productBuf.toString('base64') } : null, companyId: job.company_id, recipe: recipeOf(brief.recipeId), model: m });
+          const seen = product && productBuf ? await cfAiPhoto(productBuf, product.mime) : null;   // 글 AI 가 보는 사진(엔진에는 원본)
+          const p = await writeCfPrompt({ plan, industry: brief.industry, productImage: seen ? { media_type: seen.mime, data: seen.buf.toString('base64') } : null, companyId: job.company_id, recipe: recipeOf(brief.recipeId), model: m });
           if (!p.ok) { await fail(job, holder, p.code, p.message); return; }
           const urls = [await engineUpload(cfg, await fsp.readFile(path.join(CF_ASSET_DIR, m.sheet.file)), m.sheet.mime)];
           if (product && productBuf) urls.push(await engineUpload(cfg, productBuf, product.mime));
@@ -611,7 +612,7 @@ export async function runCfGates(job: VideoJobRow, file: string, dir: string, pl
   if (brief.cast) {
     // ★ C197 출연 = 장 폭 540 · 시트 N + 상품 사진 P(완성 = 부모 시안 폴더) · 컷에 기대는 판정 = 실제 장면 바뀜 시각(C-4 의 scenes)
     const frames = await cfFrames(file, dir, 540);
-    const products = await Promise.all(productFilesOf(job.company_id, job.stage === 'final' && job.parent_id ? job.parent_id : job.id).map(async (f) => ({ mime: f.mime, buf: await fsp.readFile(f.abs) })));
+    const products = await Promise.all(productFilesOf(job.company_id, job.stage === 'final' && job.parent_id ? job.parent_id : job.id).map(async (f) => cfAiPhoto(await fsp.readFile(f.abs), f.mime)));
     if (products.length !== brief.cast.products.length) throw new CfToolError('CF_PRODUCT_FILES');
     const ai = await judgeCastFramesAI(frames, job.company_id, { sheets: cfCastModels(brief.cast).map((m) => m.sheet), products });
     frameCheck = judgeCfCastFrames(jsonOf(ai), { frameCount: frames.length, plan, cast: brief.cast, sceneTimes: scenes, durationSec: probe.durationSec });

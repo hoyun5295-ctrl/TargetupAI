@@ -23,7 +23,7 @@ import {
   type CfBrief, type CfFlag, type CfJob, type CfPlan, type CfQuote, type CfRecipe,
 } from '../lib/video-cf';
 import { CfModelGrid, HubModelCard, cfTogglePick } from '../components/make/hub/CfModelGrid';
-import { CfCastBoard, CfLineup, cfPairLine, useCfCast, useCfPhotos } from '../components/make/hub/CfCastBoard';
+import { CfCastBoard, CfLineup, cfPairLine, useCfCast, useCfPhotos, useCfSolo } from '../components/make/hub/CfCastBoard';
 import '../styles/make-hub.css';
 
 // ★ 1219 C195 models = 모델 창(띠 + 얼굴 격자) · model = 모델 상세(두 칸 그림 · 이 모델로 만들기)
@@ -168,6 +168,9 @@ export default function VideoStudioPage() {
   const cast = useCfCast(castForm, quote?.form.models ?? [], many ? picks : [], many ? photos.photos : []);
   const photo = many ? null : photos.photos[0] ?? null;
 
+  // ★ 1227 한 명 = 올린 사진을 바로 확인(대본을 다 쓴 뒤에 막히지 않게)
+  const solo = useCfSolo(photo, picks[0]);
+
   const loadQuote = useCallback(async () => {
     setQuoteErr('');
     const r = await studioFetch('/api/video-cf/quote');
@@ -262,7 +265,7 @@ export default function VideoStudioPage() {
   const modelWhy = (many ? pickedCards.some((m) => !m) : modelId && !chosen) ? CF_MODEL_GONE : minorClinic ? CF_MINOR_CLINIC : '';
   const gridMax = castForm?.limits.people.max ?? 1;
   /** 출연을 아직 보낼 수 없는 까닭(짝 읽는 중 · 쓸 수 없는 사진 · 한 칸에 같은 종류 둘 · 어른 없는 혜택) · 진실 = 서버 */
-  const castWhy = !many ? ''
+  const castWhy = !many ? solo.why
     : cast.reading ? '사진을 보고 입을지 들지 정하는 중이에요'
     : cast.blocks[0] ?? (pickedCards.every((m) => m?.minor) && (form.benefit.trim() || form.period.trim()) ? CF_KIDS_PROMO : cast.cast ? '' : '출연을 다시 확인해 주세요');
   const callKo = (by?: number) => (by && castForm ? castForm.calls[cast.calls[by - 1]]?.ko ?? `${by}번` : '');
@@ -593,7 +596,7 @@ export default function VideoStudioPage() {
                     </span>
                     <div className="mh-ptx">
                       <b>{photo ? '상품 사진 1장' : needsPhoto ? '상품 사진 · 꼭 필요해요' : '상품 사진 · 있으면'}</b>
-                      <span>{needsPhoto ? '입는 상품은 사진 그대로 모델이 입고 나와요' : '고르면 영상 속 제품이 사진과 같아져요 · 없으면 제품 없이 만들어요'}</span>
+                      {solo.block ? <p className="mh-flag">{solo.block}</p> : solo.reading ? <span>사진을 확인하는 중이에요</span> : <span>{needsPhoto ? '입는 상품은 사진 그대로 모델이 입고 나와요' : '고르면 영상 속 제품이 사진과 같아져요 · 없으면 제품 없이 만들어요'}</span>}
                     </div>
                     <div className="mh-pbt">
                       {/* 대본 쓰는 동안 사진 고정(대본 · 초안이 같은 사진을 쓰게) */}

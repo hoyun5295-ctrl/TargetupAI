@@ -1,6 +1,7 @@
 /**
  * ★ C197 출연 판(설계서 docs/2026-12-20-c197-video-multi-cast-design.md) — 영상 스튜디오(2명 이상) · 숏츠 CF 가 같이 씀.
  *   useCfPhotos = 상품 사진 목록(올리기 · 자사몰 · 빼기 · 되살리기 · 한 명 영상도 이것 하나)
+ *   useCfSolo   = 한 명 · 사진 한 장일 때 쓸 수 있는 사진인지(1227)
  *   useCfCast   = 부르는 말 · 짝(서버 /photos/read · 사진이 놓인 칸 = fixed) → 출연 값(cast) · 막는 까닭
  *   ★ C210 CfCastBoard = 사람 카드마다 상품 사진 칸 하나(입고 · 들고 = 사진이 정함 · 다를 때만 바꾸기) + 「다 함께 놓을 상품」 ·
  *          놓은 사진은 그 칸을 떠나지 않음(옮기기 = 그 사진만) · CfLineup = 마지막 장면에 서는 순서
@@ -102,6 +103,27 @@ export function useCfPhotos(max: number, notify: Notify) {
   return { photos, busy, key, upload, mall, remove, keepOne, patch, restore };
 }
 export type CfPhotos = ReturnType<typeof useCfPhotos>;
+
+/**
+ * ★ 1227 한 명 영상의 사진 한 장 = 올리면 바로 서버에 읽혀 쓸 수 있는지 알림(옛: 대본까지 쓰고 초안을 누를 때 처음 읽어 그때 막힘 · 출연 = useCfCast 가 같은 일).
+ * reading = 읽는 중 · block = 쓸 수 없는 까닭(둘 다 만들기 잠금 · why) · 요청 자체가 실패 = 잠그지 않음(진실 = 접수 문)
+ */
+export function useCfSolo(photo: CfPhoto | null, model: string | undefined) {
+  const [read, setRead] = useState<{ key: string; block: string } | null>(null);
+  const id = photo?.tempId ?? '';
+  const key = `${id}|${model ?? ''}`;
+  useEffect(() => {
+    if (!id) return;
+    let alive = true;
+    void cfReadPhotos([id], model ? [model] : [], []).then((r) => { if (alive) setRead({ key, block: r.ok ? r.photos[0]?.block?.message ?? '' : '' }); });
+    return () => { alive = false; };
+    // key = id · model
+  }, [key]);
+  const cur = read?.key === key ? read : null;
+  const reading = !!id && !cur;
+  const block = (id && cur?.block) || '';
+  return { reading, block, why: reading ? '올린 사진을 확인하는 중이에요' : block };
+}
 
 type ReadOut = { key: string; people: string[]; photos: CfPhotoAnswer[]; pairs: CfPairOut[]; flags: CfPhotoFlag[] } | { key: string; error: string };
 /** 만들기를 잠그는 깃발(그 밖 = 알림만) */

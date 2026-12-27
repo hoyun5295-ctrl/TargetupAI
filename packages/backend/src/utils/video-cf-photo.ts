@@ -10,6 +10,7 @@
  */
 import fsp from 'fs/promises';
 import path from 'path';
+import sharp from 'sharp';
 import { callAIWithFallback } from '../services/ai';
 import { findTempFile, hasBenefitPattern, readProductTempIds } from './image-studio';
 import { alertPassFailures } from './system-alert';
@@ -33,19 +34,46 @@ export const CF_PHOTO_READ_SYSTEM = `그림은 영상 광고에 쓸 상품 사�
 - wearer: man(성인 남성 것) · woman(성인 여성 것) · kid(아이 것) · any(누구나 · 입는 것이 아님)
 - length: 옷 길이 long 또는 short · 옷이 아니면 none
 - noun: 상품을 부르는 영어 두세 낱말(소문자 · 색 + 이름 · 예 navy padded jacket)
-- look: 영어 한 문장 200자 안(모양 · 재질 · 색 · 크기) · 큰따옴표 · 숫자 · 글자 · 로고 · 가격 말 없음 · 상표 글자는 옮기지 않고 plain and unprinted 라고 쓴다`;
+- look: 영어 한 문장 25낱말 안(모양 · 재질 · 색 · 크기) · 큰따옴표 · 숫자 · 글자 · 로고 · 가격 말 없음 · 상표 글자는 옮기지 않고 plain and unprinted 라고 쓴다`;
 
 const WEARERS: readonly CfWearer[] = ['man', 'woman', 'kid', 'any'];
 const LENGTHS: readonly CfPhotoRead['length'][] = ['long', 'short', 'none'];
 
-/** 사진 읽기 답 꼴(닫힌 칸만 · 표 밖 값 · 한글 · 숫자 · 큰따옴표 · 혜택 말 = null · 모르는 것을 통과로 접지 않음) */
+const LOOK_MAX = 200;
+const NOUN_MAX = 41;
+/** 생김새에 넣지 않는 것(한글 · 숫자 · 따옴표 글자 · 혜택 말 = 사진 속 글자가 엔진 글로 새지 않게) */
+const lookDirty = (t: string) => /[ㄱ-ㆎ가-힣]/.test(t) || /\d/.test(t) || /["“”]/.test(t) || hasBenefitPattern(t);
+
+/** 상품 이름 = 소문자 영어 낱말만 · 길면 뒤쪽 낱말을 남김(상품 이름은 끝 낱말) · 남는 낱말 없음 = null */
+function nounOf(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  let words = v.toLowerCase().replace(/['’]/g, '').replace(/[^a-z-]+/g, ' ').split(' ').map((w) => w.replace(/^-+|-+$/g, '')).filter(Boolean);
+  while (words.length > 1 && (words.join(' ').length > NOUN_MAX || /^(a|an|the|and|with|in|of|for)$/.test(words[0]))) words = words.slice(1);
+  const noun = words.join(' ');
+  return noun.length >= 2 && noun.length <= NOUN_MAX ? noun : null;
+}
+/** 생김새 = 쓸 수 없는 것이 든 마디만 빼고 앞 마디부터 200자 안 · 맞는 글 = 그대로 · 남는 마디 없음 = 이름만 */
+function lookOf(v: unknown, noun: string): string {
+  const look = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
+  if (look && look.length <= LOOK_MAX && !lookDirty(look)) return look;
+  let out = '';
+  for (const part of look.split(/[,;.]\s+|[.;,]$/).map((t) => t.trim()).filter((t) => t && !lookDirty(t))) {
+    const next = out ? `${out}, ${part}` : part;
+    if (next.length > LOOK_MAX) { if (!out) out = part.slice(0, LOOK_MAX + 1).replace(/\s+\S*$/, ''); break; }
+    out = next;
+  }
+  return out && out.length <= LOOK_MAX ? out : `a ${noun}`;
+}
+
+/**
+ * 사진 읽기 답 꼴(닫힌 칸만 · 얼굴 · 노출 · 종류 · 누구 것 · 길이의 표 밖 값 = null · 모르는 것을 통과로 접지 않음).
+ * ★ 1227 이름 · 생김새 = 엔진 글에 쓰는 설명일 뿐이라 다듬어 받는다(옛: 설명이 200자를 넘거나 숫자 하나면 얼굴 · 종류를 다 읽고도 사진을 버렸다 · Harold 실물 288자 · 235자).
+ */
 export function cfPhotoReadOf(j: unknown): CfPhotoFull | null {
   const a = j as any;
   if (!a || typeof a !== 'object' || typeof a.face !== 'boolean' || typeof a.exposed !== 'boolean' || !isPhotoKind(a.kind) || !WEARERS.includes(a.wearer) || !LENGTHS.includes(a.length)) return null;
-  const noun = typeof a.noun === 'string' ? a.noun.trim() : '';
-  const look = typeof a.look === 'string' ? a.look.replace(/\s+/g, ' ').trim() : '';
-  if (!/^[a-z][a-z -]{1,40}$/.test(noun) || !look || look.length > 200 || /[ㄱ-ㆎ가-힣]/.test(look) || /\d/.test(look) || /["“”]/.test(look) || hasBenefitPattern(look)) return null;
-  return { face: a.face, exposed: a.exposed, kind: a.kind as CfPhotoKind, wearer: a.wearer, length: a.length, noun, look };
+  const noun = nounOf(a.noun);
+  return noun ? { face: a.face, exposed: a.exposed, kind: a.kind as CfPhotoKind, wearer: a.wearer, length: a.length, noun, look: lookOf(a.look, noun) } : null;
 }
 
 export type PhotoReadOut = { ok: true; read: CfPhotoFull } | { ok: false; gone: boolean };
@@ -62,8 +90,35 @@ async function storedCfRead(f: TempFile, tempId: string, sha: string): Promise<C
   } catch { return null; }
 }
 
-/** 사진 한 장 읽기(지문이 같은 답이 있으면 그 답 · 없거나 다르면 그림 AI 한 번 · 실패 = 알림 묶음 한 줄) */
-export async function readCfPhoto(companyId: string, tempId: string, call: typeof callAIWithFallback = callAIWithFallback): Promise<PhotoReadOut> {
+const AI_PHOTO_EDGE = 2576;
+const AI_PHOTO_BYTES = 3.5 * 1024 * 1024;
+/** 줄인 사진 = 2000 · 품질 80(무작위 잡음 = 가장 큰 경우가 2.42MB 라 늘 상한 안 · 1227 실측) */
+const AI_PHOTO_SHRINK = { edge: 2000, quality: 80 };
+/**
+ * AI 에 보내는 상품 사진(읽기 · 엔진 글 쓰기 · 화면 판정이 같이 씀) = 긴 변 · 용량이 AI 한 장 상한 안이면 원본 그대로 ·
+ * 넘으면 줄인 JPEG(쇼핑몰 화면 캡처 = 세로로 길거나 몇 MB) · 못 여는 파일 = 원본.
+ */
+export async function cfAiPhoto(buf: Buffer, mime: string): Promise<{ mime: string; buf: Buffer }> {
+  try {
+    const m = await sharp(buf).metadata();
+    if (buf.length <= AI_PHOTO_BYTES && Math.max(m.width ?? 0, m.height ?? 0) <= AI_PHOTO_EDGE) return { mime, buf };
+    return { mime: 'image/jpeg', buf: await sharp(buf).rotate().flatten({ background: '#ffffff' }).resize({ width: AI_PHOTO_SHRINK.edge, height: AI_PHOTO_SHRINK.edge, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: AI_PHOTO_SHRINK.quality }).toBuffer() };
+  } catch { return { mime, buf }; }
+}
+
+/** 지금 읽는 중인 사진(회사 · 사진마다 하나) */
+const readingNow = new Map<string, Promise<PhotoReadOut>>();
+/** 사진 한 장 읽기 = 같은 사진을 동시에 물으면 한 번만 읽고 같은 답(올린 즉시 확인 중에 접수 문이 물어도 AI 한 번 · 답이 갈리지 않음) */
+export function readCfPhoto(companyId: string, tempId: string, call: typeof callAIWithFallback = callAIWithFallback): Promise<PhotoReadOut> {
+  const key = `${companyId}/${tempId}`;
+  const running = readingNow.get(key);
+  if (running) return running;
+  const p = readCfPhotoOnce(companyId, tempId, call).finally(() => { readingNow.delete(key); });
+  readingNow.set(key, p);
+  return p;
+}
+/** 지문이 같은 답이 있으면 그 답 · 없거나 다르면 그림 AI 한 번 · 꼴 밖 답이면 한 번 더 · 실패 = 알림 묶음 한 줄 */
+async function readCfPhotoOnce(companyId: string, tempId: string, call: typeof callAIWithFallback): Promise<PhotoReadOut> {
   const f = findTempFile(companyId, tempId);
   if (!f) return { ok: false, gone: true };
   const buf = await fsp.readFile(f.absPath);
@@ -72,11 +127,16 @@ export async function readCfPhoto(companyId: string, tempId: string, call: typeo
   if (stored) return { ok: true, read: stored };
   let read: CfPhotoFull | null = null;
   try {
-    const out = await call({
-      system: CF_PHOTO_READ_SYSTEM, userMessage: '상품 사진 1장. JSON 하나로.', maxTokens: 400, temperature: 0, companyId, source: 'video-cf-photo-read', noCache: true,
-      images: [{ media_type: f.mime, data: buf.toString('base64') }],
-    });
-    read = cfPhotoReadOf(jsonOf(out));
+    const p = await cfAiPhoto(buf, f.mime);
+    // 꼴 밖 답 = 한 번 더(AI 오류 = callAIWithFallback 이 이미 두 길을 씀 · 다시 부르지 않음)
+    for (let i = 0; i < 2 && !read; i++) {
+      const out = await call({
+        system: CF_PHOTO_READ_SYSTEM, userMessage: '상품 사진 1장. JSON 하나로.', maxTokens: 400, temperature: 0, companyId, source: 'video-cf-photo-read', noCache: true,
+        images: [{ media_type: p.mime, data: p.buf.toString('base64') }],
+      });
+      read = cfPhotoReadOf(jsonOf(out));
+      if (!read) console.warn(`[video-cf-photo] 사진 읽기 답 꼴 밖(${i + 1}번째): ${String(out).slice(0, 400)}`);
+    }
   } catch { read = null; }
   if (!read) {
     await alertPassFailures({ pass: 'video-cf-photo', title: '영상 상품 사진 읽기', failures: [{ companyId, error: '사진 읽기 답을 받지 못함(꼴 밖 · AI 오류)', key: `video-cf-photo:${companyId}` }], action: '서버 로그 · AI 원천 video-cf-photo-read 답 확인' }).catch(() => undefined);

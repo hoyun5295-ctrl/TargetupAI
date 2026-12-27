@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import sharp from 'sharp';
 
 const BASE = vi.hoisted(() => {
   if (!process.env.JWT_SECRET) process.env.JWT_SECRET = 'test-only-not-a-secret';
@@ -41,7 +42,7 @@ import {
   CF_CAST_LIMITS, CF_CAST_SPOT, readCfCast, cfCastKey, cfCastModels, cfDefaultCalls, suggestCfPairs, cfSameNoun, cfSimilar, castFrame, cfPromoLine,
   assembleCastPlan, judgeCfCastFrames, withCfReads, type CfCast, type CfPhotoRead,
 } from '../video-cf-cast';
-import { cfPhotoReadOf, readCfPhoto, cfPhotoGate, cfReadPhotos } from '../video-cf-photo';
+import { cfAiPhoto, cfPhotoReadOf, readCfPhoto, cfPhotoGate, cfReadPhotos } from '../video-cf-photo';
 import { admitCfDraft, reuseVideoJob, jobDir, isCastDraft } from '../video-cf-jobs';
 import { writeTempBuffer, readTempMeta, findTempFile } from '../image-studio';
 
@@ -436,10 +437,91 @@ const readAns = (seed: string, over: Record<string, unknown> = {}) => { ANS[Buff
 const photoAi = (extra?: (q: any) => string | undefined) => { ai.route = (q) => extra?.(q) ?? JSON.stringify(ANS[q.images?.[0]?.data] ?? null); };
 
 describe('T10 사진 읽기 답', () => {
-  it('답 꼴: 표 밖 값 · 한글 · 숫자 · 큰따옴표 = 실패', () => {
+  it('답 꼴: 닫힌 칸의 표 밖 값 · 영어 이름 없음 = 실패', () => {
     const ok = { face: false, exposed: false, kind: 'outer', wearer: 'man', length: 'long', noun: 'navy parka', look: 'a long navy hooded parka with no label' };
     expect(cfPhotoReadOf(ok)).toEqual(ok);
-    for (const bad of [{ kind: 'shirt' }, { wearer: 'dog' }, { face: 'no' }, { exposed: undefined }, { exposed: 'no' }, { noun: '패딩' }, { look: 'a 2 pocket coat' }, { look: 'a "navy" coat' }, { look: '남색 코트' }, { noun: 'Navy Parka' }]) expect(cfPhotoReadOf({ ...ok, ...bad })).toBeNull();
+    for (const bad of [{ kind: 'shirt' }, { wearer: 'dog' }, { face: 'no' }, { exposed: undefined }, { exposed: 'no' }, { noun: '패딩' }, { noun: undefined }]) expect(cfPhotoReadOf({ ...ok, ...bad })).toBeNull();
+  });
+  it('★ 1227 설명 = 다듬어 받음(길이 · 숫자 · 한글 · 따옴표 · 혜택 말 때문에 사진을 버리지 않음 · Harold 실물 둘)', () => {
+    const ok = { face: false, exposed: false, kind: 'top', wearer: 'man', length: 'long', noun: 'brown striped shirt', look: '' };
+    const real = [
+      'A long-sleeved button-down dress shirt in crisp cotton poplin with narrow dark brown and white vertical stripes, a button-down collar, a front placket with round white buttons, buttoned barrel cuffs, a small embroidered emblem on the chest and a woven neck label, all plain and unprinted.',
+      'A long-sleeved button-down dress shirt in crisp cotton poplin with thin dark brown and white vertical stripes, a button-down collar, buttoned cuffs, and a small embroidered emblem on the chest, with the brand label plain and unprinted.',
+    ];
+    for (const look of real) {
+      expect(look.length).toBeGreaterThan(200);
+      const r = cfPhotoReadOf({ ...ok, look })!;
+      expect(r).toMatchObject({ face: false, kind: 'top', noun: 'brown striped shirt' });
+      expect(r.look.length).toBeLessThanOrEqual(200);
+      expect(r.look.startsWith('A long-sleeved button-down dress shirt in crisp cotton poplin')).toBe(true);
+      expect(r.look).toMatch(/(cuffs|on the chest)$/);   // 마디 끝에서 자름(낱말 가운데 0)
+    }
+    const look = (v: unknown) => cfPhotoReadOf({ ...ok, look: v })!.look;
+    expect(look('a wool coat, 2 pockets, a "BEANPOLE" patch, 남색, 50% off, plain and unprinted.')).toBe('a wool coat, plain and unprinted');
+    for (const v of ['a 2 pocket coat', '남색 코트', '', undefined, 7]) expect(look(v)).toBe('a brown striped shirt');
+    const long = look(`a ${'very '.repeat(60)}long coat`);
+    expect(long.length).toBeLessThanOrEqual(200);
+    expect(long).toMatch(/^a very .*very$/);
+    const noun = (v: unknown) => cfPhotoReadOf({ ...ok, noun: v })?.noun;
+    expect(noun('Navy Parka')).toBe('navy parka');
+    expect(noun('Black & White Striped Shirt.')).toBe('black white striped shirt');
+    expect(noun('dark chocolate brown and ivory vertical striped cotton shirt')).toBe('ivory vertical striped cotton shirt');
+    expect(noun("a men's t-shirt")).toBe('mens t-shirt');
+  });
+  it('★ 1227 얼굴 · 노출 판정은 설명이 엉켜도 그대로 막음', async () => {
+    const [f, x] = ['long-face', 'long-exp'].map(photo);
+    readAns('long-face', { face: true, look: `a coat, ${'with a wide collar, '.repeat(20)}2 pockets` }); readAns('long-exp', { exposed: true, look: '코트 50% 할인' });
+    photoAi();
+    const one = readCfBrief({ ...briefRaw([], []), cast: undefined });
+    if (!one.ok) throw new Error('one');
+    expect(await cfPhotoGate(CO, [f], one.value)).toMatchObject({ ok: false, code: 'PRODUCT_FACE' });
+    expect(await cfPhotoGate(CO, [x], one.value)).toMatchObject({ ok: false, code: 'PRODUCT_EXPOSED' });
+  });
+  it('★ 1227 꼴 밖 답 = 한 번 더 읽음(두 번째가 맞으면 통과 · 둘 다 틀리면 실패) · AI 오류 = 다시 부르지 않음', async () => {
+    const id = photo('again');
+    readAns('again');
+    let n = 0;
+    ai.route = (q) => (n++ ? JSON.stringify(ANS[q.images[0].data]) : 'not json');
+    expect(await readCfPhoto(CO, id)).toMatchObject({ ok: true, read: { noun: 'again coat' } });
+    expect(n).toBe(2);
+    n = 0;
+    ai.route = () => { n++; return '{}'; };
+    expect(await readCfPhoto(CO, photo('again2'))).toEqual({ ok: false, gone: false });
+    expect(n).toBe(2);
+    n = 0;
+    ai.route = () => { n++; throw new Error('down'); };
+    expect(await readCfPhoto(CO, photo('again3'))).toEqual({ ok: false, gone: false });
+    expect(n).toBe(1);
+  });
+  it('★ 1227 같은 사진을 동시에 물음(올린 즉시 확인 + 접수 문) = AI 한 번 · 같은 답 · 끝나면 다시 물을 수 있음', async () => {
+    const id = photo('both');
+    readAns('both');
+    let n = 0;
+    ai.route = async (q) => { n++; await new Promise((r) => setTimeout(r, 30)); return JSON.stringify(ANS[q.images[0].data]); };
+    const one = readCfBrief({ ...briefRaw([], []), cast: undefined });
+    if (!one.ok) throw new Error('one');
+    const [a, b] = await Promise.all([cfReadPhotos(CO, [id], ['doyun'], []), cfPhotoGate(CO, [id], one.value)]);
+    expect([a.photos[0].block, b.ok, n]).toEqual([null, true, 1]);
+    const bad = photo('both2');
+    ai.route = () => { n++; throw new Error('down'); };
+    expect(await readCfPhoto(CO, bad)).toEqual({ ok: false, gone: false });
+    readAns('both2'); photoAi();
+    expect(await readCfPhoto(CO, bad)).toMatchObject({ ok: true });
+  });
+  it('★ 1227 AI 에 보내는 사진 = 상한 안이면 원본 그대로 · 길거나 큰 화면 캡처 = 줄인 JPEG', async () => {
+    const make = (w: number, h: number) => sharp({ create: { width: w, height: h, channels: 3, background: '#aa7744' } }).png().toBuffer();
+    const small = await make(896, 1244);
+    expect(await cfAiPhoto(small, 'image/png')).toEqual({ mime: 'image/png', buf: small });
+    const tall = await cfAiPhoto(await make(800, 9000), 'image/png');
+    expect(tall.mime).toBe('image/jpeg');
+    expect(await sharp(tall.buf).metadata()).toMatchObject({ format: 'jpeg', height: 2000 });
+    const noise = await sharp(crypto.randomBytes(1400 * 1400 * 3), { raw: { width: 1400, height: 1400, channels: 3 } }).png().toBuffer();
+    expect(noise.length).toBeGreaterThan(3.5 * 1024 * 1024);
+    expect((await cfAiPhoto(noise, 'image/png')).buf.length).toBeLessThanOrEqual(3.5 * 1024 * 1024);
+    const dense = await sharp(crypto.randomBytes(2560 * 2560 * 3), { raw: { width: 2560, height: 2560, channels: 3 } }).jpeg({ quality: 80 }).toBuffer();   // 가장 큰 경우(무늬가 아니라 잡음)
+    expect((await cfAiPhoto(dense, 'image/jpeg')).buf.length).toBeLessThanOrEqual(3.5 * 1024 * 1024);
+    const junk = Buffer.from('img-x');
+    expect(await cfAiPhoto(junk, 'image/jpeg')).toEqual({ mime: 'image/jpeg', buf: junk });
   });
   it('같은 지문 = 다시 읽지 않음 · 지문 다름 = 다시 읽음 · 사이드카(createdAt) 그대로 · 실패 = 알림 묶음', async () => {
     const id = photo('ten');

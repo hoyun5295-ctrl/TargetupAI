@@ -21,7 +21,7 @@ import {
   type CfBrief as Brief, type CfCut as Cut, type CfFlag as Flag, type CfJob as Job, type CfPlan as Plan, type CfQuote as Quote,
 } from '../lib/video-cf';
 import { CfModelGrid, cfTogglePick } from '../components/make/hub/CfModelGrid';
-import { CfCastBoard, cfPairLine, useCfCast, useCfPhotos } from '../components/make/hub/CfCastBoard';
+import { CfCastBoard, cfPairLine, useCfCast, useCfPhotos, useCfSolo } from '../components/make/hub/CfCastBoard';
 
 const EMPTY_BRIEF: Brief = { brand: '', industry: '', product: { name: '', use: '' }, event: { what: '', benefit: '', period: '' }, message: '', tone: '', place: '' };
 const SHOT_LABEL: Record<string, string> = { close: '가까이', chest: '가슴 위', waist: '허리 위', full: '전신' };   // ★ C182 full
@@ -102,12 +102,13 @@ export default function ShortsCfPage() {
   const photos = useCfPhotos(photoMax, toast);
   const cast = useCfCast(castForm, models, castPeople, photos.photos);
   const product = cast.on ? null : photos.photos[0] ?? null;
+  const soloPhoto = useCfSolo(product, castPeople[0]);   // ★ 1227 한 명 = 올린 사진을 바로 확인
   // ★ Codex 구현 1R #2 · 2R #1(같은 부류 · 구조) — 사진 목록이 확정되지 않은 동안(올리기 · 되살리기) 보내는 일(대본 짜기 · 시안 맡기기) 전부 잠금 · 판정 자리 = 이 값 하나
   const photosPending = photos.busy;
   const solo = people.length === 1 ? cfModelCardOf(models, people[0]) : null;
   // 막는 까닭(서버가 진실 · 화면은 보내기 전에 알림) = 목록에 없는 모델 · 한 사람 × 상한 넘는 사진 · 짝 읽는 중 · 쓸 수 없는 사진
   const pickWhy = models.length && people.some((id) => !models.some((m) => m.id === id)) ? `${CF_MODEL_GONE} 다시 골라 주세요`
-    : !cast.on ? ''
+    : !cast.on ? soloPhoto.why
     : castPeople.length < 2 && photos.photos.length > photoMax ? `한 사람은 상품 ${photoMax}개까지예요 · 모델을 더 고르거나 사진을 빼 주세요`
     : cast.reading ? '사진을 보고 짝을 채우는 중이에요'
     : cast.blocks[0] ?? (cast.cast ? '' : '출연을 다시 확인해 주세요');
@@ -203,7 +204,7 @@ export default function ShortsCfPage() {
   const submitDraft = async () => {
     setConfirm(null);
     if (!plan || photosPending) return;
-    if (pickWhy) { toast.info(pickWhy); return; }
+    if (pickWhy && !soloPhoto.reading) { toast.info(pickWhy); return; }   // 한 명 사진 = 읽는 중이어도 맡길 수 있음(접수 문이 같은 판정 · 되살린 시안을 바로 확인하는 길)
     setSending(true);
     // 한 명 = 지금 요청 그대로(사진 하나 · productTempId) · 출연 = 사진 순서 = 상품 순서(productTempIds)
     const r = await studioPost('/api/video-cf/draft', cast.on
