@@ -134,8 +134,9 @@ describe('새로 쓰기', () => {
   });
   it('셋이 모이면 다시 쓰지 않는다 · 막힌 글은 알려 주고 같은 글은 버린다', async () => {
     const V = ['가', '나', '다'].map((x) => INNER.replace('블랙 프라이데이 안내', `블랙 프라이데이 소식 ${x}`));
-    const { who, asked } = ai(versions(...V.map(mask), mask(INNER)), '{"1": "ok", "2": "ok", "3": "ok"}');
-    const got = (await fixWhole(who, { text: t(FROM), env: E, spent: [t(wrap(INNER))] }))!;
+    const S = `폴라초이스에서 블랙 프라이데이를 엽니다\n나이아신아마이드는 20% 더블 기획으로 준비했어요.\n${U1}\n공식몰에 오시면 최대 35% 할인과 본품 사이즈업이 있어요.\n홀리데이 듀오에는 미니 4종을 함께 드려요.\n- 15만원 이상 구매하시면 수량이 정해진 블랭킷과 펩타이드 미니 2종을 드려요\n${U2}\nSKINCARE THAT KEEPS ITS PROMISES\n폴라초이스`;
+    const { who, asked } = ai(versions(...V.map(mask), mask(S)), '{"1": "ok", "2": "ok", "3": "ok"}');
+    const got = (await fixWhole(who, { text: t(FROM), env: E, spent: [t(wrap(S))] }))!;
     expect(got.texts).toEqual(V.map((x) => n(wrap(x)))); expect(asked).toHaveLength(2); expect(asked[0]).toContain('== 또 막힌 글'); expect(got.dropped[0].why).toBe('앞의 글과 같음');
   });
   it('한 번에 쓴 글끼리 본문이 같으면 하나만(제목 · 기호만 다른 글) — 폰의 보고는 본문으로 알아본다(Codex 구현 1R)', async () => {
@@ -175,5 +176,80 @@ describe('새로 쓰기', () => {
     }
     const S: FixEnv = { ...E, lms: false, opt080: '0806449247' }; const { who, asked } = ai(JSON.stringify({ 1: { title: '제목', body: '랜드로바 진주점 안내\n12/25~31 세일 최대30%\n금강상품권 사용' } }), '{"1": "ok"}');
     expect((await fixWhole(who, { text: t('(광고) 랜드로바 진주점 최대30%\n브랜드데이 세일 12/25~31\n금강상품권 가능\n무료거부0806449247'), env: S }))!.texts[0].subject).toBe(''); expect(asked[0]).not.toContain('제목도');
+  });
+});
+
+describe('이미 도착한 글을 바탕으로(★1227 Harold 「가장 높은 확률에 도전해」 — 200일 기록: 막힌 내용을 다시 쓸 때 도착한 글에 가까우면 KT 80%, 막힌 글에 가까우면 27%)', () => {
+  const past = (inner: string, ok = true, subject = '') => ({ subject, body: `(광고)${inner}\n무료거부0801395626`, ok });
+  const OTHER = `폴라초이스 가을 소식\n\n안녕하세요, 김하늘님.\n가을 신제품을 준비했습니다. 매장에서 만나보실 수 있습니다.\nhttps://shop.example/fall?c=1\n문의 02-0000-1234\n\n폴라초이스`;
+  /** 원문 문장을 많이 남긴 글(약속은 모두 지켰다) */
+  const NEAR = FROM.split('\n').slice(1, -1).join('\n').replace('폴라초이스 블랙 프라이데이가 시작됩니다.', '폴라초이스 블랙 프라이데이가 시작됩니다!').replace('■ 블프 한정', '블프 한정 상품')
+    .replace('■ 최대 35% 할인', '최대 35% 할인 진행').replace('■ 본품 사이즈업 프로모션', '본품 사이즈업 프로모션 진행').replace('추가 증정\n■', '추가 증정 진행\n').replace(/^/, '폴라초이스 안내\n');
+  it('같은 내용으로 도착한 글이 있으면 그 글이 첫 글이다 — 원문의 광고 표시 · 수신거부 줄로 · 제목이 저장돼 있지 않으면 원문 제목 · 읽기는 그 글도 본다', async () => {
+    const { who, asked } = ai(versions(...['가', '나'].map((x) => mask(INNER).replace('안내', `소식 ${x}`))), '{"1": "ok", "2": "ok", "3": "ok"}');
+    const got = (await fixWhole(who, { text: t(FROM, '블프 혜택'), env: E, past: [past(OTHER), past(INNER)] }))!;
+    expect(got.texts[0]).toEqual({ subject: '블프 혜택', body: wrap(INNER) }); expect(got.texts).toHaveLength(3);
+    expect(asked[1]).toContain(`== 1판\n제목: 블프 혜택\n${mask(INNER)}`);
+    for (const q of asked) expect(q).not.toMatch(/hlj\.kr|shop\.example|0801395626/);
+  });
+  it('AI 가 새 글을 못 써도 도착한 글은 쓴다 · 저장된 제목은 광고 표시를 떼고 쓴다', async () => {
+    const { who } = ai('모르겠습니다', '{"1": "ok"}', '모르겠습니다');
+    expect((await fixWhole(who, { text: t(FROM, '블프 혜택'), env: E, past: [past(INNER, true, '(광고) 블랙 프라이데이')] }))!.texts).toEqual([{ subject: '블랙 프라이데이', body: wrap(INNER) }]);
+  });
+  it.each([
+    ['약속이 다르다', INNER.replace('35%', '30%')], ['주소가 다르다', INNER.replace(U2, 'https://hlj.kr/zzzz9999')], ['받는 사람 이름이 들었다', INNER.replace('안녕하세요,', '안녕하세요 김하늘님,')], ['넣은 글 그대로다', FROM.replace('(광고) ', '').replace('\n무료수신거부 080-139-5626', '')],
+  ])('그대로 쓸 수 없는 도착한 글 = 첫 글로 쓰지 않는다 — %s', async (_n, inner) => {
+    const got = await fixWhole(ai(versions('엉뚱한 글'), versions('엉뚱한 글')).who, { text: t(FROM, '블프'), env: E, past: [past(inner)] });
+    expect(got!.texts).toEqual([]);
+  });
+  it.each(['김하늘  고객님', 'Alex Kim님', '홍*동님', '김하늘 상무님', '하늘 님', '김하늘 VIP 고객님', '[김하늘] 고객님', '김하늘 귀하', '김하늘 (V.I.P.) 고객님', '김하늘. 고객님', '김하늘! 소중한 고객님', '김하늘님, 첫 구매하신 고객님', '김하늘구매하신 고객님'])('받는 사람 이름은 표기가 달라도 AI 에 가지 않고 첫 글로 쓰지 않는다 — %s(Codex 바탕 1R ~ 4R)', async (name) => {
+    const inner = INNER.replace('안녕하세요,', `${name}, 안녕하세요.`); const { who, asked } = ai(versions('엉뚱한 글'), versions('엉뚱한 글'));
+    expect((await fixWhole(who, { text: t(FROM, '블프'), env: E, past: [past(inner), past(`${OTHER}\n010 1234 5678 / 1800-8125 / 02.333.4444\n문의 010(1234)5678, 010  1234  5678`)] }))!.texts).toEqual([]);
+    expect(asked[0]).toContain('고객님, 안녕하세요.'); for (const q of asked) expect(q).not.toMatch(/하늘|Alex|홍\*동|1234 ?[ )]|1800-8125|333\.4444/);
+  });
+  it('누구나 부르는 말은 이름이 아니다 — 그대로 첫 글로 쓴다', async () => {
+    for (const call of ['소중한 고객님', '안녕하세요 고객님', '찾아주신 고객님', '모든 회원님', '찾아주신 소중한 고객님', '함께해 주신 고객님', '첫 구매하신 고객님', '폴라초이스 고객님']) {
+      const inner = INNER.replace('안녕하세요,', `${call}께 전합니다.`);
+      expect((await fixWhole(ai('모르겠습니다', '{"1": "ok"}', '모르겠습니다').who, { text: t(FROM, '블프'), env: E, past: [past(inner)] }))!.texts.map((x) => x.body), call).toEqual([wrap(inner)]);
+    }
+    // 첫 줄에서 부르면 원문의 (광고) 가 앞에 붙는다 · 제목도 같다(Codex 바탕 3R #2)
+    const top = `소중한 고객님께 전합니다.\n${INNER}`;
+    expect((await fixWhole(ai('모르겠습니다', '{"1": "ok"}', '모르겠습니다').who, { text: t(FROM, '(광고) 블프'), env: E, past: [past(top, true, '(광고) 고객님께 드리는 소식')] }))!.texts).toEqual([{ subject: '(광고) 고객님께 드리는 소식', body: wrap(top) }]);
+  });
+  it('가장 최근의 답만 — 도착했던 글이 그 뒤에 막혔으면 쓰지 않는다', async () => {
+    const got = await fixWhole(ai(versions('엉뚱한 글'), versions('엉뚱한 글')).who, { text: t(FROM, '블프'), env: E, past: [past(INNER, false), past(INNER)] });
+    expect(got!.texts).toEqual([]);
+  });
+  it('이번에 보낸 도착한 글은 다시 쓰지 않는다 · 전에 막힌 단문과 똑같은 판도 버린다', async () => {
+    const got = await fixWhole(ai(versions('엉뚱한 글'), versions('엉뚱한 글')).who, { text: t(FROM, '블프'), env: E, spent: [t(wrap(INNER))], past: [past(INNER)] });
+    expect(got!.texts).toEqual([]);
+    const S: FixEnv = { ...E, lms: false, opt080: '' }; const { who } = ai('{"1": {"body": "다온가구 소식\\n카드도 받습니다"}, "2": {"body": "다온가구 안내\\n카드 받습니다"}}', '{"1": "ok"}', '{}');
+    const sms = (await fixWhole(who, { text: t('다온가구 봄 행사\n카드 결제 가능'), env: S, past: [past('다온가구 소식\n카드도 받습니다', false)] }))!;
+    expect(sms.texts.map((x) => x.body)).toEqual(['다온가구 안내\n카드 받습니다']); expect(sms.dropped[0].why).toBe('앞의 글과 같음');
+  });
+  it('주소를 바꾼 글에서 쓸 때도 원래 주소로 도착한 글을 알아본다 — 도착한 그 글 그대로', async () => {
+    const linked = FROM.replace(U1, 'https://hlj.kr/new00001').replace(U2, 'https://hlj.kr/new00002');
+    const { who, asked } = ai('모르겠습니다', '{"1": "ok"}', '모르겠습니다');
+    expect((await fixWhole(who, { text: t(linked, '블프'), source: t(FROM, '블프'), env: E, past: [past(INNER)] }))!.texts).toEqual([{ subject: '블프', body: wrap(INNER) }]);
+    expect(asked[1]).toContain(mask(INNER));   // 읽기에는 같은 번호의 가림으로
+  });
+  it('AI 에 도착한 글을 본으로 준다 — 원문에 없는 주소 · 전화번호 · 받는 사람 이름은 가린다 · 앞서 막힌 비슷한 글도 알려 준다 · 도착한 글이 없으면 그 말이 없다', async () => {
+    const { who, asked } = ai(); await fixWhole(who, { text: t(FROM, '블프'), env: E, past: [past(OTHER), past(NEAR, false)] });
+    expect(asked[0]).toContain('== 이미 도착한 글\n폴라초이스 가을 소식'); expect(asked[0]).toMatch(/\n고객님\.\r?\n가을 신제품을/); expect(asked[0]).toContain('13. 「이미 도착한 글」');
+    expect(asked[0]).toContain('== 또 막힌 글\n폴라초이스 안내'); expect(asked[0]).not.toMatch(/김하늘|shop\.example|02-0000-1234|주소3/);
+    const none = ai(); await fixWhole(none.who, { text: t(FROM, '블프'), env: E }); expect(none.asked[0]).not.toMatch(/이미 도착한 글|또 막힌 글/);
+  });
+  it('도착한 글에 가깝고 막힌 글에서 먼 판부터 보낸다', async () => {
+    const far = INNER.replace('폴라초이스 블랙 프라이데이 안내', '블랙 프라이데이를 폴라초이스가 준비했습니다').replace('기다리시던 블랙 프라이데이를 시작했습니다.', '고객 여러분을 위해 블랙 프라이데이 행사를 열었습니다. 공식몰로 오시면 됩니다.').replace('안녕하세요, 폴라초이스입니다.\n', '');
+    const close = INNER.replace('안내', '소식'); const seen = past(INNER.replace('35%', '25%'));   // 다른 때의 행사(그대로는 못 쓴다)
+    const got = (await fixWhole(ai(versions(mask(far), mask(close)), '{"1": "ok", "2": "ok"}', '{}').who, { text: t(FROM, '블프'), env: E, past: [seen] }))!;
+    expect(got.texts.map((x) => x.body)).toEqual([wrap(close), wrap(far)]);
+  });
+  it('막힌 글과 많이 닮은 판은 버린다(장문) — 모두 닮았으면 가장 덜 닮은 하나만', async () => {
+    expect(why(NEAR)).toBe('');   // 글자 검사는 지나는 글이다
+    const two = (await fixWhole(ai(versions(mask(NEAR), mask(INNER)), '{"1": "ok", "2": "ok"}', '{}').who, { text: t(FROM, '블프'), env: E }))!;
+    expect(two.texts.map((x) => x.body)).toEqual([wrap(INNER)]); expect(two.dropped.map((d) => d.why)).toContain('막힌 글과 많이 닮음');
+    const all = (await fixWhole(ai(versions(mask(NEAR)), '{"1": "ok"}', '{}').who, { text: t(FROM, '블프'), env: E }))!;
+    expect(all.texts.map((x) => x.body)).toEqual([wrap(NEAR)]);
   });
 });

@@ -116,7 +116,7 @@ export default function SpamFixPage() {
                 <button type="submit" disabled={busy || !body.trim() || !callback || (long && !subject.trim())} className={`${FIX_PRIMARY} h-12 min-w-[140px] text-[15px]`}>
                   {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <WandSparkles className="w-4 h-4" />}고치기
                 </button>
-                <span className="text-[12.5px] text-stone-600">시험 문자를 최대 10통까지 보내 확인해요. 몇 분 걸리고, 창을 닫아도 계속해요.</span>
+                <span className="text-[12.5px] text-stone-600">시험 문자를 최대 8통까지 보내 확인해요. 몇 분 걸리고, 창을 닫아도 계속해요.</span>
               </div>
             </form>
           ) : gone ? (

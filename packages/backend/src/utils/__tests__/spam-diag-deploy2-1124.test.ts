@@ -28,8 +28,8 @@ describe('의심 부분 · 한 줄 요약', () => {
   });
   it('한 줄 = 끝난 찾기의 문장(화면 = 해요체 · 문자 = 합니다체) · 진행 중 · 멈춤 = 의심 부분 · 막힌 건을 알리는 문자에는 「찾았다」를 싣지 않는다', () => {
     const nf = hints(ended('not_found'));
-    expect(spamHintLine(nf)).toBe('새로 쓴 글도 KT에서 막혔어요. 문구보다 발신번호나 글 속 주소 때문일 수 있어요.');
-    expect(spamHintLine(nf, true)).toBe('새로 쓴 글도 KT에서 막혔습니다.');
+    expect(spamHintLine(nf)).toBe('도착하는 글을 찾지 못했어요. 다르게 쓴 글을 보내 봤지만 KT에서 막혔어요.');
+    expect(spamHintLine(nf, true)).toBe('다르게 쓴 글을 보냈지만 KT에서 막혔습니다.');
     for (const h of [hints(), hints({ state: { end: null } }), hints(ended('stopped'))]) expect(spamHintLine(h, true)).toBe('막혔을 수 있는 부분: 글 속 주소');
     expect(spamHintLine(hints(ended('found')))).toBe('도착하는 글을 찾았어요.');
     expect(spamHintLine(hints(ended('found')), true)).toBe('막혔을 수 있는 부분: 글 속 주소');

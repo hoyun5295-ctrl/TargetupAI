@@ -154,7 +154,7 @@ export default function SpamBlockHintCard({ testId, hints, isAd, template, onApp
           <button type="button" onClick={() => void start()} disabled={busy} className={`${FIX_PRIMARY} w-full`}>
             {busy && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}{run ? '다시 찾기' : '도착하는 글 찾기'}
           </button>
-          <p className="text-[12px] text-stone-600 leading-relaxed">같은 내용을 새로 써서 세 통신사에 도착하는지 확인해요. 시험 문자는 최대 10통이고 몇 분 걸려요. 요금은 받지 않아요.</p>
+          <p className="text-[12px] text-stone-600 leading-relaxed">같은 내용을 새로 써서 세 통신사에 도착하는지 확인해요. 시험 문자는 최대 8통이고 몇 분 걸려요. 요금은 받지 않아요.</p>
         </div>
       )}
       {run && run.end?.body !== null && (

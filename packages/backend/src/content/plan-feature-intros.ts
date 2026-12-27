@@ -419,16 +419,16 @@ export const PLAN_FEATURE_INTROS: PlanFeatureIntro[] = [
   // ★ 2026-12-22 C202 스팸 문안 고치기(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md · 허브 카드 /spam-fix)
   {
     id: 'spam-fix', path: '/spam-fix', title: '스팸 문안 고치기', icon: 'ShieldCheck', gradient: 'from-amber-500 to-orange-400',
-    summary: '스팸으로 막힌 문안을 붙여 넣으면 막는 부분을 찾아 그 부분만 바꾸고, 세 통신사에 도착한 글을 돌려줍니다.',
+    summary: '스팸으로 막힌 문안을 붙여 넣으면 같은 내용을 새로 써서, 세 통신사에 도착한 글을 돌려줍니다.',
     video: { src: '/videos/plan-feature/spam-fix.mp4', poster: '/videos/plan-feature/spam-fix.jpg' },
     steps: [
       { icon: 'PenLine', title: '붙여 넣기', text: '막힌 문안을 붙여 넣고 발신번호를 고릅니다. 광고 표기는 확인할 때만 붙입니다.' },
-      { icon: 'Target', title: '막는 부분 찾기', text: '글을 나눠 통신사마다 다시 확인해 어느 말이 어느 통신사에서 막히는지 가려냅니다.' },
-      { icon: 'Workflow', title: '그 부분만 바꾸기', text: '막는 말만 바꿔 도착하는 말을 찾습니다. 혜택, 숫자, 날짜는 그대로 둡니다.' },
+      { icon: 'Target', title: '새로 쓰기', text: '우리 회사가 보내 도착했던 글을 본으로 삼아 같은 내용을 새로 씁니다. 혜택, 숫자, 날짜는 그대로 둡니다.' },
+      { icon: 'Workflow', title: '한 통씩 보내 보기', text: '막은 통신사에 한 통씩 보내다가 도착하면 멈춥니다. 시험 문자는 글 하나에 최대 8통입니다.' },
       { icon: 'ListChecks', title: '확인하고 복사', text: '완성된 글이 세 통신사에 모두 도착한 것을 확인한 뒤에 보여 드립니다. 복사해서 바로 씁니다.' },
     ],
     options: [
-      { title: '발신번호', text: '실제로 보낼 번호로 확인합니다. 막힌 말은 번호마다 따로 기억합니다.' },
+      { title: '발신번호', text: '실제로 보낼 번호로 확인합니다. 번호 하나로 하루에 5번까지 고칠 수 있습니다.' },
       { title: '광고 문자', text: '켜면 (광고)와 무료수신거부 번호를 붙여 확인합니다.' },
       { title: '글 속 주소', text: '주소가 막으면 같은 곳으로 가는 한줄로 짧은 주소로 바꿀지 먼저 묻습니다.' },
       { title: '최근에 고친 글', text: '고친 글은 남아 있어 언제든 다시 열어 복사합니다.' },

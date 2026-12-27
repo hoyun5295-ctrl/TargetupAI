@@ -1,7 +1,7 @@
 /**
  * fix-run.ts — 스팸 문안 고치기의 일감 CT (★2026-12-22 C202 · ★2026-12-27 새 순서 · 설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §20-1)
  *
- * 표 읽기 · 쓰기 · 새 글 묶음 보내기 · 보고 받기 · 확인 등록 · 이어 돌리기. 판단은 전부 fix-plan.ts(순수), 글쓰기는 fix-whole.ts 가 한다.
+ * 표 읽기 · 쓰기 · 새 글 보내기(한 통씩) · 보고 받기 · 확인 등록 · 이어 돌리기. 판단은 전부 fix-plan.ts(순수), 글쓰기는 fix-whole.ts 가 한다.
  *   한 일감 = spam_fix_runs 한 행(상태 = state 칸 · 쓸 때마다 rev + 1) · 새 글 = spam_fix_probes(글 하나 · 폰 하나 = 한 행 · slot = 글 번호).
  *   차례 = 스팸 검사 줄(spam-test-queue processSpamTestQueue)이 준다 → 줄에 서는 문 = registerSpamFixLane(순환 0 · 저쪽은 이 파일을 import 하지 않는다).
  *   확인(원문 3사 · 도착한 글의 나머지 통신사) = 지금 있는 일반 검사(enqueueSpamTest · 자동 무료) 한 번씩.
@@ -24,15 +24,15 @@ import { isDemoCompany } from '../demo-company';
 import { loadActiveRules, evaluateContent } from '../spam-block';
 import { KST_TODAY_START_SQL } from '../stats-aggregation';
 import { fixOpenFor, diagCallbackAllowed } from '../spam-diag-gate';
-import { SPAM_TRIAL_SOURCE } from '../spam-trial';
+import { SPAM_TRIAL_SOURCE, spamCustomerTestSql } from '../spam-trial';
 import { computeMessageHash, decideUnconfirmed, enqueueSpamTest, fetchSpamQtmsgRows, registerSpamFixLane, resolveSpamReportTest, spamGatewayRejectionOf, spamReportHash, stripCarrierOriginTag, SPAM_ONE_PHONE_SQL } from '../spam-test-queue';
 import { createCustomShortLink, customShortLinkUrl } from '../dm/dm-custom-short-link';
 import {
-  FIX_MAX_SENT, FIX_ROUND_WAIT_MS, FIX_SOURCE, adHeadOf, assembleFix, bare, canShorten, fixEndText, fixPhase, fixTagOf, hasAdHead, judgeFixCheck, judgeProbe, linkTarget, markOfResult,
+  FIX_MAX_SENT, FIX_NEXT_SECONDS, FIX_ROUND_WAIT_MS, FIX_SOURCE, FIX_STATE_V, assembleFix, bare, canShorten, fixEndText, fixPhase, fixTagOf, hasAdHead, judgeFixCheck, judgeProbe, linkTarget, markOfResult,
   nextFixStep, recordAsk, recordCheck, recordTexts, roundSent, sameAsSent, startFixState, startText, textOf, wordsOf,
   type FixEnv, type FixMark, type FixMarks, type FixOwner, type FixProbeRow, type FixState, type FixStep, type FixText,
 } from './fix-plan';
-import { fixWhole } from './fix-whole';
+import { fixWhole, type PastText } from './fix-whole';
 
 const LOG = '[spam-fix]';
 /** 상한(설계서 §4-4) — 주소 물음 30분 + 검사 줄에서 기다리는 시간까지 */
@@ -97,13 +97,13 @@ async function marksOf(r: Pick<FixRun, 'id' | 'companyId' | 'createdAt'>, s: Fix
   const put = (text: number, rows: Array<{ carrier: string; mark: FixMark }>) => {
     for (const c of new Set(rows.map((x) => x.carrier))) {
       const all = rows.filter((x) => x.carrier === c).map((x) => x.mark);
-      const mark = (['pass', 'wait', 'blocked', 'doubt'] as const).find((m) => all.includes(m)) ?? 'lost';
+      const mark = (['pass', 'wait', 'slow', 'blocked', 'doubt'] as const).find((m) => all.includes(m)) ?? 'lost';
       if (mark !== 'lost' || !got[`${text}|${c}`]) got[`${text}|${c}`] = mark;
     }
   };
   if (s.rounds.length > 0) {
-    const p = (await run(`SELECT slot, carrier, result FROM spam_fix_probes WHERE run_id = $1::uuid`, [r.id])).rows as any[];
-    for (const i of new Set(p.map((x) => Number(x.slot)))) put(i, p.filter((x) => Number(x.slot) === i).map((x) => ({ carrier: String(x.carrier), mark: markOfResult(x.result === 'failed' || x.result === 'unknown' ? 'error' : x.result) })));
+    const p = (await run(`SELECT slot, carrier, result, ok_at IS NOT NULL AND decided_at < NOW() - INTERVAL '${FIX_NEXT_SECONDS} seconds' AS slow FROM spam_fix_probes WHERE run_id = $1::uuid`, [r.id])).rows as any[];
+    for (const i of new Set(p.map((x) => Number(x.slot)))) put(i, p.filter((x) => Number(x.slot) === i).map((x) => ({ carrier: String(x.carrier), mark: x.result === null && x.slow ? 'slow' : markOfResult(x.result === 'failed' || x.result === 'unknown' ? 'error' : x.result) })));
   }
   if (s.checks.length > 0) {
     const t = (await run(
@@ -170,19 +170,19 @@ export type FixStart = { ok: true; id: string } | { ok: false; code: FixStartCod
 const no = (code: FixStartCode, error: string, runId?: string): FixStart => ({ ok: false, code, error, ...(runId ? { runId } : {}) });
 
 /**
- * 오늘 같은 번호로 같은 글(제목까지 · 광고 표기는 빼고)을 세 통신사에 검사해 막힌 기록 → 그 통신사들(원문을 다시 보내지 않는다). 없으면 빈 목록.
+ * 오늘 같은 번호로 같은 글을 세 통신사에 검사해 막힌 기록 → 그 통신사들(원문을 다시 보내지 않는다). 없으면 빈 목록.
  *   가장 최근의 온전한 검사(세 통신사 모두 통과 · 막힘) 하나만 본다 — 그 검사가 모두 통과면 다시 확인한다.
+ *   제목은 보지 않는다 — 스팸 검사 창은 제목을 저장하지 않고, 본문이 같고 제목만 다른 글의 답은 늘 같았다(1227 기록 16개 모두).
  */
-async function blockedToday(companyId: string, callback: string, type: 'SMS' | 'LMS', sent: FixText, all: readonly string[]): Promise<string[]> {
+async function blockedToday(companyId: string, callback: string, type: 'SMS' | 'LMS', body: string, all: readonly string[]): Promise<string[]> {
   const rows = (await query(
-    `SELECT t.id, t.subject, x.carrier, x.result FROM spam_filter_tests t JOIN spam_filter_test_results x ON x.test_id = t.id
+    `SELECT t.id, x.carrier, x.result FROM spam_filter_tests t JOIN spam_filter_test_results x ON x.test_id = t.id
       WHERE t.company_id = $1::uuid AND REPLACE(t.callback_number, '-', '') = $2 AND t.message_hash = $3 AND t.status = 'completed' AND x.message_type = $4 AND t.created_at >= ${KST_TODAY_START_SQL}
-      ORDER BY t.created_at DESC, t.id`, [companyId, digits(callback), computeMessageHash(sent.body), type])).rows as any[];
-  const title = (v: unknown) => { const x = String(v ?? ''); return x.slice(adHeadOf(x).length).trim(); };
+      ORDER BY t.created_at DESC, t.id`, [companyId, digits(callback), computeMessageHash(body), type])).rows as any[];
   for (const id of new Set(rows.map((x) => String(x.id)))) {
     const own = rows.filter((x) => String(x.id) === id);
     const of = (c: string) => own.filter((x) => x.carrier === c).map((x) => x.result);
-    if (title(own[0].subject) !== title(sent.subject) || !all.every((c) => of(c).length > 0 && of(c).every((v) => v === 'pass' || v === 'blocked'))) continue;
+    if (!all.every((c) => of(c).length > 0 && of(c).every((v) => v === 'pass' || v === 'blocked'))) continue;
     return all.filter((c) => !of(c).includes('pass'));
   }
   return [];
@@ -228,7 +228,7 @@ export async function startFixRun(i: {
   const all = [...CARRIER_NETS];
   const dev = await query(`SELECT DISTINCT carrier FROM spam_filter_devices WHERE is_active = true`);
   if (!all.every((c) => dev.rows.some((d: any) => d.carrier === c))) return no('device', '지금은 검사할 수 없어요. 잠시 뒤 다시 해 주세요.');
-  const stopped = i.carriers ?? await blockedToday(i.companyId, i.callback, lms ? 'LMS' : 'SMS', sent, all);
+  const stopped = i.carriers ?? await blockedToday(i.companyId, i.callback, lms ? 'LMS' : 'SMS', sent.body, all);
   const carriers = all.filter((c) => stopped.includes(c));
   const cap = i.owner === 'check' ? FIX_CAP_TRIAL : FIX_CAP_TOTAL;
 
@@ -298,12 +298,12 @@ interface Shot { id: string; phone: string; type: 'SMS' | 'LMS'; subject: string
 /** 차례가 온 일감의 새 글 묶음을 연다 — 행을 먼저 모두 적고(커밋) 한 통마다 관문을 지나 보낸다 · 글은 실제로 나갈 그 글자 그대로 */
 export async function openFixRound(id: string): Promise<boolean> {
   const got = await withTransaction(async (run): Promise<{ round: number; shots: Shot[]; callback: string } | null> => {
-    let step: FixStep | null = null;
-    const r = await passGate(id, run, async (x) => { step = x.openedAtMs === null ? (await nextOf(x, run)).step : null; return step?.do === 'send'; });
-    const go = step as FixStep | null;
-    if (!r || go?.do !== 'send') return null;
+    let plan: { state: FixState; step: FixStep } | null = null;
+    const r = await passGate(id, run, async (x) => { plan = x.openedAtMs === null ? await nextOf(x, run) : null; return plan?.step.do === 'send'; });
+    const now = plan as { state: FixState; step: FixStep } | null; const go = now?.step;
+    if (!r || !now || go?.do !== 'send') return null;
     const phones = ((await run(SPAM_ONE_PHONE_SQL)).rows as any[]).filter((d) => go.to.includes(String(d.carrier)));   // 통신사마다 한 대 = 글 하나 · 통신사 하나에 한 통
-    const next = roundSent(r.state, go); const round = next.rounds.length; const type = next.env.lms ? 'LMS' as const : 'SMS' as const;
+    const next = roundSent(now.state, go); const round = next.rounds.length; const type = next.env.lms ? 'LMS' as const : 'SMS' as const;
     const shots: Shot[] = [];
     for (const i of go.at) {
       const t = assembleFix(next.texts[i], next.env);
@@ -410,12 +410,33 @@ export async function matchFixReport(o: Parameters<typeof resolveSpamReportTest>
 
 // ─────────────── 이어 돌리기 ───────────────
 
+/**
+ * 이 회사가 보내 본 글(90일 · 최근 것부터) — 새 글의 바탕과 피할 글(fix-whole). ⛔ 회사 하나 안에서만 읽는다.
+ *   도착 = 세 통신사 모두 통과한 검사 · 찾기가 내놓은 글 / 막힘 = 하나라도 막은 검사 · 막힌 새 글. 확인 판(한 통신사만 물은 것)과 못 가린 검사는 넣지 않는다.
+ */
+async function pastTexts(r: FixRun): Promise<PastText[]> {
+  const type = r.state.env.lms ? 'LMS' : 'SMS';
+  const rows = (await query(
+    `SELECT subject, body, ok FROM (
+       SELECT t.subject, CASE WHEN $2 = 'LMS' THEN t.message_content_lms ELSE t.message_content_sms END AS body, bool_and(COALESCE(x.result, '') = 'pass') AS ok, t.created_at AS at
+         FROM spam_filter_tests t JOIN spam_filter_test_results x ON x.test_id = t.id
+        WHERE t.company_id = $1::uuid AND x.message_type = $2 AND t.status = 'completed' AND t.created_at > NOW() - INTERVAL '90 days' AND ${spamCustomerTestSql('t')}
+        GROUP BY t.id HAVING bool_or(x.result = 'blocked') OR (bool_and(COALESCE(x.result, '') = 'pass') AND COUNT(DISTINCT x.carrier) = $3)
+       UNION ALL SELECT result_subject, result_text, true, finished_at FROM spam_fix_runs
+        WHERE company_id = $1::uuid AND message_type = $2 AND end_kind = 'found' AND created_at > NOW() - INTERVAL '90 days'
+       UNION ALL SELECT p.subject, p.body, false, p.decided_at FROM spam_fix_probes p JOIN spam_fix_runs f ON f.id = p.run_id
+        WHERE f.company_id = $1::uuid AND p.message_type = $2 AND p.kind = 'text' AND p.result = 'blocked' AND f.created_at > NOW() - INTERVAL '90 days'
+     ) z WHERE COALESCE(body, '') <> '' ORDER BY at DESC LIMIT 1000`, [r.companyId, type, r.state.all.length])).rows as any[];
+  return rows.map((x) => ({ subject: String(x.subject ?? ''), body: String(x.body), ok: x.ok === true }));
+}
+
 /** 새 글을 쓰는 중인 일감(이 프로세스 · 재시작 = 다시 부른다) — 원문 확인과 함께 돈다 → 다 쓰면 그때의 최신 상태에 넣는다 */
 const _writing = new Set<string>();
 function write(r: FixRun): void {
   if (_writing.has(r.id)) return;
   _writing.add(r.id);
-  void fixWhole({ companyId: r.companyId, userId: r.userId }, { text: startText(r.state), env: r.state.env, spent: r.state.texts })
+  void pastTexts(r).catch((e: any) => { console.error(`${LOG} 보내 본 글 읽기 실패(바탕 없이 쓴다) run=${r.id}:`, e?.message || e); return [] as PastText[]; })
+    .then((past) => fixWhole({ companyId: r.companyId, userId: r.userId }, { text: startText(r.state), source: r.state.source, env: r.state.env, spent: r.state.texts, past }))
     .catch((e: any) => { console.error(`${LOG} 새로 쓰기 실패 run=${r.id}:`, e?.message || e); return null; })   // 답 없음으로 센다(세 번이면 멈춘다)
     .then((got) => withTransaction(async (run) => {
       const now = await readFixRun(r.id, run, true);
@@ -469,7 +490,7 @@ async function stepCheck(r: FixRun, step: Extract<FixStep, { do: 'check' }>): Pr
   const rows = (await query(`SELECT carrier, result FROM spam_filter_test_results WHERE test_id = $1::uuid`, [had.id])).rows.map((x: any) => ({ carrier: String(x.carrier), result: x.result ?? null }));
   const j = judgeFixCheck(String(had.status), rows, step.carriers);
   if (!j) return;
-  const reason = 'error' in j ? await spamGatewayRejectionOf(String(had.id)) : null;
+  const reason = j.error ? await spamGatewayRejectionOf(String(had.id)) : null;
   await saveState(r, recordCheck(state, step, reason ? { error: 'failed', reason } : j));
 }
 
@@ -478,7 +499,7 @@ async function stepRun(id: string): Promise<void> {
   let r = await readFixRun(id);
   if (!r || r.status !== 'running' || r.openedAtMs !== null) return;
   const { state, step, write: now } = await nextOf(r);
-  if (step.do === 'check' && step.text !== FIX_SOURCE && !state.now) {   // 어느 글을 확인하는지 먼저 적는다
+  if (step.do === 'check' && !state.now) {   // 어느 글을 어느 통신사에 확인하는지 먼저 적는다
     if (!(await saveState(r, { ...state, now: { text: step.text, to: step.carriers } }))) return;
     r = await readFixRun(id);
     if (!r || r.status !== 'running') return;
@@ -501,9 +522,9 @@ export async function runSpamFixCycle(): Promise<void> {
       `SELECT id FROM spam_fix_runs WHERE status <> 'done' AND owner <> 'agency' AND (created_at < NOW() - INTERVAL '${FIX_RUN_MINUTES} minutes' OR (status = 'asking' AND ask_expires_at < NOW()))`,
     );
     for (const x of late.rows as any[]) await stopById(String(x.id), TIMEOUT_TEXT, (r) => Date.now() - Date.parse(r.createdAt) >= FIX_RUN_MINUTES * 60_000 || (r.status === 'asking' && Date.parse(r.askExpiresAt!) <= Date.now()));
-    // 없앤 자리(대행 · 유료 검사 창)에서 시작한 옛 일감(★2026-12-26) · 옛 순서의 일감(★2026-12-27 · 상태 꼴이 다르다) — 이어 돌릴 수 없으니 닫는다
+    // 없앤 자리(대행 · 유료 검사 창)에서 시작한 옛 일감(★2026-12-26) · 옛 순서의 일감(★2026-12-27 · 상태 꼴과 문자 수 상한이 다르다) — 이어 돌릴 수 없으니 닫는다
     const old = await query(
-      `SELECT r.id FROM spam_fix_runs r WHERE r.status <> 'done' AND (r.state->>'v' IS DISTINCT FROM '2'
+      `SELECT r.id FROM spam_fix_runs r WHERE r.status <> 'done' AND (r.state->>'v' IS DISTINCT FROM '${FIX_STATE_V}'
           OR (r.owner <> 'card' AND NOT EXISTS (SELECT 1 FROM spam_filter_tests t WHERE t.id = r.parent_test_id AND t.source = $1)))`, [SPAM_TRIAL_SOURCE],
     );
     for (const x of old.rows as any[]) await stopById(String(x.id));
@@ -519,7 +540,7 @@ export async function runSpamFixCycle(): Promise<void> {
 /** 줄에 선 일감(다음 할 일 = 새 글 보내기) — 카드 = 사람 줄 · 체험 = 그 뒤(자동 줄) */
 export async function fixQueueHeads(): Promise<Array<{ id: string; companyId: string; lane: 0 | 1; atMs: number }>> {
   if (!(await fixSchemaReady())) return [];
-  const rows = (await query(`SELECT ${RUN_COLS}, COALESCE(last_round_at, created_at) AS at FROM spam_fix_runs WHERE status = 'running' AND round_opened_at IS NULL`)).rows as any[];
+  const rows = (await query(`SELECT ${RUN_COLS}, COALESCE(last_round_at, created_at) AS at FROM spam_fix_runs WHERE status = 'running' AND round_opened_at IS NULL AND state->>'v' = '${FIX_STATE_V}'`)).rows as any[];
   const out: Array<{ id: string; companyId: string; lane: 0 | 1; atMs: number }> = [];
   for (const x of rows) {
     const r = runOf(x);
@@ -546,7 +567,7 @@ export function startSpamFixWorker(): void {
 /** 화면이 읽는 일감 한 건 — 결과 글은 고객이 넣은 꼴 그대로(우리가 붙인 광고 표기 0) */
 export async function fixRunView(r: FixRun) {
   const done = r.status === 'done';
-  const got = done ? {} : await marksOf(r, r.state); const { step } = done ? { step: null } : nextFixStep(r.state, got);
+  const got = done ? {} : await marksOf(r, r.state); const { step, state: seen } = done ? { step: null, state: r.state } : nextFixStep(r.state, got);
   const waiting = r.status === 'running' && r.openedAtMs === null && step?.do === 'send'
     ? Number((await query(`SELECT COUNT(*)::int AS n FROM spam_filter_tests WHERE status IN ('queued', 'active')`)).rows[0]?.n || 0) + ((await fixRoundOpen()) ? 1 : 0) : 0;
   // 이 글에 보낸 시험 문자 = 새 글(발송 줄에 실린 것) + 확인(줄에서 닫혀 나가지 않은 확인은 빼고)
@@ -556,7 +577,7 @@ export async function fixRunView(r: FixRun) {
               WHERE t.company_id = $2::uuid AND t.created_at >= $3::timestamptz AND t.batch_id = $1::uuid AND (t.status = 'active' OR x.result IS NOT NULL)) AS n`, [r.id, r.companyId, r.createdAt])).rows[0].n);
   return {
     id: r.id, status: r.status, owner: r.owner, phase: done ? null : fixPhase(r.state, got), waiting, sent, max: FIX_MAX_SENT, callback: r.callback, isAd: r.state.env.ad, createdAt: r.createdAt,
-    blocked: done ? [] : r.state.carriers.map(getCarrierLabel),
+    blocked: done ? [] : seen.carriers.map(getCarrierLabel),
     source: { subject: r.state.source.subject, body: r.state.source.body },
     ask: r.status === 'asking' && step?.do === 'ask' ? { urls: step.urls, expiresAt: r.askExpiresAt } : null,
     end: done ? { kind: r.endKind, text: r.endText, body: r.resultText, subject: r.resultSubject, carriers: r.state.all.map(getCarrierLabel), retry: trialFixLeft(r) } : null,

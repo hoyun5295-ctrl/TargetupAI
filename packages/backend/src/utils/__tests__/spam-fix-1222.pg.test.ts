@@ -9,7 +9,7 @@ import { randomUUID } from 'crypto';
 
 const ctl = vi.hoisted(() => ({
   sent: [] as Array<{ phone: string; cb: string; text: string; type: string; ref: string; subject: string }>, onSend: null as null | ((n: number) => Promise<void>), code: new Map<string, number>(), alerts: [] as string[],
-  asked: [] as Array<{ text: { subject: string; body: string }; spent?: ReadonlyArray<unknown> }>, write: null as null | ((n: number) => Promise<Array<{ subject: string; body: string }> | null>),
+  asked: [] as Array<{ text: { subject: string; body: string }; spent?: ReadonlyArray<unknown>; past?: ReadonlyArray<{ subject: string; body: string; ok: boolean }> }>, write: null as null | ((n: number) => Promise<Array<{ subject: string; body: string }> | null>),
 }));
 vi.mock('../sms-queue', async (orig) => ({
   ...(await orig() as any),
@@ -46,6 +46,8 @@ const DEV: Record<string, string> = { SKT: '01000001321', KT: '01000001322', LGU
 const BODY = '[공식몰 혜택]\n겨울 소식을 전해 드립니다\n따뜻한 겨울을 위한 새 상품이 나왔습니다\n매장에서 만나요\n무료수신거부 080-000-0000';
 type Blocks = (text: string, carrier: string) => boolean;
 const ktWord: Blocks = (t, c) => c === 'KT' && t.includes('혜택');
+/** 두 통신사가 막는다 — 글 하나가 두 통이라 보내는 사이가 있다 */
+const twoWord: Blocks = (t, c) => c !== 'SKT' && t.includes('혜택');
 /** KT 가 원문과 「새 글」 가운데 고른 것 말고는 모두 막는다 */
 const ktBut = (...ok: string[]): Blocks => (t, c) => c === 'KT' && !ok.some((x) => t.includes(x));
 
@@ -136,7 +138,7 @@ beforeEach(async () => {
 });
 
 describe('처음부터 끝까지', () => {
-  it('원문 3사 확인 → 새 글 셋을 KT 폰에 한꺼번에 → 도착한 글을 나머지 통신사에 = 여덟 통 · 차감 0 · 확인 문자 0(새 글이 와서 폰이 살아 있음을 안다)', async () => {
+  it('원문 3사 확인 → 새 글 하나를 KT 폰에 → 도착한 글을 나머지 통신사에 = 여섯 통 · 차감 0 · 확인 문자 0(새 글이 와서 폰이 살아 있음을 안다)', async () => {
     const cb = await callback();
     const id = await begin({ callback: cb });
     await runSpamFixCycle();
@@ -146,31 +148,56 @@ describe('처음부터 끝까지', () => {
     await drive(id, ktWord);
     const r = (await readFixRun(id))!;
     expect([r.status, r.endKind, r.resultSubject, r.resultText!.split('\n')[0]]).toEqual(['done', 'found', '새 제목 11', '새 글 11 안내']);
-    expect(ctl.sent.map((s) => [s.phone, s.cb, s.type, s.text.split('\n')[0]])).toEqual([1, 2, 3].map((k) => [DEV.KT, cb, 'LMS', `(광고) 새 글 1${k} 안내`]));   // 실제로 나갈 글 그대로(번호표 0)
+    expect(ctl.sent.map((s) => [s.phone, s.cb, s.type, s.text.split('\n')[0]])).toEqual([[DEV.KT, cb, 'LMS', '(광고) 새 글 11 안내']]);   // 실제로 나갈 글 그대로(번호표 0)
     expect(await results(id)).toEqual(['FIX1 KT blocked', 'FIX1 LGU pass', 'FIX1 SKT pass', 'FIX2 LGU pass', 'FIX2 SKT pass']);
     expect((await pool.query(`SELECT source, message_content_lms AS b, subject AS s FROM spam_filter_tests WHERE batch_id = $1 AND variant_id = 'FIX2'`, [id])).rows[0]).toMatchObject({ source: 'spam_diag', b: ctl.sent[0].text, s: ctl.sent[0].subject });
     expect(Number((await pool.query(`SELECT COUNT(*) AS n FROM balance_transactions WHERE company_id = $1`, [CO])).rows[0].n)).toBe(0);
     await pool.query(`UPDATE spam_filter_tests SET completed_at = NOW() - INTERVAL '3 minutes' WHERE batch_id = $1`, [id]);
     expect((await runSpamProbeCycle()).claimed).toBe(0);
     const v = await fixRunView(r);
-    expect(v).toMatchObject({ sent: 8, max: 10, phase: null, end: { kind: 'found', body: r.resultText, subject: '새 제목 11', carriers: ['SKT', 'KT', 'LG U+'], retry: false } });
+    expect(v).toMatchObject({ sent: 6, max: 8, phase: null, end: { kind: 'found', body: r.resultText, subject: '새 제목 11', carriers: ['SKT', 'KT', 'LG U+'], retry: false } });
     expect((await listFixRuns(CO, US))[0]).toMatchObject({ id, title: '[공식몰 혜택]', endKind: 'found' });
     expect(await listFixRuns(CO, US2)).toEqual([]);
     expect(await readFixRunFor(id, CO, US2)).toBeNull();
     expect(await readFixRunFor(id, OTHER, null)).toBeNull();
   });
-  it('처음 셋이 막히면 막힌 글을 알려 주고 다시 쓴다 → 열 통에 찾음 · 끝내 모두 막히면 확인 문자의 답까지 보고 못 찾음 · 폰이 답하지 않으면 응답 없음', async () => {
+  it('막히면 다음 글을 한 통씩 → 셋째에 찾음 = 여덟 통 · 써 둔 글이 모자라면 막힌 글을 알려 주고 다시 쓴다 · 셋이 모두 막히면 확인 문자의 답까지 보고 못 찾음 · 폰이 답하지 않으면 응답 없음', async () => {
     const id = await begin({ callback: await callback() });
-    await drive(id, ktBut('새 글 22'));
-    expect((await readFixRun(id))!).toMatchObject({ endKind: 'found', rounds: 2 });
-    expect((await fixRunView((await readFixRun(id))!)).sent).toBe(10);
-    expect(ctl.asked.map((x) => x.spent!.length)).toEqual([0, 4]);
+    await drive(id, ktBut('새 글 13'));
+    expect((await readFixRun(id))!).toMatchObject({ endKind: 'found', rounds: 3 });
+    expect((await fixRunView((await readFixRun(id))!)).sent).toBe(8);
+    expect(ctl.asked.map((x) => x.spent!.length)).toEqual([0]);
+    ctl.asked.length = 0; ctl.write = async (n) => [{ subject: '새 제목', body: `새 글 ${n}1 하나씩\n무료수신거부 080-000-0000` }];
+    const more = await begin({ callback: await callback() });
+    await drive(more, ktBut('새 글 21'));
+    expect([(await readFixRun(more))!.endKind, ctl.asked.map((x) => x.spent!.length)]).toEqual(['found', [0, 1]]);
+    ctl.write = null;
     const no = await begin({ callback: await callback() });
     await drive(no, ktBut());
-    expect((await readFixRun(no))!).toMatchObject({ endKind: 'not_found', endText: '새로 쓴 글 5개도 KT에서 막혔어요. 문구보다 발신번호나 글 속 주소 때문일 수 있어요.' });
+    expect((await readFixRun(no))!).toMatchObject({ endKind: 'not_found', endText: '도착하는 글을 찾지 못했어요. 다르게 쓴 글 3개를 보내 봤지만 KT에서 막혔어요.' });
     const dead = await begin({ callback: await callback() });
     await drive(dead, ktBut(), false);
     expect((await readFixRun(dead))!.endKind).toBe('no_reply');
+  });
+  it('바탕이 되는 글 = 이 회사가 보내 본 글만 · 세 통신사에 모두 도착한 것과 막힌 것 · 최근 것부터 · 다른 회사 · 다른 유형 · 못 가린 검사 · 한 통신사만 물은 검사 · 90일이 지난 것은 없다', async () => {
+    const put = async (name: string, res: Record<string, string>, o: { co?: string; us?: string; sms?: boolean; source?: string; days?: number } = {}) => {
+      const t = randomUUID(); const type = o.sms ? 'SMS' : 'LMS';
+      await pool.query(`INSERT INTO spam_filter_tests (id, company_id, user_id, callback_number, message_content_sms, message_content_lms, message_hash, status, source, created_at) VALUES ($1, $2, $3, '0222000000', $4, $5, $6, 'completed', $7, NOW() - $8::int * INTERVAL '1 day')`,
+        [t, o.co ?? CO, o.us ?? US, o.sms ? name : null, o.sms ? null : name, `h-${t.slice(0, 8)}`, o.source ?? null, o.days ?? 1]);
+      for (const [c, v] of Object.entries(res)) await pool.query(`INSERT INTO spam_filter_test_results (test_id, carrier, message_type, phone, received, result) VALUES ($1, $2, $3, $4, $5, $6)`, [t, c, type, DEV[c], v === 'pass', v]);
+    };
+    const ok = { SKT: 'pass', KT: 'pass', LGU: 'pass' };
+    await put('바탕 도착', ok, { days: 3 }); await put('바탕 막힘', { ...ok, KT: 'blocked' }, { days: 2 });
+    await put('바탕 다른 회사', ok, { co: OTHER, us: OUS }); await put('바탕 단문', ok, { sms: true }); await put('바탕 확인 중', { ...ok, KT: 'unconfirmed' }); await put('바탕 한 곳', { KT: 'pass' }); await put('바탕 확인 판', ok, { source: 'spam_diag' }); await put('바탕 옛 글', ok, { days: 91 });
+    ctl.write = async () => ['가', '나'].map((x) => ({ subject: `바탕 제목 ${x}`, body: `바탕 새 글 ${x}\n무료수신거부 080-000-0000` }));
+    const id = await begin({ callback: await callback() });
+    await drive(id, (t, c) => c === 'KT' && !t.includes('새 글 나'));
+    expect((await readFixRun(id))!.endKind).toBe('found');
+    const seen = (n: number) => ctl.asked[n].past!.filter((x) => x.body.includes('바탕')).map((x) => [x.subject, x.body.split('\n')[0], x.ok]);
+    expect(seen(0)).toEqual([['', '바탕 막힘', false], ['', '바탕 도착', true]]);
+    // 앞서 찾은 글 · 새로 썼지만 막힌 글도 다음 고치기의 바탕이 된다
+    const again = await begin({ callback: await callback() }); await runSpamFixCycle(); await until(async () => ctl.asked.length === 2); await stopFixRun(again);
+    expect(seen(1)).toEqual([['바탕 제목 나', '바탕 새 글 나', true], ['(광고) 바탕 제목 가', '(광고) 바탕 새 글 가', false], ['', '바탕 막힘', false], ['', '바탕 도착', true]]);
   });
   it('원문이 도착하면 세 통에 끝 · 그때 쓰던 새 글은 버린다 · 단문은 제목 없이 단문으로 · 긴 글에 제목이 없으면 시작하지 않는다', async () => {
     const id = await begin({ callback: await callback() });
@@ -183,18 +210,22 @@ describe('처음부터 끝까지', () => {
     expect((await readFixRun(sms))!).toMatchObject({ endKind: 'found', resultSubject: '' });
     expect(await start({ callback: await callback(), subject: ' ' })).toMatchObject({ ok: false, code: 'subject' });
   });
-  it('오늘 같은 번호로 같은 글이 막힌 검사가 있으면 원문을 다시 보내지 않는다 — 제목이 다르거나 덜 끝난 검사는 근거가 아니다', async () => {
-    const seen = async (cb: string, o: { subject?: string; kt?: string; body?: string } = {}) => {
+  it('오늘 같은 번호로 같은 글이 막힌 검사가 있으면 원문을 다시 보내지 않는다(제목은 보지 않는다 · 검사 창은 제목을 저장하지 않는다) — 덜 끝난 검사 · 다른 글은 근거가 아니다', async () => {
+    const seen = async (cb: string, o: { subject?: string | null; kt?: string; body?: string } = {}) => {
       const t = randomUUID(); const body = `(광고)${o.body ?? BODY}`;
-      await pool.query(`INSERT INTO spam_filter_tests (id, company_id, user_id, callback_number, message_content_lms, subject, message_hash, status, source, completed_at) VALUES ($1, $2, $3, $4, $5, $6, $7, 'completed', 'manual', NOW())`, [t, CO, US, `${cb.slice(0, 2)}-${cb.slice(2)}`, body, o.subject ?? '(광고)겨울 소식', computeMessageHash(body)]);
+      await pool.query(`INSERT INTO spam_filter_tests (id, company_id, user_id, callback_number, message_content_lms, subject, message_hash, status, source, completed_at) VALUES ($1, $2, $3, $4, $5, $6, $7, 'completed', 'manual', NOW())`, [t, CO, US, `${cb.slice(0, 2)}-${cb.slice(2)}`, body, o.subject === undefined ? '(광고)겨울 소식' : o.subject, computeMessageHash(body)]);
       for (const [c, phone] of Object.entries(DEV)) await pool.query(`INSERT INTO spam_filter_test_results (test_id, carrier, message_type, phone, received, result) VALUES ($1, $2, 'LMS', $3, $4, $5)`, [t, c, phone, c !== 'KT', c === 'KT' ? o.kt ?? 'blocked' : 'pass']);
     };
     const cb = await callback(); await seen(cb);
     const id = await begin({ callback: cb });
     expect((await readFixRun(id))!.state.carriers).toEqual(['KT']);
     await drive(id, ktWord);
-    expect([(await readFixRun(id))!.endKind, (await fixRunView((await readFixRun(id))!)).sent]).toEqual(['found', 5]);
-    for (const o of [{ subject: '(광고)다른 제목' }, { kt: 'unconfirmed' }, { kt: 'pass' }, { body: `${BODY} 더` }]) {
+    expect([(await readFixRun(id))!.endKind, (await fixRunView((await readFixRun(id))!)).sent]).toEqual(['found', 3]);
+    for (const subject of [null, '(광고)다른 제목']) {
+      const c = await callback(); await seen(c, { subject }); const x = await begin({ callback: c });
+      expect((await readFixRun(x))!.state.carriers).toEqual(['KT']); await stopFixRun(x);
+    }
+    for (const o of [{ kt: 'unconfirmed' }, { kt: 'pass' }, { body: `${BODY} 더` }]) {
       const c = await callback(); await seen(c, o); const x = await begin({ callback: c });
       expect((await readFixRun(x))!.state.carriers, JSON.stringify(o)).toEqual([]); await stopFixRun(x);
     }
@@ -298,17 +329,17 @@ describe('차례 · 겹침', () => {
 describe('멈춤 = 그 뒤로 나가는 글 0', () => {
   it('새 글을 보내는 중에 [그만하기] · 회사 스위치 끔 → 남은 글은 나가지 않는다', async () => {
     const a = await begin({ callback: await callback() });
-    await ready(a);
+    await ready(a, twoWord);
     ctl.onSend = async (n) => { if (n === 1) await stopFixRun(a); };
     await openFixRound(a);
     expect(ctl.sent).toHaveLength(1);
     expect((await readFixRun(a))!).toMatchObject({ status: 'done', endKind: 'stopped', endText: '그만했어요.' });
     ctl.sent.length = 0; ctl.onSend = null;
     const b = await begin({ callback: await callback() });
-    await ready(b);
-    ctl.onSend = async (n) => { if (n === 2) await pool.query(`UPDATE companies SET spam_diag_enabled = false WHERE id = $1`, [CO]); };
+    await ready(b, twoWord);
+    ctl.onSend = async (n) => { if (n === 1) await pool.query(`UPDATE companies SET spam_diag_enabled = false WHERE id = $1`, [CO]); };
     await openFixRound(b);
-    expect(ctl.sent).toHaveLength(2);
+    expect(ctl.sent).toHaveLength(1);
     expect((await readFixRun(b))!.endKind).toBe('stopped');
   });
   it('쓰는 중에 [그만하기] = 다 쓴 글을 버린다 · 줄에 싣지 못한 글은 보낸 수로 세지 않고 120초 뒤 답 없음', async () => {
@@ -319,15 +350,16 @@ describe('멈춤 = 그 뒤로 나가는 글 0', () => {
     expect((await readFixRun(a))!).toMatchObject({ status: 'done', endKind: 'stopped' }); expect((await readFixRun(a))!.state.texts).toEqual([]);
     ctl.write = null;
     const id = await begin({ callback: await callback() });
-    await ready(id);
+    await ready(id, twoWord);
     ctl.onSend = async (n) => { if (n === 2) throw new Error('줄에 싣지 못함'); };
     await openFixRound(id);
-    expect((await fixRunView((await readFixRun(id))!)).sent).toBe(3 + 2);
-    await answer(id, ktBut());
-    expect((await probes(id)).map((p) => p.result)).toEqual(['blocked', null, 'blocked']); expect((await readFixRun(id))!.openedAtMs).not.toBeNull();
+    expect((await fixRunView((await readFixRun(id))!)).sent).toBe(3 + 1);
+    await answer(id, () => true);
+    const said = async () => (await probes(id)).map((p) => [!!p.queued_at, p.result]).sort();
+    expect(await said()).toEqual([[false, null], [true, 'blocked']]); expect((await readFixRun(id))!.openedAtMs).not.toBeNull();
     await pool.query(`UPDATE spam_fix_probes SET decided_at = NOW() - INTERVAL '121 seconds' WHERE run_id = $1 AND result IS NULL`, [id]);
     await runSpamFixCycle();
-    expect((await probes(id)).map((p) => p.result)).toEqual(['blocked', 'unknown', 'blocked']); expect((await readFixRun(id))!.openedAtMs).toBeNull();
+    expect(await said()).toEqual([[false, 'unknown'], [true, 'blocked']]); expect((await readFixRun(id))!.openedAtMs).toBeNull();
   });
   it('줄에 선 확인도 함께 닫는다 · 걸려고 읽은 뒤 [그만하기]가 먼저면 등록 0 · 90분이 지난 일감 · 옛 순서의 일감 = 멈춤', async () => {
     const a = await begin({ callback: await callback() });
@@ -336,6 +368,7 @@ describe('멈춤 = 그 뒤로 나가는 글 0', () => {
     await stopFixRun(a);
     expect((await pool.query(`SELECT status FROM spam_filter_tests WHERE batch_id = $1`, [a])).rows).toEqual([{ status: 'completed' }]);
     const c = await begin({ callback: await callback() });
+    await pool.query(`UPDATE spam_fix_runs SET state = state || '{"now":{"text":-1,"to":["SKT","KT","LGU"]}}' WHERE id = $1`, [c]);   // 물을 통신사는 이미 적었다 = 등록만 남은 때
     const hold = await pool.connect();
     try {
       await hold.query('BEGIN');
@@ -363,13 +396,21 @@ describe('멈춤 = 그 뒤로 나가는 글 0', () => {
 });
 
 describe('폰 보고 — 글자로 알아본다(번호표 0)', () => {
-  it('하나가 도착하면 묶음을 바로 닫고 나머지 통신사 확인으로 — 남은 글은 그 뒤에도 가린다 · 늦게 온 도착은 막힘을 고친다 · 하루 뒤에 오면 우리 글로 알아보되 답은 그대로', async () => {
+  it('20초가 지나도 보고가 없으면 다음 글을 보낸다(막힘 확정 전) · 도착하면 바로 나머지 통신사 확인으로 · 앞 글은 계속 가린다 · 늦게 온 도착은 막힘을 고친다 · 하루 뒤에 오면 우리 글로 알아보되 답은 그대로', async () => {
     ctl.write = async () => [1, 2, 3].map((k) => ({ subject: '새 제목', body: `늦은 도착 글 ${k}\n매장에서 만나요\n무료수신거부 080-000-0000` }));   // 이 시험만의 글(같은 폰에 같은 글이 둘이면 뒤의 것이 받는다)
     const id = await begin({ callback: await callback() });
     await ready(id);
     await openFixRound(id);
-    const [a, b, c] = await probes(id);
-    for (const p of [a, b, c]) ctl.code.set(String(p.id), SUCCESS_CODES[0]);
+    const back = (sec: number, who = 'run_id') => pool.query(`UPDATE spam_fix_probes SET decided_at = decided_at - $2::int * INTERVAL '1 second', ok_at = ok_at - $2::int * INTERVAL '1 second', phone_at = phone_at - $2::int * INTERVAL '1 second' WHERE ${who} = $1`, [who === 'id' ? a.id : id, sec]);
+    const [a] = await probes(id);
+    await back(21); await runSpamFixCycle();
+    expect((await fixQueueHeads()).some((h) => h.id === id)).toBe(false);   // 통신사가 아직 받지 않았다 = 줄이 밀린 것 → 더 보내지 않는다
+    ctl.code.set(String(a.id), SUCCESS_CODES[0]);
+    await runSpamFixCycle(); await runSpamFixCycle();
+    expect((await readFixRun(id))!.openedAtMs).toBeNull(); expect((await probes(id)).map((p) => p.result)).toEqual([null]);
+    expect((await fixQueueHeads()).some((h) => h.id === id)).toBe(true);
+    await openFixRound(id);
+    const [, b] = await probes(id); ctl.code.set(String(b.id), SUCCESS_CODES[0]);
     expect(await report(b, { devicePhone: DEV.SKT, carrier: 'SKT' })).toBe(false);   // 그 폰으로 보낸 글이 아니다
     expect(await report(b, { messageContent: `[Web발신]\n${BODY}` })).toBe(false);
     expect(await results(id)).toContain('FIX1 KT unconfirmed');
@@ -377,19 +418,17 @@ describe('폰 보고 — 글자로 알아본다(번호표 0)', () => {
     expect(await results(id)).toContain('FIX1 KT blocked');   // 뒤에 보낸 글이 왔다 = 폰은 살아 있다 → 원문은 막힌 것
     await runSpamFixCycle();
     expect((await readFixRun(id))!.openedAtMs).toBeNull();
-    expect((await probes(id)).map((p) => p.result)).toEqual([null, 'pass', null]);
+    expect((await probes(id)).map((p) => p.result)).toEqual([null, 'pass']);
     expect((await pool.query(`SELECT message_content_lms AS b FROM spam_filter_tests WHERE batch_id = $1 AND variant_id = 'FIX2'`, [id])).rows[0].b).toBe(b.body);
-    await pool.query(`UPDATE spam_fix_probes SET decided_at = decided_at - INTERVAL '50 seconds', ok_at = ok_at - INTERVAL '50 seconds', phone_at = phone_at - INTERVAL '50 seconds' WHERE run_id = $1`, [id]);
-    await runSpamFixCycle();
-    expect((await probes(id)).map((p) => p.result)).toEqual(['blocked', 'pass', 'blocked']);
-    expect(await report(a)).toBe(true);
-    await pool.query(`UPDATE spam_fix_probes SET decided_at = decided_at - INTERVAL '1 day' WHERE id = $1`, [c.id]);
-    expect(await report(c)).toBe(true);
-    expect((await probes(id)).map((p) => p.result)).toEqual(['pass', 'pass', 'blocked']);
-    // LGU 가 그 글을 막으면 도착해 있던 다른 글로 이어 간다(확인을 기다리는 사이 앞 글이 늦게 도착했어도 답은 확인한 글의 것)
-    await settleCheck(id, (_t, x) => x === 'LGU'); await runSpamFixCycle(); await runSpamFixCycle();
-    expect((await readFixRun(id))!.state.checks.map((x) => x.text)).toEqual([-1, 1]);
-    expect((await pool.query(`SELECT message_content_lms AS b FROM spam_filter_tests WHERE batch_id = $1 AND variant_id = 'FIX3'`, [id])).rows[0].b).toBe(a.body);
+    await back(50); await runSpamFixCycle();
+    expect((await probes(id)).map((p) => p.result)).toEqual(['blocked', 'pass']);
+    await back(86_400, 'id'); expect(await report(a)).toBe(true); expect((await probes(id)).map((p) => p.result)).toEqual(['blocked', 'pass']);
+    await back(-86_400, 'id'); expect(await report(a)).toBe(true); expect((await probes(id)).map((p) => p.result)).toEqual(['pass', 'pass']);
+    // LGU 가 그 글을 막으면 도착해 있던 다른 글로 이어 간다(확인을 기다리는 사이 앞 글이 늦게 도착했어도 답은 확인한 글의 것) — 여덟 통이 남지 않았으면 거기서 끝
+    await settleCheck(id, (_t, x) => x === 'LGU'); await runSpamFixCycle();
+    await pool.query(`UPDATE spam_filter_test_results SET result = 'blocked' WHERE result = 'unconfirmed' AND test_id IN (SELECT id FROM spam_filter_tests WHERE batch_id = $1)`, [id]); await runSpamFixCycle();
+    const end = (await readFixRun(id))!;
+    expect(end.state.checks.map((x) => x.text)).toEqual([-1, 1]); expect([end.endKind, end.state.end!.carriers]).toEqual(['not_found', ['LGU']]);
   });
   it('찾은 글을 고객이 스팸 검사에 다시 넣으면 그 보고는 그 검사의 것이다(가로채면 멀쩡한 글이 막힘이 된다)', async () => {
     ctl.write = async () => [{ subject: '새 제목', body: '찾은 글 하나\n매장에서 만나요\n무료수신거부 080-000-0000' }];
@@ -427,14 +466,14 @@ describe('폰 보고 — 글자로 알아본다(번호표 0)', () => {
       expect(await report({ ...a, message_type, body: body.replace(tag, 'GHJK08') })).toBe(false);
     }
   });
-  it('통신사에 폰이 둘이어도 한 대에만 — 글 하나 열 통이 그대로다 · 가장 최근에 보고한 폰(Codex 구현 1R)', async () => {
+  it('통신사에 폰이 둘이어도 한 대에만 — 글 하나 여덟 통이 그대로다 · 가장 최근에 보고한 폰(Codex 구현 1R)', async () => {
     const two = '01000001399';
     await pool.query(`INSERT INTO spam_filter_devices (device_id, carrier, phone, is_active, last_seen_at) VALUES ('dev-1222-KT2', 'KT', $1, true, NOW())`, [two]);
     try {
       const id = await begin({ callback: await callback() });
       await drive(id, ktWord);
       const r = (await readFixRun(id))!; expect(r.endKind).toBe('found');
-      expect((await fixRunView(r)).sent).toBe(8); expect(new Set((await probes(id)).map((p) => p.phone))).toEqual(new Set([two]));
+      expect((await fixRunView(r)).sent).toBe(6); expect(new Set((await probes(id)).map((p) => p.phone))).toEqual(new Set([two]));
       expect((await pool.query(`SELECT count(*)::int AS n FROM spam_filter_test_results x JOIN spam_filter_tests t ON t.id = x.test_id WHERE t.batch_id = $1`, [id])).rows[0].n).toBe(5);
     } finally { await pool.query(`DELETE FROM spam_filter_devices WHERE device_id = 'dev-1222-KT2'`); }
   });
@@ -509,11 +548,11 @@ describe('무료 체험 검사 창', () => {
     process.env.SPAM_FIX_TRIAL = 'true';
     try {
       expect(await start({ callback: cb })).toMatchObject({ ok: false, code: 'off' });
-      const id = await begin(o);
+      const id = await begin({ ...o, carriers: ['KT', 'LGU'] });
       await ready(id);
-      ctl.onSend = async (n) => { if (n === 2) delete process.env.SPAM_FIX_TRIAL; };
+      ctl.onSend = async (n) => { if (n === 1) delete process.env.SPAM_FIX_TRIAL; };
       await openFixRound(id);
-      expect(ctl.sent).toHaveLength(2);
+      expect(ctl.sent).toHaveLength(1);
       expect((await readFixRun(id))!.endKind).toBe('stopped');
     } finally { delete process.env.SPAM_FIX_TRIAL; }
   });

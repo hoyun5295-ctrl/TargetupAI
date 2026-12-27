@@ -99,7 +99,7 @@ function Result({ run, quietCopy, children }: { run: FixRunView; quietCopy?: boo
   return (
     <>
       <p className="text-[15px] font-extrabold text-stone-900 leading-snug">{end.text}</p>
-      {end.kind === 'found' && <p className="mt-1 text-[12.5px] text-stone-600 leading-relaxed">{end.carriers.join(' · ')}에 모두 도착했어요. 같은 내용으로 새로 쓴 글이니 보내기 전에 한 번 읽어 봐 주세요.</p>}
+      {end.kind === 'found' && <p className="mt-1 text-[12.5px] text-stone-600 leading-relaxed">{end.carriers.join(' · ')}에 모두 도착했어요. 같은 내용을 다르게 쓴 글이니 보내기 전에 한 번 읽어 봐 주세요.</p>}
       <div className={both ? 'mt-3 grid grid-cols-1 xl:grid-cols-2 gap-3 items-start' : 'mt-3'}>
         <div className="min-w-0">
           {both && <b className="block mb-1.5 text-[12.5px] text-stone-900">도착한 글</b>}

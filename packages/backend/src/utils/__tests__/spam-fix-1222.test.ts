@@ -52,7 +52,7 @@ function run(source: FixText, block: Blocks, o: Opt = {}, env: Partial<FixEnv> =
       waits += 1; sent += step.carriers.length; const err = errors.shift(); const t = step.text === FIX_SOURCE ? s.source : s.texts[step.text];
       expect({ body: step.body, subject: step.subject }).toEqual(assembleFix(t, E));
       for (const c of step.carriers) { const m = err ? 'lost' : say(t, c); got[`${step.text}|${c}`] = m === 'blocked' ? 'doubt' : m; }   // 검사가 막 닫힌 때 = 확인 중
-      s = recordCheck(s, step, err ? { error: err } : step.carriers.some((c) => got[`${step.text}|${c}`] === 'lost') ? { error: 'no_reply' } : { blocked: step.carriers.filter((c) => got[`${step.text}|${c}`] === 'doubt') });
+      s = recordCheck(s, step, err ? { error: err } : step.carriers.some((c) => got[`${step.text}|${c}`] === 'lost') ? { error: 'no_reply' } : {});
     }
     if (step.do === 'send') {
       waits += 1; sent += step.at.length * step.to.length; s = roundSent(s, step);
@@ -67,54 +67,59 @@ function run(source: FixText, block: Blocks, o: Opt = {}, env: Partial<FixEnv> =
   return { s, end: s.end!, sent, steps, asked, waits };
 }
 
-describe('순서 — 통째로 새로 쓴 글을 한꺼번에 보내고, 도착한 글을 나머지 통신사에 확인한다(★1227 Harold 「몇십통 사용하면 어째」 「시간도 너무 오래걸려」)', () => {
-  it('KT 만 막는 글 = 여덟 통 · 기다림 세 번 — 원문을 기다리는 동안 새 글을 써 둔다 · 원문 말은 새 글에 보내지 않는다', () => {
-    const r = run(SRC, only('KT', has('혜택')));
-    expect(r).toMatchObject({ end: { kind: 'found', text: 0 }, sent: 3 + 3 + 2, waits: 3, asked: 1, steps: ['check', 'send', 'check', 'end'] });
+describe('순서 — 새로 쓴 글을 한 통씩 보내다가 도착하면 멈추고, 그 글을 나머지 통신사에 확인한다(★1227 Harold 「너무 많은 문자를 소모하지 않고 효율적으로」)', () => {
+  const KT1 = (): FixState => recordTexts(startFixState({ owner: 'card', all: ALL, carriers: ['KT'], source: SRC, env: { ad: true, lms: true, opt080: '', sample: null } }), [V(1), V(2), V(3), V(4)]);
+  it('첫 글이 도착하면 새 글에 쓰는 문자는 세 통 — 원문 셋 + 하나 + 나머지 둘 · 원문을 기다리는 동안 새 글을 써 둔다', () => {
+    expect(run(SRC, only('KT', has('혜택')))).toMatchObject({ end: { kind: 'found', text: 0 }, sent: 3 + 1 + 2, waits: 3, asked: 1, steps: ['check', 'send', 'check', 'end'] });
   });
   it('원문이 세 통신사에 도착하면 거기서 끝 — 세 통', () => {
     expect(run(SRC, () => false)).toMatchObject({ end: { kind: 'as_is' }, sent: 3, waits: 1 });
   });
-  it('처음 셋이 모두 막히면 막힌 글을 알려 주고 다시 써서 둘 더 — 그 가운데 하나가 도착 = 열 통 · 기다림 네 번', () => {
+  it('막히면 다음 글을 한 통씩 — 셋째에서 도착해도 여덟 통 · 써 둔 글이 남아 있으면 다시 쓰지 않는다', () => {
+    const r = run(SRC, only('KT', (t) => !t.includes('새 글 13')));
+    expect(r).toMatchObject({ end: { kind: 'found', text: 2 }, sent: 3 + 3 + 2, asked: 1 }); expect(r.s.rounds.map((x) => x.at)).toEqual([[0], [1], [2]]);
+  });
+  it('써 둔 글이 모자라면 막힌 글을 알려 주고 다시 쓴다', () => {
     const told: number[] = [];
-    const r = run(SRC, only('KT', (t) => !t.includes('새 글 22')), { write: (n, spent) => { told.push(spent.length); return [1, 2, 3, 4].map((k) => V(n * 10 + k)); } });
-    expect(r).toMatchObject({ end: { kind: 'found' }, sent: 10, waits: 4, asked: 2 });
-    expect(told).toEqual([0, 4]);
-    expect(r.s.rounds.map((x) => x.at)).toEqual([[0, 1, 2], [4, 5]]);   // 막힌 글을 보고 쓴 글이 먼저
+    const r = run(SRC, only('KT', (t) => !t.includes('새 글 21')), { write: (n, spent) => { told.push(spent.length); return [V(n * 10 + 1)]; } });
+    expect(r).toMatchObject({ end: { kind: 'found', text: 1 }, sent: 7, asked: 2 }); expect(told).toEqual([0, 1]);
   });
-  it('다섯 글이 모두 막히면 못 찾음 — 여덟 통에서 멈춘다 · 몇 개를 어느 통신사가 막았는지 말한다', () => {
+  it('세 글이 모두 막히면 못 찾음 — 여섯 통에서 멈춘다 · 까닭을 지어내지 않는다', () => {
     const r = run(SRC, only('KT', () => true));
-    expect(r).toMatchObject({ end: { kind: 'not_found', carriers: ['KT'], tried: 5 }, sent: 8 });
-    expect(fixEndText(r.end)).toBe('새로 쓴 글 5개도 KT에서 막혔어요. 문구보다 발신번호나 글 속 주소 때문일 수 있어요.');
+    expect(r).toMatchObject({ end: { kind: 'not_found', carriers: ['KT'], tried: 3 }, sent: 6 });
+    expect(fixEndText(r.end)).toBe('도착하는 글을 찾지 못했어요. 다르게 쓴 글 3개를 보내 봤지만 KT에서 막혔어요.');
   });
-  it('통신사 둘 · 셋이 막아도 열 통 안 — 나머지 통신사 확인의 몫을 남기고 보낸다', () => {
+  it('통신사 둘 · 셋이 막아도 여덟 통 안 — 나머지 통신사 확인의 몫을 남기고 보낸다', () => {
     const two: Blocks = (t, c) => c !== 'SKT' && t.includes('혜택'); const three: Blocks = (t) => t.includes('혜택');
-    expect(run(SRC, two)).toMatchObject({ end: { kind: 'found' }, sent: 3 + 6 + 1, waits: 3 });
-    expect(run(SRC, three)).toMatchObject({ end: { kind: 'found' }, sent: 3 + 6, waits: 2 });
+    expect(run(SRC, two)).toMatchObject({ end: { kind: 'found' }, sent: 3 + 2 + 1 });
+    expect(run(SRC, three)).toMatchObject({ end: { kind: 'found' }, sent: 3 + 3 });
   });
-  it('묻지 않던 통신사가 새 글을 막으면 다음 도착한 글로 — 그 글도 막히면 LGU 가 막았다고 말한다', () => {
-    const b = (bad: string[]): Blocks => (t, c) => (c === 'KT' && t.includes('혜택')) || (c === 'LGU' && bad.some((x) => t.includes(x)));
-    expect(run(SRC, b(['새 글 11']))).toMatchObject({ end: { kind: 'found', text: 1 }, sent: 10 });
-    expect(run(SRC, b(['새 글 11', '새 글 12']))).toMatchObject({ end: { kind: 'not_found', carriers: ['LGU'] }, sent: 10 });
+  it('묻지 않던 통신사가 새 글을 막으면 그 통신사를 말한다 · 문자가 남았으면 다음 글로', () => {
+    const b: Blocks = (t, c) => (c === 'KT' && t.includes('혜택')) || (c === 'LGU' && t.includes('새 글 11'));
+    expect(run(SRC, b)).toMatchObject({ end: { kind: 'not_found', carriers: ['LGU'], tried: 1 }, sent: 6 });
+    expect(run(SRC, b, { carriers: ['KT'] })).toMatchObject({ end: { kind: 'found', text: 1 }, sent: 6 });
   });
   it('이미 막힌 통신사를 알면(오늘의 검사 · 체험 검사) 원문을 다시 보내지 않는다', () => {
-    expect(run(SRC, only('KT', has('혜택')), { carriers: ['KT'] })).toMatchObject({ end: { kind: 'found' }, sent: 5, waits: 2, steps: ['write', 'send', 'check', 'end'] });
+    expect(run(SRC, only('KT', has('혜택')), { carriers: ['KT'] })).toMatchObject({ end: { kind: 'found' }, sent: 3, waits: 2, steps: ['write', 'send', 'check', 'end'] });
   });
-  it('하나라도 도착하면 나머지 글을 기다리지 않는다 · 아무것도 안 정해졌으면 기다린다', () => {
-    let s = recordTexts(startFixState({ owner: 'card', all: ALL, carriers: ['KT'], source: SRC, env: { ad: true, lms: true, opt080: '', sample: null } }), [V(1), V(2), V(3)]);
-    const first = nextFixStep(s).step; expect(first).toEqual({ do: 'send', at: [0, 1, 2], to: ['KT'] });
-    s = roundSent(s, first as any);
-    expect(nextFixStep(s, { '0|KT': 'wait', '1|KT': 'wait', '2|KT': 'blocked' }).step.do).toBe('wait');
-    expect(nextFixStep(s, { '0|KT': 'wait', '1|KT': 'pass', '2|KT': 'wait' }).step).toMatchObject({ do: 'check', text: 1, carriers: ['SKT', 'LGU'] });
-    // 늦게 온 도착도 다음 판단에 쓴다
+  it('보낸 글의 답이 늦으면(slow) 막힘을 확정하지 않고 다음 글을 보낸다 · 늦게 온 도착도 쓴다 · 더 보낼 글이 없으면 답을 기다린다', () => {
+    let s = KT1();
+    const next = (got: Record<string, FixMark>) => nextFixStep(s, got).step;
+    expect(next({})).toEqual({ do: 'send', at: [0], to: ['KT'] }); s = roundSent(s, { at: [0], to: ['KT'] });
+    expect(next({ '0|KT': 'wait' })).toEqual({ do: 'wait' });
+    expect(next({ '0|KT': 'slow' })).toEqual({ do: 'send', at: [1], to: ['KT'] }); s = roundSent(s, { at: [1], to: ['KT'] });
+    expect(next({ '0|KT': 'pass', '1|KT': 'wait' })).toMatchObject({ do: 'check', text: 0, carriers: ['SKT', 'LGU'] });   // 앞 글이 늦게 도착
+    s = roundSent(s, { at: [2], to: ['KT'] });
+    expect(next({ '0|KT': 'blocked', '1|KT': 'slow', '2|KT': 'slow' })).toEqual({ do: 'wait' });   // 셋을 다 보냈다 — 못 찾음은 막힘이 확정된 뒤에만
+    expect(nextFixStep(s, { '0|KT': 'blocked', '1|KT': 'blocked', '2|KT': 'blocked' }).state.end).toMatchObject({ kind: 'not_found', tried: 3 });
     expect(nextFixStep(s, { '0|KT': 'pass', '0|SKT': 'pass', '0|LGU': 'pass', '1|KT': 'blocked', '2|KT': 'blocked' }).state.end).toMatchObject({ kind: 'found', text: 0 });
   });
   it('걸어 둔 확인의 답은 그 글의 것이다 — 기다리는 사이 앞 글이 늦게 도착해도 확인할 글이 바뀌지 않는다(1227 실 DB 시험이 잡음)', () => {
     const base = recordTexts(startFixState({ owner: 'card', all: ALL, carriers: ['KT'], source: SRC, env: { ad: true, lms: true, opt080: '', sample: null } }), [V(1), V(2)]);
-    const s = { ...roundSent(base, { at: [0, 1], to: ['KT'] }), now: { text: 1, to: ['SKT', 'LGU'] } };
+    const s = { ...roundSent(roundSent(base, { at: [0], to: ['KT'] }), { at: [1], to: ['KT'] }), now: { text: 1, to: ['SKT', 'LGU'] } };
     const late = { '0|KT': 'pass', '1|KT': 'pass' } as const; const { step } = nextFixStep(s, late);
     expect(step).toMatchObject({ do: 'check', text: 1, carriers: ['SKT', 'LGU'] });
-    const n = recordCheck(s, step as any, { blocked: ['LGU'] });
+    const n = recordCheck(s, step as any, {});
     expect(n.now).toBeUndefined(); expect(n.checks).toEqual([{ text: 1, to: ['SKT', 'LGU'] }]);
     expect(nextFixStep(n, { ...late, '1|SKT': 'pass', '1|LGU': 'blocked' }).step).toMatchObject({ do: 'check', text: 0 });
   });
@@ -136,6 +141,27 @@ describe('순서 — 통째로 새로 쓴 글을 한꺼번에 보내고, 도착�
     expect(run(SRC, () => false, { check: ['no_reply', 'no_reply'] })).toMatchObject({ end: { kind: 'no_reply', carriers: ALL }, sent: 6 });
     expect(run(SRC, () => false, { check: ['failed'] })).toMatchObject({ end: { kind: 'failed' }, sent: 3 });
     expect(run(SRC, only('KT', has('혜택')), { check: [null, 'no_reply', 'no_reply'], write: () => [V(1)] })).toMatchObject({ end: { kind: 'no_reply' }, sent: 3 + 1 + 4 });
+    // 원문 확인을 두 번 하느라 문자를 다 썼다 = 글을 못 쓴 것이 아니다
+    const spent = run(SRC, only('KT', has('혜택')), { check: ['no_reply'] }); expect(spent).toMatchObject({ end: { kind: 'stopped' }, sent: 6 }); expect(fixEndText(spent.end)).toContain('검사 응답이 늦어');
+  });
+  it('원문 확인에서 한 통신사만 답이 없으면 그 통신사에만 다시 묻는다 — 앞에서 본 막힘은 잃지 않는다', () => {
+    let s = startFixState({ owner: 'card', all: ALL, carriers: [], source: SRC, env: { ad: true, lms: true, opt080: '', sample: null } });
+    const first = nextFixStep(s).step as any; expect(first.carriers).toEqual(ALL);
+    s = recordCheck(s, first, { error: 'no_reply' });
+    const got = { '-1|SKT': 'pass', '-1|KT': 'doubt', '-1|LGU': 'lost' } as const; const again = nextFixStep(s, got).step as any;
+    expect(again).toMatchObject({ do: 'check', text: FIX_SOURCE, carriers: ['LGU'] });
+    expect(nextFixStep(recordCheck(s, again, {}), { ...got, '-1|LGU': 'pass' }).state.carriers).toEqual(['KT']); expect(nextFixStep(recordCheck(s, again, {}), { ...got, '-1|LGU': 'doubt' }).state.carriers).toEqual(['KT', 'LGU']);
+    // 다시 묻기 전에 늦은 보고로 채워졌으면 더 묻지 않는다 · 물은 뒤에 왔으면 물은 통신사는 그대로(보낸 문자를 센다 · Codex 바탕 1R #1)
+    expect(nextFixStep(s, { ...got, '-1|LGU': 'pass' })).toMatchObject({ state: { carriers: ['KT'] }, step: { do: 'write' } });
+    expect(nextFixStep({ ...s, now: { text: FIX_SOURCE, to: ['LGU'] } }, { ...got, '-1|LGU': 'pass' }).step).toMatchObject({ do: 'check', text: FIX_SOURCE, carriers: ['LGU'] });
+    // 막은 통신사는 한 번 정하면 그대로 — 원문이 늦게 도착해도 바뀌지 않는다
+    expect(nextFixStep({ ...recordCheck(s, again, {}), carriers: ['KT'] }, { '-1|SKT': 'pass', '-1|KT': 'pass', '-1|LGU': 'pass' }).state.carriers).toEqual(['KT']);
+    expect(nextFixStep(recordCheck(s, again, { error: 'no_reply' }), got).state.end).toMatchObject({ kind: 'no_reply', carriers: ['LGU'] });
+  });
+  it('막은 통신사를 하나도 보지 못했으면 막혔다고 하지 않는다 — 두 통신사의 답이 글마다 엇갈려 빈 때 = 응답 없음(Codex 바탕 2R)', () => {
+    let s = recordTexts(startFixState({ owner: 'card', all: ALL, carriers: ['KT', 'LGU'], source: SRC, env: { ad: true, lms: true, opt080: '', sample: null } }), [V(1), V(2)]);
+    s = roundSent(roundSent({ ...s, dry: true }, { at: [0], to: ['KT', 'LGU'] }), { at: [1], to: ['KT', 'LGU'] });
+    expect(nextFixStep(s, { '0|KT': 'pass', '0|LGU': 'lost', '1|KT': 'lost', '1|LGU': 'pass' }).state.end).toMatchObject({ kind: 'no_reply', carriers: ['KT', 'LGU'] });
   });
   it('폰이 꺼져 있으면 막혔다고 하지 않는다 — 원문의 확인 문자에도 답이 없음 = 응답 없음 · 통신사가 받지 않아도 같다', () => {
     expect(run(SRC, () => false, { dead: 'KT' }).end).toMatchObject({ kind: 'no_reply', carriers: ['KT'] });
@@ -144,7 +170,7 @@ describe('순서 — 통째로 새로 쓴 글을 한꺼번에 보내고, 도착�
     const rest = run(SRC, only('KT', has('혜택')), { carriers: ['KT'], dead: 'LGU' });
     expect(rest.end).toMatchObject({ kind: 'no_reply', carriers: ['LGU'] }); expect(rest.steps).toContain('wait');
   });
-  it('무작위 막힘 규칙 — 언제나 열 통 · 다섯 글 안에 끝나고, 찾았다는 글은 실제로 세 통신사를 지난다(run 이 직접 본다)', () => {
+  it('무작위 막힘 규칙 — 언제나 여덟 통 · 세 글 안에 끝나고, 찾았다는 글은 실제로 세 통신사를 지난다(run 이 직접 본다)', () => {
     let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
     const kinds: Record<string, number> = {};
     for (let i = 0; i < 3000; i++) {
@@ -297,12 +323,12 @@ describe('판정', () => {
   });
   it('확인(일반 검사) — 물은 통신사가 모두 답해야 한다 · 확인 중 = 막힘으로 보고 나아간다 · 하나라도 답이 없으면 장애 · 폰이 둘이면 하나라도', () => {
     const R = (carrier: string, result: string | null) => ({ carrier, result });
-    expect(judgeFixCheck('completed', [R('SKT', 'pass'), R('KT', 'pass'), R('LGU', 'pass')], ALL)).toEqual({ blocked: [] });
+    expect(judgeFixCheck('completed', [R('SKT', 'pass'), R('KT', 'pass'), R('LGU', 'pass')], ALL)).toEqual({});
     expect(judgeFixCheck('completed', [R('SKT', 'pass'), R('KT', 'pass')], ALL)).toEqual({ error: 'no_reply' });
-    expect(judgeFixCheck('completed', [R('SKT', 'pass'), R('KT', 'unconfirmed'), R('LGU', 'blocked')], ALL)).toEqual({ blocked: ['KT', 'LGU'] });
+    expect(judgeFixCheck('completed', [R('SKT', 'pass'), R('KT', 'unconfirmed'), R('LGU', 'blocked')], ALL)).toEqual({});
     expect(judgeFixCheck('completed', [R('SKT', 'pass'), R('KT', 'error'), R('LGU', 'blocked')], ALL)).toEqual({ error: 'no_reply' });
     expect(judgeFixCheck('active', [R('SKT', 'pass'), R('KT', null), R('LGU', null)], ALL)).toBeNull();
-    expect(judgeFixCheck('completed', [R('KT', 'blocked'), R('KT', 'pass')], ['KT'])).toEqual({ blocked: [] });
+    expect(judgeFixCheck('completed', [R('KT', 'blocked'), R('KT', 'pass')], ['KT'])).toEqual({});
   });
   it('같은 글인가 = 글자와 숫자로만(공백 · 기호 · 대소문자는 폰과 통신사가 바꿀 수 있다) · 다른 글은 다르다', () => {
     const a = '(광고) 톤28 안내\n- 10% 쿠폰\nhttps://b.link/8h076ocw'; const b = '(광고)톤28 안내 · 10％ 쿠폰 https://b.link/8H076ocw';
@@ -324,7 +350,9 @@ describe('고쳐 주지 않는 글 · 끝 문장', () => {
       expect(s).not.toMatch(/—|Claude|GPT|테스트폰/);
       if (kind !== 'stopped' || formal) expect(s).toMatch(formal ? /니다\.$/ : /요\.$/);
     }
-    expect(fixEndText({ kind: 'not_found', carriers: ['KT', 'LGU'], tried: 5 }, true)).toBe('새로 쓴 글 5개도 KT, LG U+에서 막혔습니다.');
+    expect(fixEndText({ kind: 'not_found', carriers: ['KT', 'LGU'], tried: 3 }, true)).toBe('다르게 쓴 글 3개를 보냈지만 KT, LG U+에서 막혔습니다.');
+    expect(fixEndText({ kind: 'not_found', carriers: ['KT'] })).toBe('도착하는 글을 찾지 못했어요. 다르게 쓴 글을 보내 봤지만 KT에서 막혔어요.');   // 옛 기록
+    for (const formal of [false, true]) expect(fixEndText({ kind: 'not_found', carriers: ['KT'], tried: 3 }, formal)).not.toMatch(/발신번호|주소|때문/);   // 까닭은 통신사가 알려 주지 않는다
   });
 });
 

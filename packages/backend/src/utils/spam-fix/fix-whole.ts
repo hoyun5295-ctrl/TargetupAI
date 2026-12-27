@@ -1,9 +1,10 @@
 /**
  * fix-whole.ts — 스팸 문안 고치기의 「글 전체 새로 쓰기」 CT (★2026-12-27 C202 · 설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §20)
  *
- * 막는 말을 찾지 않는다. 약속은 지키고 문장은 처음부터 새로 쓴 글 여러 판을 만든다 → 막힌 통신사에 보내 도착하는 판을 고른다.
- *   왜: 실제 기록(1227) = 원문 줄을 절반 넘게 남긴 판은 11%, 절반 이하만 남긴 판은 45% 가 도착했다 · 줄 하나씩 바꾸는 엔진은 42통에도 못 찾은 글을 새로 쓴 글이 3통에 풀었다.
- * 쓰기(AI) → 글자 검사(wholeUnfit) → 원문과 견주어 읽기(AI). 셋을 다 지난 판만 돌려준다 — 하나라도 못 보면 그 판은 쓰지 않는다.
+ * 막는 말을 찾지 않는다. 같은 회사가 보내 이미 도착한 글을 바탕으로, 약속은 원문 것으로 지켜 새로 쓴다 → 도착한 글에 가깝고 막힌 글에서 먼 판부터 돌려준다(§23).
+ *   왜(★1227 서버 200일 기록 · 글 2,755개) = 막힌 내용을 다시 쓸 때 도착한 글에 더 가까우면 KT 28/35(80%) · LGU 48/49(98%), 막힌 글에 더 가까우면 KT 40/149(27%) · LGU 13/32(41%) 도착.
+ *   같은 내용으로 이미 도착한 글이 있으면 그 글이 첫 글이다(새로 쓰지 않는다).
+ * 쓰기(AI) → 글자 검사(wholeUnfit) → 원문과 견주어 읽기(AI). 셋을 다 지난 판만 돌려준다 — 하나라도 못 보면 그 판은 쓰지 않는다. 도착한 글도 글자 검사와 읽기는 지나야 한다.
  * ⛔ 주소는 AI 에 보내지 않는다(가림) · 고객이 쓴 글은 로그에 남기지 않는다 · 과금 0 · 원가 기록만(ai_call_log).
  */
 import { checkRefined, extractAnchors, callRefineModel } from '../agency-send-refine';
@@ -62,20 +63,47 @@ const one = (t: FixText) => `${t.subject}\n${t.body}`;
 const phrases = (inner: string) => inner.split('\n').filter((l) => /\S\s+\S/.test(l.replace(/^[^\p{L}\p{N}]+/u, '').trim()));
 const leftLines = (a: string, b: string) => { const now = new Set(phrases(b).map(bare)); return phrases(a).filter((l) => now.has(bare(l))); };
 
-/** 새로 쓴 글을 보내도 되는가(글자로 볼 수 있는 것 · 뜻은 readWhole) — 빈 글자 = 지난다 · 그 밖 = 버리는 까닭 */
-export function wholeUnfit(before: FixText, after: FixText, env: FixEnv): string {
+// ─────────────── 이미 도착한 글 ───────────────
+
+/** 같은 회사가 보내 본 글(최근 것부터) — ok = 세 통신사에 모두 도착 · 거짓 = 어느 통신사가 막았다 */
+export interface PastText extends FixText { ok: boolean }
+/**
+ * 저장된 검사 글 = 받는 사람 칸이 이미 채워진 글(직접발송 · 대행 · 자동 모두 · 채운 값은 따로 남지 않는다) → 이름을 알아맞히지 않고, 모르는 것은 가린다(Codex 바탕 1R ~ 4R).
+ *   부르는 말 = 줄 처음부터 그 줄의 마지막 「님 · 귀하」까지 통째 — 문장부호로 끊지 않는다(끊은 앞쪽에 이름이 남는다) / 번호 = 숫자가 일곱 개 넘게 이어지면(사이의 기호 · 빈칸은 무엇이든).
+ */
+const CALL_RE = /^.*(?:님|귀하(?!게))/gm;
+/** 누구나 부르는 말에 쓰는 낱말 — 적어 둔 낱말만(꼴로 넓히면 그 안에 이름이 들어온다 · Codex 바탕 4R) */
+const ANYONE = new Set(('고객님 고객님께 고객님의 고객님을 고객님께서 고객 회원님 회원님께 회원님의 회원 손님 안녕하세요 안녕하십니까 모든 전체 우리 저희 소중한 사랑하는 감사한 고마운 신규 기존 단골 우수 VIP 여러분 '
+  + '찾아주신 찾아 이용하신 이용해 구매하신 구매해 첫 가입하신 가입해 방문하신 방문해 신청하신 예약하신 기다리신 기다리시던 기다려 함께하신 함께해 함께 아껴주신 아껴 사랑해주신 사랑해 주신 주시는 계신').split(' '));
+const DIGITS_RE = /(?<!주소\d*)\d(?:[^\n\p{L}\d]{0,4}\d){6,}/gu;
+const wordsIn = (x: string): string[] => x.match(/[\p{L}\p{N}*]+/gu) ?? [];
+/** 이름일 수 있는 줄인가 — 고객이 지금 넣은 글에도 없고 누구나 부르는 말도 아닌 낱말이 하나라도 있으면 이름일 수 있다 */
+const mayName = (call: string, known: ReadonlySet<string>) => wordsIn(call.slice(adHeadOf(call).length)).some((w) => !ANYONE.has(w) && !known.has(w));
+/** 글의 두 글자 조각 — 수신거부 줄 · 주소 · 전화번호 · 빈칸은 뺀다(기록을 센 잣대와 같다) */
+const grams = (t: FixText): Set<string> => { const x = openBody(t.body).inner.replace(FIX_URLS_RE, '').replace(/0\d{1,3}-?\d{3,4}-?\d{4}/g, '').replace(/\s/g, ''); return new Set(Array.from({ length: Math.max(0, x.length - 1) }, (_v, k) => x.slice(k, k + 2))); };
+/** 두 글의 닮음 0 ~ 1(겹친 조각 / 모든 조각) — 길이가 많이 다르면 다른 글이다 */
+const alike = (a: Set<string>, b: Set<string>): number => {
+  const [p, q] = a.size < b.size ? [a, b] : [b, a]; if (p.size === 0 || p.size < 0.4 * q.size) return 0;
+  const n = [...p].filter((g) => q.has(g)).length; return n / (p.size + q.size - n);
+};
+/** 이만큼 닮은 장문은 막힌 글과 같은 글로 본다(기록 = 0.6 이상 31 ~ 39% 도착) · 단문은 짧아서 약속만 지켜도 닮는다 → 차례만 매긴다 · 막힌 글을 AI 에 알려 줄 닮음 */
+const TOO_ALIKE = 0.6;
+const SAME_STORY = 0.4;
+
+/** 새로 쓴 글을 보내도 되는가(글자로 볼 수 있는 것 · 뜻은 readWhole) — 빈 글자 = 지난다 · 그 밖 = 버리는 까닭 · arrived = 이미 도착한 글(원문과 얼마나 닮았는지는 보지 않는다) */
+export function wholeUnfit(before: FixText, after: FixText, env: FixEnv, arrived = false): string {
   const a = openBody(before.body).inner; const b = openBody(after.body).inner; const sent = assembleFix(after, env);
   if (!b) return '빈 글';
   if (env.lms !== !!after.subject.trim() || after.subject.includes('\n')) return '제목이 없음';   // 장문은 제목이 없으면 보내지 못한다(직접발송 화면) → 원문에 없어도 새로 쓴다
   if (after.subject.length > TITLE_MAX) return `제목이 ${TITLE_MAX}자를 넘음`;
   if (cleanSmsTextAll(one(after)) !== one(after) || unsupportedSmsCharCodes(sent.body, sent.subject).length > 0) return '문자로 보낼 수 없는 글자';
   if (env.lms ? eucKrByteLength(sent.body) > LMS_MAX_BYTES : smsRowOverLimit('S', sent.body)) return `${eucKrByteLength(sent.body) - (env.lms ? LMS_MAX_BYTES : SMS_MAX_BYTES)}바이트 넘음`;
-  if (bare(a.split('\n')[0]) === bare(b.split('\n')[0])) return '첫 줄이 원문 그대로';
+  if (!arrived && bare(a.split('\n')[0]) === bare(b.split('\n')[0])) return '첫 줄이 원문 그대로';
   const m = urlMask(env);
   if (m.show(m.hide(b), a) === null) return '주소가 빠지거나 순서가 바뀜';
   // 실제 기록 = 절반 넘게 남긴 판은 11% 만 도착 · 단문은 숫자가 없는 줄이 하나만 남아도 같은 글이다. 숫자가 든 줄(할인율 · 금액 · 날짜)은 약속이라 억지로 바꾸면 어색해진다(1227 「많게는 30%」 · 「최대 30%」 로 되돌려도 3사 도착)
   const left = leftLines(a, b); const stuck = env.lms ? [] : left.filter((l) => !/\d/.test(l.replace(FIX_URLS_RE, '')));
-  if (stuck.length > 0 || left.length > phrases(a).length / 2) return `원문 줄이 그대로 남음(${(stuck.length > 0 ? stuck : left).slice(0, 2).map((l) => m.hide(l.trim())).join(' / ')})`;   // 까닭은 다시 쓸 때 AI 가 읽는다 → 주소를 가린다
+  if (!arrived && (stuck.length > 0 || left.length > phrases(a).length / 2)) return `원문 줄이 그대로 남음(${(stuck.length > 0 ? stuck : left).slice(0, 2).map((l) => m.hide(l.trim())).join(' / ')})`;   // 까닭은 다시 쓸 때 AI 가 읽는다 → 주소를 가린다
   const plain = (t: FixText) => (DATED_RE.test(one(before)) ? one(t).replace(COUNTDOWN_RE, ' ') : one(t)); const ground = `${one(before)}\n${one(before).replace(/[()（）]/g, ' ')}\n${nearRates(a)}`;
   const kept = checkRefined(plain(before), plain(after), ground);
   if (kept.reason === 'benefit-invented') return `원문과 다르게 적은 값이나 혜택(${findInventedBenefits(plain(after), ground).slice(0, 3).join(', ')})`;
@@ -106,6 +134,7 @@ const WRITE_LONG = `10. ${WHOLE_VERSIONS}판을 씁니다. 판끼리 첫 줄과 
 const WRITE_SHORT = (room: number) => `10. 90바이트 안에 들어가야 하는 SMS입니다. 글 전체를 줄바꿈까지 넣어 ${room}바이트 안으로 씁니다. 한글과 전각 글자는 2바이트, 영문, 숫자, 띄어쓰기, 문장부호, 줄바꿈은 1바이트입니다. 넘긴 판은 버려집니다. 인사와 맺는 말을 넣지 않고 문장 끝도 짧게 끊습니다. 예: 다온가구 봄 행사 12/3까지. 순서만 바꾸거나 줄만 다시 나눈 판은 같은 글이라 또 막힙니다. 이름, 날짜, 할인율, 금액, 쿠폰은 원문 표기 그대로 둡니다(최대 20%, 5,000원 쿠폰, 오늘). 상호와 지점 이름은 한 줄에 붙여 둡니다(다온가구 강남점). 숫자가 없는 줄은 모두 다른 말로 바꿉니다. 숫자가 든 줄은 그대로 둬도 되지만 원문 줄의 절반 넘게 남기지 않고, 판마다 남기는 줄을 달리합니다. 조건의 세기는 그대로 둡니다. 예: 예약 필수 → 꼭 예약해 주세요. 바꾼 말은 사람들이 문자에서 늘 쓰는 말이어야 합니다. 예: 세일 → 할인, 카드 결제 가능 → 카드도 받습니다. 나쁜 예: 최대 20% → 많게는 20%, 5,000원 쿠폰 → 쿠폰 5,000원. 할인율은 행사나 상품, 기간 옆에 두거나 따로 한 줄로 적습니다. 다른 혜택 옆에 붙이면 그 혜택의 크기로 읽힙니다. 나쁜 예: 최대 20% 카드 받습니다. 첫 줄에는 보내는 곳이나 행사 이름을 씁니다. ${WHOLE_VERSIONS}판을 쓰되 판끼리 첫 줄과 낱말이 서로 달라야 합니다.`;
 const WRITE_TITLE = '11. 제목도 판마다 새로 씁니다. 원문에 제목이 없어도 씁니다. 보내는 곳과 용건만 20자 안으로 적습니다. 예: 다온가구 봄 행사 안내';
 const WRITE_AGAIN = '12. 「또 막힌 글」은 앞서 이렇게 새로 썼지만 다시 막힌 글입니다. 그 글들에 되풀이해 나온 낱말과 문장 모양을 피하고 더 크게 다르게 씁니다. 「버려진 판」은 괄호 안의 까닭으로 쓰지 못했습니다. 같은 까닭이 되풀이되지 않게 씁니다. 앞의 규칙은 그대로 지킵니다.';
+const WRITE_PAST = '13. 「이미 도착한 글」은 같은 회사가 보내 통신사를 지나간 문자입니다. 모든 판이 이 글을 본으로 삼습니다. 첫 줄의 모양, 문장의 길이와 맺음, 내용을 놓는 순서, 안내할 때 쓴 낱말을 되도록 따르고, 막힌 원문의 낱말과 문장 모양은 되도록 피합니다. 내용은 모두 원문에서 가져옵니다. 이미 도착한 글에만 있는 상호, 매장, 혜택, 금액, 날짜, 상품, 행사, 조건, 받는 사람, 주소는 쓰지 않습니다. 앞의 규칙과 어긋나는 것은 앞의 규칙을 따릅니다.';
 
 const readRules = (lms: boolean) => [
   '회사가 고객에게 보낼 문자를 내보내기 전에 마지막으로 보는 사람입니다. 원문과, 같은 내용으로 새로 쓴 판들을 줍니다. 판마다 처음부터 끝까지 읽고 원문과 견줍니다.',
@@ -128,37 +157,70 @@ async function ask(who: FixWho, system: string, user: string): Promise<any | nul
 }
 
 /**
- * 글 전체를 새로 쓴 판들(보내도 되는 것만 · 쓴 차례대로) — spent = 앞서 새로 썼지만 막힌 글.
+ * 보낼 글들(보내도 되는 것만 · 도착할 확률이 높은 차례) — 같은 내용으로 이미 도착한 글 → 새로 쓴 판(도착한 글에 가깝고 막힌 글에서 먼 것부터).
+ *   text = 새로 쓸 바탕(주소를 바꿨으면 바꾼 글) · source = 고객이 넣은 글 · spent = 앞서 새로 썼지만 막힌 글 · past = 같은 회사가 보내 본 글(최근 것부터 · 다른 회사 글을 넣지 않는다).
  *   null = AI 가 답하지 않아 한 판도 가리지 못했다(「써 봤는데 쓸 판이 없다」 = 빈 목록과 다르다). dropped = 버린 판과 까닭(미리 보기 · 시험이 본다 · 로그에 남기지 않는다).
  */
-export async function fixWhole(who: FixWho, i: { text: FixText; env: FixEnv; spent?: ReadonlyArray<FixText> }): Promise<{ texts: FixText[]; dropped: Array<{ text: string; why: string }> } | null> {
-  const { text, env, spent = [] } = i; const { inner, wrap } = openBody(text.body); const m = urlMask(env); const titled = env.lms;
-  const show = (t: FixText) => `${t.subject.trim() ? `제목: ${m.hide(t.subject)}\n` : ''}${m.hide(openBody(t.body).inner)}`;
+export async function fixWhole(who: FixWho, i: { text: FixText; env: FixEnv; source?: FixText; spent?: ReadonlyArray<FixText>; past?: ReadonlyArray<PastText> }): Promise<{ texts: FixText[]; dropped: Array<{ text: string; why: string }> } | null> {
+  const { text, env, source = text, spent = [], past = [] } = i; const { inner, wrap } = openBody(text.body); const m = urlMask(env); const titled = env.lms;
+  const show = (t: FixText, by = m) => `${t.subject.trim() ? `제목: ${by.hide(t.subject)}\n` : ''}${by.hide(openBody(t.body).inner)}`;
   const room = env.lms ? null : SMS_MAX_BYTES - (eucKrByteLength(assembleFix(text, env).body) - eucKrByteLength(m.hide(inner)));
   const format = `판 번호마다 글을 담은 JSON 하나만 출력한다. 줄바꿈은 \\n 으로 적는다. 예: ${titled ? '{"1": {"title": "제목", "body": "글"}, "2": {"title": "제목", "body": "글"}}' : '{"1": {"body": "글"}, "2": {"body": "글"}}'}`;
-  const texts: FixText[] = []; const dropped: Array<{ text: string; why: string }> = []; let heard = false;
-  for (let n = 0; n < WHOLE_TRIES && texts.length < WHOLE_ENOUGH; n++) {
-    const again = spent.length + dropped.length > 0;
+
+  // 보내 본 글 — 같은 글이면 가장 최근의 답만 · 넣은 글과 이번에 보낸 글은 뺀다(지금 막힌 글이다)
+  const keyOf = (t: FixText) => bare(openBody(t.body).inner); const met = new Set([source, text, ...spent].map(keyOf));
+  const old = past.filter((p) => !met.has(keyOf(p)) && met.add(keyOf(p))).map((p) => ({ ...p, g: grams(p) })); const own = grams(source);
+  const near = (ok: boolean, least = 0) => old.filter((p) => p.ok === ok).map((p) => ({ p, by: alike(own, p.g) })).filter((x) => x.by >= least).sort((a, b) => b.by - a.by);
+  const ways = { ok: old.filter((p) => p.ok).map((p) => p.g), no: [own, ...spent.map(grams), ...old.filter((p) => !p.ok).map((p) => p.g)] };
+  const rate = (t: FixText) => { const g = grams(t); const most = (all: Set<string>[]) => all.reduce((x, o) => Math.max(x, alike(g, o)), 0); return { t, ok: most(ways.ok), no: most(ways.no) }; };
+  // AI 에 주는 옛 글 = 원문에 없는 주소 · 긴 번호 · 받는 사람 이름일 수 있는 말은 가린다
+  m.hide(inner); const known = new Set(m.hide(inner).match(/\(주소\d+\)/g) ?? []);
+  const words = new Set(wordsIn(one(source))); const hush = (x: string) => x.replace(CALL_RE, (c) => (mayName(c, words) ? '고객님' : c));
+  const veil = (p: PastText) => show({ subject: hush(p.subject), body: hush(p.body) }).replace(/\(주소\d+\)/g, (x) => (known.has(x) ? x : '(주소)')).replace(DIGITS_RE, '(숫자)');
+  const models = near(true).slice(0, 2).map((x) => veil(x.p)); const failed = near(false, SAME_STORY).slice(0, 3).map((x) => veil(x.p));
+
+  // 같은 내용으로 이미 도착한 글 — 고객이 넣은 글의 약속 · 주소를 모두 지킨 것만 · 최근 것부터 둘까지
+  const ms = source === text ? m : urlMask(env); ms.hide(openBody(source.body).inner);
+  const plain = (x: string) => x.slice(adHeadOf(x).length).trim();
+  const close = new Set(near(true).slice(0, 30).map((x) => x.p));   // 글자 검사는 닮은 순서로 서른 개까지만
+  const arrived = old.filter((p) => close.has(p)).map((p): FixText => ({ subject: titled ? adHeadOf(source.subject) + (plain(p.subject) || plain(source.subject)) : '', body: openBody(source.body).wrap(openBody(p.body).inner) }))
+    .filter((t) => !wholeUnfit(source, t, env, true) && hush(one(t)) === one(t)).slice(0, 2);
+
+  const first: FixText[] = []; const good: FixText[] = []; const dropped: Array<{ text: string; why: string }> = []; let heard = false; const alikes: Array<ReturnType<typeof rate>> = [];
+  for (let n = 0; n < WHOLE_TRIES && first.length + good.length < WHOLE_ENOUGH; n++) {
+    const again = spent.length + failed.length + dropped.length > 0;
     const { system } = await composeVoicePrompt({
       companyId: who.companyId, brandUserId: who.userId, producer: 'spam-fix-words', mode: 'rewrite', kind: resolveCopyIntent({ isAd: env.ad }).kind,
-      basePrompt: [WRITE_RULES, room === null ? WRITE_LONG : WRITE_SHORT(room), ...(titled ? [WRITE_TITLE] : []), ...(again ? [WRITE_AGAIN] : []), '', `[출력] ${format}`].join('\n'), outputFormat: `[출력 다시 확인] ${format}`,
+      basePrompt: [WRITE_RULES, room === null ? WRITE_LONG : WRITE_SHORT(room), ...(titled ? [WRITE_TITLE] : []), ...(again ? [WRITE_AGAIN] : []), ...(models.length > 0 ? [WRITE_PAST] : []), '', `[출력] ${format}`].join('\n'), outputFormat: `[출력 다시 확인] ${format}`,
     });
-    const got = await ask(who, system, [`== 원문\n${show(text)}`, ...spent.map((t) => `== 또 막힌 글\n${show(t)}`), ...dropped.map((d) => `== 버려진 판 (${d.why})\n${d.text}`)].join('\n\n'));
-    if (!got) continue;
-    const seen = new Set([text, ...spent, ...texts].map((t) => bare(t.body)));   // 폰의 보고는 본문으로 알아본다 → 본문이 같은 글은 하나만(제목만 다른 글도)
-    const fresh = Array.from({ length: WHOLE_VERSIONS }, (_x, k) => got[String(k + 1)]).flatMap((x: any): FixText[] => {
+    const got = await ask(who, system, [`== 원문\n${show(text)}`, ...models.map((x) => `== 이미 도착한 글\n${x}`), ...[...spent.map((t) => show(t)), ...failed].map((x) => `== 또 막힌 글\n${x}`), ...dropped.map((d) => `== 버려진 판 (${d.why})\n${d.text}`)].join('\n\n'));
+    const ready = n === 0 ? arrived : [];   // 도착한 글은 첫 읽기에 함께 넣는다
+    if (!got && ready.length === 0) continue;
+    const seen = new Set([source, text, ...spent, ...old.filter((p) => !p.ok), ...first, ...ready, ...good, ...alikes.map((x) => x.t)].map(keyOf));   // 폰의 보고는 본문으로 알아본다 → 본문이 같은 글은 하나만(제목만 다른 글도) · 전에 막힌 그 글도 다시 보내지 않는다
+    const fresh = Array.from({ length: WHOLE_VERSIONS }, (_x, k) => got?.[String(k + 1)]).flatMap((x: any): FixText[] => {
       if (typeof x?.body !== 'string' || !x.body.trim()) return [];
       const body = m.show(x.body.replace(/\r\n?/g, '\n').trim(), inner); const next: FixText = { subject: titled ? String(x.title ?? '').trim() : '', body: body === null ? '' : wrap(body) };
-      const why = body === null ? '주소가 빠지거나 순서가 바뀜' : wholeUnfit(text, next, env) || (seen.has(bare(next.body)) ? '앞의 글과 같음' : '');
+      const why = body === null ? '주소가 빠지거나 순서가 바뀜' : wholeUnfit(text, next, env) || (seen.has(keyOf(next)) ? '앞의 글과 같음' : '');
       if (why) { dropped.push({ text: x.body, why }); return []; }
-      seen.add(bare(next.body));
+      seen.add(keyOf(next));
       return [next];
     });
-    if (fresh.length === 0) { heard = true; continue; }
-    const said = await ask(who, readRules(env.lms), [`== 원문\n${show(text)}`, ...fresh.map((t, k) => `== ${k + 1}판\n${show(t)}`)].join('\n\n'));
+    const all = [...ready.map((t) => ({ t, by: ms })), ...fresh.map((t) => ({ t, by: m }))];
+    if (all.length === 0) { heard = true; continue; }
+    const said = await ask(who, readRules(env.lms), [`== 원문\n${show(text)}`, ...all.map((x, k) => `== ${k + 1}판\n${show(x.t, x.by)}`)].join('\n\n'));
     if (!said) continue;
     heard = true;
-    fresh.forEach((t, k) => { const v = said[String(k + 1)]; if (v === 'ok') texts.push(t); else dropped.push({ text: show(t), why: typeof v === 'string' ? v : '읽지 못함' }); });
+    all.forEach(({ t, by }, k) => {
+      const v = said[String(k + 1)]; const drop = (why: string) => { dropped.push({ text: show(t, by), why }); };
+      if (v !== 'ok') { drop(typeof v === 'string' ? v : '읽지 못함'); return; }
+      if (k < ready.length) { first.push(t); return; }
+      const r = rate(t);
+      if (env.lms && r.no >= TOO_ALIKE && r.no >= r.ok) { alikes.push(r); drop('막힌 글과 많이 닮음'); } else good.push(t);
+    });
   }
-  return heard ? { texts, dropped } : null;
+  if (!heard) return null;
+  const best = good.map(rate).sort((a, b) => (b.ok - b.no) - (a.ok - a.no)).map((x) => x.t);
+  // 모두 막힌 글과 닮았으면 가장 덜 닮은 하나만 보내 본다(약속이 많은 글은 멀리 쓸 수 없다)
+  const last = first.length + best.length === 0 ? alikes.sort((a, b) => a.no - b.no).slice(0, 1).map((x) => x.t) : [];
+  return { texts: [...first, ...best, ...last], dropped };
 }
