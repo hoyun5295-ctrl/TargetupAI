@@ -101,6 +101,8 @@ export interface SpamTestEnqueueParams {
    *   → 같은 글의 검사로 이어 보기 · 고객 목록 · 통계 · 청구에서 빠진다.
    */
   onlyCarriers?: readonly string[];
+  /** ★ 2026-12-27 C202 — 통신사마다 폰 한 대에만(가장 최근에 보고한 폰 · 스팸 문안 고치기 = 글 하나에 정해진 통수) · 안 주면 켜진 폰 전부 */
+  onePhone?: boolean;
   /** ★ 2026-12-22 C202 — 등록 트랜잭션 맨 앞의 관문(그 연결로 부르는 쪽의 행을 잠그고 본다) · 거짓이면 검사 행 0 · errorCode NOT_ADMITTED */
   admit?: (run: TxRun) => Promise<boolean>;
   /**
@@ -309,6 +311,9 @@ export const SPAM_REPORT_TEXT_MATCH_SQL = `
                  AND w.received = false AND w.result IS NULL)) DESC,
             t.created_at DESC
    LIMIT 1`;
+
+/** 통신사마다 폰 한 대 = 켜진 폰 가운데 가장 최근에 보고한 것(★ 2026-12-27 C202 · 스팸 문안 고치기의 새 글과 확인이 함께 쓴다) */
+export const SPAM_ONE_PHONE_SQL = `SELECT DISTINCT ON (carrier) id, carrier, phone FROM spam_filter_devices WHERE is_active = true ORDER BY carrier, last_seen_at DESC NULLS LAST, id`;
 
 /**
  * 문안으로 못 고른 보고의 후보(종전 규칙용) — 같은 발신번호의 진행 중인 검사 중 문자를 받기 전에 만들어진 것.
@@ -680,7 +685,7 @@ export async function enqueueSpamTest(params: SpamTestEnqueueParams): Promise<Sp
   const {
     companyId, userId, callbackNumber,
     messageContentSms, messageContentLms, messageType, subject,
-    source = 'manual', variantId, batchId, skipPrepaid = false, reuseSameDay = false, reuseDays, manualAdmission, rendered = false, preferTestId, onlyCarriers,
+    source = 'manual', variantId, batchId, skipPrepaid = false, reuseSameDay = false, reuseDays, manualAdmission, rendered = false, preferTestId, onlyCarriers, onePhone = false,
   } = params;
 
   try {
@@ -711,7 +716,7 @@ export async function enqueueSpamTest(params: SpamTestEnqueueParams): Promise<Sp
     }
 
     // 2) 디바이스 조회 + 발송 건수 계산
-    const devices = await query(`SELECT id, carrier, phone FROM spam_filter_devices WHERE is_active = true ORDER BY carrier`);
+    const devices = await query(onePhone ? SPAM_ONE_PHONE_SQL : `SELECT id, carrier, phone FROM spam_filter_devices WHERE is_active = true ORDER BY carrier`);
     if (onlyCarriers) devices.rows = devices.rows.filter((d: any) => onlyCarriers.includes(String(d.carrier)));
     if (devices.rows.length === 0) {
       return { ok: false, error: '지금은 스팸 검사를 할 수 없습니다. 관리자에게 문의하세요.', errorCode: 'NO_TEST_DEVICE' };

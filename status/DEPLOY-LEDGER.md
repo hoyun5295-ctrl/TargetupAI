@@ -5098,8 +5098,19 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS events jsonb;
 - ENV: 없음(SPAM_FIX_TRIAL 그대로 꺼 둠)
 - 기대: OPS §2-2 순서 · 백엔드 → 프론트 빌드 → 재시작
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'linkFirst'(utils/spam-fix/fix-plan.js 1 이상) · 'settleUrls'(utils/spam-fix/fix-run.js 1 이상) · 'WIDE_AGAIN'(utils/spam-fix/fix-words.js 1 이상) · 'shortHosts'(routes/spam-fix.js 1 이상) · 재시작 앞 도는 고치기 일감 0 · 재시작 뒤 새 오류 0
-- 결과:
+- 결과: ★ 끝 1227 08:40(커밋 4b0746ec · 14파일) · 서버 HEAD 4b0746ec · [verify-dist] 통과(.js 1011 · 두 판 4044 일치) · 프론트 게이트 66 통과 · 재시작 앞 loading=0 fixing=0 · link=6 settle=3 again=2 hosts=1 trial_env=0 · health 200 · 비로그인 401 · online · unstable 0 · 재시작 뒤 15초의 오류 줄 = CORS blocked https://hlj.kr 8(이번 변경과 다른 자리 · BUGS B-1226-1 에 함께 적음) · demo-data 2 · Woo Sync 1
 - 되돌리기: 옛 dist
+
+### C202-H6 · 한줄로 배포(스팸 문안 고치기 = 글 전체 새로 쓰기 · 글 하나 최대 10통 · 긴 문자 제목 필수 · 백엔드 + 프론트 · DDL 0)
+- 카드: C202
+- 단계: 한줄로 배포(업무 시간 밖)
+- 선행: Codex 3라운드 approve(지적 0 · 1227) · 단위 · 실 PG 전체 시험 · 서버 미리 보기(문자 0 · 금강제화 · 렌즈007 · 랜드로바)
+- 의미 바꿈: 예(회사 스위치 켠 인비토 · 테스트계정의 카드만 = 막는 말 찾기를 없애고 새로 쓴 글을 보낸다 · 진행 중이던 옛 일감은 첫 주기에 멈춤으로 닫힌다 / 직접발송 · 일반 검사 · 대행 = 변화 0)
+- ENV: 없음(SPAM_FIX_TRIAL 그대로 꺼 둠)
+- 기대: OPS §2-2 순서 · 백엔드 → 프론트 빌드 → 재시작
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist 에 utils/spam-fix/fix-whole.js 있음 · fix-words.js 없음 · grep 'FIX_MAX_SENT'(utils/spam-fix/fix-plan.js 1 이상) · 재시작 앞 도는 고치기 일감 0 · 재시작 뒤 새 오류 0
+- 결과: 배포 전 서버 미리 보기 1227(문자 0 · 고친 쓰기 규칙) = 금강제화 장문 3판 · 렌즈007 단문 5판 · 랜드로바 단문 3판(앞서 금강제화 · 랜드로바는 0판) · 날짜 · 금액 · 할인율 · 조건 · 문의처 · 주소 원문 그대로 · 31 ~ 56초 · 단문은 90바이트가 꽉 차 「금강상품권 가능」이 「사용 · 결제 · 이용」으로 짧아짐.
+- 되돌리기: 옛 dist(새 꼴의 진행 중 일감은 그만하기로 먼저 닫는다)
 
 ### C202-S3 · 실측(배포 뒤 · 우리 번호 · 우리 시험폰만)
 - 카드: C202

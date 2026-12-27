@@ -144,11 +144,9 @@ export function textHasUrl(text: string): boolean {
   return tokenizeSpamText(text).tokens.some((t) => t.url && !t.legal);
 }
 
-/** 회신 메일의 원문 줄(찾기가 가려낸 부분 · 없으면 의심 조각이 든 줄 앞 「▶」 · 원문 = 고객이 쓴 글 · 변수 값 0 · 앞 설계서 §8-2 M3) */
+/** 회신 메일의 원문 줄(의심 조각이 든 줄 앞 「▶」 · 원문 = 고객이 쓴 글 · 변수 값 0 · 앞 설계서 §8-2 M3) */
 export function markedTemplateLines(templateText: string, h: SpamBlockHints | null): string[] {
-  const exprs = h?.fix?.state.end?.exprs ?? [];
   const lines = String(templateText || '').split('\n');
-  if (exprs.length > 0) return lines.map((l) => (exprs.some((x) => l.includes(x)) ? `▶ ${l}` : l));
   const marks = new Set((h?.carriers || []).flatMap((c) => c.suspects.filter((s) => !s.demoted && s.kind !== 'other').map((s) => s.token)));
   const { tokens } = tokenizeSpamText(templateText);
   const marked = new Set(tokens.filter((t) => marks.has(t.token)).map((t) => t.line));

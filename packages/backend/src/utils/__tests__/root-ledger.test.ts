@@ -788,6 +788,7 @@ const R13_PAIR_EXEMPT: Record<string, string> = {
   'utils/sales-outreach-exemplar-mask.ts#maskExemplarText': 'AI 영업 예시 가리기(프롬프트 재료 · 고객에게 나가지 않는다)',
   'utils/sales-outreach-jobs.ts#stripMaterialForPrompt': '프롬프트 재료 정리(모델이 면허 밖 혜택을 보지 않게 · 고객에게 나가지 않는다)',
   'utils/sales-outreach-copy-guard.ts#stripUnlicensedQuoteBenefits': '혜택 판정의 정의(AI 영업 전용 글자 대조 거름 함수 자체 · 1101 B1-1 에 copy-benefit-detector 에서 옮김)',
+  'utils/spam-fix/fix-whole.ts#wholeUnfit': '효능 판정이 든 checkRefined 를 먼저 지난다(혜택 → 숫자 → 효능 → 사라진 숫자 차례) · 여기서 따로 부르는 혜택 · 숫자 함수는 버린 까닭을 적고 여러 번 적은 같은 숫자를 가리는 데만 쓴다(★1227 C202)',
   'utils/sns-caption-ai.ts#keepPhotoSafeSentences': '사진 초안 문장 거름 도우미 · 부르는 쪽(같은 파일 499~501)이 같은 면허로 dropInventedEfficacy 를 바로 건다',
 };
 /** AI 를 부르지만 고객에게 나가는 글을 만들지 않는 자리(이유 필수 · 새 AI 호출은 분류 전까지 실패) */
@@ -1827,8 +1828,7 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   "utils/sms-queue.ts|연결 번호 없음": "적재 단위 내부 실패(문장을 보내기 전 = 안 들어감 확정 · 재시도 · ★1102)",
   "utils/sms-queue.ts|MySQL 적재 상한을 넘겨 적재하지 않음(": "내부 적재 상한(★1124 확인 판 확인 문자 · 문장을 내기 전 = 안 들어감 확정 · 부르는 쪽 로그만 · 고객 노출 0)",
   "utils/journey-step-campaign.ts|단계 캠페인을 정하지 못했다 journey=": "묶음 발송 내부 불변식(★1102)",
-  "utils/spam-fix/fix-plan.ts|fix-plan: 상태가 나아가지 않습니다": "계산 멈춤 방지(도달하지 않는 자리 · 로그만 · 일감은 한 시간 상한에 닫힌다)",
-  "utils/spam-fix/fix-run.ts|번호표 앞 글자를 고르지 못했습니다": "내부 처리 실패(로그 · 화면 = 라우트 공용 500 한 문장)",
+  "utils/spam-fix/fix-run.ts|일감 번호를 고르지 못했습니다": "내부 처리 실패(로그 · 화면 = 라우트 공용 500 한 문장)",
   "utils/spam-test-queue.ts|환불 미완(… …건)": "내부 처리 실패(로그 · 경보 · 고객에게는 라우트 안내 문장)",
   "utils/spam-test-queue.ts|환불 미완(…)": "내부 처리 실패(로그 · 경보 · 고객에게는 라우트 안내 문장)",
   "utils/staging-sweeper.ts|JWT_SECRET 미설정: 발송 준비 보관": "서버 설정 누락(운영 설정 · 고객에게는 라우트 안내 문장)",
@@ -3426,7 +3426,6 @@ describe('R25 넓힘(1028 Codex R1) 회사 null = 이유 있는 목록 — 회�
     'utils/journey-selfcheck-set.ts `journey-set-${kind}:${companyId}:${def.key}:${def.rev}`': '합성 회사 여정 세트 워커 = 대상이 사내 합성 회사뿐 · 글이 검사에 걸림 · 검증 횟수를 다 씀 = 코드를 고쳐야 풀리는 신호 · 거름을 타면 경보 0(★1115 C134 S3)',
     "utils/journey-trigger-watcher.ts 'journey-watcher-budget'": '진입 감시 회차 예산 초과 = 플랫폼 원인 하나(★1102 E9 ②)',
     "utils/spam-test-queue.ts 'spam-queue-lag'": '스팸 검사 줄 밀림 = 시험 폰 · 큐 원인 하나(★1102 E9 ③)',
-    'utils/spam-fix/fix-run.ts `spam-probe-device:${x.carrier}:${x.phone}`': '스팸 검사 단말 = 우리 장비(회사 무관 · 확인 문자와 같은 키 = 한 기기에 경보 하나)',
     'utils/spam-fix/fix-run.ts `spam-fix-cap:${i.owner}:${kstDateTag(new Date())}`': '스팸 문안 고치기 전체 하루 상한 = 여러 회사 일감을 센 상한 하나(★1222 C202 §4-4 · 회사 무관)',
     "utils/direct-send-worker.ts 'direct-send-queue-lag'": '대량 직접발송 줄 밀림 = 워커 처리량 원인 하나(★1102 §16 G3)',
     "utils/operator-lag.ts 'operator-send-lag'": '자동마케팅 발송 패스 밀림 = 패스 처리량 원인 하나(★1102 §16 G3)',

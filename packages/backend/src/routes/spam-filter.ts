@@ -18,7 +18,7 @@ import { getSampleCustomerScope } from '../utils/store-scope';
 import { recoverAgencySpamErrors } from '../utils/agency-send-worker';   // ★ 2026-11-11 C125 늦은 보고 → 대행발송 대기 해제
 import { resolveOwnerScope } from '../utils/owner-scope';
 import { buildSpamBlockHints, spamHintsResponse, spamHintLine, textHasUrl } from '../utils/spam-diag';   // ★ 2026-11-24 막힌 부분 짚어 보기(D1 ~ D4)
-import { matchFixReport } from '../utils/spam-fix/fix-run';   // ★ 2026-12-22 C202 시험 글의 번호표 보고
+import { matchFixReport } from '../utils/spam-fix/fix-run';   // ★ 2026-12-22 C202 문안 고치기가 보낸 글의 보고
 // ★2026-09-25 미가입 회사 무료 체험 3회(차감 0 · 청구 집계 제외) · 검사 판정 한 벌
 import {
   SPAM_TRIAL_LIMIT, SPAM_TRIAL_LOCK_SQL, SPAM_TRIAL_SOURCE, countSpamTrialsInTx, judgeSpamVerdict, readSpamTrialStatus, withExpectedSpamDevices,
@@ -571,20 +571,21 @@ router.post('/report', async (req: Request, res: Response) => {
       return res.json({ success: true, matched: probe === 'probe', probe: probe === 'probe' });
     }
 
-    // ★ 2026-12-22 C202(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §6-3) — 스팸 문안 고치기의 시험 글(번호표가 든 보고 · 그 폰으로 보낸 것만)은 일반 검사로 넘기지 않는다
-    if (await matchFixReport({ devicePhone: device.phone, carrier: device.carrier, messageContent: typeof messageContent === 'string' ? messageContent : '' })) {
+    const report = {
+      senderClean,
+      devicePhone: device.phone,
+      carrier: device.carrier,
+      messageType: detectedType as 'SMS' | 'LMS',
+      messageContent: typeof messageContent === 'string' ? messageContent : '',
+      receivedAtMs: spamReportReceivedAt(arrivedAtMs, reportAgeMs),
+    };
+    // ★ 2026-12-22 C202(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §6-3 · ★1227 글자로 알아본다) — 스팸 문안 고치기가 보낸 새 글은 일반 검사로 넘기지 않는다(근거 = 아래와 같은 값)
+    if (await matchFixReport(report)) {
       console.log(`[SpamFilter] 리포트 = 문안 고치기 시험 글 — device=${device.phone}(${device.carrier})${reportAge}`);
       return res.json({ success: true, matched: true });
     }
 
-    const target = await resolveSpamReportTest({
-      senderClean,
-      devicePhone: device.phone,
-      carrier: device.carrier,
-      messageType: detectedType,
-      messageContent: typeof messageContent === 'string' ? messageContent : '',
-      receivedAtMs: spamReportReceivedAt(arrivedAtMs, reportAgeMs),
-    });
+    const target = await resolveSpamReportTest(report);
     if (!target) {
       console.log(`[SpamFilter] 리포트 매칭 없음 — sender=${senderClean}, device=${device.phone}, carrier=${device.carrier}, type=${detectedType}${reportAge}`);
       return res.json({ success: true, matched: false, message: '매칭되는 테스트가 없습니다.' });

@@ -20,17 +20,16 @@ describe('의심 부분 · 한 줄 요약', () => {
     carrier: 'KT', baseline: null,
     suspects: [{ token: 'https://a.example/x', kind: 'url', line: 1 }, { token: '단독', kind: 'other', line: 2 }, { token: '혜택', kind: 'rule', line: 2, demoted: true }],
   }] });
-  const ended = (kind: string, exprs: string[] = []) => ({ state: { end: { kind, carriers: ['KT'], exprs } } });
-  it('회신 메일 원문 = 의심 조각이 든 줄 앞 ▶ · 뒤로 민 조각 · 그 밖 조각은 표시 0 · 찾기가 가려낸 부분이 있으면 그것만', () => {
+  const ended = (kind: string) => ({ state: { end: { kind, carriers: ['KT'] } } });
+  it('회신 메일 원문 = 의심 조각이 든 줄 앞 ▶ · 뒤로 민 조각 · 그 밖 조각은 표시 0', () => {
     const t = '(광고) 하늘몰\n>https://a.example/x\n단독 혜택';
     expect(markedTemplateLines(t, hints())).toEqual(['(광고) 하늘몰', '▶ >https://a.example/x', '단독 혜택']);
-    expect(markedTemplateLines(t, hints(ended('not_found', ['혜택'])))).toEqual(['(광고) 하늘몰', '>https://a.example/x', '▶ 단독 혜택']);
     expect(markedTemplateLines(t, null)).toEqual(t.split('\n'));
   });
   it('한 줄 = 끝난 찾기의 문장(화면 = 해요체 · 문자 = 합니다체) · 진행 중 · 멈춤 = 의심 부분 · 막힌 건을 알리는 문자에는 「찾았다」를 싣지 않는다', () => {
-    const nf = hints(ended('not_found', ['혜택']));
-    expect(spamHintLine(nf)).toBe('KT에 도착하는 글을 찾지 못했어요. 막는 부분: ‘혜택’');
-    expect(spamHintLine(nf, true)).toBe('KT에 도착하는 글을 찾지 못했습니다. 막는 부분: ‘혜택’');
+    const nf = hints(ended('not_found'));
+    expect(spamHintLine(nf)).toBe('새로 쓴 글도 KT에서 막혔어요. 문구보다 발신번호나 글 속 주소 때문일 수 있어요.');
+    expect(spamHintLine(nf, true)).toBe('새로 쓴 글도 KT에서 막혔습니다.');
     for (const h of [hints(), hints({ state: { end: null } }), hints(ended('stopped'))]) expect(spamHintLine(h, true)).toBe('막혔을 수 있는 부분: 글 속 주소');
     expect(spamHintLine(hints(ended('found')))).toBe('도착하는 글을 찾았어요.');
     expect(spamHintLine(hints(ended('found')), true)).toBe('막혔을 수 있는 부분: 글 속 주소');

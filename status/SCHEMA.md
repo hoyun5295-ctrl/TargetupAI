@@ -807,8 +807,8 @@ id company_id caller_phone customer_id(NULL 가능) transcript ai_response durat
 > 소유 = `utils/spam-fix/fix-run.ts`. 일반 검사 표(`spam_filter_tests`)와 섞지 않는다(짝짓기 · 판정 · 청구가 다르다). 칸 원문 = 원장 DDL 블록 한 곳.
 
 - **spam_fix_runs** = 일감 하나 한 줄. `id uuid PK · seed varchar(4) UNIQUE · rev · company_id · user_id · owner(card · check = 무료 체험 검사 · agency = ★1226 뒤로 새로 안 생김 · 지난 기록) · parent_test_id · agency_request_id · agency_version · callback · message_type(SMS · LMS) · is_ad · subject · source_text · status(running · asking · done) · state jsonb · rounds · round_opened_at · last_round_at · ask_expires_at · result_subject · result_text · fixes jsonb · end_kind · end_text · created_at · updated_at · finished_at · released_at`. 부분 유일 색인 셋 = 회사마다 진행 중 화면 일감 하나 · 대행 일감 하나 · 전체에서 열린 묶음 하나.
-- **spam_fix_probes** = 시험폰에 보낸 글 한 통. `id · run_id FK CASCADE · round · slot · kind · carrier · phone · message_type · tag varchar(6)(번호표 = 수신 보고 짝) · subject · body · decided_at · queued_at · ok_at · fail_code · phone_at · result · created_at` · UNIQUE(run_id, round, slot, phone).
-- **spam_fix_facts** = 회사 · 발신번호 · 통신사별로 기억한 막히는 말과 닿은 바꾼 말. `id bigserial · company_id · callback · carrier · kind · expr · replaced_to · verdict · seen · probe_run_id · probe_round · probe_slot · last_at` · UNIQUE(company_id, callback, carrier, kind, expr, replaced_to).
+- **spam_fix_probes** = 시험폰에 보낸 글 한 통. `id · run_id FK CASCADE · round · slot · kind · carrier · phone · message_type · tag varchar(6)(★1227 글의 지문 6자 = 수신 보고 짝 · 옛 줄 = 번호표) · subject · body · decided_at · queued_at · ok_at · fail_code · phone_at · result · created_at` · UNIQUE(run_id, round, slot, phone).
+- **spam_fix_facts** = ★1227 뒤로 읽지도 쓰지도 않는다(지난 기록) · 회사 · 발신번호 · 통신사별로 기억한 막히는 말과 닿은 바꾼 말. `id bigserial · company_id · callback · carrier · kind · expr · replaced_to · verdict · seen · probe_run_id · probe_round · probe_slot · last_at` · UNIQUE(company_id, callback, carrier, kind, expr, replaced_to).
 
 ### brand_message_templates (브랜드메시지 템플릿, D130 신설)
 | 컬럼 | 타입 | 비고 |

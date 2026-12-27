@@ -5,14 +5,14 @@
  * 의심 부분 = 서버 GET /api/spam-filter/tests/:id 의 hints 그대로(기록으로 좁힌 조각). 찾기 = /api/spam-fix(진행 · 물음 · 결과 부품 = SpamFixView · 화면 /spam-fix 와 같은 것).
  * 찾기 = 막힌 무료 체험 검사에서만(★2026-12-26 Harold · 유료 회사 = AI 오퍼레이터의 카드 /spam-fix · 열렸는지는 서버의 fix.can) · 막힌 검사마다 한 번 · 결과 아래 요금제 안내.
  * 찾기 단추 · [작성 칸에 넣기] = 검사 창을 연 화면이 원문(template)과 받기(onApply)를 넘길 때만.
- * ⛔ 추정과 확인을 섞지 않는다 — 의심 = 「막혔을 수 있는 부분」 · 확인 = 「도착했어요」 · 「막는 부분」.
+ * ⛔ 추정과 확인을 섞지 않는다 — 의심 = 「막혔을 수 있는 부분」 · 확인 = 「도착했어요」.
  * ⛔ 모델명 · 우리 쪽 원인 단정 0 · 색 = 흰 바탕 · 검정 · 주황 하나.
  */
 import { useState, type ReactNode } from 'react';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { carrierLabel } from '../utils/send-checks';
 import { studioPost } from '../lib/studio-api';
-import SpamFixView, { FixWithout, useFixRun, FIX_GHOST, FIX_PRIMARY } from './spam-fix/SpamFixView';
+import SpamFixView, { useFixRun, FIX_GHOST, FIX_PRIMARY } from './spam-fix/SpamFixView';
 
 export interface SpamHintSuspect { token: string; kind: 'url' | 'new_vs_passed' | 'rule' | 'other'; line: number; demoted?: boolean }
 export interface SpamHintCarrier { carrier: string; suspects: SpamHintSuspect[]; baseline: { at: string } | null }
@@ -149,13 +149,12 @@ export default function SpamBlockHintCard({ testId, hints, isAd, template, onApp
 
       {/* 도착하는 글 찾기 — 시작 전 · 다시 찾기(답을 못 낸 끝) */}
       {run?.end?.body === null && <p className="mt-3 text-[12.5px] font-semibold text-stone-800 leading-relaxed">{run.end.text}</p>}
-      {run && <FixWithout run={run} />}
       {canAct && (run ? run.end?.retry : hints.fix?.can && (!runId || !!gone)) && (
         <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 flex flex-col gap-2">
           <button type="button" onClick={() => void start()} disabled={busy} className={`${FIX_PRIMARY} w-full`}>
             {busy && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}{run ? '다시 찾기' : '도착하는 글 찾기'}
           </button>
-          <p className="text-[12px] text-stone-600 leading-relaxed">막는 부분을 찾아 바꾸고, 세 통신사에 도착하는지 확인해요. 보통 10분 안팎이고 어려운 글은 더 걸려요. 요금은 받지 않아요.</p>
+          <p className="text-[12px] text-stone-600 leading-relaxed">같은 내용을 새로 써서 세 통신사에 도착하는지 확인해요. 시험 문자는 최대 10통이고 몇 분 걸려요. 요금은 받지 않아요.</p>
         </div>
       )}
       {run && run.end?.body !== null && (

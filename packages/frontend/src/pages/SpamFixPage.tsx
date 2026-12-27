@@ -1,7 +1,7 @@
 /**
  * SpamFixPage — 스팸 문안 고치기(★ 2026-12-22 C202 · 설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §2)
  *
- * 막힌 문안을 붙여 넣으면 막는 부분만 바꿔 도착하는 글을 돌려준다. 한 화면 세 상태 = 넣기 · 고치는 중 · 결과(부품 = SpamFixView).
+ * 막힌 문안을 붙여 넣으면 같은 내용으로 새로 써서 도착하는 글을 돌려준다(★ 2026-12-27 새 순서 §20-1 · 긴 글은 제목 필수). 한 화면 세 상태 = 넣기 · 고치는 중 · 결과(부품 = SpamFixView).
  *   보고 있는 일감 = 주소의 run(새로 고침 · 뒤로 가기에 그대로) · 진행 중인 일감이 있으면 들어올 때 그것을 연다.
  */
 import { useCallback, useEffect, useState } from 'react';
@@ -84,7 +84,7 @@ export default function SpamFixPage() {
           {!id ? (
             <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
               <label htmlFor="fix-body" className="block text-[17px] font-bold tracking-[-0.02em] text-stone-900">막힌 문안을 붙여 넣어 주세요</label>
-              <p className="mt-1 text-[13px] text-stone-600 leading-relaxed">막는 부분을 찾아 바꾸고, 세 통신사에 도착한 글을 돌려드려요. 혜택 내용과 날짜는 바꾸지 않아요.</p>
+              <p className="mt-1 text-[13px] text-stone-600 leading-relaxed">같은 내용을 새로 써서 보내 보고, 세 통신사에 도착한 글을 돌려드려요. 혜택과 금액, 날짜는 바꾸지 않아요.</p>
               <textarea id="fix-body" value={body} onChange={(e) => { setBody(e.target.value); setErr(''); }} rows={11} maxLength={2000}
                 placeholder={'예: 겨울 회원 혜택 안내\n12월 31일까지 전 품목 최대 30% 할인\n▶바로가기 https://…'}
                 className={`${FIELD} mt-3.5 py-3 leading-[1.7] resize-y min-h-[220px]`} />
@@ -96,8 +96,8 @@ export default function SpamFixPage() {
                   </select>
                 </label>
                 {long && (
-                  <label className="block text-[12.5px] font-semibold text-stone-700">제목(없어도 돼요)
-                    <input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={LMS_SUBJECT_MAX_CHARS} className={`${FIELD} mt-1 h-11 font-normal`} />
+                  <label className="block text-[12.5px] font-semibold text-stone-700">제목
+                    <input value={subject} onChange={(e) => { setSubject(e.target.value); setErr(''); }} maxLength={LMS_SUBJECT_MAX_CHARS} required placeholder="긴 문자는 제목이 꼭 있어야 해요" className={`${FIELD} mt-1 h-11 font-normal`} />
                   </label>
                 )}
               </div>
@@ -108,15 +108,15 @@ export default function SpamFixPage() {
               {shortLink && (
                 <label className="mt-3 flex items-start gap-2.5 cursor-pointer">
                   <input type="checkbox" checked={swapLinks} onChange={(e) => setSwapLinks(e.target.checked)} className="mt-0.5 w-[18px] h-[18px] accent-amber-500 shrink-0" />
-                  <span className="text-[13px] text-stone-800 leading-relaxed"><b>단축 URL을 한줄로 주소로 먼저 바꿔요</b><span className="block text-stone-600">{shortLink} 주소는 통신사가 막는 경우가 있어요. 글이 막히면 같은 곳으로 가는 hlj.kr 주소로 바꿔 보내 봐요. {shortLink}의 클릭 집계도 그대로 쌓여요.</span></span>
+                  <span className="text-[13px] text-stone-800 leading-relaxed"><b>단축 URL을 한줄로 주소로 먼저 바꿔요</b><span className="block text-stone-600">{shortLink} 주소는 통신사가 막는 경우가 있어요. 새로 쓰는 글에는 같은 곳으로 가는 hlj.kr 주소를 넣어요. {shortLink}의 클릭 집계도 그대로 쌓여요.</span></span>
                 </label>
               )}
               {err && <p role="alert" className="mt-3 text-[13px] font-semibold text-rose-700">{err}</p>}
               <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-                <button type="submit" disabled={busy || !body.trim() || !callback} className={`${FIX_PRIMARY} h-12 min-w-[140px] text-[15px]`}>
+                <button type="submit" disabled={busy || !body.trim() || !callback || (long && !subject.trim())} className={`${FIX_PRIMARY} h-12 min-w-[140px] text-[15px]`}>
                   {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <WandSparkles className="w-4 h-4" />}고치기
                 </button>
-                <span className="text-[12.5px] text-stone-600">보통 10분 안팎이고, 어려운 글은 1시간 가까이 걸릴 수 있어요. 창을 닫아도 계속 찾아요.</span>
+                <span className="text-[12.5px] text-stone-600">시험 문자를 최대 10통까지 보내 확인해요. 몇 분 걸리고, 창을 닫아도 계속해요.</span>
               </div>
             </form>
           ) : gone ? (
@@ -152,7 +152,7 @@ export default function SpamFixPage() {
                         <span className="block text-[13px] font-semibold text-stone-900 truncate">{x.title}</span>
                         <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-stone-600">
                           {x.status !== 'done' && <Loader2 className="w-3 h-3 animate-spin text-amber-600" />}
-                          <b className={x.endKind === 'found' ? 'text-amber-800' : 'text-stone-700'}>{x.status === 'asking' ? '답을 기다려요' : x.status === 'done' ? STATE[x.endKind || ''] || '끝' : '찾는 중'}</b>
+                          <b className={x.endKind === 'found' ? 'text-amber-800' : 'text-stone-700'}>{x.status === 'asking' ? '답을 기다려요' : x.status === 'done' ? STATE[x.endKind || ''] || '끝' : '고치는 중'}</b>
                           <span>{new Date(x.createdAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
                         </span>
                       </button>
