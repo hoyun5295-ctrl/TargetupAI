@@ -18,7 +18,7 @@ import fsp from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import { callAIWithFallback } from '../services/ai';
-import { CF_FRAME_SYSTEM, CF_FRAME_WORN_LINE, parseSceneTimes, parseSilences, type CfProbe, type CfWord } from './video-cf';
+import { CF_FRAME_OWN_LINE, CF_FRAME_SYSTEM, CF_FRAME_WORN_LINE, parseSceneTimes, parseSilences, type CfProbe, type CfWord } from './video-cf';
 // ★ C195 자산 폴더 · 해시 검사 = 모델 표 CT(video-cf-models.ts) 한 곳 · 여기서는 다시 내보냄(지금 import 하는 곳 그대로)
 import { CF_ASSET_DIR, CF_DEFAULT_MODEL, cfAssetOk, type CfAsset } from './video-cf-models';
 import { cfFrameCastSystem } from './video-cf-cast';
@@ -229,14 +229,15 @@ export async function transcribeCf(wavAbs: string, models: [string, string]): Pr
 // ── 화면 판정 그림 AI(C-5) ────────────────────────────────────────────────
 
 /** 첫 그림 = 그 일의 모델 시트(★ C195 · opts.sheet 필수 · 부르는 곳 = runCfGates 하나 · 기본값을 두지 않음) */
-export async function judgeFramesAI(frames: Buffer[], companyId: string, opts: { worn?: boolean; sheet: CfAsset }): Promise<string> {
+export async function judgeFramesAI(frames: Buffer[], companyId: string, opts: { worn?: boolean; sheet: CfAsset; product?: { mime: string; buf: Buffer } | null }): Promise<string> {
   const sheet = await fsp.readFile(path.join(CF_ASSET_DIR, opts.sheet.file));
   return callAIWithFallback({
     // 입은 상품 일(C182 §3-4 · cfProductMode = worn) = 한 줄을 늘 붙임 · 다른 일 = 지금 글 그대로
-    system: opts.worn ? `${CF_FRAME_SYSTEM}\n${CF_FRAME_WORN_LINE}` : CF_FRAME_SYSTEM,
-    userMessage: `기준 시트 1장 + 장 ${frames.length}장(0.5초 간격). 걸린 장만 JSON 으로.`,
+    // ★ 1228 C212 상품 사진 = 맨 뒤 한 장 + 한 줄(고객 상품의 로고 · 글자는 걸리지 않음)
+    system: [CF_FRAME_SYSTEM, opts.worn ? CF_FRAME_WORN_LINE : '', opts.product ? CF_FRAME_OWN_LINE : ''].filter(Boolean).join('\n'),
+    userMessage: `기준 시트 1장 + 장 ${frames.length}장(0.5초 간격)${opts.product ? ' + 제품 사진 1장' : ''}. 걸린 장만 JSON 으로.`,
     maxTokens: 1500, temperature: 0, companyId, source: 'video-cf-frames', noCache: true,
-    images: [{ media_type: opts.sheet.mime, data: sheet.toString('base64') }, ...frames.map((f) => ({ media_type: 'image/jpeg', data: f.toString('base64') }))],
+    images: [{ media_type: opts.sheet.mime, data: sheet.toString('base64') }, ...frames.map((f) => ({ media_type: 'image/jpeg', data: f.toString('base64') })), ...(opts.product ? [{ media_type: opts.product.mime, data: opts.product.buf.toString('base64') }] : [])],
   });
 }
 

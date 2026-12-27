@@ -786,7 +786,15 @@ export const CF_AUDIO_RULE = '대사는 아래 한국어 문장만, 적힌 글�
 export const CF_AUDIO_TAIL = '영어 단어, 번역, 덧붙인 말, 인사, 군말은 넣지 않는다. 말하는 컷에서는 입 모양이 목소리와 정확히 맞는다.';
 /** 금지 줄(⑦ · 서버 상수) */
 export const CF_FORBID = 'Facial features clear and undistorted, identical face, hair and outfit in every cut. No on-screen text, no subtitles, no captions, no watermarks, no legible text on any object, no signs or lettering on the walls. No real brand logos anywhere, no cinematic grade, no film grain, no bokeh, no lens flare, no fisheye lens, no ultra-wide distortion, no slow motion, no beauty filter, no mirror, no reflection, no phone visible in any frame, no floating objects, no third arm, no extra hands, no duplicated limbs, no deformed hands, no duplicated person, no second person.';
-const cfForbidProduct = (noun: string) => `Exactly one ${noun} wherever it appears, never duplicated; the ${noun} is plain and unprinted with no label, no printed text and no logo.`;
+/**
+ * ★ 1228 C212 상품이 있는 영상의 금지 줄 = 고객 상품의 로고 · 라벨만 뺌(Harold 「자기네가 자기네것을 홍보한다는건데」) ·
+ * 문장 = 1212 시세이도 영상 두 편에서 통과한 글(라벨 = 사진 그대로 · 다시 그리지 않음). 상품 없음 = CF_FORBID 그대로.
+ */
+export const cfForbid = (hasProduct: boolean): string => (hasProduct
+  ? CF_FORBID.replace('no legible text on any object', 'no legible text on any object other than the product itself').replace('No real brand logos anywhere', 'No brand logos anywhere other than on the product itself')
+  : CF_FORBID);
+const OWN_MARKS = 'exactly as in the product photo, sharp and unchanged, never redrawn, never misspelled and never added';
+const cfForbidProduct = (noun: string) => `Exactly one ${noun} wherever it appears, never duplicated; any logo, label or printed text on the ${noun} is ${OWN_MARKS}.`;
 const CF_FORBID_CLINIC = 'No white gown, no uniform, no medical instruments or devices, no treatment chair or bed.';
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth'];
 const COUNT_WORD = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
@@ -800,7 +808,7 @@ export const cfPromptSystem = (pinned: boolean, m: Pick<CfModel, 'promptPerson' 
   `Return one JSON object only: {${pinned ? '' : '"style": string, '}"productLook": string, "productNoun": string, "surface": string, "outfit": string, "narrative": string, "cuts": [{"t0": number, "t1": number, "action": string}]${pinned ? '' : ', "static": string'}}.`,
   'Rules: English only. No double quotes inside strings. No digits anywhere except the t0 and t1 number fields. Never write dialogue, captions or any on-screen text. Never mention prices, discounts, coupons, free gifts or sales.',
   ...(pinned ? [] : ['style: a bright, fresh phone-camera look sentence for the brand category, high-key natural daylight from a window, crisp whites, deep focus, natural skin texture with no smoothing, vertical social format.']),
-  'productLook: describe the product exactly as seen in the product photo (shape, material, colour, relative size in words such as palm-sized, how it opens and is used). Never copy label text; say it is plain and unprinted with no label. If there is no product photo, return an empty string.',
+  'productLook: describe the product exactly as seen in the product photo (shape, material, colour, relative size in words such as palm-sized, how it opens and is used). Never copy the words on it: if it carries a logo, label, emblem or printed text, say it carries the same logo and label as in the product photo; if it carries none, do not mention any. If there is no product photo, return an empty string.',
   'productNoun: two or three lowercase words naming the product, such as amber bottle; empty string when there is no product photo.',
   'surface: where the product stands when no hand holds it, such as the white basin counter; empty string when there is no product photo.',
   'outfit: translate the given outfit into one clear English sentence with a closed neckline.',
@@ -879,7 +887,7 @@ export function buildCfPrompt(parts: CfPromptParts, plan: CfPlan, opts: { hasPro
   const refs = opts.hasProduct
     ? `References: ${m.sheetSentence} The ${noun} matches the product photo exactly: ${parts.productLook.trim()}`
     : `Reference: ${m.sheetSentence}`;
-  const forbid = [CF_FORBID, opts.hasProduct ? cfForbidProduct(noun) : '', opts.industry === 'clinic' ? CF_FORBID_CLINIC : ''].filter(Boolean).join(' ');
+  const forbid = [cfForbid(opts.hasProduct), opts.hasProduct ? cfForbidProduct(noun) : '', opts.industry === 'clinic' ? CF_FORBID_CLINIC : ''].filter(Boolean).join(' ');
   return [
     `Style & Mood: ${parts.style.trim()} ${povLine}`,
     refs,
@@ -910,8 +918,8 @@ export function cfLineCheck(prompt: string, plan: CfPlan): void {
 export interface CfCastPromptParts { style: string; narrative: string; static: string; surface: string; cuts: Array<{ t0: number; t1: number; action: string }>; outfits?: string[] }
 
 /** 출연 금지 줄 = CF_FORBID 에서 두 구절만 바꿈(사람마다 같은 얼굴 · 상품 · N+1 번째 사람 없음 · 짝 바꿈 0 · 몸 닿기 0) + 미성년 줄 */
-export function cfCastForbid(people: number, minor: boolean): string {
-  const s = CF_FORBID
+export function cfCastForbid(people: number, minor: boolean, hasProduct = false): string {
+  const s = cfForbid(hasProduct)
     .replace('identical face, hair and outfit in every cut', 'each person keeps the same face, hair and outfit in every cut')
     .replace('no duplicated person, no second person.', `no duplicated person, no ${ORDINAL[people]} person, no other people, nobody swaps products, nobody touches anyone else.`);
   return minor ? `${s} No kissing, no hugging, no alcohol.` : s;
@@ -1011,7 +1019,7 @@ export function buildCfCastPrompt(parts: CfCastPromptParts, plan: CfPlan, cast: 
       : people.every(wears) ? 'Under the products everyone wears plain dark knitwear and dark trousers.'
         : people.some(wears) ? `${PLAIN} A worn product goes over it.` : PLAIN;
   const pairing = P
-    ? `Products in this clip (fixed pairing, never swapped): ${cast.products.map((p, i) => (p.owner === null ? `the ${reads[i].noun} stands on ${surface} in the last cut` : `the ${call(p.owner).en} ${p.kind === 'wear' ? 'wears' : 'holds'} the ${reads[i].noun}`)).concat(people.filter((w) => !owns(w)).map((w) => `the ${call(w).en} carries no product`)).join('; ')}. Each product matches its product photo exactly, plain and unprinted with no label${shared
+    ? `Products in this clip (fixed pairing, never swapped): ${cast.products.map((p, i) => (p.owner === null ? `the ${reads[i].noun} stands on ${surface} in the last cut` : `the ${call(p.owner).en} ${p.kind === 'wear' ? 'wears' : 'holds'} the ${reads[i].noun}`)).concat(people.filter((w) => !owns(w)).map((w) => `the ${call(w).en} carries no product`)).join('; ')}. Each product matches its product photo exactly, with its own logo and label unchanged${shared
       ? `.${people.some(owns) ? ' A worn or held product stays with that same person in every cut.' : ''} Every shared product stays on ${surface} and nobody picks it up.`
       : ', and stays with that same person in every cut.'} ${base}`
     : base;
@@ -1049,7 +1057,7 @@ export function buildCfCastPrompt(parts: CfCastPromptParts, plan: CfPlan, cast: 
   const hands = cast.products.some((p) => p.kind === 'hold' && p.owner !== null)
     ? `${HANDS}; a held product is always in one hand of its owner; it never floats and is never passed to anyone else.`
     : cast.products.some((p) => p.kind === 'hold') ? `${HANDS}.` : '';
-  const forbid = [cfCastForbid(N, minor), P ? 'Every product appears exactly once, never duplicated, with no label, no printed text and no logo.' : '', opts.industry === 'clinic' ? CF_FORBID_CLINIC : ''].filter(Boolean).join(' ');
+  const forbid = [cfCastForbid(N, minor, P > 0), P ? `Every product appears exactly once, never duplicated; any logo, label or printed text on a product is ${OWN_MARKS}.` : '', opts.industry === 'clinic' ? CF_FORBID_CLINIC : ''].filter(Boolean).join(' ');
   return [
     `Style & Mood: ${parts.style.trim()} STATIC POV: locked-off static camera cuts.`,
     refs,
@@ -1284,6 +1292,8 @@ export const CF_FRAME_SYSTEM = `첫 그림은 진행자 기준 시트다. 그 �
 JSON 하나만 낸다: {"frames": [{"i": 장 번호, "hits": ["항목", ...]}]} · 걸린 장만 적는다 · 걸린 장이 없으면 {"frames": []}.`;
 /** 입은 상품 일에만 붙이는 판정 한 줄(C182 §3-4) */
 export const CF_FRAME_WORN_LINE = '제품이 진행자가 입은 옷이면 떠 있음이 아니다.';
+/** ★ 1228 C212 상품이 있는 일에만 붙이는 판정 한 줄 — 마지막 그림 = 고객 상품 사진(장 번호가 밀리지 않게 맨 뒤) */
+export const CF_FRAME_OWN_LINE = '맨 마지막 그림은 장이 아니라 고객의 제품 사진이다(장 번호에 넣지 않는다). 그 제품에 붙은 로고 · 글자 · 라벨 · 자수는 고객 자기 것이므로 text · logo 로 적지 않는다. 제품이 아닌 곳에 있는 글자 · 로고만 적는다.';
 
 /** 화면(C-5) — 그림 AI 답(JSON) → 한 장이라도 걸리면 탈락 + 그 시각 · 답 꼴이 틀림 = 탈락(모르는 것을 통과로 접지 않음) */
 export function judgeCfFrames(aiOut: string, frameCount: number, stepSec = 0.5): CfCheck {

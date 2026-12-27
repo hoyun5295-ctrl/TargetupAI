@@ -203,8 +203,8 @@ describe('③ writeCfPrompt(recipe) = pins 그대로', () => {
     expect(call.mock.calls[0][0].system).not.toContain('"style": string');
     expect(call.mock.calls[0][0].system).not.toContain('static: the place');
   });
-  it('레시피 없음 = 지금 글(시스템 글 · 목소리 해시 = 1208 착수 전 값)', async () => {
-    expect(sha(CF_PROMPT_SYSTEM)).toBe('9a188b7fa98d4822222f854a7df331dbf11b78fe62bb845b877839f7f1f18e98');
+  it('레시피 없음 = 지금 글(시스템 글 · 목소리 해시 = 1208 착수 전 값 · ★ 1228 C212 상품 라벨 줄만 바뀜)', async () => {
+    expect(sha(CF_PROMPT_SYSTEM)).toBe('9a397d4f2d9645c76509b1e09d50e5de6faaf7f469201eadf519a6b9fdb187eb');
     expect(sha(CF_VOICE)).toBe('0271fbb1ed05fbf3df8a6f97680070982f40a4a0633fd0c4a1f59b6f8c49a0df');
     const plan = readCfPlan(planFromFrame(r));
     if (!plan.ok) throw new Error('plan');

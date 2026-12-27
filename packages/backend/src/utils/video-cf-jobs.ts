@@ -410,6 +410,18 @@ export function cfFileAbs(relPath: string): string | null {
   return abs;
 }
 
+/**
+ * ★ 1228 C212 그 회사 초안이 실제로 걸린 시간(분 · 올림) = 끝까지 돈 최근 초안 20개(저장 · 우리 검사 탈락)의 가운데 값 · 없음 = null(화면 = cfDraftWait).
+ */
+export async function cfDraftMinutes(companyId: string): Promise<number | null> {
+  const r = await query(
+    `SELECT ceil(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM ended_at - created_at)) / 60)::int AS m
+       FROM (SELECT created_at, ended_at FROM ai_video_jobs
+              WHERE company_id = $1 AND stage = 'draft' AND ended_at IS NOT NULL AND (state = 'saved' OR error_code = 'CF_CHECK_FAILED')
+              ORDER BY created_at DESC LIMIT 20) t`, [companyId]);
+  return r.rows[0]?.m ?? null;
+}
+
 // ── 일꾼(B-4 · C · D-2) ──────────────────────────────────────────────────
 
 const HOLDER = `${os.hostname()}:${process.pid}:${Date.now()}`;
@@ -609,17 +621,19 @@ export async function runCfGates(job: VideoJobRow, file: string, dir: string, pl
   const transcripts = await transcribeCf(wav, models);
   const speech = judgeCfSpeech({ script: plan.script.map((s) => s.line), transcripts, silences, lastCutStart: cuts.lastCutStart, names: [brief.brand, brief.product.name] });
   let frameCheck: CfCheck;
+  const productFiles = productFilesOf(job.company_id, job.stage === 'final' && job.parent_id ? job.parent_id : job.id);   // 완성 = 부모 시안 폴더
   if (brief.cast) {
     // ★ C197 출연 = 장 폭 540 · 시트 N + 상품 사진 P(완성 = 부모 시안 폴더) · 컷에 기대는 판정 = 실제 장면 바뀜 시각(C-4 의 scenes)
     const frames = await cfFrames(file, dir, 540);
-    const products = await Promise.all(productFilesOf(job.company_id, job.stage === 'final' && job.parent_id ? job.parent_id : job.id).map(async (f) => cfAiPhoto(await fsp.readFile(f.abs), f.mime)));
+    const products = await Promise.all(productFiles.map(async (f) => cfAiPhoto(await fsp.readFile(f.abs), f.mime)));
     if (products.length !== brief.cast.products.length) throw new CfToolError('CF_PRODUCT_FILES');
     const ai = await judgeCastFramesAI(frames, job.company_id, { sheets: cfCastModels(brief.cast).map((m) => m.sheet), products });
     frameCheck = judgeCfCastFrames(jsonOf(ai), { frameCount: frames.length, plan, cast: brief.cast, sceneTimes: scenes, durationSec: probe.durationSec });
   } else {
     const frames = await cfFrames(file, dir);
+    const product = productFiles[0] ? await cfAiPhoto(await fsp.readFile(productFiles[0].abs), productFiles[0].mime) : null;
     // ★ C195 얼굴 대조 = 그 일 의뢰의 모델 시트(완성 = 부모 brief · briefOf)
-    frameCheck = judgeCfFrames(await judgeFramesAI(frames, job.company_id, { worn: cfProductMode(plan) === 'worn', sheet: cfModelOf(brief.model).sheet }), frames.length);
+    frameCheck = judgeCfFrames(await judgeFramesAI(frames, job.company_id, { worn: cfProductMode(plan) === 'worn', sheet: cfModelOf(brief.model).sheet, product }), frames.length);
   }
   const gates: CfCheck[] = [lineCheck, fileCheck, { gate: 'C-3', ok: speech.ok, notes: speech.notes, at: speech.at }, { gate: 'C-4', ok: cuts.ok, notes: cuts.notes, at: cuts.at }, frameCheck];
   return { pass: gates.every((g) => g.ok), checks: { gates, lastCutSec: cuts.lastCutSec, ear: speech.ear } };

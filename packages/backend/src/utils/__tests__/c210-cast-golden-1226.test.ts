@@ -2,6 +2,7 @@
 /**
  * ★ 1226 C210 §5 T1 옷 칸이 없는 출연 = 대본 시스템 글 · 자료 · 미성년 뜻 판정 글 · 엔진 글이 C210 전과 글자 그대로(Team 다리 · 저장된 출연 대본)
  *   지문 = C210 구현 전 코드로 한 번 적은 값(fixtures/c210-golden-1226.json) · 다시 적기 = C210_GOLDEN_WRITE=1 (구현 전에만)
+ *   ★ 1228 C212 다시 적음 = 상품이 있는 엔진 글(prompt|family4 · solo2)만 바뀜 · 그 밖 = 그대로
  */
 import fs from 'fs';
 import path from 'path';

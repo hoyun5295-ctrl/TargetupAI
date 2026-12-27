@@ -237,13 +237,13 @@ describe('T6 엔진 글', () => {
     expect(build(briefOf(['doyun', 'jian'], [w(1)], [READ('outer', 'navy parka')]))).toContain('Everyone wears plain dark knitwear and dark trousers. A worn product goes over it.');
     expect(build(HOLD2())).toMatch(/in every cut\. Everyone wears plain dark knitwear and dark trousers\.\n/);
     const all = build(briefOf(['doyun', 'jian'], [w(1), w(2)], [READ('outer', 'navy parka'), READ('outer', 'camel coat')]));
-    expect(all).toContain('with no label, and stays with that same person in every cut. Under the products everyone wears plain dark knitwear and dark trousers.');
+    expect(all).toContain('with its own logo and label unchanged, and stays with that same person in every cut. Under the products everyone wears plain dark knitwear and dark trousers.');
     expect(all).toContain('stays in their own pocket or holds only their own product, and');
     expect(last(all)).toContain('from left to right, each with their own product');
   });
   it('함께 놓는 상품만 = 사람을 떠나지 않는다는 말 0 · 받침에 둠 · 손 규칙은 주인 절만 빠짐', () => {
     const s = build(briefOf(['doyun', 'jian'], [{ owner: null, kind: 'hold' }], [READ('cosmetic', 'serum bottle')]));
-    expect(s).toContain('with no label. Every shared product stays on the low oak bench and nobody picks it up.');
+    expect(s).toContain('with its own logo and label unchanged. Every shared product stays on the low oak bench and nobody picks it up.');
     expect(s).not.toMatch(/stays with that same person|its owner|each with their own/);
     expect(s).toContain('Hands: each person has exactly two hands and each hand does one job at a time.\n');
   });

@@ -1,7 +1,7 @@
 {
  "plan|family4": "9696d7eb5cdf2c626f174ca2e659c1a174e625700c42225bc4b25d9a849b7a68",
  "flags|family4": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
- "prompt|family4": "c6944fcfc9b9a10ba88ffa60feab67f563043bfb820e6cfe2757136fa39c5f0f",
+ "prompt|family4": "49d7049270c81c65fe530ee34e17125c8bbfab4caec19550ecace167a9fb0d71",
  "ai|family4|0|video-cf-plan": "bf1800de9b3840a1e5073c319fcc10a02dea74873394f0268d9c3e67a30c5eb0",
  "ai|family4|1|video-cf-minor-judge": "b58c87a71af3f133bf256891943f33beb6b5bf371c451a5d087740fc36f51f7c",
  "ai|family4|2|video-cf-prompt": "9107b110d6622a0258ca8f8844e0ac96c330f98a0b3741ab6c7a20af34a70fd5",
@@ -21,7 +21,7 @@
  "ai|none3|2|video-cf-prompt": "cba8880d8e00f84a58e3d958f13779107fa8fb5d7e456487247a6c02cf5d2961",
  "plan|solo2": "d08c7a7a0bca264208cf7db97d91fcd208bf373eb3e15eef74610a8b51b87961",
  "flags|solo2": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
- "prompt|solo2": "293fbdbd682d1d4c5c1cff462e9faefbb0f3c7d921a657563172b5caf1cfb941",
+ "prompt|solo2": "ad7ceb56da37da619c829d044c650af5b64cfebdcfd8d8c38eee89a06f4332d4",
  "ai|solo2|0|video-cf-plan": "480eefd02decf5ef5eeeae1fae7cd9bda99adece47cb1f22e603f9b122d50a08",
  "ai|solo2|1|video-cf-prompt": "db05b84201e5f535a828a809657d3979ffdb89e1004c117dcf340d00a5503af2",
  "plan|clinic2": "19610bcc2dc60a95168d22b888bce473afa82ddcc7e16906c5cb33469916bf4d",

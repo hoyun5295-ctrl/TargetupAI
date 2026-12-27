@@ -457,7 +457,7 @@ describe('T10 사진 읽기 답', () => {
       expect(r.look).toMatch(/(cuffs|on the chest)$/);   // 마디 끝에서 자름(낱말 가운데 0)
     }
     const look = (v: unknown) => cfPhotoReadOf({ ...ok, look: v })!.look;
-    expect(look('a wool coat, 2 pockets, a "BEANPOLE" patch, 남색, 50% off, plain and unprinted.')).toBe('a wool coat, plain and unprinted');
+    expect(look('a wool coat, 2 pockets, a "BEANPOLE" patch, 남색, 50% off, plain and unprinted.')).toBe('a wool coat');
     for (const v of ['a 2 pocket coat', '남색 코트', '', undefined, 7]) expect(look(v)).toBe('a brown striped shirt');
     const long = look(`a ${'very '.repeat(60)}long coat`);
     expect(long.length).toBeLessThanOrEqual(200);

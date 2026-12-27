@@ -19,7 +19,7 @@ import { useToast } from '../components/ToastProvider';
 import { useAuthStore } from '../stores/authStore';
 import { studioFetch, studioPost, newStudioAttempt } from '../lib/studio-api';
 import {
-  CF_GATE_LABEL, CF_KIDS_PROMO, CF_LIVE, CF_MINOR_CLINIC, CF_MODEL_GONE, cfCastPhotos, cfLineWord, cfMinorClinic, cfModelCardOf, cfNameJosa, cfModelImg, cfToSnsDraft, downloadCf, isCfLive, useCfJobVideo,
+  CF_GATE_LABEL, CF_KIDS_PROMO, CF_LIVE, CF_MINOR_CLINIC, CF_MODEL_GONE, cfCastPhotos, cfDraftWait, cfElapsed, cfLineWord, cfMinorClinic, cfModelCardOf, cfNameJosa, cfModelImg, cfToSnsDraft, downloadCf, isCfLive, useCfJobVideo,
   type CfBrief, type CfFlag, type CfJob, type CfPlan, type CfQuote, type CfRecipe,
 } from '../lib/video-cf';
 import { CfModelGrid, HubModelCard, cfTogglePick } from '../components/make/hub/CfModelGrid';
@@ -37,7 +37,7 @@ const EMPTY_FORM: Form = { brand: '', product: '', say: '', benefit: '', period:
 const MORE: Array<[MoreKey, string, string]> = [['use', '제품 쓰임', 'productUse'], ['what', '행사', 'what'], ['tone', '말투', 'tone']];
 /** 서버 /jobs = 최근 20개(listVideoJobs 기본값) · 이만큼 오면 「최근 N편」으로 적는다(전체 수를 지어내지 않음) */
 const LIST_CAP = 20;
-const DRAFT_STEPS: Array<[string, string]> = [['대본 · 화면 지시 쓰기', '몇 초'], ['말하는 영상 만들기', '약 3분'], ['소리 · 글자 확인', '몇 초']];
+const DRAFT_STEPS: Array<[string, string]> = [['대본 · 화면 지시 쓰기', '몇 초'], ['말하는 영상 만들기', '가장 오래 걸려요'], ['소리 · 글자 확인', '몇 초']];
 const FINAL_STEPS: Array<[string, string]> = [['1080p 완성본 만들기', ''], ['확인 뒤 저장', '']];
 /** 진행 칸 = 일 줄 상태 그대로(초안: 지시 쓰기 · 엔진 · 검사 / 완성: 만들기 · 저장) */
 function progressAt(j: CfJob): number {
@@ -435,7 +435,7 @@ export default function VideoStudioPage() {
     if (step === 'make' && recipe) return { t: `${indName(recipe)} CF 만들기`, d: '이 예시처럼 · 빈칸만 채우면 돼요' };
     if (step === 'script') return { t: '대본 확인', d: `${brief?.cast ? '나눠 말할' : '모델이 말할'} ${cfLineWord(plan?.script.length ?? 3)} 줄이에요 · 여기까지는 크레딧이 들지 않아요` };
     if (step === 'job' && job) {
-      if (isCfLive(job)) return job.stage === 'final' ? { t: '완성하는 중', d: '이 창을 닫아도 계속 만들어요' } : { t: '초안 만드는 중', d: '약 4분 · 다른 일을 하셔도 돼요' };
+      if (isCfLive(job)) return job.stage === 'final' ? { t: '완성하는 중', d: '이 창을 닫아도 계속 만들어요' } : { t: '초안 만드는 중', d: `${cfElapsed(job.createdAt)} · ${cfDraftWait(quote?.draftMinutes)} 걸려요 · 다른 일을 하셔도 돼요` };
       if (job.state === 'failed') return { t: '영상을 만들지 못했어요', d: '크레딧은 빠지지 않았어요' };
       return job.stage === 'final' ? { t: '완성했어요', d: '내려받거나 SNS 에 바로 올려요' } : { t: '초안이 나왔어요', d: '소리를 켜고 들어 보세요' };
     }
@@ -714,7 +714,7 @@ export default function VideoStudioPage() {
                 {checking ? '고친 줄을 다시 확인하는 중이에요'
                   : locks.length ? `고칠 곳 ${locks.length}개 · 고치면 바로 다시 확인해요`
                   : liveJob ? '만드는 영상이 끝나면 다음 초안을 맡길 수 있어요'
-                  : '초안은 약 4분 · 검사를 통과해 저장된 초안에만 차감돼요'}
+                  : `초안은 ${cfDraftWait(quote?.draftMinutes)} 걸려요 · 검사를 통과해 저장된 초안에만 차감돼요`}
               </p>
             </div>
           </div>
@@ -864,7 +864,7 @@ export default function VideoStudioPage() {
         costOverride={confirm?.kind === 'final' ? prices.final : prices.draft}
         description={confirm?.kind === 'final'
           ? (confirm.note ?? '초안과 같은 대본 · 컷으로 1080p 영상을 만들어요. 몇 분 걸리고, 저장된 영상에만 차감돼요.')
-          : `15초 세로 영상 초안(480p)을 만들어요. 약 4분 걸리고, 검사를 통과해 저장된 초안에만 차감돼요.${brief?.cast && castForm && brief.cast.products.length ? ` 짝 · ${cfPairLine(castForm, brief.cast, cast.answers)}` : ''}`}
+          : `15초 세로 영상 초안(480p)을 만들어요. ${cfDraftWait(quote?.draftMinutes)} 걸리고, 검사를 통과해 저장된 초안에만 차감돼요.${brief?.cast && castForm && brief.cast.products.length ? ` 짝 · ${cfPairLine(castForm, brief.cast, cast.answers)}` : ''}`}
         onConfirm={() => void (confirm?.kind === 'final' ? submitFinal(confirm.draftId) : submitDraft())}
         onCancel={() => setConfirm(null)}
       />

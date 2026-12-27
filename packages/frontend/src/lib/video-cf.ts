@@ -51,6 +51,8 @@ export type CfCastForm = {
 };
 export type CfQuote = {
   ready: boolean; prices: { draft: number; final: number }; brand: string;
+  /** 우리 회사 최근 초안이 실제로 걸린 시간(분) · 없음 = 기록 없음 · 옛 서버 */
+  draftMinutes?: number | null;
   form: {
     industries: Record<string, string>; briefLimits: Record<string, number>; planLimits: Record<string, number>;
     models?: CfModelCard[]; modelBands?: Record<string, string>;
@@ -59,6 +61,11 @@ export type CfQuote = {
   };
   recipes: CfRecipe[];
 };
+
+/** 초안 걸리는 시간 말 = 우리 회사 초안이 실제로 걸린 시간 · 기록 없음 = 1228 서버 실측(5분 · 11분) */
+export const cfDraftWait = (minutes?: number | null) => (minutes ? `보통 ${minutes}분쯤` : '10분 안팎');
+/** 맡긴 뒤 지난 시간(분 · 1분 안 = 방금) */
+export const cfElapsed = (createdAt: string, now = Date.now()) => { const m = Math.floor((now - new Date(createdAt).getTime()) / 60_000); return m >= 1 ? `지금 ${m}분째` : '방금 시작했어요'; };
 
 // ── ★ C197 출연(여러 모델 × 여러 상품) · 판정 진실 = 서버(readCfCast · 사진 문) · 화면은 표를 읽어 그리기만 ──
 

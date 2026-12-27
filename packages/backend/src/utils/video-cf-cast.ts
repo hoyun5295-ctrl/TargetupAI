@@ -428,7 +428,7 @@ export const cfFrameCastSystem = (people: number, photos: number): string => `�
   - text: 화면에 읽을 수 있는 글자 · 자막이 있다
   - logo: 로고가 있다
   - phone: 휴대폰이 보인다
-  - mirror: 거울이 보인다
+  - mirror: 거울이 보인다${photos ? '\n상품 사진의 상품에 붙은 로고 · 글자 · 라벨 · 자수는 고객 자기 것이므로 text · logo 로 적지 않는다. 상품이 아닌 곳에 있는 글자 · 로고만 적는다.' : ''}
 JSON 하나만 낸다: {"frames": [{"i": 장 번호, "who": [번호], "items": [{"p": 번호, "on": 번호}], "hits": ["항목"]}]}`;
 
 /** 장 하나가 실제 장면 바뀜 ± 0.25초 안인가(컷에 기대는 판정에서 빼는 장) */

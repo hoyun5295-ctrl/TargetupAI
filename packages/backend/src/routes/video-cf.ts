@@ -26,7 +26,7 @@ import { brandDisplayNameOf } from '../utils/brand-scope';   // ★ 2026-12-16 C
 import { readProductTempIds } from '../utils/image-studio';
 import { cfCastReads, cfReadPhotos } from '../utils/video-cf-photo';   // ★ C197 · C210
 import {
-  admitVideoJob, admitCfDraft, reuseVideoJob, isVideoCfReady, videoCfGate, readVideoJob, listVideoJobs, videoJobFile, videoJobView, CF_PRICE_KEY, VIDEO_MSG,
+  admitVideoJob, admitCfDraft, reuseVideoJob, isVideoCfReady, videoCfGate, readVideoJob, listVideoJobs, videoJobFile, videoJobView, cfDraftMinutes, CF_PRICE_KEY, VIDEO_MSG,
 } from '../utils/video-cf-jobs';
 
 const videoCfRouter = Router();
@@ -69,6 +69,7 @@ videoCfRouter.get('/quote', async (req: any, res: Response) => {
     const brandName = await brandDisplayNameOf({ companyId: req.user.companyId, userId: req.user.userId ?? null }).catch(() => '');
     res.json({
       success: true, ready: await isVideoCfReady(), prices: { draft: getCreditCost(CF_PRICE_KEY.draft), final: getCreditCost(CF_PRICE_KEY.final) },
+      draftMinutes: await cfDraftMinutes(req.user.companyId).catch(() => null),   // 실제 걸린 시간(못 읽음 · 그 회사 기록 없음 = null)
       brand: String(brandName || '').trim(),
       form: cfFormOf(),   // 칸 꼴 = 서버 표 하나
       // C182 예시 = 레시피 CT 그대로(카드 글 · 영상 주소 · 칸 · 사진 필수) · pins 는 서버에만

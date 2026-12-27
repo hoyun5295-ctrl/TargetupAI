@@ -28,7 +28,7 @@ import crypto from 'crypto';
 import { pool } from '../../config/database';
 import { insertMinimalRow } from './pg/fixtures';
 import { ledgerBlockSql } from './pg/global-setup';
-import { admitCfDraft, jobDir } from '../video-cf-jobs';
+import { admitCfDraft, cfDraftMinutes, jobDir } from '../video-cf-jobs';
 import { readCfBrief, readCfPlan } from '../video-cf';
 import { castFrame, assembleCastPlan, cfCastModels } from '../video-cf-cast';
 import { writeTempBuffer } from '../image-studio';
@@ -95,6 +95,27 @@ describe('C197 출연 접수 · 되돌리기 확인 — 실 PG', () => {
   });
 
   // ★ 1226 C210 T9(설계서 docs/2026-12-26-c210-video-cast-outfit-design.md §5)
+  it('C212 초안이 실제로 걸린 시간 = 끝까지 돈 초안의 가운데 값(올림) · 엔진 실패 · 만드는 중 · 완성 일은 안 셈 · 기록 없음 = null', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query('DELETE FROM ai_video_jobs');
+      const one = async (): Promise<number | null> => {
+        const q = vi.spyOn(pool, 'query').mockImplementation(((sql: string, params: any[]) => c.query(sql, params)) as any);
+        try { return await cfDraftMinutes(CO); } finally { q.mockRestore(); }
+      };
+      expect(await one()).toBeNull();
+      const add = (state: string, min: number, code: string | null, stage = 'draft') => c.query(
+        `INSERT INTO ai_video_jobs (id, company_id, stage, attempt_key, engine_corr_key, state, error_code, created_at, ended_at) VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), gen_random_uuid(), $3, $4, now() - ($5 * interval '1 minute'), now())`, [CO, stage, state, code, min]);
+      const other = await c.query(`SELECT id FROM companies WHERE id <> $1 LIMIT 1`, [CO]);
+      await c.query(`INSERT INTO ai_video_jobs (id, company_id, stage, attempt_key, engine_corr_key, state, created_at, ended_at) VALUES (gen_random_uuid(), $1, 'draft', gen_random_uuid(), gen_random_uuid(), 'saved', now() - interval '40 minutes', now())`, [other.rows[0].id]);
+      expect(await one()).toBeNull();   // 다른 회사 기록 = 안 셈
+      await add('saved', 11, null); await add('failed', 5.4, 'CF_CHECK_FAILED'); await add('failed', 0.7, 'CF_ENGINE_FAILED');
+      expect(await one()).toBe(9);
+      await add('saved', 12, null);
+      expect(await one()).toBe(11);
+    } finally { await c.query('ROLLBACK'); c.release(); }
+  });
   it('C210 사람마다 옷 = plan jsonb 에 그대로 저장 · 옷 판정에 걸림 = 일 0건', async () => {
     await insertMinimalRow(pool, 'companies', { id: CO4, company_name: '라 상사', status: 'active' });
     const castRaw = { people: ['doyun', 'jian'].map((model) => ({ model })), products: [{ owner: 1, kind: 'wear' }] };

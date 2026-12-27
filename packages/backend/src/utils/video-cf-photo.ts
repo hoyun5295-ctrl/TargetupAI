@@ -34,7 +34,7 @@ export const CF_PHOTO_READ_SYSTEM = `그림은 영상 광고에 쓸 상품 사�
 - wearer: man(성인 남성 것) · woman(성인 여성 것) · kid(아이 것) · any(누구나 · 입는 것이 아님)
 - length: 옷 길이 long 또는 short · 옷이 아니면 none
 - noun: 상품을 부르는 영어 두세 낱말(소문자 · 색 + 이름 · 예 navy padded jacket)
-- look: 영어 한 문장 25낱말 안(모양 · 재질 · 색 · 크기) · 큰따옴표 · 숫자 · 글자 · 로고 · 가격 말 없음 · 상표 글자는 옮기지 않고 plain and unprinted 라고 쓴다`;
+- look: 영어 한 문장 25낱말 안(모양 · 재질 · 색 · 크기) · 큰따옴표 · 숫자 · 가격 말 없음 · 상표 이름과 적힌 글자는 옮기지 않는다 · 로고나 라벨이 보이면 with its own logo and label 이라고만 쓰고 없으면 말하지 않는다`;
 
 const WEARERS: readonly CfWearer[] = ['man', 'woman', 'kid', 'any'];
 const LENGTHS: readonly CfPhotoRead['length'][] = ['long', 'short', 'none'];
@@ -52,9 +52,11 @@ function nounOf(v: unknown): string | null {
   const noun = words.join(' ');
   return noun.length >= 2 && noun.length <= NOUN_MAX ? noun : null;
 }
+/** ★ 1228 C212 옛 지시로 읽어 둔 답에 남은 「무지」 구절(고객 상품의 로고를 지움) = 읽을 때 뺌(보관본 판은 그대로 = 쓰던 대본이 잠기지 않음) */
+const OLD_PLAIN = /,?\s*(?:and\s+)?(?:all\s+)?plain and unprinted(?:\s+with no label)?/gi;
 /** 생김새 = 쓸 수 없는 것이 든 마디만 빼고 앞 마디부터 200자 안 · 맞는 글 = 그대로 · 남는 마디 없음 = 이름만 */
 function lookOf(v: unknown, noun: string): string {
-  const look = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
+  const look = typeof v === 'string' ? v.replace(/\s+/g, ' ').replace(OLD_PLAIN, '').trim() : '';
   if (look && look.length <= LOOK_MAX && !lookDirty(look)) return look;
   let out = '';
   for (const part of look.split(/[,;.]\s+|[.;,]$/).map((t) => t.trim()).filter((t) => t && !lookDirty(t))) {
