@@ -30,7 +30,7 @@ export const CF_SHEET = CF_DEFAULT_MODEL.sheet;
 export const CF_MARK = { file: 'ai-mark.png', sha256: '6422792b257b3419fd0506d8633d01f5f5899c0ce68134c8edeaf4a2043561f3', width: 168 } as const;
 /** 고객 파일 상한(⑬) · 받기 상한(B-4) */
 export const CF_FILE_MAX_BYTES = 40 * 1024 * 1024;
-export const CF_DOWNLOAD_MAX_BYTES = 60 * 1024 * 1024;
+export const CF_DOWNLOAD_MAX_BYTES = 200 * 1024 * 1024;   // ★ 1228 C213 60 → 200(1080p 15초 원본 실측 46.8 · 68.2MB · 저장본은 정규화가 다시 줄임)
 const ENGINE_BASE = 'https://api.higgsfield.ai';
 const ENGINE_TIMEOUT_MS = 60_000;
 
@@ -323,18 +323,18 @@ export async function engineSubmit(c: CfEngineConfig, model: string, stage: 'dra
   }
 }
 
-export type EngineStatus = { state: 'running' } | { state: 'done'; videoUrl: string; expiresAt: string | null } | { state: 'failed'; reason: string } | { state: 'unknown' };
+export type EngineStatus = { state: 'running' } | { state: 'done'; videoUrl: string; expiresAt: string | null } | { state: 'failed'; reason: string } | { state: 'unknown'; detail: string };
 export async function engineStatus(c: CfEngineConfig, requestId: string): Promise<EngineStatus> {
   try {
     const r = await fetch(`${ENGINE_BASE}/requests/${encodeURIComponent(requestId)}/status`, { headers: engineHeaders(c), signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS) });
-    if (!r.ok) return r.status === 404 ? { state: 'failed', reason: 'not_found' } : { state: 'unknown' };
+    if (!r.ok) return r.status === 404 ? { state: 'failed', reason: 'not_found' } : { state: 'unknown', detail: `${r.status}` };
     const j: any = await r.json();
     if (j?.status === 'queued' || j?.status === 'in_progress') return { state: 'running' };
     if (j?.status === 'completed' && typeof j?.video?.url === 'string') return { state: 'done', videoUrl: j.video.url, expiresAt: typeof j.expires_at === 'string' ? j.expires_at : null };
     if (['failed', 'nsfw', 'canceled', 'completed'].includes(j?.status)) return { state: 'failed', reason: String(j.status) };
-    return { state: 'unknown' };
-  } catch {
-    return { state: 'unknown' };
+    return { state: 'unknown', detail: `답 ${String(j?.status).slice(0, 40)}` };
+  } catch (e: any) {
+    return { state: 'unknown', detail: String(e?.name || e?.message || e).slice(0, 120) };
   }
 }
 

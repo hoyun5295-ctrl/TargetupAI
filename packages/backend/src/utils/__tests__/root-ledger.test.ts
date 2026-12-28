@@ -1879,7 +1879,8 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   "utils/bito-notice.ts|비토 접속 안내 문자 적재 0건": "내부 처리 실패(연동 문 500 · 비토가 보내기 실패로 적고 다음 회차에 다시 정함 · 고객 응답 길 0)",
   // ★1207 §26-8 숏츠 CF 일꾼 — 부르는 쪽 = 일꾼 걸음(catch = 운영 경보 alertPassFailures · 고객 문장은 일 줄 error_text = VIDEO_MSG)
   "utils/video-cf-jobs.ts|엔진 거절 … …": "외부 엔진 거절 원문(일은 먼저 failed + 고객 문장 VIDEO_MSG · 원문은 운영 경보만 · 고객 응답 길 0)",
-  "utils/video-cf-jobs.ts|제출 10분 넘게 답 없음 …": "엔진 무응답 운영 경보(같은 키로 계속 묻는다 · 고객 화면 = 만드는 중 · 고객 응답 길 0)",
+  "utils/video-cf-jobs.ts|제출 10분 넘게 답 없음 …": "엔진 무응답 운영 경보(같은 키로 다시 묻고 30분 더 계속이면 차감 없이 끝 · C213 · 고객 응답 길 0)",
+  "utils/video-cf-jobs.ts|엔진이 40분 넘게 안 끝나 차감 없이 끝냄": "엔진 무응답 운영 경보(일은 먼저 failed + 고객 문장 VIDEO_MSG · 까닭은 운영 경보만 · 고객 응답 길 0)",
   "utils/video-cf-jobs.ts|정규화 꼴 밖 …": "내부 처리 실패(일은 먼저 failed + 고객 문장 VIDEO_MSG · 꼴 원문은 운영 경보만 · 고객 응답 길 0)",
   // ★1205 C178 카페24 주문 조회 — 부르는 쪽 = 웹훅 처리(사람 화면 0 · 던짐 = 그 전달 실패 · 재처리 워커 · 소진 경보)
   "utils/cafe24-order-fetch.ts|카페24 일괄 주문 조회에서 …건 중 …건을": "외부 연동 · 조회 실패 원문(웹훅 전달 실패 기록 · 재처리 · 고객 응답 길 0)",

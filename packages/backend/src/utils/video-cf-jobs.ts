@@ -70,7 +70,7 @@ export interface VideoJobRow {
   id: string; company_id: string; user_id: string | null; stage: VideoStage; parent_id: string | null; attempt_key: string; state: VideoState;
   brief: CfBrief | null; plan: CfPlan | null; prompt_sha256: string | null; engine_request_id: string | null; engine_corr_key: string;
   submit_check: {
-    body?: Record<string, unknown>; videoUrl?: string; expiresAt?: string | null; submittedAt?: string; /** 검사에 들어간 시각(검사 오류 포기 기한) */ checkingAt?: string;
+    body?: Record<string, unknown>; videoUrl?: string; expiresAt?: string | null; submittedAt?: string;
     /** 이 일의 엔진 갈래(C182 §2-4 · 시안 = 제출 때 · 완성 = queued 걸음에서 부모 값을 옮김 · 읽기 = draftEngineOf) */
     engine?: CfJobEngine;
   } | null;
@@ -468,7 +468,11 @@ async function move(job: VideoJobRow, holder: string, from: VideoState, set: Rec
 const release = (job: VideoJobRow, holder: string, waitSec = 0) =>
   query(`UPDATE ai_video_jobs SET lease_until = now() + ($3::int * interval '1 second'), updated_at = now() WHERE id = $1 AND holder = $2`, [job.id, holder, waitSec]);
 const POLL_SEC = 15;
-const CF_CHECK_GIVE_UP_MS = 30 * 60_000;
+/** ★ 1228 C213 만드는 중에 영영 머물지 않게(회사당 하나인 자리를 쥔 채) — 엔진이 맡긴 지 40분 넘게 안 끝남 · 걸음이 30분 넘게 계속 던짐 = 차감 없이 끝 */
+const CF_ENGINE_GIVE_UP_MS = 40 * 60_000;
+const CF_RETRY_GIVE_UP_MS = 30 * 60_000;
+/** 일마다 처음 던진 시각(걸음이 성공하면 지움) — ponytail: 메모리 · 재시작하면 30분을 새로 센다 */
+const failingSince = new Map<string, number>();
 const fail = (job: VideoJobRow, holder: string, code: string, text: string, checks: VideoJobRow['checks'] = null) =>
   move(job, holder, job.state, { state: 'failed', error_code: code, error_text: text.slice(0, 300), credits: 0, ended_at: new Date(), lease_until: null, ...(checks ? { checks } : {}) });
 
@@ -553,28 +557,24 @@ export async function stepVideoJob(job: VideoJobRow, holder = HOLDER, now = new 
     const engineFile = engineFileOf(job, engine);
     if (job.state === 'submitted') {
       const st = await engineStatus(cfg, String(job.engine_request_id));
-      if (st.state === 'running' || st.state === 'unknown') { await release(job, holder, POLL_SEC); return; }
+      if (st.state === 'running' || st.state === 'unknown') {
+        const since = Date.parse(job.submit_check?.submittedAt || '') || new Date(job.created_at).getTime();
+        if (now.getTime() - since <= CF_ENGINE_GIVE_UP_MS) { await release(job, holder, POLL_SEC); return; }
+        await fail(job, holder, 'CF_ENGINE_TIMEOUT', VIDEO_MSG.ENGINE_FAILED);
+        throw new Error(`엔진이 40분 넘게 안 끝나 차감 없이 끝냄 · ${st.state === 'unknown' ? `상태 조회 실패 ${st.detail}` : '만드는 중'}`);
+      }
       // 엔진 검열(nsfw) = 자기 코드 · 글(C182 §2-5) · 차감 0 그대로
       if (st.state === 'failed') { await (st.reason === 'nsfw' ? fail(job, holder, 'CF_ENGINE_BLOCKED', VIDEO_MSG.ENGINE_BLOCKED) : fail(job, holder, 'CF_ENGINE_FAILED', VIDEO_MSG.ENGINE_FAILED)); return; }
-      await engineDownload(cfg, st.videoUrl, engineFile);
-      const sc = { ...(job.submit_check ?? {}), videoUrl: st.videoUrl, expiresAt: st.expiresAt, checkingAt: now.toISOString() };
+      const sc = { ...(job.submit_check ?? {}), videoUrl: st.videoUrl, expiresAt: st.expiresAt };
       if (!(await move(job, holder, 'submitted', { state: 'checking', submit_check: sc }))) return;
       job = { ...job, state: 'checking', submit_check: sc };
     }
     if (job.state === 'checking') {
       const videoUrl = job.submit_check?.videoUrl;
       if (!fs.existsSync(engineFile) && !videoUrl) { await fail(job, holder, 'CF_ENGINE_FAILED', VIDEO_MSG.ENGINE_FAILED); return; }
-      let checked: Awaited<ReturnType<typeof runCfGates>>;
-      try {
-        // 다시 받기 · 계획 읽기 · 검사 = 같은 재시도 안(다시 받기가 계속 실패해도 30분 포기에 걸림)
-        if (!fs.existsSync(engineFile)) await engineDownload(cfg, String(videoUrl), engineFile);
-        checked = await runCfGates(job, engineFile, dir, await planOf(job), await briefOf(job), { once: engine.mode === 'once' });
-      } catch (e) {
-        // 검사 도구 · 다시 받기 오류 = 1분 뒤 다시(일시 오류) · 검사에 들어간 지 30분 넘게 계속 = 차감 없이 끝(자리를 영영 쥐지 않게)
-        const since = Date.parse(String(job.submit_check?.checkingAt || '')) || new Date(job.created_at).getTime();
-        if (now.getTime() - since > CF_CHECK_GIVE_UP_MS) await fail(job, holder, 'CF_CHECK_ERROR', VIDEO_MSG.ENGINE_FAILED);
-        throw e;
-      }
+      // 받기 · 검사 도구 오류 = 던짐 → 1분 뒤 다시(파일이 있으면 받기는 건너뜀) · 계속 던지면 videoCfTick 이 끝냄
+      if (!fs.existsSync(engineFile)) await engineDownload(cfg, String(videoUrl), engineFile);
+      const checked = await runCfGates(job, engineFile, dir, await planOf(job), await briefOf(job), { once: engine.mode === 'once' });
       if (!checked.pass) {
         await fail(job, holder, 'CF_CHECK_FAILED', cfFailMessage(checked.checks.gates), checked.checks);
         return;
@@ -730,6 +730,8 @@ export async function videoCfTick(now = new Date()): Promise<void> {
   ticking = true;
   const failures: PassFailure[] = [];
   let total = 0;
+  const began = Date.now();
+  const clock = () => new Date(now.getTime() + Date.now() - began);   // 일마다 지금 시각 — 앞 일이 쓴 시간(받기 · 검사 몇 분)이 다음 일의 기한에 섞이지 않게
   try {
     if (!(await isVideoCfReady())) return;
     for (let i = 0; i < 8; i++) {
@@ -737,10 +739,17 @@ export async function videoCfTick(now = new Date()): Promise<void> {
       if (!job) break;
       total++;
       try {
-        await stepVideoJob(job, HOLDER, now);
+        await stepVideoJob(job, HOLDER, clock());
+        failingSince.delete(job.id);
       } catch (e: any) {
         failures.push({ companyId: job.company_id, error: `${job.stage} ${job.state} · ${String(e?.message || e).slice(0, 200)}`, key: `video-cf:${job.id}` });
-        await release(job, HOLDER, 60).catch(() => undefined);   // 밖의 실패 = 1분 뒤 다시(같은 돌기에서 거듭 잡지 않음)
+        const t = clock().getTime();
+        const since = failingSince.get(job.id) ?? t;
+        failingSince.set(job.id, since);
+        const over = t - since > CF_RETRY_GIVE_UP_MS;
+        // 밖의 실패 = 1분 뒤 다시(같은 돌기에서 거듭 잡지 않음) · 30분 넘게 계속 = 차감 없이 끝(어느 걸음이든 여기 하나)
+        if (over && (await fail(job, HOLDER, 'CF_RETRY_GIVE_UP', VIDEO_MSG.ENGINE_FAILED).catch(() => false))) failingSince.delete(job.id);
+        else await release(job, HOLDER, 60).catch(() => undefined);
       }
     }
     const stuck = await query(`SELECT id, company_id FROM ai_video_jobs WHERE state = 'submitting' AND updated_at < now() - interval '10 minutes'`);
