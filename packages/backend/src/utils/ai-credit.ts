@@ -19,6 +19,8 @@ import { pool } from '../config/database';
 import { needsMonthlyReset, creditApplies } from './ai-credit-calc';
 import { projectBaseAfterClose, creditSeqReady, monthKeyOf } from './ai-credit-month';
 import { setCreditEvent } from './request-context';
+import { isUuid } from './normalize';
+import { likeLiteral } from './ai-credit-ledger';
 import { UserFacingError } from './http-error';
 import {
   loadCreditRow,
@@ -676,9 +678,13 @@ export async function getCreditTransactions(
   return { rows: list.rows, total: Number(cnt.rows[0].c) || 0 };
 }
 
-/** 전체 회사 크레딧 거래 (슈퍼관리자 — 회사명·사용자명 포함, 회사/타입 필터 + 페이지네이션). */
+/**
+ * 전체 회사 크레딧 거래 (슈퍼관리자 — 회사명·사용자명 포함, 찾기/타입 필터 + 페이지네이션).
+ *   ★ 2026-12-28 B-1228-1 search = 회사 이름 · 사용자 이름 · 아이디의 일부, 또는 회사 ID.
+ *   옛 = 손으로 친 글자를 그대로 ::uuid 로 넣어 이름이면 조회가 통째로 실패했다.
+ */
 export async function getAllCreditTransactions(
-  opts: { companyId?: string; type?: string; page?: number; pageSize?: number } = {},
+  opts: { search?: string; type?: string; page?: number; pageSize?: number } = {},
 ): Promise<{ rows: any[]; total: number }> {
   const page = Math.max(1, opts.page || 1);
   const pageSize = Math.min(100, Math.max(1, opts.pageSize || 30));
@@ -686,7 +692,13 @@ export async function getAllCreditTransactions(
   const conds: string[] = [];
   const params: any[] = [];
   let i = 1;
-  if (opts.companyId) { conds.push(`t.company_id = $${i++}::uuid`); params.push(opts.companyId); }
+  const search = (opts.search ?? '').trim();
+  if (isUuid(search)) { conds.push(`t.company_id = $${i++}::uuid`); params.push(search); }
+  else if (search) {
+    conds.push(`(t.company_id IN (SELECT id FROM companies WHERE company_name ILIKE $${i})
+              OR t.created_by IN (SELECT id FROM users WHERE name ILIKE $${i} OR login_id ILIKE $${i}))`);
+    params.push(`%${likeLiteral(search)}%`); i++;
+  }
   if (opts.type) { conds.push(`t.type = $${i++}`); params.push(opts.type); }
   const whereSql = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
   const [list, cnt] = await Promise.all([

@@ -9,7 +9,7 @@
 type Db = { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
 
 /** LIKE 특수문자를 글자로(기본 ESCAPE = \) */
-function likeLiteral(s: string): string {
+export function likeLiteral(s: string): string {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 

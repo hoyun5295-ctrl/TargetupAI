@@ -4363,14 +4363,14 @@ router.put('/credit-requests/:id/reject', authenticate, requireSuperAdmin, async
   }
 });
 
-// GET /credit-transactions-all — 전체 회사 AI 크레딧 사용 이력 (슈퍼관리자 · 회사/타입 필터 + 페이지네이션)
+// GET /credit-transactions-all — 전체 회사 AI 크레딧 사용 이력 (슈퍼관리자 · 찾기(company = 회사 이름 · 사용자 이름 · 아이디 · 회사 ID)/타입 필터 + 페이지네이션)
 router.get('/credit-transactions-all', authenticate, requireSuperAdmin, async (req: Request, res: Response) => {
   try {
     const page = parseQueryInt(req.query.page, { fallback: 1, min: 1, max: QUERY_PAGE_MAX, clamp: true });
-    const companyId = req.query.company ? String(req.query.company) : undefined;
+    const search = req.query.company ? String(req.query.company) : undefined;
     const type = req.query.type ? String(req.query.type) : undefined;
     const { getAllCreditTransactions } = await import('../utils/ai-credit');
-    const r = await getAllCreditTransactions({ companyId, type, page, pageSize: 30 });
+    const r = await getAllCreditTransactions({ search, type, page, pageSize: 30 });
     res.json({ transactions: r.rows, total: r.total, page, totalPages: Math.max(1, Math.ceil(r.total / 30)) });
   } catch (err: any) {
     console.error('전체 크레딧 사용 이력 조회 실패:', err);

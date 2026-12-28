@@ -13,11 +13,13 @@ export interface CreditsTabProps {
   creditRequests: any[];
   creditRiskCompanies: any[];
   creditTxAll: any[];
+  creditTxApplied: string;
   creditTxCompany: string;
+  creditTxFailed: boolean;
   creditTxLoading: boolean;
   creditTxPage: number;
   creditTxTotalPages: number;
-  loadAllCreditTx: (page?: number, company?: string) => Promise<void>;
+  loadAllCreditTx: (page?: number, search?: string) => Promise<void>;
   loadCreditRequests: () => Promise<void>;
   loadCreditRisk: () => Promise<void>;
   loadPendingBadges: () => Promise<void>;
@@ -31,7 +33,7 @@ export interface CreditsTabProps {
 }
 
 export default function CreditsTab(props: CreditsTabProps) {
-  const { creditPanel, creditRequests, creditRiskCompanies, creditTxAll, creditTxCompany, creditTxLoading, creditTxPage, creditTxTotalPages, loadAllCreditTx, loadCreditRequests, loadCreditRisk, loadPendingBadges, predictiveRunning, setCreditPanel, setCreditTxCompany, setModal, setPredictiveRunning, showAlert, showConfirm } = props;
+  const { creditPanel, creditRequests, creditRiskCompanies, creditTxAll, creditTxApplied, creditTxCompany, creditTxFailed, creditTxLoading, creditTxPage, creditTxTotalPages, loadAllCreditTx, loadCreditRequests, loadCreditRisk, loadPendingBadges, predictiveRunning, setCreditPanel, setCreditTxCompany, setModal, setPredictiveRunning, showAlert, showConfirm } = props;
 
   // 예측 일괄 분석·차감 수동 실행 (9시 대기 없이 검증·복구·시연). 멱등키로 같은 날 중복 차감 0.
   const handleRunPredictiveNow = () => {
@@ -255,7 +257,7 @@ export default function CreditsTab(props: CreditsTabProps) {
                     value={creditTxCompany}
                     onChange={(e) => setCreditTxCompany(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') loadAllCreditTx(1); }}
-                    placeholder="회사 ID로 필터 (선택 · 비우면 전체)"
+                    placeholder="회사 이름, 사용자 이름이나 아이디"
                     className="px-3 py-1.5 border border-gray-200 rounded-lg text-[13px] w-64"
                   />
                   <button onClick={() => loadAllCreditTx(1)} className="whitespace-nowrap px-4 py-1.5 bg-gray-100 hover:bg-gray-200 rounded-lg text-[13px] font-medium transition-colors">조회</button>
@@ -277,7 +279,9 @@ export default function CreditsTab(props: CreditsTabProps) {
                     {creditTxLoading ? (
                       <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">불러오는 중...</td></tr>
                     ) : creditTxAll.length === 0 ? (
-                      <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">사용 이력이 없습니다.</td></tr>
+                      <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">{creditTxFailed
+                        ? '사용 이력을 불러오지 못했습니다. 잠시 뒤 다시 조회해 주세요.'
+                        : creditTxApplied ? `「${creditTxApplied}」에 맞는 회사나 사용자의 사용 이력이 없습니다.` : '사용 이력이 없습니다.'}</td></tr>
                     ) : (
                       creditTxAll.map((tx) => {
                         // ★ 2026-11-01 크레딧 컨트롤타워 C5 — 부호 · 숫자 · 색 = 원장 뜻 함수 하나(고객 창과 같다 · P9 일할 「-8」 · 리셋 빨간 마이너스 해소).
@@ -299,9 +303,9 @@ export default function CreditsTab(props: CreditsTabProps) {
                 </table>
               </div>
               <div className="flex items-center justify-center gap-2 px-6 py-3 border-t">
-                <button disabled={creditTxPage <= 1} onClick={() => loadAllCreditTx(creditTxPage - 1)} className="whitespace-nowrap px-3 py-1 rounded border border-gray-200 text-[13px] disabled:opacity-30">이전</button>
+                <button disabled={creditTxLoading || creditTxPage <= 1} onClick={() => loadAllCreditTx(creditTxPage - 1, creditTxApplied)} className="whitespace-nowrap px-3 py-1 rounded border border-gray-200 text-[13px] disabled:opacity-30">이전</button>
                 <span className="text-sm text-gray-500">{creditTxPage} / {creditTxTotalPages}</span>
-                <button disabled={creditTxPage >= creditTxTotalPages} onClick={() => loadAllCreditTx(creditTxPage + 1)} className="whitespace-nowrap px-3 py-1 rounded border border-gray-200 text-[13px] disabled:opacity-30">다음</button>
+                <button disabled={creditTxLoading || creditTxPage >= creditTxTotalPages} onClick={() => loadAllCreditTx(creditTxPage + 1, creditTxApplied)} className="whitespace-nowrap px-3 py-1 rounded border border-gray-200 text-[13px] disabled:opacity-30">다음</button>
               </div>
             </div>
           </div>

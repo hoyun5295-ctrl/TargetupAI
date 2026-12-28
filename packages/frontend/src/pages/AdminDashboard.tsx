@@ -561,6 +561,10 @@ const [messageDetailContent, setMessageDetailContent] = useState<{ name: string;
   const [creditTxPage, setCreditTxPage] = useState(1);
   const [creditTxTotalPages, setCreditTxTotalPages] = useState(1);
   const [creditTxCompany, setCreditTxCompany] = useState('');
+  // ★ 2026-12-28 B-1228-1 — 지금 표가 보여 주는 찾는 말(쪽 넘김 · 「없습니다」 안내가 쓴다) · 조회 실패 · 늦게 온 옛 답 버리기
+  const [creditTxApplied, setCreditTxApplied] = useState('');
+  const [creditTxFailed, setCreditTxFailed] = useState(false);
+  const creditTxSeq = useRef(0);
   const [creditTxLoading, setCreditTxLoading] = useState(false);
 
 // ===== 정산 관리 =====
@@ -2467,17 +2471,25 @@ const handleSendBillingEmail = async (resend = false) => {
   };
 
   // ── AI 크레딧 충전 요청 (후불 — 슈퍼관리자 승인) ───────────────
-  const loadAllCreditTx = async (page = 1, company = creditTxCompany) => {
+  const loadAllCreditTx = async (page = 1, search = creditTxCompany) => {
+    const seq = ++creditTxSeq.current;
+    const q = search.trim();
     setCreditTxLoading(true);
     try {
       const token = localStorage.getItem('token');
       const qs = new URLSearchParams({ page: String(page) });
-      if (company.trim()) qs.set('company', company.trim());
+      if (q) qs.set('company', q);
       const res = await fetch(`/api/admin/credit-transactions-all?${qs.toString()}`, { headers: { Authorization: `Bearer ${token}` } });
       const d = await res.json();
-      if (res.ok) { setCreditTxAll(d.transactions || []); setCreditTxPage(d.page || 1); setCreditTxTotalPages(d.totalPages || 1); }
-    } catch (e) { console.error('크레딧 사용 이력 로드 실패:', e); }
-    finally { setCreditTxLoading(false); }
+      if (!res.ok) throw new Error(d.error || String(res.status));
+      if (seq !== creditTxSeq.current) return;
+      setCreditTxAll(d.transactions || []); setCreditTxPage(d.page || 1); setCreditTxTotalPages(d.totalPages || 1);
+      setCreditTxApplied(q); setCreditTxFailed(false);
+    } catch (e) {
+      console.error('크레딧 사용 이력 로드 실패:', e);
+      if (seq !== creditTxSeq.current) return;
+      setCreditTxAll([]); setCreditTxPage(1); setCreditTxTotalPages(1); setCreditTxFailed(true);
+    } finally { if (seq === creditTxSeq.current) setCreditTxLoading(false); }
   };
 
   const loadCreditRequests = async () => {
@@ -2979,7 +2991,7 @@ const loadStatsDetail = async (date: string, companyId: string, companyName: str
         {activeTab === 'requests' && <PlanRequestsTab {...{ closeModal, loadData, loadPlanRequests, planRequests, requestPage, setModal, setRejectReason, setRejectTarget, setRequestPage, setShowRejectModal }} />}
 
         {/* 크레딧 관리 탭 — AI 크레딧 충전 요청(후불 승인) + 전체 회사 사용 이력 */}
-        {activeTab === 'credits' && <CreditsTab {...{ creditPanel, creditRequests, creditRiskCompanies, creditTxAll, creditTxCompany, creditTxLoading, creditTxPage, creditTxTotalPages, loadAllCreditTx, loadCreditRequests, loadCreditRisk, loadPendingBadges, predictiveRunning, setCreditPanel, setCreditTxCompany, setModal, setPredictiveRunning, showAlert, showConfirm }} />}
+        {activeTab === 'credits' && <CreditsTab {...{ creditPanel, creditRequests, creditRiskCompanies, creditTxAll, creditTxApplied, creditTxCompany, creditTxFailed, creditTxLoading, creditTxPage, creditTxTotalPages, loadAllCreditTx, loadCreditRequests, loadCreditRisk, loadPendingBadges, predictiveRunning, setCreditPanel, setCreditTxCompany, setModal, setPredictiveRunning, showAlert, showConfirm }} />}
 
         {/* 충전 관리 탭 — 한줄로 / 에이전트 지갑 분리 (★ 2026-07-26) */}
         {activeTab === 'deposits' && <DepositsTab {...{ chargeScope, chargeTxCompanyFilter, chargeTxEndDate, chargeTxList, chargeTxLoading, chargeTxMethodFilter, chargeTxPage, chargeTxPerPage, chargeTxStartDate, chargeTxTotal, chargeTxTypeFilter, companies, loadChargeManagement, pendingDeposits, setAgentOrderPendingCount, setChargeScope, setChargeTxCompanyFilter, setChargeTxEndDate, setChargeTxMethodFilter, setChargeTxStartDate, setChargeTxTypeFilter, setDepositAdminNote, setDepositTarget, setShowDepositApproveModal, setShowDepositRejectModal }} />}

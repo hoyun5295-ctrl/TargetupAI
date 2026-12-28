@@ -19,6 +19,7 @@ vi.mock('../system-alert', () => ({ sendSystemAlert: (...a: any[]) => (sendSyste
 import { loadCreditRow, applyResetIfNeeded, refundCreditWithClient, applyTrialStart, expireTrialLeftover, CreditLedgerConflictError, _deductWithClient } from '../ai-credit-tx';
 import { recordPlanChange } from '../plan-change-log';
 import { monthCredits, creditMonthsOpenInPeriod, grantedInMonth } from '../ai-credit-month';
+import { getAllCreditTransactions } from '../ai-credit';
 
 const PLAN: Record<string, string> = {};
 const CREDITS: Record<string, number> = { FREE: 0, TRIAL: 750, STARTER: 300, BASIC: 750 };
@@ -506,5 +507,56 @@ describe('요금제 월 크레딧 고정(C10)', () => {
     } finally {
       c.release();
     }
+  });
+});
+
+/** ★ 2026-12-28 B-1228-1 — 회사 칸에 「임은지」를 넣으면 22P02 로 조회가 통째로 실패했다(운영 로그 8건) */
+describe('슈퍼관리자 크레딧 사용 이력 찾기 — 회사 이름 · 사용자 이름 · 아이디 · 회사 ID', () => {
+  const tag = randomUUID().slice(0, 8);
+  const ids: Record<string, string> = {};
+  const find = async (search?: string, page = 1, pageSize = 30) => getAllCreditTransactions({ search, page, pageSize });
+
+  beforeAll(async () => {
+    for (const [key, name] of [['a', `찾기상사${tag}`], ['b', `다른회사${tag}`], ['pct', `백%할인${tag}`]] as const) {
+      ids[key] = await company({ plan: 'BASIC', billing: 'postpaid', base: 100, resetAt: null });
+      await query(`UPDATE companies SET company_name = $2 WHERE id = $1::uuid`, [ids[key], name]);
+    }
+    ids.user = randomUUID();
+    await insertMinimalRow(pool, 'users', { id: ids.user, company_id: ids.b, login_id: `Finder_${tag}`, name: `임은지${tag}`, user_type: 'admin' });
+    for (const [key, k, by] of [['a', 1, null], ['a', 2, null], ['b', 1, ids.user], ['b', 2, null], ['pct', 1, null]] as const) {
+      await ledger(ids[key], { type: 'deduct', amount: -1, key: `find-${tag}-${key}-${k}`, base: 99, purchased: 0, createdAt: `2026-12-0${k}T00:00:00Z` });
+      if (by) await query(`UPDATE ai_credit_transactions SET created_by = $2::uuid WHERE idempotency_key = $1`, [`find-${tag}-${key}-${k}`, by]);
+    }
+  });
+
+  it('회사 이름의 일부 = 그 회사 줄 전부 · 총 수가 쪽 나눔과 같다', async () => {
+    const r = await find(`찾기상사${tag}`, 1, 1);
+    expect(r.total).toBe(2);
+    expect(r.rows).toHaveLength(1);
+    expect((await find(`찾기상사${tag}`, 2, 1)).rows.map((x) => x.company_id)).toEqual([ids.a]);
+  });
+
+  it('사용자 이름 · 아이디(대소문자 무관) = 그 사람이 쓴 줄만', async () => {
+    for (const q of [`임은지${tag}`, `finder_${tag}`]) {
+      const r = await find(q);
+      expect(r.total).toBe(1);
+      expect(r.rows.map((x) => [x.company_id, x.created_by_name])).toEqual([[ids.b, `임은지${tag}`]]);
+    }
+  });
+
+  it('회사 ID = 지금까지처럼 그 회사 줄', async () => {
+    expect((await find(` ${ids.b} `)).total).toBe(2);
+  });
+
+  it('% · _ 는 글자로 찾는다 · 맞는 것이 없으면 0줄(던지지 않는다)', async () => {
+    expect((await find(`백%할인${tag}`)).total).toBe(1);
+    expect((await find(`찾%${tag}`)).total).toBe(0);
+    expect((await find(`FinderX${tag}`)).total).toBe(0);
+    expect(await find(`없는이름${tag}`)).toEqual({ rows: [], total: 0 });
+  });
+
+  it('비우면 전체', async () => {
+    expect((await find('  ')).total).toBe((await find()).total);
+    expect((await find()).total).toBeGreaterThanOrEqual(5);
   });
 });
