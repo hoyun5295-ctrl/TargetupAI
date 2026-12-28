@@ -17,7 +17,7 @@ import { respondUserError } from '../utils/http-error';
 import {
   teamPitchAccess, issueTeamPitchTicket, takeTeamPitchTicket, readTeamPitchTicket, teamPitchPageUpdatedAt,
   openTeamPitchView, readTeamPitchSettings, setTeamPitchCompany, setTeamPitchExternal, teamPitchCompanyNames,
-  teamPitchRestrictedIds, teamPitchRefusal, recordTeamPitchBlocked, recordTeamPitchSignal, isTeamPitchSignalKind, TEAM_PITCH_RATE, TEAM_PITCH_VIEW_PATH,
+  isTeamPitchReopen, TEAM_PITCH_REOPEN_PAGE, teamPitchRestrictedIds, teamPitchRefusal, recordTeamPitchBlocked, recordTeamPitchSignal, isTeamPitchSignalKind, TEAM_PITCH_RATE, TEAM_PITCH_VIEW_PATH,
 } from '../utils/team-pitch';
 
 const CLOSED_PAGE = '<meta charset="utf-8"/>열 수 없는 주소입니다. 한줄로 화면에서 메뉴를 다시 눌러 주세요.';
@@ -36,6 +36,8 @@ teamPitchViewRoutes.get('/:token', rateLimit({ ...PITCH_RATE, standardHeaders: t
   if (!take.ok) {
     // 누구 주소인지 아는 막힌 시도(다른 IP · 이미 씀 · 시간 지남) — 기록(던지지 않음) 뒤 막는 답
     await recordTeamPitchBlocked({ kind: take.why, who: take.ticket, ip, issuedIp: take.ticket.ip, userAgent, req });
+    // 받은 IP 에서 다시 연 것(새로고침 · 닫은 창) = 로그인한 브라우저면 새 주소로 저절로 다시 연다(★1228 · 내용은 이 응답에 없음)
+    if (isTeamPitchReopen(take.why)) return res.status(200).type('html').send(TEAM_PITCH_REOPEN_PAGE);
     return res.status(404).type('html').send(CLOSED_PAGE);
   }
   const ticket = take.ticket;

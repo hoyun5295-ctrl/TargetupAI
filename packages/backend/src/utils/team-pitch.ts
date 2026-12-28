@@ -194,6 +194,20 @@ export function takeTeamPitchTicket(token: unknown, ip: string, now: number = Da
   return { ok: true, ticket: t };
 }
 
+/** 받은 IP 에서 다시 연 주소(새로고침 · 닫은 창 다시 열기) = 새 주소를 받아 저절로 다시 열 수 있는 막힘 */
+export const isTeamPitchReopen = (kind: unknown): boolean => kind === 'expired' || kind === 'reused';
+
+/**
+ * 다시 여는 화면(★1228 금강제화 = 본 지 15분 뒤 다시 열다가 막힘) — 로그인한 브라우저면 메뉴를 누른 것과 같은 길(POST /open)로 새 주소를 받아 바꿔 연다.
+ *   판정 · 기록은 그대로 서버가 다시 한다(로그인 없음 · 꺼진 업체 · 사무실 밖 = 안내만). 되풀이 = 20초에 다섯 번까지(열자마자 다시 막히는 곳에서 끝없이 돌지 않게).
+ */
+export const TEAM_PITCH_REOPEN_PAGE = `<!doctype html><html lang="ko"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Team 한줄로</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:17px/1.6 sans-serif;color:#1c1c1e;background:#fff}p{margin:0;padding:24px;text-align:center;word-break:keep-all}</style></head><body><p id="m" role="status">페이지를 다시 여는 중이에요.</p><script>(function(){
+var K='hj_team_pitch_reopen',n=Date.now(),t=null,a=[];function say(x){document.getElementById('m').textContent=x||'한줄로에 로그인한 뒤 「Team 한줄로」 메뉴를 다시 눌러 주세요.'}
+try{t=localStorage.getItem('token');a=(sessionStorage.getItem(K)||'').split(',').filter(function(x){return n-x<20000})}catch(e){}
+if(!t||a.length>4)return say();
+try{sessionStorage.setItem(K,a.concat(n).join(','))}catch(e){return say()}
+fetch('/api/team-pitch/open',{method:'POST',headers:{Authorization:'Bearer '+t}}).then(function(r){return r.json().then(function(b){if(r.ok&&typeof b.url==='string'&&b.url.indexOf(${JSON.stringify(TEAM_PITCH_VIEW_PATH)})===0)location.replace(b.url);else say(r.status===401?'':b.error)})}).catch(function(){say('페이지를 열지 못했습니다. 잠시 뒤 새로고침해 주세요.')})})();</script></body></html>`;
+
 /** 올려 둔 페이지(없으면 null) */
 export async function readTeamPitchPage(): Promise<string | null> {
   try { return await fsp.readFile(path.join(pitchDir(), TEAM_PITCH_FILE), 'utf8'); } catch { return null; }

@@ -13,7 +13,7 @@ import { PITCH_EVENTS_MAX } from './pitch-recorder';
 import { PITCH_OPEN_ACTION, describeDevice, fillIpOwners, isOfficeIp, isOffHours, listPitchPages, normalizeIp } from './watch-alert';
 import {
   TEAM_PITCH_BLOCKED_ACTION, TEAM_PITCH_OPEN_ACTION, TEAM_PITCH_SECTION_COUNT, TEAM_PITCH_SETTING_ACTION, TEAM_PITCH_SIGNAL_ACTION,
-  TEAM_PITCH_SIGNAL_LABEL, isTeamPitchRestricted, teamPitchWhat, type TeamPitchSignalKind,
+  TEAM_PITCH_SIGNAL_LABEL, isTeamPitchReopen, isTeamPitchRestricted, teamPitchWhat, type TeamPitchSignalKind,
 } from './team-pitch';
 import { pitchSlideCountOf } from './pitch-template';
 
@@ -62,6 +62,8 @@ export interface PitchWatchHistoryRow { at: string; loginId: string; what: strin
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OLD_LINK_MS = 3 * 60 * 1000;
 const CARRIER_SHARED = '통신사 공용';
+/** 새로고침으로 막힌 뒤 새 주소로 다시 열리기까지(주인 조회 4초 포함) */
+const REOPEN_MS = 15 * 1000;
 
 interface AuditRow { action: string; created_at: Date | string; details: any }
 interface VisitRow {
@@ -200,9 +202,22 @@ export async function loadPitchWatch(days: number, page: string | null = null): 
     };
   };
 
+  // 새로고침 · 닫은 창 다시 열기로 막혔다가 곧바로 새 주소로 열린 것 = 열람 줄 하나로(막힘 줄은 뺀다 · 감사 기록에는 그대로 남음)
+  // 열람 하나 = 바로 앞 막힘 하나만(다시 못 연 막힘은 남긴다 · audits 는 최근부터라 find = 가장 가까운 앞의 것)
+  const reopened = new Set<AuditRow>();
+  const again = audits.filter((a) => a.action === TEAM_PITCH_BLOCKED_ACTION && isTeamPitchReopen(a.details?.kind));
+  for (const o of opens.filter((x) => x.action === TEAM_PITCH_OPEN_ACTION).reverse()) {
+    const b = again.find((a) => {
+      const gap = ms(o.created_at) - ms(a.created_at);
+      return gap >= 0 && gap <= REOPEN_MS && !reopened.has(a) && o.details?.loginId === a.details?.loginId && normalizeIp(o.details?.ip) === normalizeIp(a.details?.ip);
+    });
+    if (b) reopened.add(b);
+  }
+
   const rows: PitchWatchRow[] = [];
   audits.forEach((a, i) => {
     const d = a.details || {};
+    if (reopened.has(a)) return;
     // 시도는 본 기록이 이어진 열람 줄의 한 일에 들어간다 · 그런 줄이 없으면(방문 등록 실패 · 기간 밖에 연 페이지) 따로 한 줄
     if (a.action === TEAM_PITCH_SIGNAL_ACTION && used.has(d.visit)) return;
     const visit = linked.get(a) ?? null;

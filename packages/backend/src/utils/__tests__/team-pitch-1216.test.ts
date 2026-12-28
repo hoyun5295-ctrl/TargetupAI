@@ -34,7 +34,7 @@ vi.mock('../../middlewares/auth', async (orig) => ({
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import {
-  teamPitchAccess, issueTeamPitchTicket, issueTeamPitchSignalToken, takeTeamPitchTicket, readTeamPitchTicket, guardTeamPitchPage, readTeamPitchSettings, setTeamPitchCompany, setTeamPitchExternal,
+  TEAM_PITCH_REOPEN_PAGE, teamPitchAccess, issueTeamPitchTicket, issueTeamPitchSignalToken, takeTeamPitchTicket, readTeamPitchTicket, guardTeamPitchPage, readTeamPitchSettings, setTeamPitchCompany, setTeamPitchExternal,
   isTeamPitchRestricted, TEAM_PITCH_TICKET_MS, TEAM_PITCH_FILE, TEAM_PITCH_OPEN_ACTION, TEAM_PITCH_BLOCKED_ACTION, TEAM_PITCH_SIGNAL_ACTION,
   TEAM_PITCH_SIGNAL_KINDS,
 } from '../team-pitch';
@@ -222,7 +222,7 @@ describe('라우트 — 메뉴 · 주소 · 페이지', () => {
     expect(await (await fetch(`${base}/api/team-pitch/menu`, { headers: user('kim') })).json()).toEqual({ visible: false });
     expect((await open('kim')).status).toBe(403);
   });
-  it('켠 업체 = 메뉴 true → 주소 → 페이지(워터마크 · 응답 정책 · 열람 기록) · 같은 주소 두 번째 = 404', async () => {
+  it('켠 업체 = 메뉴 true → 주소 → 페이지(워터마크 · 응답 정책 · 열람 기록) · 같은 주소 두 번째 = 내용 없이 다시 여는 화면(★1228)', async () => {
     await setTeamPitchCompany(CO, true, by);
     expect(await (await fetch(`${base}/api/team-pitch/menu`, { headers: user('kim') })).json()).toEqual({ visible: true });
     const { url } = await (await open('kim')).json();
@@ -235,7 +235,9 @@ describe('라우트 — 메뉴 · 주소 · 페이지', () => {
     const html = await r.text();
     expect(html).toContain('<p>제안</p>');
     expect(html).toContain('pointer-events:none');
-    expect((await fetch(`${base}${url}`)).status).toBe(404);
+    const again = await fetch(`${base}${url}`);
+    expect(again.headers.get('content-security-policy')).toContain("connect-src 'self'");
+    expect(await again.text()).toBe(TEAM_PITCH_REOPEN_PAGE);
     const a = h.audits.find((x) => x.action === TEAM_PITCH_OPEN_ACTION); // 내주기 전에 기록 = 응답이 오면 이미 있다
     expect(a.details).toMatchObject({ companyId: CO, company: '결온', loginId: 'kim', ip: '127.0.0.1', owner: '시험 회선', restricted: false, alerted: false });
     // ★1224 C209 페이지 안 기록 스크립트의 방문 번호 = 이 열람 기록의 번호 · 시도는 서명된 신호가 남기므로 여기서는 안 남긴다
@@ -243,6 +245,36 @@ describe('라우트 — 메뉴 · 주소 · 페이지', () => {
     expect(config).toEqual({ page: 'team-pitch', id: a.details.visit, tries: false });
     expect(a.details.visit).toMatch(/^[0-9a-f-]{36}$/);
     expect(h.sent).toHaveLength(0); // 다른 계정 = 기록만
+  });
+  it('★1228 다시 여는 화면 = 로그인한 브라우저면 새 주소로 바꿔 열기 · 로그인 없음 · 거절 · 되풀이 = 안내만 · 제안 내용 0', async () => {
+    const js = /<script>([\s\S]*)<\/script>/.exec(TEAM_PITCH_REOPEN_PAGE)![1];
+    const run = async (o: { token?: string | null; reply?: { status: number; body: any } | 'down'; tries?: string; noStore?: boolean }) => {
+      const p = { textContent: '' }, calls: any[] = []; let went = '';
+      const session: Record<string, string> = o.tries ? { hj_team_pitch_reopen: o.tries } : {};
+      new Function('document', 'localStorage', 'sessionStorage', 'fetch', 'location', js)(
+        { getElementById: () => p }, { getItem: () => o.token ?? null },
+        { getItem: (k: string) => session[k] ?? null, setItem: (k: string, v: string) => { if (o.noStore) throw new Error('막힘'); session[k] = v; } },
+        async (...a: any[]) => { calls.push(a); if (!o.reply || o.reply === 'down') throw new Error('down'); const r = o.reply; return { ok: r.status < 300, status: r.status, json: async () => r.body }; },
+        { replace: (u: string) => { went = u; } },
+      );
+      await new Promise((r) => setTimeout(r, 5));
+      return { say: p.textContent, calls, went, session };
+    };
+    const url = '/api/team-pitch/view/a.b.c';
+    const ok = await run({ token: 'T', reply: { status: 200, body: { url } } });
+    expect(ok).toMatchObject({ went: url, calls: [['/api/team-pitch/open', { method: 'POST', headers: { Authorization: 'Bearer T' } }]] });
+    expect(ok.session.hj_team_pitch_reopen).toMatch(/^\d{13}$/);
+    const LOGIN = '한줄로에 로그인한 뒤 「Team 한줄로」 메뉴를 다시 눌러 주세요.';
+    expect(await run({ token: null })).toMatchObject({ say: LOGIN, calls: [], went: '' });
+    expect(await run({ token: 'T', reply: { status: 401, body: { error: '만료' } } })).toMatchObject({ say: LOGIN, went: '' });
+    expect(await run({ token: 'T', reply: { status: 403, body: { error: '지금은 이 페이지를 열 수 없습니다.' } } })).toMatchObject({ say: '지금은 이 페이지를 열 수 없습니다.', went: '' });
+    expect(await run({ token: 'T', reply: { status: 200, body: { url: 'https://evil.example/' } } })).toMatchObject({ say: LOGIN, went: '' });
+    expect((await run({ token: 'T', reply: 'down' })).say).toContain('새로고침');
+    const now = Date.now();
+    expect(await run({ token: 'T', reply: { status: 200, body: { url } }, tries: Array(5).fill(now).join(',') })).toMatchObject({ say: LOGIN, calls: [] });
+    expect((await run({ token: 'T', reply: { status: 200, body: { url } }, tries: Array(5).fill(now - 30_000).join(',') })).went).toBe(url);
+    expect(await run({ token: 'T', reply: { status: 200, body: { url } }, noStore: true })).toMatchObject({ say: LOGIN, calls: [] });
+    expect(TEAM_PITCH_REOPEN_PAGE).not.toMatch(/<img|<video|data:|가격/);
   });
   it('열람 기록을 못 남기면 페이지를 내주지 않는다(503 · 본문 없음 · 문자 없음 · Codex 1R #2)', async () => {
     await setTeamPitchCompany(CO, true, by);

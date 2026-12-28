@@ -100,6 +100,24 @@ describe('2. 한 화면 읽기', () => {
     expect(team[2]).toMatchObject({ company: '결온 시험', loginId: 'kim' });
     expect(team[2].visit!.steps.map((s) => [s.label, s.otherIp])).toEqual([['저장', undefined], ['복사', '198.51.100.4']]);
   });
+  it('★1228 새로고침으로 막혔다가 곧바로 다시 열린 것 = 열람 줄 하나 · 다시 안 열린 것 · 다른 곳 · 다른 계정 · 한참 뒤에 연 것 = 막힘 그대로', async () => {
+    const who = { company: '결온 시험', loginId: 'again', ip: '203.0.113.95' };
+    await audit('team_pitch_blocked', { ...who, kind: 'expired', issuedIp: who.ip }, 500); await audit('team_pitch_open', { ...who, visit: randomUUID() }, 495);
+    await audit('team_pitch_blocked', { ...who, kind: 'reused', issuedIp: who.ip }, 400); await audit('team_pitch_open', { ...who, visit: randomUUID() }, 398);
+    await audit('team_pitch_blocked', { ...who, kind: 'expired', issuedIp: who.ip }, 300); await audit('team_pitch_open', { ...who, visit: randomUUID() }, 240);
+    await audit('team_pitch_blocked', { ...who, kind: 'other_ip', issuedIp: '203.0.113.96' }, 200); await audit('team_pitch_open', { ...who, visit: randomUUID() }, 198);
+    await audit('team_pitch_blocked', { ...who, kind: 'expired', issuedIp: who.ip }, 100); await audit('team_pitch_open', { ...who, loginId: 'someone', visit: randomUUID() }, 98);
+    const rows = (await loadPitchWatch(7)).rows.filter((r) => r.loginId === 'again').map((r) => r.what);
+    expect(rows).toEqual(['막힘 · 시간 지난 주소', '열람', '막힘 · 다른 IP 에서 주소 사용', '열람', '막힘 · 시간 지난 주소', '열람', '열람']);
+  });
+  it('★1228 막힘 둘 뒤 열람 하나 = 앞의 막힘은 남고 바로 앞 막힘만 열람으로 · 막힘 · 열람이 번갈아 둘씩 = 열람 둘', async () => {
+    const who = { company: '결온 시험', loginId: 'twice', ip: '203.0.113.97' }, block = (ago: number) => audit('team_pitch_blocked', { ...who, kind: 'expired', issuedIp: who.ip }, ago), opened = (ago: number) => audit('team_pitch_open', { ...who, visit: randomUUID() }, ago);
+    await block(100); await block(95); await opened(93);
+    const of = async () => (await loadPitchWatch(7)).rows.filter((r) => r.loginId === 'twice').map((r) => r.what);
+    expect(await of()).toEqual(['열람', '막힘 · 시간 지난 주소']);
+    await block(60); await opened(58); await block(55); await opened(53);
+    expect(await of()).toEqual(['열람', '열람', '열람', '막힘 · 시간 지난 주소']);
+  });
   it('방문 등록이 실패해 본 기록이 없어도 서명된 시도는 따로 한 줄로 보인다(Codex 1R #1)', async () => {
     const id = randomUUID(), who = { company: '결온 시험', loginId: 'lost', ip: '203.0.113.90' };
     await audit('team_pitch_open', { ...who, visit: id }, 9);
