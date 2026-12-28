@@ -1,4 +1,4 @@
-import { Sparkles, Route, Smartphone, Layers, PenLine, Wand2, Repeat, Play, Send, Mail, Link2, ImagePlus, type LucideIcon } from 'lucide-react';
+import { Sparkles, Route, Smartphone, Layers, PenLine, Wand2, Repeat, Play, Send, Mail, Link2, ImagePlus, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { CREDIT_COSTS, CREDIT_UNIT_PRICE, creditTxDelta } from './credit.generated';
 
 // ★ 2026-11-01 크레딧 컨트롤타워 §16-2(D1) — 단가 · 충전 단가 · 부가세 · 일일 분석 식 · 원장 증감 = 백엔드 CT 에서 만든 파일(손 수정 금지 · 시험 대조)
@@ -40,6 +40,7 @@ export const CREDIT_TASK_COSTS: CreditTaskCost[] = ([
   { key: 'decorate', label: '꾸미기', source: 'ai-operator-decorate', icon: Wand2 },
   { key: 'image', label: '이미지 생성', source: 'image-studio-generate', icon: ImagePlus }, // ★ 2026-07-19 P4 이미지 스튜디오 (생성 2·편집 1 · 4K 격상은 2026-09-30 제거 · 아래 'image-studio-4k' 이름표는 지난 차감 이력 표시용)
   { key: 'refine', label: '다듬기·질문', source: 'refine-direct', icon: Wand2 },
+  { key: 'spam-fix', label: '스팸 문안 고치기', source: 'spam-fix', icon: ShieldCheck },   // ★ 2026-12-28 C202 §24 — 도착하는 글을 찾았을 때만
 ] as Omit<CreditTaskCost, 'cost'>[]).map((t) => ({ ...t, cost: CREDIT_COSTS[t.source] ?? 0 }));
 
 /**
@@ -114,6 +115,7 @@ export const CREDIT_SOURCE_LABELS: Record<string, string> = {
   'image-studio-generate': '이미지 생성', 'image-studio-4k': '이미지 4K 격상', 'image-studio-edit': '이미지 배경 편집',
   'video-cf-draft': '숏츠 CF 시안', 'video-cf-final': '숏츠 CF 마무리',   // ★ 2026-12-07 §26-8
   'event-page-export': '행사 페이지 받기',   // ★ 2026-12-21 C199
+  'spam-fix': '스팸 문안 고치기',   // ★ 2026-12-28 C202 §24(찾았을 때만)
   'email-precheck': 'Email 발송 전 진단', 'email-performance-insight': 'Email 성과 진단',
   'email-send-time-recommend': 'Email 발송 시간 추천',
   'generate-messages': '문구 생성', 'generate-custom-messages': '문구 생성',
@@ -180,6 +182,7 @@ export const AI_GENERATE_COSTS: Record<string, number> = pickCosts([
   'generate-messages',
   // ★ 2026-11-21 C152 B — 한 줄로 묻기 「답 받기」 · 「질문으로 물어보기」 단추 라벨(백엔드 CREDIT_COST_MAP 미러 · 실제 차감은 서버 원장)
   'ai-operator-explain',
+  'spam-fix',   // ★ 2026-12-28 C202 §24 — 고치기 단추 옆 · 결과 보기 단추(백엔드 CREDIT_COST_MAP 미러 · 찾았을 때만 걷는다)
 ]);
 
 export const CONFIRM_CREDIT_COSTS: Record<string, number> = pickCosts([

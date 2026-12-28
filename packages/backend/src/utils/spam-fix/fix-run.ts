@@ -10,12 +10,13 @@
  * ⛔ 새 글은 한 통마다 관문을 지난다(일감 열림 · 열린 자리 · 발신번호 권한 · 켜진 단말). 잠금을 쥔 채 MySQL · AI 를 기다리지 않는다.
  * ⛔ 고객이 쓴 글은 로그에 남기지 않는다.
  */
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { query, withTransaction, type TxRun } from '../../config/database';
 import { insertTestSmsQueue } from '../sms-queue';
 import { SUCCESS_CODES, PENDING_CODES, CARRIER_NETS, getCarrierLabel } from '../sms-result-map';
 import { sendSystemAlert } from '../system-alert';
-import { kstDateTag } from '../ai-credit-calc';
+import { getCreditCost, kstDateTag } from '../ai-credit-calc';
+import { InsufficientCreditError, hasCreditForStrict, isChargedByKey, settleCreditInTx } from '../ai-credit';
 import { getOpt080Number } from '../messageUtils';
 import { smsRowOverLimit, eucKrByteLength, LMS_MAX_BYTES } from '../message-byte';
 import { smsTextPlaces } from '../message-sanitizer';
@@ -119,10 +120,22 @@ const nextOf = async (r: FixRun, run: SqlRun = query) => nextFixStep(r.state, r.
 
 /**
  * 상태 저장 한 곳 — 내가 읽은 rev 일 때만 · 끝난 일감은 바꾸지 않는다. 다음 할 일이 「끝」이면 끝 칸까지 함께 적는다.
+ *   ★ 1228 값이 붙은 일감(접수할 때 알린 값 = state.fee)이 찾았으면 크레딧을 걷는 것과 한 트랜잭션이다(둘 다 되거나 둘 다 없던 일) · 모자라면 글을 보관한 채 끝낸다(unpaid).
  *   closeRound = 묶음을 닫는다 · status = 물음 · 물음 풀기. 돌려줌 = 저장했는가(그 사이 멈춤 · 다른 손 = 거짓).
  */
 async function saveState(r: FixRun, next: FixState, opts: { closeRound?: boolean; status?: 'running' | 'asking' } = {}, run: SqlRun = query): Promise<boolean> {
   const { state } = await nextOf({ ...r, state: next }, run);
+  if (state.end?.kind !== 'found' || !state.fee) return writeState(r, state, opts, run);
+  const settle = async (tx: SqlRun) => {
+    if ((await tx(`SELECT 1 FROM spam_fix_runs WHERE id = $1::uuid AND rev = $2 AND ${OPEN_SQL} FOR UPDATE`, [r.id, r.rev])).rows.length === 0) return false;
+    const charged = await chargeFound(r, tx);
+    return writeState(r, charged === null ? { ...state, end: { ...state.end!, kind: 'unpaid' } } : { ...state, charged }, opts, tx);
+  };
+  return run === query ? withTransaction(settle) : settle(run);
+}
+/** 아직 바꿀 수 있는 일감 — 도는 중 · 찾았지만 크레딧이 모자라 보관한 것 */
+const OPEN_SQL = `(status <> 'done' OR end_kind = 'unpaid')`;
+async function writeState(r: FixRun, state: FixState, opts: { closeRound?: boolean; status?: 'running' | 'asking' }, run: SqlRun): Promise<boolean> {
   const end = state.end;
   const won = end && (end.kind === 'found' || end.kind === 'as_is') ? textOf(state, end.text ?? FIX_SOURCE) : null;
   const upd = await run(
@@ -130,10 +143,44 @@ async function saveState(r: FixRun, next: FixState, opts: { closeRound?: boolean
             status = $4::text, ask_expires_at = CASE WHEN $4::text = 'asking' THEN NOW() + INTERVAL '${FIX_ASK_MINUTES} minutes' END,
             round_opened_at = CASE WHEN $5 THEN NULL ELSE round_opened_at END, last_round_at = CASE WHEN $5 THEN NOW() ELSE last_round_at END,
             result_subject = $6, result_text = $7, end_kind = $8, end_text = $9, finished_at = CASE WHEN $4::text = 'done' THEN NOW() END
-      WHERE id = $1::uuid AND rev = $2 AND status <> 'done'`,
+      WHERE id = $1::uuid AND rev = $2 AND ${OPEN_SQL}`,
     [r.id, r.rev, JSON.stringify(state), end ? 'done' : opts.status ?? 'running', !!opts.closeRound || !!end, won?.subject ?? null, won?.body ?? null, end?.kind ?? null, end ? fixEndText(end) : null],
   );
   return (upd.rowCount ?? 0) > 0;
+}
+
+// ─────────────── 크레딧(설계서 §24) ───────────────
+
+const FIX_CREDIT_SOURCE = 'spam-fix';
+/** 멱등키 = 회사 · 시작한 날(KST) · 글(유형 · 제목 · 본문 글자 그대로) → 같은 날 같은 글은 한 번만 걷는다 */
+const chargeKey = (companyId: string, at: Date, t: FixText, lms: boolean) =>
+  `${FIX_CREDIT_SOURCE}:${companyId}:${kstDateTag(at)}:${createHash('sha256').update(JSON.stringify([lms, t.subject, t.body])).digest('hex').slice(0, 32)}`;
+const keyOf = (r: FixRun) => chargeKey(r.companyId, new Date(r.createdAt), r.state.source, r.state.env.lms);
+/** 찾은 글의 값을 걷는다(결과를 저장하는 그 트랜잭션) — 돌려줌 = 이번에 걷은 크레딧(이미 냄 · 크레딧제 없음 = 0) · null = 모자람 · 원장에 못 적으면 던진다(저장도 없던 일 → 다음 주기) */
+async function chargeFound(r: FixRun, run: SqlRun): Promise<number | null> {
+  const cost = r.state.fee!;
+  // 회사 행은 2초만 기다린다 — 그 회사의 다른 트랜잭션이 길어져도 모든 회사의 고치기가 함께 서지 않게(넘으면 던진다 → 저장도 없던 일 · 다음 주기)
+  await run(`SELECT set_config('lock_timeout', '2s', true)`);
+  await run(`SELECT 1 FROM companies WHERE id = $1::uuid FOR UPDATE`, [r.companyId]);
+  await run('SAVEPOINT fix_charge');
+  try {
+    const o = await settleCreditInTx({ query: run }, { companyId: r.companyId, cost, source: FIX_CREDIT_SOURCE, createdBy: r.userId, idempotencyKey: keyOf(r) });
+    return o === 'deducted' ? cost : 0;
+  } catch (e) {
+    if (!(e instanceof InsufficientCreditError)) throw e;
+    await run('ROLLBACK TO SAVEPOINT fix_charge');
+    return null;
+  }
+}
+/** 보관한 결과 열기(충전한 뒤) — 같은 키로 걷고 연다 · 문자 0 · ok = 열렸다(이미 연 것도) · short = 아직 모자람 · gone = 보관한 결과가 아니다 */
+export async function openFixRun(id: string): Promise<'ok' | 'short' | 'gone'> {
+  return withTransaction(async (run) => {
+    const r = await readFixRun(id, run, true);
+    if (r?.endKind === 'found') return 'ok';
+    if (r?.endKind !== 'unpaid') return 'gone';
+    await saveState(r, { ...r.state, end: { ...r.state.end!, kind: 'found' } }, {}, run);
+    return (await readFixRun(id, run))!.endKind === 'found' ? 'ok' : 'short';
+  });
 }
 
 /** 일감 멈추기(그만하기 · 스위치 · 기한) — 잠근 행을 닫고 아직 줄에 있는 3사 확인도 닫는다 */
@@ -163,7 +210,7 @@ const digits = (v: string) => String(v || '').replace(/\D/g, '');
 
 // ─────────────── 시작 ───────────────
 
-export type FixStartCode = 'schema' | 'demo' | 'off' | 'empty' | 'long' | 'subject' | 'chars' | 'callback' | 'refused' | 'device' | 'busy' | 'cap' | 'used' | 'differs';
+export type FixStartCode = 'schema' | 'demo' | 'off' | 'empty' | 'long' | 'subject' | 'chars' | 'callback' | 'refused' | 'device' | 'busy' | 'cap' | 'used' | 'differs' | 'price' | 'credit';
 /** 그 체험 검사에서 고치기를 새로 시작할 수 있는가(막힌 체험 검사마다 한 번) — 답 없음 · 접수 거절 · 멈춤은 쓴 것으로 치지 않는다 */
 export const trialFixLeft = (r: Pick<FixRun, 'endKind'> | null): boolean => !['found', 'as_is', 'not_found'].includes(r?.endKind ?? '');
 export type FixStart = { ok: true; id: string } | { ok: false; code: FixStartCode; error: string; runId?: string };
@@ -198,6 +245,8 @@ export async function startFixRun(i: {
   parentTestId?: string | null; sent?: string; sample?: Record<string, string>;
   /** 남의 단축 URL 을 한줄로 짧은 주소로 먼저 바꾼다(카드의 선택) — 안 주면 찾기 전에 화면이 묻는다 */
   swapLinks?: boolean;
+  /** 화면이 보여 준 값(카드) — 단가표와 같을 때만 시작한다 · 고객이 본 값 = 걷는 값 */
+  fee?: number;
 }): Promise<FixStart> {
   if (!(await fixSchemaReady())) return no('schema', '지금은 고칠 수 없어요. 잠시 뒤 다시 해 주세요.');
   if (await isDemoCompany(i.companyId)) return no('demo', '시연 계정에서는 문자를 보내지 않아요.');
@@ -228,6 +277,11 @@ export async function startFixRun(i: {
   const all = [...CARRIER_NETS];
   const dev = await query(`SELECT DISTINCT carrier FROM spam_filter_devices WHERE is_active = true`);
   if (!all.every((c) => dev.rows.some((d: any) => d.carrier === c))) return no('device', '지금은 검사할 수 없어요. 잠시 뒤 다시 해 주세요.');
+  const fee = i.owner === 'card' ? getCreditCost(FIX_CREDIT_SOURCE) : 0;
+  if (fee && i.fee !== fee) return no('price', '크레딧 안내가 바뀌었어요. 화면을 새로 고침한 뒤 다시 눌러 주세요.');   // 값을 보여 주지 않던 옛 화면 · 단가가 바뀐 화면
+  if (fee && !(await hasCreditForStrict(i.companyId, fee, FIX_CREDIT_SOURCE)) && !(await isChargedByKey(i.companyId, chargeKey(i.companyId, new Date(), source, lms)))) {
+    return no('credit', '크레딧이 부족합니다. 충전 후 다시 시도해주세요.');
+  }
   const stopped = i.carriers ?? await blockedToday(i.companyId, i.callback, lms ? 'LMS' : 'SMS', sent.body, all);
   const carriers = all.filter((c) => stopped.includes(c));
   const cap = i.owner === 'check' ? FIX_CAP_TRIAL : FIX_CAP_TOTAL;
@@ -249,7 +303,7 @@ export async function startFixRun(i: {
     );
     if (Number(cnt.rows[0]?.total || 0) >= cap) return 'total';
     if (Number(cnt.rows[0]?.cb || 0) >= FIX_CAP_PER_CALLBACK) return no('cap', '이 번호로 오늘 고칠 수 있는 횟수를 다 썼어요. 내일 다시 해 주세요.');
-    const state = startFixState({ owner: i.owner, all, carriers, source, env, links: i.swapLinks === undefined ? 'ask' : i.swapLinks ? 'yes' : undefined });
+    const state: FixState = { ...startFixState({ owner: i.owner, all, carriers, source, env, links: i.swapLinks === undefined ? 'ask' : i.swapLinks ? 'yes' : undefined }), ...(fee ? { fee } : {}) };
     for (let n = 0; n < 20; n++) {
       const seed = randomBytes(2).toString('hex');   // 표의 유일 칸(글에는 붙지 않는다)
       const ins = await run(
@@ -576,7 +630,9 @@ export async function fixRunView(r: FixRun) {
           + (SELECT COUNT(*) FROM spam_filter_tests t JOIN spam_filter_test_results x ON x.test_id = t.id
               WHERE t.company_id = $2::uuid AND t.created_at >= $3::timestamptz AND t.batch_id = $1::uuid AND (t.status = 'active' OR x.result IS NOT NULL)) AS n`, [r.id, r.companyId, r.createdAt])).rows[0].n);
   return {
-    id: r.id, status: r.status, owner: r.owner, phase: done ? null : fixPhase(r.state, got), waiting, sent, max: FIX_MAX_SENT, callback: r.callback, isAd: r.state.env.ad, createdAt: r.createdAt,
+    id: r.id, status: r.status, owner: r.owner, phase: done ? null : fixPhase(r.state, got), waiting, sent, max: FIX_MAX_SENT, /** 걷은 크레딧 */ charged: r.state.charged ?? 0,
+    /** 보관한 결과를 여는 값(그 밖 = null) — 같은 날 같은 글을 다른 일감에서 이미 냈으면 0 */
+    due: r.endKind === 'unpaid' ? (await isChargedByKey(r.companyId, keyOf(r)) ? 0 : r.state.fee ?? 0) : null, callback: r.callback, isAd: r.state.env.ad, createdAt: r.createdAt,
     blocked: done ? [] : seen.carriers.map(getCarrierLabel),
     source: { subject: r.state.source.subject, body: r.state.source.body },
     ask: r.status === 'asking' && step?.do === 'ask' ? { urls: step.urls, expiresAt: r.askExpiresAt } : null,

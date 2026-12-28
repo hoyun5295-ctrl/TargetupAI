@@ -14,7 +14,7 @@ import { useResultOf } from '../../hooks/useResultOf';
 import { useToast } from '../ToastProvider';
 
 export interface FixRunView {
-  id: string; status: 'running' | 'asking' | 'done'; /** 끝났으면 null */ phase: 'source' | 'write' | 'try' | 'rest' | null; waiting: number; /** 이 글에 보낸 시험 문자 수 · 상한 */ sent: number; max: number; callback: string; isAd: boolean;
+  id: string; owner: 'card' | 'check'; status: 'running' | 'asking' | 'done'; /** 끝났으면 null */ phase: 'source' | 'write' | 'try' | 'rest' | null; waiting: number; /** 이 글에 보낸 시험 문자 수 · 상한 */ sent: number; max: number; /** 이 글에 낸 크레딧 */ charged: number; /** 보관한 결과를 여는 값(그 밖 = null) */ due: number | null; callback: string; isAd: boolean;
   /** 원문을 막은 통신사 */
   blocked: string[];
   source: { subject: string; body: string };
@@ -27,7 +27,7 @@ export function useFixRun(id: string | null): { run: FixRunView | null; gone: st
   const [run, keepRun] = useResultOf<FixRunView>(id);
   const [gone, keepGone] = useResultOf<string>(id);
   const [turn, again] = useReducer((n: number) => n + 1, 0);
-  const live = !!id && !gone && run?.status !== 'done';
+  const live = !!id && !gone && (run?.status !== 'done' || run.end?.kind === 'unpaid');   // 보관한 결과 = 여는 값이 바뀔 수 있어 계속 읽는다(다른 창에서 같은 글을 먼저 냄)
   useEffect(() => {
     if (!id || !live) return undefined;
     let on = true;
@@ -132,7 +132,22 @@ export default function SpamFixView({ run, again, actions, quietCopy }: { run: F
   }, [run.id, again, toast]);
   const spin = (key: string) => busy === key && <Loader2 className="w-3.5 h-3.5 animate-spin" />;
 
-  if (run.end) return <div className="break-keep"><Result run={run} quietCopy={quietCopy}>{actions}</Result>{run.sent > 0 && <p className="mt-3 text-[12.5px] text-stone-600">시험 문자 {run.sent}통을 보내 확인했어요.</p>}</div>;
+  if (run.end) {
+    const held = run.end.kind === 'unpaid';
+    const paid = run.owner !== 'card' || held ? '' : run.charged ? `${run.charged}크레딧을 썼어요.` : '크레딧은 들지 않았어요.';
+    return (
+      <div className="break-keep">
+        <Result run={run} quietCopy={quietCopy}>
+          {held && <>
+            <button type="button" disabled={!!busy} onClick={() => void post('open', {}, 'open')} className={FIX_PRIMARY}>{spin('open')}{run.due ? `${run.due}크레딧으로 ` : ''}결과 보기</button>
+            {!!run.due && <a href="/pricing" target="_blank" rel="noreferrer" className={FIX_GHOST}>충전하러 가기</a>}
+          </>}
+          {actions}
+        </Result>
+        {(run.sent > 0 || paid) && <p className="mt-3 text-[12.5px] text-stone-600">{[run.sent > 0 ? `시험 문자 ${run.sent}통을 보내 확인했어요.` : '', paid].filter(Boolean).join(' ')}</p>}
+      </div>
+    );
+  }
   return (
     <div className="break-keep">
       <Progress run={run} />

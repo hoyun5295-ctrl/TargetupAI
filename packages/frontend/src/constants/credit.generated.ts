@@ -63,6 +63,7 @@ export const CREDIT_COSTS: Readonly<Record<string, number>> = {
   'predictive-daily': 3,
   'recommend-target': 5,
   'refine-direct': 1,
+  'spam-fix': 3,
   'variant-generator': 5,
   'video-cf-draft': 50,
   'video-cf-final': 150,

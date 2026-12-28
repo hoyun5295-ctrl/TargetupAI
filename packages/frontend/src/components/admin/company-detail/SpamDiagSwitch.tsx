@@ -5,6 +5,7 @@
  *   끄면 진행 중인 고치기가 멈추고 새 시험 문자가 나가지 않는다 · 의심 부분 안내 · 이미 고친 글은 그대로 보인다.
  */
 import { useEffect, useState } from 'react';
+import { creditText } from '../../../constants/credit';
 
 type AlertFn = (title: string, message: string, variant?: 'success' | 'error' | 'warning' | 'info') => void;
 type Loaded = { enabled: boolean; ready: boolean } | 'error' | null;
@@ -68,7 +69,7 @@ export default function SpamDiagSwitch({ companyId, showAlert }: { companyId: st
             <span className="text-xs bg-amber-500 text-white px-1.5 py-0.5 rounded">NEW</span>
           </div>
           <p className="text-xs text-gray-500 mt-1">
-            ON = AI 오퍼레이터의 「스팸 문안 고치기」 카드에서 막힌 글을 같은 내용으로 새로 써서 도착하는 글을 찾습니다(요금제가 있는 회사만). 무료 체험 회사면 막힌 체험 검사 창에서 검사마다 한 번 쓸 수 있습니다. 글 하나에 시험 문자가 최대 8통 나갑니다(고객에게는 나가지 않음). 같은 번호로 하루 5건까지입니다. 고친 글은 고객이 복사하거나 넣을 때만 쓰이고, 글 속 주소도 고객이 누를 때만 한줄로 짧은 주소로 바꿉니다. 요금은 받지 않습니다. 고객 발신번호로 나가는 발송이라 회사 단위로 켭니다.
+            ON = AI 오퍼레이터의 「스팸 문안 고치기」 카드에서 막힌 글을 같은 내용으로 새로 써서 도착하는 글을 찾습니다(요금제가 있는 회사만). 무료 체험 회사면 막힌 체험 검사 창에서 검사마다 한 번 쓸 수 있습니다. 글 하나에 시험 문자가 최대 8통 나갑니다(고객에게는 나가지 않음). 같은 번호로 하루 5건까지입니다. 고친 글은 고객이 복사하거나 넣을 때만 쓰이고, 글 속 주소도 고객이 누를 때만 한줄로 짧은 주소로 바꿉니다. 도착하는 글을 찾았을 때만 {creditText('spam-fix')}을 받습니다(못 찾음 · 원문 그대로 도착 · 무료 체험 = 0). 고객 발신번호로 나가는 발송이라 회사 단위로 켭니다.
             OFF = 진행 중인 고치기가 멈추고 새 시험 문자가 나가지 않습니다. 막혔을 수 있는 부분 안내는 그대로 보입니다.
           </p>
           {note && <p className="text-xs text-amber-700 mt-1">{note}</p>}

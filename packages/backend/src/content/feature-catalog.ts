@@ -807,6 +807,7 @@ const READY: FeatureJob[] = [
       '막힌 문안을 붙여 넣고 발신번호를 고릅니다. 긴 문자는 제목도 넣습니다. 광고 문자면 켜 두세요. (광고)와 무료수신거부 번호는 확인할 때만 붙입니다',
       '"고치기"를 누르면 넣은 글 보내 보기, 같은 내용으로 새로 쓰기, 막힌 통신사에 보내기, 나머지 통신사 확인을 차례로 합니다. 시험 문자는 글 하나에 최대 8통입니다. 창을 닫아도 계속합니다',
       '"도착하는 글을 찾았어요"가 보이면 넣은 글과 견주어 읽어 보고 "복사"를 누릅니다. 긴 문자는 "제목 복사"도 누릅니다',
+      '크레딧은 도착하는 글을 찾았을 때만 듭니다. 못 찾거나 넣은 글이 그대로 도착하면 들지 않습니다. 찾는 사이 크레딧이 모자라면 글을 보관해 두니, 충전한 뒤 "최근에 고친 글"에서 그 글을 열어 "결과 보기"를 누릅니다',
     ],
     blockers: [
       { symptom: '"도착하는 글을 찾지 못했어요"라고 뜹니다', fix: '"이 글로 다시"를 누르면 막힌 글들과 다르게 써서 한 번 더 찾습니다. 막는 까닭은 통신사가 알려 주지 않습니다. 발신번호 하나로 하루에 5번까지 고칠 수 있습니다' },
@@ -815,7 +816,7 @@ const READY: FeatureJob[] = [
     ],
     entry: { path: '/spam-fix', via: '대시보드 "AI 오퍼레이터" → "스팸 문안 고치기"' },
     planKey: 'spam_filter',
-    creditSource: null,
+    creditSource: 'spam-fix',
     related: ['check-spam', 'write-copy-ai', 'send-direct'],
     status: 'ready', stubUntil: null,
     sourceFile: 'frontend/src/pages/SpamFixPage.tsx',

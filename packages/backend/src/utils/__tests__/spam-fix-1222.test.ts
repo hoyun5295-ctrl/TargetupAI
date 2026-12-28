@@ -4,6 +4,7 @@
  *   가짜 통신사 = 「이 글을 막는가」를 정한 함수. 시작부터 끝까지 돌려 내놓은 글을 그 함수로 직접 확인한다(코드가 계산한 값을 되풀이하지 않는다). 글쓰기 = spam-fix-whole-1227.
  */
 import { describe, it, expect, vi } from 'vitest';
+import { getCreditCost } from '../ai-credit-calc';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 
@@ -342,8 +343,8 @@ describe('고쳐 주지 않는 글 · 끝 문장', () => {
     for (const t of ['무직자 대출 가능', '온라인 카지노 오픈', '스포츠토토 추천', '성인 용품', '19금 영상']) expect(FIX_REFUSE_RE.test(t), t).toBe(true);
     for (const t of ['최대출력 200W', '구성인원 4명', '12/19금요일까지', '토토로 인형', '최대 30% 할인']) expect(FIX_REFUSE_RE.test(t), t).toBe(false);
   });
-  it('끝 일곱 문장 · 두 말투 · 줄표와 모델 이름 0 · 못 찾음 = 몇 개를 어느 통신사가 막았는지', () => {
-    const kinds = ['as_is', 'found', 'not_found', 'no_reply', 'failed', 'refused', 'stopped'] as const;
+  it('끝 여덟 문장 · 두 말투 · 줄표와 모델 이름 0 · 못 찾음 = 몇 개를 어느 통신사가 막았는지', () => {
+    const kinds = ['as_is', 'found', 'unpaid', 'not_found', 'no_reply', 'failed', 'refused', 'stopped'] as const;
     for (const kind of kinds) for (const formal of [false, true]) {
       const s = fixEndText({ kind, carriers: ['KT'] }, formal);
       expect(s.length).toBeGreaterThan(3);
@@ -434,6 +435,21 @@ describe('배선(소스 계약)', () => {
       expect((fe(f).replace(/\/\*[\s\S]*?\*\//g, '').match(/'[^'\n]*'|`[^`\n]*`|>[^<>{}\n]+</g) || []).join('\n'), f).not.toMatch(/테스트폰|Claude|Anthropic|GPT|Sonnet|Opus|Haiku|—/);
       expect(fe(f), f).not.toMatch(/window\.(alert|confirm)|\balert\(|\bconfirm\(/);
     }
+  });
+  it('값 — 단가는 단가표 한 곳 · 화면은 숫자를 적지 않는다 · 걷는 자리는 끝을 적는 그 저장 하나 · 보관한 결과는 다시 고치지 않고 연다(★1228)', () => {
+    expect(getCreditCost('spam-fix')).toBe(3);
+    const run = read('utils/spam-fix/fix-run.ts');
+    expect((run.match(/settleCreditInTx\(/g) || []).length).toBe(1);
+    expect(read('routes/spam-fix.ts')).toMatch(/router\.post\('\/runs\/:id\/open', demoBlock/);
+    const page = fe('pages/SpamFixPage.tsx'); const view = fe('components/spam-fix/SpamFixView.tsx');
+    expect(page).toContain("creditText('spam-fix')");
+    expect(page).toContain("fee: creditCost('spam-fix')");   // 보여 준 값을 함께 보낸다 → 서버가 단가와 견준다
+    expect(view).toContain("post('open', {}, 'open')");
+    expect(page).toContain("run.end?.body === null && run.end.kind !== 'unpaid'");
+    for (const f of [page, view]) expect(f).not.toMatch(/\d\s*크레딧/);
+    const price = fe('constants/credit.ts');
+    expect(price.slice(price.indexOf('AI_GENERATE_COSTS'), price.indexOf('CONFIRM_CREDIT_COSTS: Record'))).toContain("'spam-fix'");   // 목록에 없으면 화면이 0 으로 보인다
+    expect(read('content/plan-feature-intros.ts')).toMatch(/source: 'spam-fix' \}\]/);
   });
   it('허브 — 카드는 회사 스위치로 연다 · 플래너 카드는 판에서만 빠지고 화면은 그대로 · SNS 이름', () => {
     const mod = fe('constants/ai-operator-modules.ts');

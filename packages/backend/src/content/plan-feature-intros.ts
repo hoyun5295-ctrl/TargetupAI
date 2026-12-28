@@ -439,8 +439,8 @@ export const PLAN_FEATURE_INTROS: PlanFeatureIntro[] = [
       { title: '고객에게 안 나감', text: '확인하는 동안 고객에게는 한 통도 나가지 않습니다.' },
       { title: '고쳐 주지 않는 글', text: '대출, 도박, 성인 내용이나 등록된 차단정보에 걸리는 글은 고치지 않습니다.' },
     ],
-    costs: [],
-    costNote: '크레딧이 들지 않습니다',
+    costs: [{ label: '도착하는 글 찾기', source: 'spam-fix' }],
+    costNote: '못 찾거나 넣은 글이 그대로 도착하면 크레딧이 들지 않습니다. 같은 날 같은 글은 한 번만 듭니다',
   },
   // ★ 2026-12-21 C199 행사 페이지 스튜디오(설계서 docs/2026-12-21-c199-event-page-studio-design.md · 허브 카드 /event-page-studio)
   {

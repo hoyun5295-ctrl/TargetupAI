@@ -36,7 +36,7 @@ import { resetSpamProbeSchemaCache, matchProbeReport, runSpamProbeCycle } from '
 import { noteAgencySpamHint } from '../agency-spam-diag';
 import { buildSpamBlockHints, readFixParent, spamHintsResponse } from '../spam-diag';
 import {
-  answerFixUrl, fixQueueHeads, fixRunView, listFixRuns, matchFixReport, openFixRound, readFixRun, readFixRunFor, resetFixSchemaCache, runSpamFixCycle, startFixRun, stopFixRun,
+  answerFixUrl, fixQueueHeads, fixRunView, listFixRuns, matchFixReport, openFixRound, openFixRun, readFixRun, readFixRunFor, resetFixSchemaCache, runSpamFixCycle, startFixRun, stopFixRun,
   FIX_CAP_PER_CALLBACK, FIX_CAP_TOTAL, FIX_CAP_TRIAL, FIX_LINK_TITLE,
 } from '../spam-fix/fix-run';
 
@@ -59,7 +59,7 @@ async function callback(company = CO): Promise<string> {
   await insertMinimalRow(pool, 'sender_numbers', { company_id: company, phone_number: cb, is_active: true });
   return cb;
 }
-const start = (o: Partial<Parameters<typeof startFixRun>[0]> & { callback: string }) => startFixRun({ companyId: CO, userId: US, owner: 'card', body: BODY, subject: '겨울 소식', isAd: true, ...o });
+const start = (o: Partial<Parameters<typeof startFixRun>[0]> & { callback: string }) => startFixRun({ companyId: CO, userId: US, owner: 'card', body: BODY, subject: '겨울 소식', isAd: true, fee: 3, ...o });
 async function begin(o: Partial<Parameters<typeof startFixRun>[0]> & { callback: string }): Promise<string> {
   const r = await start(o);
   if (!r.ok) throw new Error(`${r.code} ${r.error}`);
@@ -623,6 +623,143 @@ describe('대행발송 = 고치기와 끊음', () => {
     expect((await pool.query(`SELECT status, end_kind FROM spam_fix_runs WHERE id = $1`, [id])).rows).toEqual([{ status: 'done', end_kind: 'stopped' }]);
     expect(await readFixRunFor(id, CO, null)).toBeNull();
     expect(ctl.sent).toEqual([]);
+  });
+});
+
+describe('크레딧 — 찾았을 때만 3(★1228 Harold 「3크레딧으로 설계」 · 설계서 §24)', () => {
+  const PAY = randomUUID(); const PUS = randomUUID();
+  const mine = { companyId: PAY, userId: PUS };
+  const set = (n: number) => pool.query(`UPDATE companies SET ai_credits_base_remaining = $2, ai_credits_purchased = 0, ai_credits_reset_at = NOW() WHERE id = $1`, [PAY, n]);
+  const left = async () => Number((await pool.query(`SELECT ai_credits_base_remaining + ai_credits_purchased AS n FROM companies WHERE id = $1`, [PAY])).rows[0].n);
+  const paid = async () => (await pool.query(`SELECT type, amount, source, created_by FROM ai_credit_transactions WHERE company_id = $1 AND source = 'spam-fix'`, [PAY])).rows;
+  const view = async (id: string) => fixRunView((await readFixRun(id))!);
+  let n = 0;
+  /** 시험마다 다른 글(같은 날 같은 글 = 한 번만 걷는다) */
+  const fresh = () => ({ body: `${BODY.split('\n')[0]}\n${n += 1}번째 겨울 소식\n무료수신거부 080-000-0000` });
+  beforeAll(async () => {
+    await pool.query(ledgerBlockSql('C90-DDL-1'));   // 원장 순번 칸(시험 덤프보다 뒤에 생김)
+    const plan = randomUUID();
+    await insertMinimalRow(pool, 'plans', { id: plan, plan_code: `T-${plan.slice(0, 8)}`, ai_credits_per_month: 100 });
+    await insertMinimalRow(pool, 'companies', { id: PAY, plan_id: plan, spam_diag_enabled: true });
+    await insertMinimalRow(pool, 'users', { id: PUS, company_id: PAY, user_type: 'user', is_active: true, login_id: `t-1228-${PUS.slice(0, 8)}` });
+  });
+  beforeEach(async () => {
+    await set(10); await pool.query(`DELETE FROM ai_credit_transactions WHERE company_id = $1`, [PAY]);
+    await pool.query(`UPDATE spam_fix_runs SET created_at = created_at - INTERVAL '100 days' WHERE company_id = $1`, [PAY]);   // 앞 시험이 찾은 글이 바탕으로 섞이지 않게
+  });
+
+  it('찾음 = 3 · 원장 한 줄 · 같은 날 같은 글을 다시 찾아도 0 · 다른 글 = 3', async () => {
+    const t = fresh();
+    const id = await begin({ ...mine, ...t, callback: await callback(PAY) });
+    await drive(id, ktWord);
+    expect(await view(id)).toMatchObject({ owner: 'card', charged: 3, end: { kind: 'found' } });
+    expect(await paid()).toEqual([{ type: 'deduct', amount: 3, source: 'spam-fix', created_by: PUS }]);
+    expect(await left()).toBe(7);
+    const again = await begin({ ...mine, ...t, callback: await callback(PAY) });
+    await drive(again, ktWord);
+    expect(await view(again)).toMatchObject({ charged: 0, end: { kind: 'found' } });
+    expect([(await paid()).length, await left()]).toEqual([1, 7]);
+    await drive(await begin({ ...mine, ...fresh(), callback: await callback(PAY) }), ktWord);
+    expect([(await paid()).length, await left()]).toEqual([2, 4]);
+  });
+  it('세 통신사가 모두 막은 글 = 묶음을 닫는 그 저장에서 찾음이 된다 → 거기서도 3', async () => {
+    const id = await begin({ ...mine, ...fresh(), callback: await callback(PAY) });
+    await drive(id, (x) => x.includes('혜택'));
+    expect([(await view(id)).end!.kind, (await view(id)).charged, await left()]).toEqual(['found', 3, 7]);
+  });
+  it('못 찾음 · 그대로 도착 · 그만하기 · 무료 체험에서 찾음 · 크레딧제가 없는 회사 = 0', async () => {
+    const no = await begin({ ...mine, ...fresh(), callback: await callback(PAY) }); await drive(no, ktBut());
+    const as = await begin({ ...mine, ...fresh(), callback: await callback(PAY) }); await drive(as, () => false);
+    const stop = await begin({ ...mine, ...fresh(), callback: await callback(PAY) }); await stopFixRun(stop);
+    const cb = await callback(PAY); const t = randomUUID(); const f = fresh();
+    await pool.query(`INSERT INTO spam_filter_tests (id, company_id, user_id, callback_number, message_content_lms, message_hash, status, source, completed_at) VALUES ($1, $2, $3, $4, $5, 'h-1228', 'completed', 'trial', NOW())`, [t, PAY, PUS, cb, f.body]);
+    const trial = await begin({ ...mine, ...f, callback: cb, owner: 'check', parentTestId: t, carriers: ['KT'], lms: true }); await drive(trial, ktWord);
+    expect([(await view(no)).end!.kind, (await view(as)).end!.kind, (await view(stop)).end!.kind, (await view(trial)).end!.kind]).toEqual(['not_found', 'as_is', 'stopped', 'found']);
+    expect([await paid(), await left()]).toEqual([[], 10]);
+    const free = await begin({ callback: await callback() }); await drive(free, ktWord);
+    expect(await view(free)).toMatchObject({ charged: 0, end: { kind: 'found' } });
+  });
+  it('시작할 때 모자라면 문자 0 · 일감 0 — 오늘 이미 낸 글이면 시작한다', async () => {
+    const t = fresh();
+    await drive(await begin({ ...mine, ...t, callback: await callback(PAY) }), ktWord);
+    await set(2); ctl.sent.length = 0;
+    const cb = await callback(PAY);
+    expect(await start({ ...mine, ...fresh(), callback: cb })).toMatchObject({ ok: false, code: 'credit' });
+    expect([(await pool.query(`SELECT 1 FROM spam_fix_runs WHERE callback = $1`, [cb])).rows.length, ctl.sent.length]).toEqual([0, 0]);
+    const again = await begin({ ...mine, ...t, callback: cb }); await drive(again, ktWord);
+    expect([(await view(again)).end!.kind, await left()]).toEqual(['found', 2]);
+  });
+  it('화면이 보여 준 값이 없거나(옛 화면) 단가와 다르면 시작하지 않는다 — 문자 0 · 일감 0 · 차감 0(★ Codex 2R #1)', async () => {
+    const cb = await callback(PAY);
+    for (const fee of [undefined, 2]) expect(await start({ ...mine, ...fresh(), callback: cb, fee })).toMatchObject({ ok: false, code: 'price' });
+    expect([(await pool.query(`SELECT 1 FROM spam_fix_runs WHERE callback = $1`, [cb])).rows.length, ctl.sent.length, await left()]).toEqual([0, 0, 10]);
+  });
+  it('찾는 사이 잔액이 바닥나면 글을 보관하고 보여 주지 않는다 · 충전한 뒤 열면 3 · 두 번 눌러도 한 번 · 문자는 더 나가지 않는다', async () => {
+    const id = await begin({ ...mine, ...fresh(), callback: await callback(PAY) });
+    await ready(id); await set(1);
+    await drive(id, ktWord);
+    const held = await view(id);
+    expect(held).toMatchObject({ status: 'done', charged: 0, due: 3, end: { kind: 'unpaid', body: null, subject: null } });
+    expect(JSON.stringify(held)).not.toContain('새 글');
+    expect([(await paid()).length, await left()]).toEqual([0, 1]);
+    // 아직 내지 않은 글은 다음 고치기의 바탕으로도 나가지 않는다
+    await set(10); const next = await begin({ ...mine, ...fresh(), callback: await callback(PAY) }); await runSpamFixCycle(); await until(async () => ctl.asked.length === 2); await stopFixRun(next);
+    expect(ctl.asked[1].past!.filter((x) => x.ok)).toEqual(expect.not.arrayContaining([expect.objectContaining({ body: expect.stringContaining('새 글 11') })]));
+    await set(1); const sent = ctl.sent.length;
+    expect(await openFixRun(id)).toBe('short');
+    expect((await view(id)).end!.kind).toBe('unpaid');
+    await set(10);
+    expect(await Promise.all([openFixRun(id), openFixRun(id)])).toEqual(['ok', 'ok']);
+    expect(await view(id)).toMatchObject({ charged: 3, end: { kind: 'found', body: expect.stringContaining('새 글 11'), subject: '새 제목 11' } });
+    expect([(await paid()).length, await left(), ctl.sent.length]).toEqual([1, 7, sent]);
+    expect(await openFixRun(next)).toBe('gone');   // 보관한 결과가 아니다
+  });
+  it('회사 행이 다른 일에 잡혀 있으면 2초만 기다리고 넘긴다 → 풀린 뒤 그 일감이 3', async () => {
+    const id = await begin({ ...mine, ...fresh(), callback: await callback(PAY) });
+    await ready(id); expect(await openFixRound(id)).toBe(true); await answer(id, ktWord); await runSpamFixCycle(); expect(await settleCheck(id, ktWord)).toBe(true);
+    const held = await pool.connect();
+    try {
+      await held.query('BEGIN'); await held.query(`SELECT 1 FROM companies WHERE id = $1 FOR UPDATE`, [PAY]);
+      const at = Date.now(); await runSpamFixCycle();
+      expect(Date.now() - at).toBeLessThan(6000);
+      expect((await readFixRun(id))!).toMatchObject({ status: 'running', endKind: null });
+    } finally { await held.query('ROLLBACK'); held.release(); }
+    await runSpamFixCycle();
+    expect(await view(id)).toMatchObject({ charged: 3, end: { kind: 'found' } });
+    expect([(await paid()).length, await left()]).toEqual([1, 7]);
+  });
+  it('값을 알리지 않고 시작한 일감(이 배포 앞 · state 에 fee 없음)은 도는 중이든 묻는 중이든 0 으로 끝난다(★ Codex 1R #1)', async () => {
+    const old = (id: string) => pool.query(`UPDATE spam_fix_runs SET state = state - 'fee' WHERE id = $1`, [id]);
+    const id = await begin({ ...mine, ...fresh(), callback: await callback(PAY) }); await old(id);
+    await drive(id, ktWord);
+    const t = fresh(); const ask = await begin({ ...mine, body: `${t.body}\nhttps://bit.ly/4CDK3pE`, callback: await callback(PAY) }); await old(ask);
+    await drive(ask, ktWord); expect((await view(ask)).status).toBe('asking');
+    expect(await answerFixUrl(ask, false, (await view(ask)).ask!.urls)).toBe(true);
+    await drive(ask, ktWord);
+    for (const x of [id, ask]) expect(await view(x)).toMatchObject({ charged: 0, due: null, end: { kind: 'found' } });
+    expect([await paid(), await left()]).toEqual([[], 10]);
+  });
+  it('보관한 글을 같은 날 다른 일감에서 먼저 냈으면 여는 값 0 · 열어도 더 걷지 않는다(★ Codex 1R #2)', async () => {
+    const t = fresh();
+    const id = await begin({ ...mine, ...t, callback: await callback(PAY) }); await ready(id); await set(1); await drive(id, ktWord);
+    expect((await view(id)).due).toBe(3);
+    await set(10); await drive(await begin({ ...mine, ...t, callback: await callback(PAY) }), ktWord);
+    expect([(await view(id)).due, await left()]).toEqual([0, 7]);
+    expect(await openFixRun(id)).toBe('ok');
+    expect(await view(id)).toMatchObject({ charged: 0, due: null, end: { kind: 'found' } });
+    expect([(await paid()).length, await left()]).toEqual([1, 7]);
+  });
+  it('원장에 못 적으면 찾음도 저장하지 않는다(결과만 나가는 일 0) → 다음 주기에 다시 · 그때 한 번만 걷는다', async () => {
+    const id = await begin({ ...mine, ...fresh(), callback: await callback(PAY) });
+    await ready(id); expect(await openFixRound(id)).toBe(true); await answer(id, ktWord); await runSpamFixCycle();
+    await pool.query(`ALTER TABLE ai_credit_transactions RENAME TO ai_credit_transactions_off`);
+    try {
+      expect(await settleCheck(id, ktWord)).toBe(true); await runSpamFixCycle();
+      expect((await readFixRun(id))!).toMatchObject({ status: 'running', endKind: null, resultText: null });
+    } finally { await pool.query(`ALTER TABLE ai_credit_transactions_off RENAME TO ai_credit_transactions`); }
+    await runSpamFixCycle();
+    expect(await view(id)).toMatchObject({ charged: 3, end: { kind: 'found' } });
+    expect([(await paid()).length, await left()]).toEqual([1, 7]);
   });
 });
 

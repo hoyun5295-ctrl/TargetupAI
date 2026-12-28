@@ -11,11 +11,12 @@ import ZoneFrame from '../components/zone/ZoneFrame';
 import SpamFixView, { useFixRun, FIX_GHOST, FIX_PRIMARY } from '../components/spam-fix/SpamFixView';
 import { useToast } from '../components/ToastProvider';
 import { studioFetch, studioPost } from '../lib/studio-api';
+import { creditCost, creditText } from '../constants/credit';
 import { buildAdMessageFront, calculateSmsBytes, formatPhoneNumber, LMS_SUBJECT_MAX_CHARS } from '../utils/formatDate';
 
 interface Recent { id: string; status: string; endKind: string | null; title: string; callback: string; createdAt: string }
 const digits = (v: string) => v.replace(/\D/g, '');
-const STATE: Record<string, string> = { found: '고쳤어요', as_is: '그대로 도착', not_found: '못 찾음', no_reply: '응답 없음', failed: '접수 거절', stopped: '멈춤' };
+const STATE: Record<string, string> = { found: '고쳤어요', unpaid: '찾았어요 · 열기 전', as_is: '그대로 도착', not_found: '못 찾음', no_reply: '응답 없음', failed: '접수 거절', stopped: '멈춤' };
 const CARD = 'rounded-2xl border border-slate-200 bg-white p-5 md:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.06)]';
 const FIELD = 'w-full rounded-[10px] border border-stone-300 bg-white px-3 text-[13.5px] text-stone-900 placeholder:text-stone-500 focus:outline-none focus:border-stone-900';
 
@@ -37,6 +38,8 @@ export default function SpamFixPage() {
   const [recent, setRecent] = useState<Recent[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  /** 크레딧이 모자라 시작하지 못했다 → 충전 길을 함께 */
+  const [short, setShort] = useState(false);
 
   const loadRecent = useCallback(async (): Promise<Recent[] | null> => {
     const r = await studioFetch('/api/spam-fix/runs', {}, 20_000);
@@ -59,19 +62,20 @@ export default function SpamFixPage() {
     });
     return () => { on = false; };
   }, [loadRecent, show]);
-  // 일감이 끝나면 목록도 새로
-  const status = run?.status;
-  useEffect(() => { if (status === 'done') void loadRecent(); }, [status, loadRecent]);
+  // 일감이 끝나거나 보관한 결과를 열면 목록도 새로
+  const endKind = run?.end?.kind;
+  useEffect(() => { if (endKind) void loadRecent(); }, [endKind, loadRecent]);
 
   const long = !!subject || calculateSmsBytes(buildAdMessageFront(body, 'SMS', isAd, '0800000000')) > 90;
   const shortLink = `${subject} ${body}`.toLowerCase().match(/[\w.-]+(?=\/\w)/g)?.find((h) => shortHosts.includes(h));
   const start = async () => {
     if (busy) return;
     setBusy(true); setErr('');
-    const r = await studioPost('/api/spam-fix/runs', { body, subject: long ? subject : '', callback, isAd, ...(shortLink ? { swapLinks } : {}) });
+    const r = await studioPost('/api/spam-fix/runs', { body, subject: long ? subject : '', callback, isAd, fee: creditCost('spam-fix'), ...(shortLink ? { swapLinks } : {}) });
     setBusy(false);
     if (r.ok) { show(r.data.id); void loadRecent(); return; }
     if (r.data.runId) { toast.info('지금 고치는 글이 있어 그 글을 열었어요.'); show(r.data.runId); return; }
+    setShort(r.data.code === 'INSUFFICIENT_CREDIT');
     setErr(r.data.error || '시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
   };
   const reuse = () => { if (run) { setBody(run.source.body); setSubject(run.source.subject); setIsAd(run.isAd); } setErr(''); show(null); };
@@ -111,12 +115,12 @@ export default function SpamFixPage() {
                   <span className="text-[13px] text-stone-800 leading-relaxed"><b>단축 URL을 한줄로 주소로 먼저 바꿔요</b><span className="block text-stone-600">{shortLink} 주소는 통신사가 막는 경우가 있어요. 새로 쓰는 글에는 같은 곳으로 가는 hlj.kr 주소를 넣어요. {shortLink}의 클릭 집계도 그대로 쌓여요.</span></span>
                 </label>
               )}
-              {err && <p role="alert" className="mt-3 text-[13px] font-semibold text-rose-700">{err}</p>}
+              {err && <p role="alert" className="mt-3 text-[13px] font-semibold text-rose-700">{err}{short && <>{' '}<a href="/pricing" target="_blank" rel="noreferrer" className="whitespace-nowrap underline underline-offset-2 text-stone-900">충전하러 가기</a></>}</p>}
               <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <button type="submit" disabled={busy || !body.trim() || !callback || (long && !subject.trim())} className={`${FIX_PRIMARY} h-12 min-w-[140px] text-[15px]`}>
                   {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <WandSparkles className="w-4 h-4" />}고치기
                 </button>
-                <span className="text-[12.5px] text-stone-600">시험 문자를 최대 8통까지 보내 확인해요. 몇 분 걸리고, 창을 닫아도 계속해요.</span>
+                <span className="text-[12.5px] text-stone-600 leading-relaxed"><b className="block text-stone-800">도착하는 글을 찾으면 {creditText('spam-fix')}, 못 찾으면 들지 않아요</b>시험 문자를 최대 8통까지 보내 확인해요. 몇 분 걸리고, 창을 닫아도 계속해요.</span>
               </div>
             </form>
           ) : gone ? (
@@ -126,7 +130,7 @@ export default function SpamFixPage() {
           ) : (
             <>
               <SpamFixView run={run} again={again} actions={<>
-                {run.end?.body === null && <button type="button" onClick={reuse} className={FIX_PRIMARY}>이 글로 다시</button>}
+                {run.end?.body === null && run.end.kind !== 'unpaid' && <button type="button" onClick={reuse} className={FIX_PRIMARY}>이 글로 다시</button>}
                 <button type="button" onClick={fresh} className={FIX_GHOST}>다른 글 고치기</button>
               </>} />
               {!run.end?.body && (
@@ -152,7 +156,7 @@ export default function SpamFixPage() {
                         <span className="block text-[13px] font-semibold text-stone-900 truncate">{x.title}</span>
                         <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-stone-600">
                           {x.status !== 'done' && <Loader2 className="w-3 h-3 animate-spin text-amber-600" />}
-                          <b className={x.endKind === 'found' ? 'text-amber-800' : 'text-stone-700'}>{x.status === 'asking' ? '답을 기다려요' : x.status === 'done' ? STATE[x.endKind || ''] || '끝' : '고치는 중'}</b>
+                          <b className={x.endKind === 'found' || x.endKind === 'unpaid' ? 'text-amber-800' : 'text-stone-700'}>{x.status === 'asking' ? '답을 기다려요' : x.status === 'done' ? STATE[x.endKind || ''] || '끝' : '고치는 중'}</b>
                           <span>{new Date(x.createdAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
                         </span>
                       </button>

@@ -75,7 +75,8 @@ export const shortLinksOf = (t: FixText, env: Pick<FixEnv, 'sample'>): string[] 
 }))];
 /** 시작한 자리 — card = AI 오퍼레이터의 카드(요금제) · check = 무료 체험 검사 창(막힌 체험 검사마다 한 번). 표에는 옛 agency(대행 · 1226 뺌)가 남아 있다 */
 export type FixOwner = 'card' | 'check';
-export type FixEndKind = 'as_is' | 'found' | 'not_found' | 'no_reply' | 'failed' | 'refused' | 'stopped';
+/** unpaid = 찾았지만 크레딧이 모자라 보관한 글(충전하면 연다 · end.text = 그 글) */
+export type FixEndKind = 'as_is' | 'found' | 'unpaid' | 'not_found' | 'no_reply' | 'failed' | 'refused' | 'stopped';
 
 /** 글 한 벌(고객이 넣은 꼴 그대로) + 보낼 글을 만드는 데 드는 값 */
 export interface FixText { body: string; subject: string }
@@ -104,6 +105,10 @@ export interface FixState {
   /** 끝난 확인(일반 검사 · 차례 = 이름표 번호) — error = 답을 다 받지 못했다 */
   checks: Array<{ text: number; to: string[]; error?: 'no_reply' | 'failed'; reason?: string }>;
   end: { kind: FixEndKind; carriers: string[]; reason?: string; text?: number; tried?: number } | null;
+  /** 접수할 때 알린 값 — 찾으면 이만큼 걷는다 · 없음 = 걷지 않는다(무료 체험 · 값을 붙이기 전에 시작한 일감) */
+  fee?: number;
+  /** 이 일감이 걷은 크레딧(화면 표시용 · 진실 = 크레딧 원장) */
+  charged?: number;
 }
 /** 글 하나 · 통신사 하나의 답 — doubt = 통신사는 받았는데 폰 보고가 없다(확인 문자가 막힘 · 단말 고장을 가르는 중) · lost = 답을 받지 못함 · wait = 기다리는 중 · slow = 기다리는 중이지만 올 때가 지났다(다음 글을 보내도 된다) */
 export type FixMark = 'pass' | 'blocked' | 'doubt' | 'lost' | 'wait' | 'slow';
@@ -324,6 +329,7 @@ export function fixEndText(end: NonNullable<FixState['end']>, formal = false): s
   const where = names(end.carriers) || '통신사';
   if (end.kind === 'as_is') return say('지금 다시 보내니 세 통신사에 모두 도착했어요. 고치지 않고 보내셔도 돼요.', '다시 보내니 세 통신사에 모두 도착했습니다.');
   if (end.kind === 'found') return say('도착하는 글을 찾았어요.', '도착하는 글을 찾았습니다.');
+  if (end.kind === 'unpaid') return say('도착하는 글을 찾았어요. 찾는 사이 크레딧이 모자라 보관해 두었어요.', '도착하는 글을 찾았고, 크레딧이 모자라 보관해 두었습니다.');
   if (end.kind === 'no_reply') return say(`이 번호로 보낸 확인 문자가 ${where}에 도착했는지 알 수 없어 멈췄어요. 발신번호가 막혔거나 검사 응답이 늦는 경우예요.`, `확인 문자가 ${where}에 도착했는지 알 수 없어 확인하지 못했습니다.`);
   if (end.kind === 'failed') return `${say('통신사가 확인 문자를 받아 주지 않아 멈췄어요.', '통신사가 확인 문자를 받아 주지 않았습니다.')}${end.reason ? ` ${end.reason}` : ''}`;
   if (end.kind === 'refused') return say('이 글은 고쳐 드릴 수 없어요.', '이 글은 고쳐 드릴 수 없습니다.');

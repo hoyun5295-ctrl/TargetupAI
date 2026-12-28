@@ -218,6 +218,9 @@ export const CREDIT_COST_MAP: Record<string, number> = {
   // ★ 2026-12-21 C199 행사 페이지 받기(routes/event-pages.ts · 그 페이지 그 행사 기간에 한 번 · 멱등키 event-page-export:{page}:{시작~끝} · 같은 기간 다시 받기 0 · ★1222 Harold 100 → 200)
   //   한 줄 읽기(event-page-read · 템플릿 고르기만) = 미등록 0 · charge internal(설계서 §6-1 · AI 가 문구를 쓰지 않는다).
   'event-page-export': 200,
+  // ★ 2026-12-28 C202 스팸 문안 고치기(utils/spam-fix/fix-run.ts · 설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §24 · Harold 「3크레딧으로 설계」)
+  //   세 통신사에 도착하는 글을 찾았을 때만 · 못 찾음 · 원문 그대로 도착 · 멈춤 · 무료 체험 = 0 · 같은 날 같은 글 = 한 번. 글쓰기 AI(spam-fix-words) = 미등록 0(이 값에 포함).
+  'spam-fix': 3,
 };
 
 /**
