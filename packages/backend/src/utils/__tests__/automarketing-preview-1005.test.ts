@@ -35,7 +35,7 @@ vi.mock('../../services/ai', () => ({
   extractVarCatalog: () => ({ fieldMappings: { 이름: {}, 등급: {}, 포인트: {} }, availableVars: ['이름', '등급', '포인트'] }),
   filterVarCatalogByData: async (_c: any, vars: string[]) => { const i = vars.indexOf('포인트'); if (i >= 0) vars.splice(i, 1); },
 }));
-vi.mock('../ai-credit-calc', () => ({ getCreditCost: (s: string) => (s === 'ai-operator-propose' ? 5 : s === 'continuous-operator' ? 200 : 0) }));
+vi.mock('../ai-credit-calc', () => ({ OPERATION_MONTHLY_CAP: 100, getCreditCost: (s: string) => (s === 'ai-operator-propose' ? 5 : s === 'continuous-operator' ? 200 : 0) }));
 vi.mock('../ai-credit', () => ({ InsufficientCreditError: class InsufficientCreditError extends Error {} }));
 vi.mock('../audience-translate', () => ({
   translateAudience: (...a: any[]) => translateMock(...a),
@@ -154,7 +154,7 @@ describe('1. 미리보기 = 등록 0 · 대상은 번역 결과(계약) · 질�
     expect(buildCtxMock.mock.calls[0][0]).toMatchObject({ id: null, segmentKey: 'birthday' });
     expect(registerMock).not.toHaveBeenCalled();
     expect(out.appliedSegment).toEqual({ key: 'birthday', label: '생일 고객' });
-    expect(out.costs).toEqual({ start: 200, copy: 5, send: 0 });
+    expect(out.costs).toEqual({ start: 200, copy: 5, send: 0, sendMonthMax: 100 });
   });
 
   it('한 줄의 혜택(허용 꼴 하나) = 혜택 칸에 채우고 알린다 · 질문 0', async () => {

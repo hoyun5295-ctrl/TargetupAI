@@ -6,7 +6,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import * as ts from 'typescript';
-import { CREDIT_COST_MAP, CREDIT_UNIT_PRICE, CREDIT_VAT_RATE, CREDIT_TX_TYPES } from '../src/utils/ai-credit-calc';
+import { CREDIT_COST_MAP, CREDIT_UNIT_PRICE, CREDIT_VAT_RATE, CREDIT_TX_TYPES, OPERATION_MONTHLY_CAP } from '../src/utils/ai-credit-calc';
 
 export const GENERATED_PATH = join(__dirname, '..', '..', 'frontend', 'src', 'constants', 'credit.generated.ts');
 const CALC_PATH = join(__dirname, '..', 'src', 'utils', 'ai-credit-calc.ts');
@@ -29,6 +29,8 @@ export function renderFrontendCreditConstants(): string {
     '/** 원천 → 작업당 크레딧(백엔드 CREDIT_COST_MAP) */',
     `export const CREDIT_COSTS: Readonly<Record<string, number>> = {\n${costs}\n};`,
     '',
+    '/** 여정 · 자동 마케팅 하나가 한 달에 내는 실행 크레딧 최대 */',
+    `export const OPERATION_MONTHLY_CAP = ${OPERATION_MONTHLY_CAP};`,
     `export const CREDIT_UNIT_PRICE = ${CREDIT_UNIT_PRICE};`,
     `export const CREDIT_VAT_RATE = ${CREDIT_VAT_RATE};`,
     `export const CREDIT_TX_TYPES: readonly string[] = [${[...CREDIT_TX_TYPES].map((t) => `'${t}'`).join(', ')}];`,

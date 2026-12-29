@@ -60,7 +60,7 @@ import { getFatigueCap, getFatigueBlockedSet, recordFatigueSends } from './fatig
 import { randomUUID } from 'crypto';
 import { resolveAdGateMode, AdGateMode, gatePhones, linkAdMarksSafe, AdHold } from './ad-send-gate';   // ★ 2026-11-06 C110 광고 관문 · ★ C113 두 길
 import { prepaidDeduct, resolveKakaoCharge } from './prepaid';
-import { deductCreditSafe, deductCreditOutcome, isChargedByKey, InsufficientCreditError } from './ai-credit';
+import { deductCreditSafe, deductCreditOutcome, isChargedByKey, operationCapReached, InsufficientCreditError } from './ai-credit';
 import { getCreditCost, kstDateTag } from './ai-credit-calc';
 import { logCampaignTraining } from './training-logger';
 import { normalizePhone } from './normalize-phone';
@@ -147,8 +147,11 @@ export const JOURNEY_PAUSE_CREDIT_OUT = '이번 달 크레딧이 모자라 발�
  *   [CREDIT][MISS] 로그를 남긴다(뒤 확정 경로 chargeJourneyOperationCredit 가 같은 키로 다시 받는다).
  */
 export async function reserveJourneyOperationCredit(exec: { company_id: string; journey_id: string; lineage_root?: string | null; created_by?: string | null }, at: Date): Promise<boolean> {
-  const key = `journey-operation:${operationCreditRoot(exec)}:${kstDateTag(at)}`;
-  if (await isChargedByKey(exec.company_id, key)) return true;
+  const root = operationCreditRoot(exec);
+  const key = `journey-operation:${root}:${kstDateTag(at)}`;
+  const capUnit = { id: root, at };
+  // ★ 1229 C218 — 이 달 최대를 이미 냈으면 차감 없이 참(잔액이 없어도 보낸다 · 회사 행을 잠그지 않는다)
+  if (await isChargedByKey(exec.company_id, key) || await operationCapReached(exec.company_id, 'journey-operation', capUnit)) return true;
   try {
     await deductCreditOutcome({
       companyId: exec.company_id,
@@ -157,6 +160,7 @@ export async function reserveJourneyOperationCredit(exec: { company_id: string; 
       idempotencyKey: key,
       createdBy: exec.created_by || null,
       throwOnInsufficient: true,
+      capUnit,
     });
     return true;
   } catch (e) {
@@ -1671,6 +1675,7 @@ async function chargeJourneyOperationCredit(exec: ExecutionRow, sentAt: Date): P
     source: 'journey-operation',
     idempotencyKey: `journey-operation:${operationCreditRoot(exec)}:${kstDateTag(sentAt)}`,
     createdBy: exec.created_by || null,
+    capUnit: { id: operationCreditRoot(exec), at: sentAt },   // ★ 1229 C218 한 달 최대(그 발송이 속한 달)
   });
 }
 

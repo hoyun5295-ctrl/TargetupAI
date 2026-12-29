@@ -4,6 +4,8 @@
  */
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { formatDateTime, formatDate } from '../../../utils/formatDate';
+import { forecastBasisText } from '../../../utils/journey-credit-copy';
+import { OPERATION_MONTHLY_CAP } from '../../../constants/credit';
 import type { ModalState } from '../admin-types';
 import { ADMIN_TABLE_ONELINE, ADMIN_TR_OPEN, AdminDetailItem, AdminDetailModal, AdminLongText, adminRowOpen } from '../ui/admin-ui'; // ★ 2026-10-20 표 칸 한 줄 · 행 = 상세 창
 
@@ -185,7 +187,7 @@ const handleApproveRequest = async (id: string) => {
                             : (detail.journey_forecast.perLineage?.length || Number(detail.journey_forecast.autoMarketing30) > 0)
                               ? <span className={detail.requested_plan_credits != null && Number(detail.journey_forecast.total) > Number(detail.requested_plan_credits) ? 'text-amber-700 font-semibold' : ''}>
                                   여정 {(detail.journey_forecast.perLineage?.length || 0)}개{Number(detail.journey_forecast.autoMarketing30) > 0 ? ` · 자동 마케팅 ${Number(detail.journey_forecast.autoMarketing30).toLocaleString()}` : ''} · 한 달 {Number(detail.journey_forecast.total).toLocaleString()}
-                                  {detail.journey_forecast.basis === 'measured' ? '(지난 30일 실제)' : '(새 여정은 최대로 셈)'}
+                                  {forecastBasisText(String(detail.journey_forecast.basis || 'measured'), OPERATION_MONTHLY_CAP)}
                                   {detail.requested_plan_credits != null ? ` · 신청 요금제 기본 ${Number(detail.requested_plan_credits).toLocaleString()}` : ''}
                                   {detail.requested_plan_credits != null && Number(detail.journey_forecast.total) > Number(detail.requested_plan_credits) ? ' · 모자라면 여정 · 자동 마케팅이 멈춰요' : ''}
                                 </span>

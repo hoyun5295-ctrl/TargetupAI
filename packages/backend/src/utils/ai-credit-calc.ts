@@ -266,6 +266,12 @@ export function dailyDbAnalysisCredits(customerCount: number): number {
  */
 export const SEND_CREDIT_SOURCES: ReadonlySet<string> = new Set(['continuous-operator-send', 'planner-touchpoint-send', 'journey-operation']);
 
+/**
+ * ★ 2026-12-29 C218 — 실행 크레딧의 한 달(한국 시간 1일 ~ 말일) 최대. 여정 하나(계보) · 자동 마케팅 하나마다 따로 센다.
+ *   넘으면 그 달은 걷지 않고 그대로 보낸다(Harold 「하나당 월 최대 100, 개수 제한 없음」 · 세는 곳 = ai-credit-ledger operationPaidInMonth).
+ */
+export const OPERATION_MONTHLY_CAP = 100;
+
 /** 운영(반복) 발송 source — 마이너스 허용 대상(활성 여정·자동마케팅 실행). 그 외는 0에서 차단. (v2 2026-06-30) */
 const OPERATION_SOURCES = new Set(['continuous-operator-send']);
 export function isOperationSource(source: string | undefined | null): boolean {

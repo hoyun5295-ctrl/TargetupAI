@@ -2,7 +2,7 @@ import { Sparkles, Route, Smartphone, Layers, PenLine, Wand2, Repeat, Play, Send
 import { CREDIT_COSTS, CREDIT_UNIT_PRICE, creditTxDelta } from './credit.generated';
 
 // ★ 2026-11-01 크레딧 컨트롤타워 §16-2(D1) — 단가 · 충전 단가 · 부가세 · 일일 분석 식 · 원장 증감 = 백엔드 CT 에서 만든 파일(손 수정 금지 · 시험 대조)
-export { CREDIT_COSTS, CREDIT_UNIT_PRICE, CREDIT_VAT_RATE, CREDIT_TX_TYPES, dailyDbAnalysisCredits, calcRechargeAmount, creditTxDelta } from './credit.generated';
+export { CREDIT_COSTS, OPERATION_MONTHLY_CAP, CREDIT_UNIT_PRICE, CREDIT_VAT_RATE, CREDIT_TX_TYPES, dailyDbAnalysisCredits, calcRechargeAmount, creditTxDelta } from './credit.generated';
 
 /**
  * 종량제 크레딧 공용 상수 (D229+ UI 폴리시).

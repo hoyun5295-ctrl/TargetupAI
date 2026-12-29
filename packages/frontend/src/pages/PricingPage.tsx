@@ -8,7 +8,8 @@ import CreditSummaryBar from '../components/credit/CreditSummaryBar';
 import CreditRechargeModal from '../components/credit/CreditRechargeModal';
 import PrepaidTermCard, { prepaidTermRequestNote, type PrepaidTermView } from '../components/PrepaidTermCard';
 import BalanceModals from '../components/BalanceModals';
-import { PLAN_INFRA, planBonusPct, dailyDbAnalysisCredits } from '../constants/credit';
+import { PLAN_INFRA, planBonusPct, dailyDbAnalysisCredits, OPERATION_MONTHLY_CAP } from '../constants/credit';
+import { forecastBasisText } from '../utils/journey-credit-copy';
 import { useToast } from '../components/ToastProvider';
 import { goBackOr } from '../lib/scroll-restoration';
 
@@ -903,7 +904,7 @@ export default function PricingPage() {
                 <div className="rounded-lg bg-amber-50 ring-1 ring-amber-200 px-3 py-2.5 mb-4 text-xs text-amber-900 leading-relaxed">
                   <p>
                     켜 둔 여정 {journeyCreditWarn.lineages.toLocaleString()}개{journeyCreditWarn.autoMarketing > 0 ? ` · 자동 마케팅(${journeyCreditWarn.autoMarketing.toLocaleString()})` : ''}가 한 달에 {journeyCreditWarn.total.toLocaleString()}크레딧을 써요
-                    {journeyCreditWarn.basis === 'measured' ? '(지난 30일 실제)' : '(지난 30일 실제 · 켠 지 30일이 안 된 여정은 최대로 셈)'}.
+                    {forecastBasisText(journeyCreditWarn.basis, OPERATION_MONTHLY_CAP)}.
                     바꿀 요금제의 한 달 기본 크레딧은 {journeyCreditWarn.planCredits.toLocaleString()}이에요.
                   </p>
                   <p className="mt-1 font-semibold">크레딧이 모자라면 켜 둔 여정 · 자동 마케팅이 멈춰요.</p>

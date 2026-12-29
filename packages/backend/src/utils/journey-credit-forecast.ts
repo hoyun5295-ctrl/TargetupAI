@@ -4,7 +4,8 @@
  * 요금제 내림 경고(고객 신청 · 슈퍼관리자 승인 목록)와 지도 요약 숫자가 같은 함수를 쓴다(숫자가 화면마다 다르면 그 자체가 클레임).
  * 예측 모델을 쓰지 않는다. 사실과 규칙 두 가지만:
  *   - 계보의 첫 운영 차감이 30일보다 오래됐으면 = 지난 30일 운영 차감 행 수 × 단가(원장 사실 · basis 'measured')
- *   - 아니면 = 30일 × 단가(규칙 · basis 'max' · 화면에 「최대」)
+ *   - 아니면 = 한 달 최대(규칙 · basis 'max' · 화면에 「최대」)
+ *   ★ 2026-12-29 C218 — 어느 쪽이든 하나마다 한 달 최대(OPERATION_MONTHLY_CAP)를 넘지 않는다(30일이 두 달에 걸치면 원장 사실은 넘을 수 있다).
  * approved_at 은 다시 켤 때 NOW 로 덮여(journey-builder activateJourney) 「켠 지 며칠」의 기준으로 못 쓴다 → 원장 첫 차감을 쓴다.
  * 운영 키 = journey-operation:{계보 뿌리 또는 V.3 전 판 id}:{KST 날짜} → 키 둘째 마디를 여정 표로 이어 계보로 모은다.
  * ⛔ 조회 실패는 던진다(모르는 값을 0 으로 접지 않는다 · 호출부 503/500).
@@ -14,8 +15,8 @@
  */
 import { query } from '../config/database';
 import { lineageColumnsReady } from './journey-lineage';
-import { getCreditCost } from './ai-credit-calc';
-import { deductStatsByKeySegment, deductCountSince } from './ai-credit-ledger';
+import { getCreditCost, OPERATION_MONTHLY_CAP } from './ai-credit-calc';
+import { deductStatsByKeySegment } from './ai-credit-ledger';
 
 export interface ForecastLineage {
   rootId: string;
@@ -28,9 +29,9 @@ export interface ForecastLineage {
 }
 
 export interface JourneyCreditForecast {
-  /** 여정 운영 예상 + 자동 마케팅 운영(지난 30일 실제) */
+  /** 여정 운영 예상 + 자동 마케팅 운영(지난 30일 · 하나마다 한 달 최대까지) */
   total: number;
-  /** 자동 마케팅 운영 크레딧(지난 30일 실제 · 원장) */
+  /** 자동 마케팅 운영 크레딧(지난 30일 실제 · 원장 · 하나마다 한 달 최대까지) */
   autoMarketing30?: number;
   basis: 'measured' | 'max' | 'mixed';
   perLineage: ForecastLineage[];
@@ -69,7 +70,7 @@ export function computeJourneyCreditForecast(input: {
       rootId: a.root,
       name: String(a.name || '').replace(/ \(새 판\)$/, ''),
       measured30,
-      credits: old ? measured30 : input.unitCost * FORECAST_WINDOW_DAYS,
+      credits: Math.min(old ? measured30 : input.unitCost * FORECAST_WINDOW_DAYS, OPERATION_MONTHLY_CAP),
       basis: old ? 'measured' : 'max',
     });
   }
@@ -113,6 +114,20 @@ export async function operationCredits30dByRoot(companyId: string, now: Date = n
   return out;
 }
 
+/** 자동 마케팅 = 지난 30일 실제(원장 · 키 둘째 칸 = 제안 id)를 자동 마케팅마다 모아 한 달 최대까지만 */
+async function autoMarketingForecast(companyId: string, now: Date): Promise<number> {
+  const led = (await deductStatsByKeySegment({ query }, { companyId, source: 'continuous-operator-send', segment: 2, windowDays: FORECAST_WINDOW_DAYS, now })).filter((r) => r.n > 0);
+  if (led.length === 0) return 0;
+  const owners = await query(`SELECT id::text AS id, operator_id::text AS op FROM operator_proposals WHERE company_id = $1::uuid AND id::text = ANY($2::text[])`, [companyId, led.map((r) => r.segment)]);
+  const opOf = new Map(owners.rows.map((r: any) => [String(r.id), String(r.op)]));
+  const byOp = new Map<string, number>();
+  for (const r of led) {
+    const op = opOf.get(r.segment) ?? r.segment;
+    byOp.set(op, (byOp.get(op) || 0) + r.n * getCreditCost('continuous-operator-send'));
+  }
+  return [...byOp.values()].reduce((s, v) => s + Math.min(v, OPERATION_MONTHLY_CAP), 0);
+}
+
 /** 회사 하나의 예상(켜진 여정 · 계보 표 · 원장 각 1번). */
 export async function journeyCreditForecast(companyId: string, now: Date = new Date()): Promise<JourneyCreditForecast> {
   const ready = await lineageColumnsReady();
@@ -123,8 +138,7 @@ export async function journeyCreditForecast(companyId: string, now: Date = new D
       ORDER BY ${ready ? 'entry_closed_at NULLS FIRST, ' : ''}created_at ASC`,
     [companyId],
   );
-  const amCount = await deductCountSince({ query }, { companyId, source: 'continuous-operator-send', windowDays: FORECAST_WINDOW_DAYS, now });
-  const autoMarketing30 = amCount * getCreditCost('continuous-operator-send');
+  const autoMarketing30 = await autoMarketingForecast(companyId, now);
   if (act.rows.length === 0) return { total: autoMarketing30, autoMarketing30, basis: 'measured', perLineage: [] };
   const { idToRoot, ledger } = await loadOperationLedger(companyId, now, rootSql);
   const f = computeJourneyCreditForecast({

@@ -3,7 +3,8 @@
  *
  * 기대값은 손으로 센 예(독립 출처):
  *   - 켠 지 30일이 넘은 계보 = 지난 30일 운영 차감 행 수 × 10(원장 사실)
- *   - 30일이 안 된 계보 = 300(30일 × 10 · 규칙 · 「최대」)
+ *   - 30일이 안 된 계보 = 100(★ 2026-12-29 C218 하나마다 한 달 최대 · 규칙 · 「최대」 · 옛 = 30일 × 10)
+ *   - 실측도 하나마다 100 까지만 센다(상한 전 기록 · 두 달에 걸친 30일)
  *   - V.3 전 새 판 id 키로 받은 행도 같은 계보로 모은다
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -13,7 +14,7 @@ const NOW = new Date('2026-10-20T03:00:00Z');
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86400000);
 
 describe('computeJourneyCreditForecast (순수)', () => {
-  it('오래된 계보 = 30일 실측 · 새 계보 = 최대 300', () => {
+  it('오래된 계보 = 30일 실측(100 까지) · 새 계보 = 최대 100', () => {
     const r = computeJourneyCreditForecast({
       now: NOW,
       unitCost: 10,
@@ -25,10 +26,10 @@ describe('computeJourneyCreditForecast (순수)', () => {
       ],
     });
     expect(r.perLineage).toEqual([
-      { rootId: 'A', name: '신규 가입', measured30: 120, credits: 120, basis: 'measured' },
-      { rootId: 'B', name: '휴면', measured30: 30, credits: 300, basis: 'max' },
+      { rootId: 'A', name: '신규 가입', measured30: 120, credits: 100, basis: 'measured' },
+      { rootId: 'B', name: '휴면', measured30: 30, credits: 100, basis: 'max' },
     ]);
-    expect(r.total).toBe(420);
+    expect(r.total).toBe(200);
     expect(r.basis).toBe('mixed');
   });
   it('V.3 전 새 판 키(B2) · 뿌리 키(B)가 같은 계보로 모인다 · 첫 차감은 둘 중 이른 것', () => {
@@ -53,8 +54,8 @@ describe('computeJourneyCreditForecast (순수)', () => {
       idToRoot: new Map([['C', 'C'], ['X', 'X']]),
       ledger: [{ journeyKey: 'X', n30: 30, firstAt: daysAgo(100) }],
     });
-    expect(r.perLineage).toEqual([{ rootId: 'C', name: '생일', measured30: 0, credits: 300, basis: 'max' }]);
-    expect(r.total).toBe(300);
+    expect(r.perLineage).toEqual([{ rootId: 'C', name: '생일', measured30: 0, credits: 100, basis: 'max' }]);
+    expect(r.total).toBe(100);
     expect(r.basis).toBe('max');
   });
   it('같은 계보의 켜진 판이 둘(옛 판 마무리 + 새 판)이어도 한 줄', () => {
@@ -66,7 +67,8 @@ describe('computeJourneyCreditForecast (순수)', () => {
       ledger: [{ journeyKey: 'D', n30: 20, firstAt: daysAgo(40) }],
     });
     expect(r.perLineage.length).toBe(1);
-    expect(r.total).toBe(200);
+    expect(r.perLineage[0].measured30).toBe(200);
+    expect(r.total).toBe(100);
   });
   it('켜진 여정이 없으면 0', () => {
     const r = computeJourneyCreditForecast({ now: NOW, unitCost: 10, active: [], idToRoot: new Map(), ledger: [] });
@@ -89,8 +91,9 @@ describe('journeyCreditForecast (원장 조회 1번)', () => {
     q.mockImplementation(async (sql: string, params: any[] = []) => {
       if (/FROM ai_credit_transactions/.test(sql) && params[1] === 'continuous-operator-send') {
         expect(sql).toContain("type = 'deduct'");
-        return { rows: [{ n: 2 }] };   // ★ 2026-10-23 자동 마케팅 운영 2일 × 10
+        return { rows: [{ seg: 'P1', n: 1 }, { seg: 'P2', n: 1 }, { seg: 'P9', n: 0 }] };   // ★ 2026-10-23 자동 마케팅 운영 2회차 × 10
       }
+      if (/FROM operator_proposals/.test(sql)) { expect(params[1]).toEqual(['P1', 'P2']); return { rows: [{ id: 'P1', op: 'O' }, { id: 'P2', op: 'O' }] }; }
       if (/FROM ai_credit_transactions/.test(sql)) {
         expect(params[1]).toBe('journey-operation');
         expect(sql).toContain("type = 'deduct'");

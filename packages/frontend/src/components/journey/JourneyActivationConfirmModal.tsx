@@ -25,7 +25,8 @@ import {
 import { useToast } from '../ToastProvider';
 import CreditConfirmModal from '../credit/CreditConfirmModal';
 import { journeyCapHelp } from '../../utils/journey-cap-copy';
-import { RESUME_CHOOSE_FROM_LIST, resumeDoneLine, withOlderFailedLine, type ResumeChoiceView } from '../../utils/journey-credit-copy';
+import { RESUME_CHOOSE_FROM_LIST, creditOperation, resumeDoneLine, withOlderFailedLine, type ResumeChoiceView } from '../../utils/journey-credit-copy';
+import { OPERATION_MONTHLY_CAP, creditCost } from '../../constants/credit';
 import type { ResumePick } from './ResumeTimingChoice';
 
 interface Props {
@@ -265,6 +266,9 @@ export default function JourneyActivationConfirmModal({
     navigate(`/ai-journeys?journey=${encodeURIComponent(journeyId)}&step=${encodeURIComponent(failedStep.stepId)}`);
   };
 
+  // ★ 1229 C218 — 처음 켜기(한 번) + 보내는 날마다(한 달 최대) · 켜기 전에 알린다
+  const operationLine = creditOperation(creditCost('journey-operation'), OPERATION_MONTHLY_CAP);
+
   const isInsufficientBalance = balance != null && result != null && balance < result.totalCost;
 
   return (
@@ -272,6 +276,7 @@ export default function JourneyActivationConfirmModal({
       <CreditConfirmModal
         open={creditConfirm}
         source="journey-activate"
+        description={operationLine}
         onConfirm={() => { setCreditConfirm(false); void runActivate(); }}
         onCancel={() => setCreditConfirm(false)}
       />
@@ -444,6 +449,11 @@ export default function JourneyActivationConfirmModal({
                     </div>
                   )}
                 </div>
+              </div>
+
+              <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-[13px] leading-relaxed text-slate-700 break-keep">
+                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" aria-hidden />
+                <span>{(activationCost ?? 0) > 0 ? `켜면 ${(activationCost ?? 0).toLocaleString('ko-KR')}크레딧이 한 번 차감돼요. ` : ''}{operationLine}</span>
               </div>
 
               <div className="p-3 rounded-xl bg-violet-50 border border-violet-200">

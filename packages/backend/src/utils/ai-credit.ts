@@ -16,11 +16,11 @@
 import { isDemoCompany } from './demo-company';   // ★ 2026-10-09 시연 회사 = AI 크레딧 차감 0
 import { ACTIVE_PAID_PLAN_WHERE } from './plan-guard';   // ★ 2026-11-09 DB 일일 분석 대상 판정(워커와 같은 조각)
 import { pool } from '../config/database';
-import { needsMonthlyReset, creditApplies } from './ai-credit-calc';
+import { needsMonthlyReset, creditApplies, OPERATION_MONTHLY_CAP } from './ai-credit-calc';
 import { projectBaseAfterClose, creditSeqReady, monthKeyOf } from './ai-credit-month';
 import { setCreditEvent } from './request-context';
 import { isUuid } from './normalize';
-import { likeLiteral } from './ai-credit-ledger';
+import { likeLiteral, operationPaidInMonth, type OperationUnit } from './ai-credit-ledger';
 import { UserFacingError } from './http-error';
 import {
   loadCreditRow,
@@ -103,6 +103,14 @@ export async function hasCreditForStrict(companyId: string, cost: number, source
   const base = await projectBaseAfterClose(pool, companyId, row, new Date());
   const purchased = Number(row.purchased) || 0;
   return (base + purchased) - cost >= -creditOverageAllowance(row, source);
+}
+
+/**
+ * ★ 2026-12-29 C218 — 이 여정 · 자동 마케팅이 이 달 실행 크레딧 최대를 이미 냈나(= 이번에 걷을 것이 없다 · 잔액이 없어도 보낸다).
+ *   확정은 차감이 회사 행을 잠근 채 다시 센다(_deductWithClient capUnit). 여기는 잠그지 않고 먼저 묻는 자리. 조회 실패는 던진다.
+ */
+export async function operationCapReached(companyId: string, source: string, unit: OperationUnit): Promise<boolean> {
+  return (await operationPaidInMonth(pool, { companyId, source, unit })) >= OPERATION_MONTHLY_CAP;
 }
 
 /**
@@ -197,6 +205,7 @@ export async function deductCredit(opts: {
   aiCallLogId?: string | null;
   createdBy?: string | null;
   idempotencyKey?: string;
+  capUnit?: OperationUnit;
 }): Promise<DeductResult> {
   const empty: DeductResult = { deducted: false, fromBase: 0, fromPurchased: 0, baseAfter: 0, purchasedAfter: 0 };
   if (!opts.companyId || !opts.cost || opts.cost <= 0) return empty;
@@ -215,6 +224,7 @@ export async function deductCredit(opts: {
         aiCallLogId: opts.aiCallLogId,
         createdBy: opts.createdBy,
         idempotencyKey: opts.idempotencyKey,
+        capUnit: opts.capUnit,
       },
       now
     );
@@ -230,7 +240,7 @@ export async function deductCredit(opts: {
  * 차감 결말 — **`true/false` 둘로는 "돈이 실제로 빠졌는가"를 못 가른다.**
  *  - `deducted` = 원장이 움직였다 / `duplicate` = 같은 키로 이미 원장에 있다(둘 다 "수금됨")
  *  - `not_applicable` = 크레딧제 미적용이라 원장이 안 움직인다(수금 아님 — 금액을 표시하면 안 된다)
- *  - `not_required` = 걷을 것이 없다(cost 0·회사 없음) / `failed` = 잔액 부족·영구 실패(차감 의무 남음)
+ *  - `not_required` = 걷을 것이 없다(cost 0·회사 없음·★ C218 이 달 실행 크레딧 최대를 이미 냄) / `failed` = 잔액 부족·영구 실패(차감 의무 남음)
  */
 export type DeductOutcome = 'deducted' | 'duplicate' | 'not_applicable' | 'not_required' | 'failed';
 
@@ -261,6 +271,8 @@ export async function deductCreditOutcome(
     idempotencyKey?: string;
     /** ★ 2026-09-27 한줄로 V2(Codex 차수3 D 2R) — 잔액 부족을 'failed'로 접지 않고 그 예외를 그대로 던진다(성공 뒤 차감 확정 전용 · 기본 = 종전). */
     throwOnInsufficient?: boolean;
+    /** ★ 2026-12-29 C218 — 실행 크레딧의 한 달 최대를 세는 하나(여정 계보 · 자동 마케팅 · 이미 채웠으면 not_required) */
+    capUnit?: OperationUnit;
   },
   _deps?: { deductFn?: typeof deductCredit; sleep?: (ms: number) => Promise<void> }
 ): Promise<DeductOutcome> {
@@ -284,6 +296,7 @@ export async function deductCreditOutcome(
         aiCallLogId: opts.aiCallLogId,
         createdBy: opts.createdBy,
         idempotencyKey,
+        capUnit: opts.capUnit,
       });
       // 사후 토스트용 — 차감 성공 시 요청 컨텍스트에 기록(응답 미들웨어가 _credit 첨부). worker는 no-op.
       if (result?.deducted) {
@@ -293,6 +306,7 @@ export async function deductCreditOutcome(
       // 차감이 안 일어났다 — 사유를 봐야 "돈이 빠졌는가"가 갈린다(재시도해도 바뀌지 않는 결말들이다).
       if (result?.skipReason === 'duplicate') return 'duplicate';
       if (result?.skipReason === 'not_applicable') return 'not_applicable';
+      if (result?.skipReason === 'monthly_cap') return 'not_required';
       reportCreditMiss({ companyId: opts.companyId, source: opts.source, cost: opts.cost, key: idempotencyKey || opts.aiCallLogId || null, reason: String(result?.skipReason || 'unknown') });
       return 'failed';
     } catch (err: any) {

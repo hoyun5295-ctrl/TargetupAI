@@ -17,6 +17,8 @@
  *   · `constants/credit.ts COMMON_SERVICE_LINE`("스타터부터 AI 전 기능").
  */
 
+import { OPERATION_MONTHLY_CAP } from '../utils/ai-credit-calc';
+
 export const PLAN_FEATURE_MIN_PLAN = '스타터';
 
 export interface PlanFeatureIntro {
@@ -148,7 +150,7 @@ export const PLAN_FEATURE_INTROS: PlanFeatureIntro[] = [
     costs: [
       { label: '단계 설계(AI 만들기 한 번)', source: 'journey-ai-generate' },
       { label: '활성화(처음 한 번)', source: 'journey-activate' },
-      { label: '발송하는 날(그날 여러 통이어도 한 번)', source: 'journey-operation' },
+      { label: `발송하는 날(그날 여러 통이어도 한 번 · 여정 하나에 한 달 최대 ${OPERATION_MONTHLY_CAP})`, source: 'journey-operation' },
       { label: '스팸에 걸린 문안 AI 재작성', source: 'journey-ai-refine' },
     ],
     costNote: '문자 발송비는 크레딧과 별도로 요금표대로 나갑니다',
@@ -191,7 +193,7 @@ export const PLAN_FEATURE_INTROS: PlanFeatureIntro[] = [
     costs: [
       { label: '첫 제안 미리보기(문안 직접 쓰면 무료)', source: 'ai-operator-propose' },
       { label: '시작(처음 한 번)', source: 'continuous-operator' },
-      { label: '발송하는 회차마다', source: 'continuous-operator-send' },
+      { label: `발송하는 회차마다(자동 마케팅 하나에 한 달 최대 ${OPERATION_MONTHLY_CAP})`, source: 'continuous-operator-send' },
     ],
     costNote: '문자 발송비는 크레딧과 별도로 요금표대로 나갑니다',
   },

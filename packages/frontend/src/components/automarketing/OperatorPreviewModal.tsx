@@ -52,7 +52,7 @@ export interface OperatorPreviewData {
   repeatNotice?: string | null;
   copyStale: boolean;
   sendVia: { callback: string | null; adminPhone: string | null };
-  costs: { start: number; copy: number; send: number };
+  costs: { start: number; copy: number; send: number; /** ★ 1229 C218 자동 마케팅 하나가 한 달에 내는 발송 크레딧 최대(서버가 옛 판인 잠깐 = 없음) */ sendMonthMax?: number };
   audience: {
     mode: 'axis' | 'filters' | 'none';
     label: string | null;
@@ -706,7 +706,7 @@ export default function OperatorPreviewModal({
                 {mode === 'new' ? (
                   <>
                     <p>시작하면 <b className="text-slate-900">{startCost.toLocaleString()}크레딧</b>{balance && balance.enabled ? ` · 잔액 ${balance.total.toLocaleString()} → ${(balance.total - startCost).toLocaleString()}` : ''}</p>
-                    <p className="text-slate-500">회차마다 보내기 직전 {d.costs.send.toLocaleString()}크레딧 · 못 보낸 회차는 돌려 드려요 · 모자란 회차는 멈추고 문자로 알려 드려요</p>
+                    <p className="text-slate-500">회차마다 보내기 직전 {d.costs.send.toLocaleString()}크레딧{d.costs.sendMonthMax ? ` · 한 달 최대 ${d.costs.sendMonthMax.toLocaleString()}크레딧` : ''} · 못 보낸 회차는 돌려 드려요 · 모자란 회차는 멈추고 문자로 알려 드려요</p>
                   </>
                 ) : (
                   <p>승인에는 크레딧이 차감되지 않아요. 보낸 회차만 발송 크레딧이 차감돼요.</p>

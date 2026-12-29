@@ -30,7 +30,7 @@ describe('여정 운영 마이너스 0 (선불 · 후불 같음)', () => {
 
 vi.mock('../ai-credit', () => {
   class InsufficientCreditError extends Error {}
-  return { deductCreditSafe: vi.fn(), deductCreditOutcome: vi.fn(), isChargedByKey: vi.fn(), InsufficientCreditError };
+  return { deductCreditSafe: vi.fn(), deductCreditOutcome: vi.fn(), isChargedByKey: vi.fn(), operationCapReached: vi.fn(async () => false), InsufficientCreditError };
 });
 
 describe('실행기 크레딧 = 보내기 전 그 자리 차감(★ Codex 적대 A1 · 확인과 차감 사이 경합 0)', () => {
@@ -49,6 +49,15 @@ describe('실행기 크레딧 = 보내기 전 그 자리 차감(★ Codex 적대
     const ok = await mod.reserveJourneyOperationCredit({ company_id: 'c', journey_id: 'v2', lineage_root: 'root' }, new Date('2026-10-20T03:00:00Z'));
     expect(ok).toBe(true);
     expect(charged).toHaveBeenCalledWith('c', 'journey-operation:root:20261020');
+    expect(outcome).not.toHaveBeenCalled();
+  });
+  it('★ 1229 C218 — 이 달 최대를 이미 냈으면 차감 없이 통과(잔액이 없어도 보낸다)', async () => {
+    const credit: any = await import('../ai-credit');
+    charged.mockResolvedValue(false);
+    credit.operationCapReached.mockResolvedValueOnce(true);
+    const at = new Date('2026-10-20T03:00:00Z');
+    expect(await mod.reserveJourneyOperationCredit({ company_id: 'c', journey_id: 'v2', lineage_root: 'root' }, at)).toBe(true);
+    expect(credit.operationCapReached).toHaveBeenLastCalledWith('c', 'journey-operation', { id: 'root', at });
     expect(outcome).not.toHaveBeenCalled();
   });
   it('아직 안 받았으면 같은 키로 엄격 차감(잔액 부족은 던진다 · 마이너스 0) — 성공 = 참', async () => {

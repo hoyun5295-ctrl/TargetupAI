@@ -28,6 +28,7 @@ import { AlertCircle, CheckCircle2, Loader2, Power, Users, X, XCircle } from 'lu
 import JourneyModalShell from '../JourneyModalShell';
 import ResumeTimingChoice, { type ResumePick } from '../ResumeTimingChoice';
 import { resumeNeedsChoice, resumeChoiceLines, resumeDoneLine, resumeOlderFailedLine, resumeHeldLine, type ResumeChoiceView } from '../../../utils/journey-credit-copy';
+import { OPERATION_MONTHLY_CAP, creditCost } from '../../../constants/credit';
 import { journeyCapHelp } from '../../../utils/journey-cap-copy';
 import { STANDING_TRIGGERS } from '../../../utils/journey-start-form';
 import { fetchJson, sendJson } from '../../../utils/dashboard-live';
@@ -507,7 +508,7 @@ export default function BatchActivateModal({ open, onClose, data, preselect, onE
                 <>켜는 중이에요. 닫아도 계속 켜져요.</>
               ) : (
                 <>
-                  {selectedList.length}개 켜기{totalLine(total, selectedList.length) ? ` · ${totalLine(total, selectedList.length)}` : ''} · {credit > 0 ? `처음 켜기 ${credit} 크레딧` : '크레딧 0'}
+                  {selectedList.length}개 켜기{totalLine(total, selectedList.length) ? ` · ${totalLine(total, selectedList.length)}` : ''} · {credit > 0 ? `처음 켜기 ${credit} 크레딧` : '켜기 크레딧 0'} · 보내는 날 여정마다 {creditCost('journey-operation')}(한 달 최대 {OPERATION_MONTHLY_CAP})
                   {!allCaps && selectedList.length > 0 ? ' · 최대 인원은 1 이상으로 넣거나 비워 주세요' : !allAck ? ' · 함께 시작되는 여정을 골라 주세요' : needTiming && !timingPick ? ' · 예정 시각이 지난 고객을 언제 보낼지 골라 주세요' : capStops ? ' · 켜면 바로 멈추는 여정이 있어요. 최대 인원을 늘리거나 비워 주세요' : ' · 켤 때 스팸 검사를 해요. 오늘 같은 글은 다시 검사하지 않아요.'}
                 </>
               )}

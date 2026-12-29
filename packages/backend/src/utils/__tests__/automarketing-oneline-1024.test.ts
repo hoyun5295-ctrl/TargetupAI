@@ -233,8 +233,11 @@ describe('원문 계약 — 등록 · 발송 돈 · 닫기 · 승인', () => {
   it('되돌림 = 캠페인 없음 · 그 묶음으로 발송 중 아님 · 30분 · release: 키 — 거르는 조건은 모두 LIMIT 앞(Codex 1R · ★ 1101 원장 쪽 = 크레딧 CT)', async () => {
     const rel = co.slice(co.indexOf('async function releaseUnsentSendCharges('), co.indexOf("/** 'sending'에 정지된 제안 복구"));
     // 기능이 넘기는 사실 = 캠페인 없음 · 그 묶음으로 보내는 중 아님 · 30분 · 7일 · 20건
-    expect(rel).toContain("NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.company_id = t.company_id AND c.staging_id::text = split_part(t.idempotency_key, ':', 3))");
-    expect(rel).toContain("AND op.status = 'sending' AND op.proposal_json->'meta'->>'sendStagingId' = split_part(t.idempotency_key, ':', 3))");
+    // ★ 1229 C218 — 판정 SQL = 크레딧 원장 CT 한 곳(한 달 상한과 같은 것)
+    expect(rel).toContain('notSentSql: OPERATOR_SEND_UNSENT_SQL,');
+    const { OPERATOR_SEND_UNSENT_SQL: unsent } = await import('../ai-credit-ledger');
+    expect(unsent).toContain("NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.company_id = t.company_id AND c.staging_id = ");
+    expect(unsent).toContain("AND op.status = 'sending' AND op.proposal_json->'meta'->>'sendStagingId' = split_part(t.idempotency_key, ':', 3))");
     expect(rel).toMatch(/minAgeMinutes: 30, lookbackDays: 7, limit: 20/);
     expect(rel).not.toContain('const camp = await query(');   // 고른 뒤 JS 에서 다시 거르지 않는다(자리 차지의 뿌리)
     expect(rel).not.toContain('FROM ai_credit_transactions');   // 원장은 CT 로만

@@ -69,6 +69,8 @@ export const CREDIT_COSTS: Readonly<Record<string, number>> = {
   'video-cf-final': 150,
 };
 
+/** 여정 · 자동 마케팅 하나가 한 달에 내는 실행 크레딧 최대 */
+export const OPERATION_MONTHLY_CAP = 100;
 export const CREDIT_UNIT_PRICE = 500;
 export const CREDIT_VAT_RATE = 0.1;
 export const CREDIT_TX_TYPES: readonly string[] = ['reset', 'expire', 'trial_credit', 'plan_prorate', 'deduct', 'refund', 'grant', 'purchase', 'postpaid_grant', 'admin_deduct'];

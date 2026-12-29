@@ -17,7 +17,7 @@ import { getCompanyCosts, SEND_HOURS } from '../config/defaults';
 import { extractVarCatalog, filterVarCatalogByData } from '../services/ai';
 import { orchestrate } from '../services/ai-orchestrator';
 import { InsufficientCreditError } from './ai-credit';
-import { getCreditCost } from './ai-credit-calc';
+import { getCreditCost, OPERATION_MONTHLY_CAP } from './ai-credit-calc';
 import { segmentNeedsCycleBaseline, checkSchedulePairing, readRepeatAck, schedulePeriod, type LockUnlock } from './automarketing-segment';
 import {
   translateAudience, countContractAudience, forecastByDate, describeConditions, AudienceConditionError, loadAudienceFieldOptions,
@@ -412,7 +412,7 @@ export interface PreviewOutcome {
   /** ★ 1024 문안 안마다 나가는 글(혜택 · (광고) · 080 · operatorFinalCopy) — 화면은 AI 원문 대신 이것을 보여 준다 */
   finalCopies: Array<OperatorFinalCopy | null> | null;
   /** ★ 1024 돈(서버 값 · 화면 상수 0) — 시작 · 문안 */
-  costs: { start: number; copy: number; send: number };
+  costs: { start: number; copy: number; send: number; sendMonthMax: number };
   previewId: string | null;
   proposal: any | null;
   reason: string | null;
@@ -634,7 +634,7 @@ async function refreshEntry(
     repeatNotice: repeatNoticeOf(e),
     copyStale: false,
     sendVia: { callback: e.input.callback?.callbackNumber ?? null, adminPhone: e.input.adminPhoneNumbers?.[0] ?? null },
-    costs: { start: getCreditCost('continuous-operator'), copy: getCreditCost('ai-operator-propose'), send: getCreditCost('continuous-operator-send') },
+    costs: { start: getCreditCost('continuous-operator'), copy: getCreditCost('ai-operator-propose'), send: getCreditCost('continuous-operator-send'), sendMonthMax: OPERATION_MONTHLY_CAP },
     audience: {
       mode: tr.kind === 'axis' ? 'axis' : tr.kind === 'filters' ? 'filters' : 'none',
       label: tr.kind === 'axis' ? tr.label : null,

@@ -18,7 +18,9 @@ import {
   SEND_CREDIT_SOURCES,
   creditApplies,
   isTrialOver,
+  OPERATION_MONTHLY_CAP,
 } from './ai-credit-calc';
+import { operationPaidInMonth, type OperationUnit } from './ai-credit-ledger';
 import {
   loadCloseInputs, simulateClose, addMonths, monthTag, monthLastDay, cycleUnbilledOverageRows, creditSeqReady, billedMonthly, monthKeyOf, TS_US_SQL,
   LEDGER_SEQ_SQL, monthEntitlementNow, grantedInMonth,
@@ -57,8 +59,9 @@ export interface DeductResult {
    *  - `duplicate`      = 같은 멱등키로 **이미 차감됨** → 차감 의무 없음
    *  - `not_applicable` = 크레딧제 미적용 회사(요금제 크레딧 미설정 + 구매분 0) → 차감 대상 아님
    *  - `no_credit_row`  = 회사 크레딧 행 자체가 없음 → **미해결**(정상 상태가 아니다)
+   *  - `monthly_cap`    = ★ C218 이 여정 · 자동 마케팅이 이 달 최대를 이미 냈다 → 차감 의무 없음
    */
-  skipReason?: 'duplicate' | 'not_applicable' | 'no_credit_row';
+  skipReason?: 'duplicate' | 'not_applicable' | 'no_credit_row' | 'monthly_cap';
 }
 
 export interface DeductOpts {
@@ -69,6 +72,8 @@ export interface DeductOpts {
   createdBy?: string | null;
   /** 멱등키 직접 지정. 미지정 시 source+aiCallLogId 기반. aiCallLogId가 없을 때 호출측이 대체 키를 부여하는 용도. */
   idempotencyKey?: string;
+  /** ★ 2026-12-29 C218 — 한 달 최대(OPERATION_MONTHLY_CAP)를 세는 하나. 주면 회사 행을 잠근 채 세어, 이미 채웠으면 걷지 않는다(동시에 와도 넘지 않게) */
+  capUnit?: OperationUnit;
 }
 
 /** companies 크레딧 행 + 요금제 기본 크레딧. forUpdate 시 companies 행 잠금. */
@@ -331,6 +336,11 @@ export async function _deductWithClient(client: any, opts: DeductOpts, now: Date
       // 이미 그 키로 차감됐다 = 돈은 빠졌다. 실패와 섞으면 호출부가 재시도·보류로 오판한다.
       return { ...empty, skipReason: 'duplicate' };
     }
+  }
+
+  if (opts.capUnit && (await operationPaidInMonth(client, { companyId: opts.companyId, source: opts.source, unit: opts.capUnit })) >= OPERATION_MONTHLY_CAP) {
+    await rollback();
+    return { ...empty, skipReason: 'monthly_cap' };
   }
 
   const row = await applyResetIfNeeded(client, opts.companyId, locked, now);

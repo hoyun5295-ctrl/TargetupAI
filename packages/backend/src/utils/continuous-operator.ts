@@ -59,8 +59,9 @@ import { autoSpamTestWithRegenerate, spamVerdictOf, spamVerdictWithRetry, isSpam
 import { assertSmsTextSendable, smsTextBlockReason } from './message-sanitizer';   // ★ 2026-11-06 C109 D6 사람 글 저장 관문(위치)
 import { generateMessages, stripIncompatibleEmojis } from '../services/ai';
 // ★ D227+ 종량제: AI 사이클 크레딧 부족 감지 + 담당자 무과금 알림(인증 라인 재사용)
-import { InsufficientCreditError, deductCreditSafe, deductCreditOutcome, hasCreditForStrict } from './ai-credit';
+import { InsufficientCreditError, deductCreditSafe, deductCreditOutcome, hasCreditForStrict, operationCapReached } from './ai-credit';
 import { releaseUnsentSendCharges as releaseUnsentSendChargesCt } from './ai-credit-release';
+import { OPERATOR_SEND_UNSENT_SQL } from './ai-credit-ledger';
 import { _deductWithClient } from './ai-credit-tx';
 import { markCalendarRegistrationWith, isMissingTable as isMissingTableError } from './marketing-calendar-store';
 import { getCreditCost, resultSettled } from './ai-credit-calc';
@@ -1327,7 +1328,9 @@ async function generateProposalForOperatorRound(operatorId: string, opts?: { pre
   //   ⛔ 재개 조건 = 발송 크레딧이 있을 때만. 제안 생성은 무과금(cost 0 · 잔액 확인 없음)이라 이 확인이 없으면
   //   충전 없이도 살아나 부족한 잔액으로 발송이 돈다. 부족하면 정지 그대로 다음 회차로 넘긴다(재통지 없음).
   //   (Codex 차수3 1R) 확인은 실제 발송 차감과 같은 허용 한도 · 조회 실패는 던진다(워커가 다음 분에 재시도 · 정지 유지).
+  //   ★ 1229 C218 — 이 달 최대를 이미 낸 자동 마케팅은 걷을 것이 없으므로 잔액이 없어도 재개한다.
   if (operator.status === 'paused_no_credit'
+      && !(await operationCapReached(operator.companyId, 'continuous-operator-send', { id: operator.id, at: new Date() }))
       && !(await hasCreditForStrict(operator.companyId, getCreditCost('continuous-operator-send'), 'continuous-operator-send'))) {
     await updateOperatorAfterRun(operator.id, operator.schedule, operator.scheduleTime, 0);
     return null;
@@ -3230,7 +3233,7 @@ async function settlePendingCharges(): Promise<void> {
   let rows: any[] = [];
   try {
     const r = await query(
-      `SELECT p.id, p.company_id, o.created_by
+      `SELECT p.id, p.company_id, p.operator_id, o.created_by
          FROM operator_proposals p
          LEFT JOIN continuous_operators o ON o.id = p.operator_id
         WHERE p.campaign_id IS NOT NULL
@@ -3262,6 +3265,7 @@ async function settlePendingCharges(): Promise<void> {
         source: 'continuous-operator-send',
         createdBy: row.created_by || row.company_id,
         idempotencyKey: `continuous-operator-send:${row.id}`,
+        capUnit: { id: row.operator_id, at: new Date() },   // ★ 1229 C218 한 달 최대
       });
       if (settled) {
         await clearChargePendingMarker(row.id);
@@ -3291,9 +3295,7 @@ async function releaseUnsentSendCharges(): Promise<void> {
   await releaseUnsentSendChargesCt({
     source: 'continuous-operator-send', pass: 'operator-send', keyLike: 'continuous-operator-send:%:%', minAgeMinutes: 30, lookbackDays: 7, limit: 20,
     // 보내지 못한 시도만(Codex 1R) — 그 묶음으로 만든 캠페인이 있거나 아직 그 묶음으로 보내는 중이면 고르지 않는다(정상 차감이 자리를 차지하지 않게)
-    notSentSql: `NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.company_id = t.company_id AND c.staging_id::text = split_part(t.idempotency_key, ':', 3))
-        AND NOT EXISTS (SELECT 1 FROM operator_proposals op WHERE op.id::text = split_part(t.idempotency_key, ':', 2)
-                          AND op.status = 'sending' AND op.proposal_json->'meta'->>'sendStagingId' = split_part(t.idempotency_key, ':', 3))`,
+    notSentSql: OPERATOR_SEND_UNSENT_SQL,   // ★ 1229 C218 한 달 상한과 같은 판정 하나
     reason: '자동 마케팅 회차를 보내지 못해 발송 크레딧을 돌려드림',
     acceptKey: (key) => {
       const [, proposalId, stagingId] = key.split(':');
@@ -4047,6 +4049,7 @@ async function dispatchProposalSendBody(
     const sendCharge = await deductCreditOutcome({
       companyId, cost: getCreditCost('continuous-operator-send'), source: 'continuous-operator-send',
       createdBy: userId, idempotencyKey: `continuous-operator-send:${proposalId}:${stagingId}`, throwOnInsufficient: true,
+      capUnit: { id: p.operator_id, at: new Date() },   // ★ 1229 C218 한 달 최대(채웠으면 걷지 않고 보낸다)
     });
     if (sendCharge === 'failed') throw new Error('발송 크레딧 차감을 확인하지 못함');
     coHold.pass();   // ★ C113 D10 — 넘김(공용 입구가 활성화 문장 직전까지 쥐고 그 전 실패면 스스로 해제)

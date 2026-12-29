@@ -90,6 +90,7 @@
          · ★ 1024 보낼 안 = proposalSendIndex · 나가는 글 = operatorFinalCopy · 관문 = 통과 지문 또는 사람 승인 지문 = 지금 지문
          · 매장 범위 해석 → 조건 컴파일 → staging 적재(실측 건수)
          · 실측 건수·현재 단가로 상한·예산 재검사(자율 경로, 한 트랜잭션 · 예산 = operatorSpendSql 한 함수)
+         · ★ 1229 C218 발송 크레딧 = 자동 마케팅 하나에 한 달(KST) 최대 100 · 채운 달은 걷지 않고 보낸다(잔액 0 이어도 · 크레딧 부족 정지도 풀린다) · 판정 = 차감 거래 안(여정과 같은 함수 `operationPaidInMonth`) · 나가지 않아 돌려줄 차감은 세지 않는다(되돌림 작업자와 같은 판정 `OPERATOR_SEND_UNSENT_SQL`)
          · ★ 1024 발송 크레딧 = 표식 뒤 · 캠페인 생성 앞 엄격 차감(마이너스 0 · 모자라면 그 회차 멈춤) · 못 보낸 시도 = releaseUnsentSendCharges
          · createDirectSendCampaign → 직접발송 파이프라인 공유
 ```

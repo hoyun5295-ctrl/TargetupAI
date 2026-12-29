@@ -160,7 +160,8 @@
 | C215 | a2a08532 |
 | C216 | 4b278c28 |
 | C217 | 3135cbce |
-| C221 | 미커밋 |
+| C218 | 미커밋 |
+| C221 | c52131eb |
 
 ## §1 대기
 
@@ -5057,6 +5058,16 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS events jsonb;
 - 결과: 1226 15:23 끝(Harold 서버 출력 · 1226 「배포 시작하자」) · 커밋 94cc4ff2(이 세션 17파일만) · push · 서버 pull 14:48 · 백엔드 build:safe 14:49 [verify-dist] 통과(.js 1011 · 두 판 4044 일치) · 프론트 build:safe 14:52(lazy 청크 66 실존) · loading 0 → reload 15:23:13 online · unstable 0 · /health 200 · 로그인 없이 /api/video-cf = 401 · dist judge 4 · 1 · reads 2 · 오늘 오류 기록 전체 = 새 종류 0(팝폰 자사몰 CORS blocked 3 = 지난 날들에도 있음 · app.ts 는 이번에 안 바뀜 / demo-data 안내) · 남은 = 화면 확인 · 4명 시안 1편(50 크레딧)
 - 되돌리기: 옛 dist(사람마다 옷이 든 시안을 이미 맡겼으면 그 일이 끝난 뒤)
 
+### C218-H1 · 한줄로 배포(여정 · 자동 마케팅 실행 크레딧 = 하나당 한 달 최대 100 + 켜기 창 안내 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C218
+- 단계: 한줄로 배포(업무 시간 밖)
+- 선행: Codex approve · backend · frontend tsc 0 · 실 PG 전체 · 단위 전체(push 관문) · 커밋 · push
+- 의미 바꿈: 예(한 달에 10번 넘게 보내는 여정 · 자동 마케팅만 덜 걷는다 · 100 을 채운 달은 잔액 0 이어도 계속 나간다 · 이미 100 을 넘긴 달은 배포한 때부터 0 이고 돌려주지 않는다 · 처음 켜기 200 · 개수 제한 없음은 그대로)
+- 기대: OPS §2-2 순서 · 배포 앞에 최근 90일 실행 크레딧 조회(설계서 §4)로 줄어드는 양을 적어 둔다
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · /health 200 · dist grep 'operationPaidInMonth'(utils/ai-credit-tx.js 1 이상) · 재시작 뒤 새 오류 0 · 화면 = 여정 켜기 창에 「한 달 최대 100크레딧」
+- 되돌리기: 옛 dist(그 뒤 발송부터 다시 날마다 10 · 원장 변화 없음)
+- 결과: 대기
+
 ### C221-H1 · 한줄로 배포(배송 시작 알림톡의 값 + 웹훅이 아주 많은 몰의 알림 연결 · 백엔드 + 프론트 · DDL 0 · ENV 0)
 - 카드: C221
 - 단계: 한줄로 배포(업무 시간 밖)
@@ -5065,7 +5076,7 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS events jsonb;
 - 기대: OPS §2-2 순서 · 백엔드 빌드 → 프론트 빌드 → 재시작 → 4분 뒤 첫 수집 회차가 이로이로도쿄 웹훅 둘을 만든다
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · /health 200 · 재시작 뒤 새 오류 0 · 이에스 네 몰 meta.woo_webhook_ids 전부 여섯 · 화면 = 정보 알림 만들기 → 배송 시작
 - 되돌리기: 옛 dist(새로 만든 웹훅 둘은 남아도 무해 = 받는 코드가 이미 있다)
-- 결과: (배포 뒤)
+- 결과: 대기(push 1229 14:13 뒤 · c52131eb · 단위 전체 15,873건 · 실 PG 전체 1,488건 · 서버 반영 = 저녁 · 확인 명령 = scratch/c220/after-check.txt)
 
 ### C217-H1 · 한줄로 배포(우커머스 여정 = 신규 가입 · 배송 시작 · 결제 안 한 주문 · 몰마다 구분 + suran 제안 메뉴 켜기 + 가상 고객 더하기 · 백엔드 + 프론트 · DDL 1(배포 뒤) · ENV 2(가상 고객))
 - 카드: C217

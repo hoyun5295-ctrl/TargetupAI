@@ -6,6 +6,8 @@
  *   - 조회 실패는 삼키지 않는다(던진다) — 모르는 납부를 「안 냈다」로 접으면 이미 낸 금액을 다시 청구한다.
  *   - 키 접두 · 꼴은 LIKE 특수문자(% _ \)를 글자로 묻는다(접두가 그 문자를 품어도 다른 키를 잡지 않는다).
  */
+import { kstMonthTag } from './ai-credit-calc';
+
 type Db = { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
 
 /** LIKE 특수문자를 글자로(기본 ESCAPE = \) */
@@ -87,13 +89,41 @@ export async function deductStatsByKeySegment(
   return r.rows.map((x: any) => ({ segment: String(x.seg || ''), n: Number(x.n) || 0, firstAt: x.first_at || null }));
 }
 
-/** 이 원천 차감의 기간 수 */
-export async function deductCountSince(db: Db, o: { companyId: string; source: string; windowDays: number; now: Date }): Promise<number> {
+/** ★ 2026-12-29 C218 — 한 달 상한을 세는 하나 = 여정 계보 뿌리 · 자동 마케팅 id / at = 이 차감이 속한 때(그 달로 센다) */
+export interface OperationUnit { id: string; at: Date }
+
+/** 원장 키의 n 째 칸을 uuid 로(꼴이 아니면 NULL = 맞는 줄 없음) — uuid 색인을 탄다(글자로 견주면 캠페인 표를 줄마다 훑는다) */
+const keyUuid = (n: number) => `(CASE WHEN split_part(t.idempotency_key, ':', ${n}) ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN split_part(t.idempotency_key, ':', ${n})::uuid END)`;
+
+/**
+ * 자동 마케팅 발송 차감(키 = continuous-operator-send:{제안 id}:{적재 묶음}) 가운데 나가지 않아 돌려줄 줄 — 원장 줄 별칭 t
+ *   = 그 묶음으로 만든 캠페인이 없고, 그 묶음으로 보내는 중도 아님. 되돌림 작업자(continuous-operator releaseUnsentSendCharges)와
+ *   한 달 상한이 이 판정 하나를 쓴다: 돌려줄 줄은 낸 것으로 세지 않고, 돌려주지 않는 줄은 센다(★ 1229 C218 Codex 1R · 2R).
+ */
+export const OPERATOR_SEND_UNSENT_SQL = `NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.company_id = t.company_id AND c.staging_id = ${keyUuid(3)})
+        AND NOT EXISTS (SELECT 1 FROM operator_proposals op WHERE op.id = ${keyUuid(2)}
+                          AND op.status = 'sending' AND op.proposal_json->'meta'->>'sendStagingId' = split_part(t.idempotency_key, ':', 3))`;
+
+/** 원천마다 「이 하나가 이 달에 낸 줄」(자리표 $2 원천 · $3 id · $4 달 YYYYMM · 원장 줄 별칭 t) */
+const OPERATION_UNIT_SQL: Readonly<Record<string, string>> = {
+  // 키 = journey-operation:{계보 뿌리}:{보낸 날} — 달은 키의 날짜(지난달 몫을 늦게 받아도 그 달)
+  'journey-operation': `t.idempotency_key LIKE $2 || ':' || $3 || ':' || $4 || '%'`,
+  // 제안의 주인 · 달은 걷은 때 · 돌려줄 줄은 뺀다(묶음 없는 옛 키는 되돌림 대상이 아니라 그대로 센다)
+  'continuous-operator-send': `to_char(t.created_at AT TIME ZONE 'Asia/Seoul', 'YYYYMM') = $4
+        AND split_part(t.idempotency_key, ':', 2) IN (SELECT p.id::text FROM operator_proposals p WHERE p.operator_id = $3::uuid)
+        AND NOT (t.idempotency_key LIKE $2 || ':%:%' AND ${OPERATOR_SEND_UNSENT_SQL})`,
+};
+
+/** 이 하나가 그 달에 낸 실행 크레딧(되돌린 줄은 낸 것으로 세지 않는다) */
+export async function operationPaidInMonth(db: Db, o: { companyId: string; source: string; unit: OperationUnit }): Promise<number> {
+  const mine = OPERATION_UNIT_SQL[o.source];
+  if (!mine) throw new Error(`no monthly cap unit: ${o.source}`);
   const r = await db.query(
-    `SELECT COUNT(*)::int AS n FROM ai_credit_transactions
-      WHERE company_id = $1::uuid AND source = $2 AND type = 'deduct'
-        AND created_at > $3::timestamptz - ($4::int * INTERVAL '1 day')`,
-    [o.companyId, o.source, o.now.toISOString(), o.windowDays],
+    `SELECT COALESCE(SUM(t.amount), 0)::int AS paid FROM ai_credit_transactions t
+      WHERE t.company_id = $1::uuid AND t.source = $2 AND t.type = 'deduct'
+        AND ${mine}
+        AND NOT EXISTS (SELECT 1 FROM ai_credit_transactions x WHERE x.idempotency_key = 'release:' || t.idempotency_key)`,
+    [o.companyId, o.source, o.unit.id, kstMonthTag(o.unit.at)],
   );
-  return Number(r.rows[0]?.n) || 0;
+  return Number(r.rows[0]?.paid) || 0;
 }
