@@ -11,6 +11,7 @@
  *   ① 프로필 최근 구매일 > 진입일(KST · 엄격) ② 자사몰 구매 사건 > 진입 시각 ③ 매장 원장 구매일 > 진입 시각(KST naive)
  *   ④ 가입 여정만: 고객 행이 들어온 뒤(도착 축) 들어온 원장 구매(싱크가 가입 고객과 그 구매를 한 묶음으로 보낸다)
  */
+import { unpaidOrderSql } from './journey-purchase-ledger';   // ★ 1229 C217 결제 대기 주문 판정 한 곳
 import { netPurchaseSql } from './cdp-order-revenue';   // ★ 2026-11-02 결제된 구매 CT(CT-J3)
 import { kstNotFutureSql, purchaseAfterSql, LEDGER_PURCHASES_SQL } from './two-door-purchase';   // ★ 2026-11-04 C99 CT-D4 구매 있었나
 
@@ -71,6 +72,18 @@ export const ENTRY_EVENT_SUPERSEDED_SQL =
       AND EXISTS (SELECT 1 FROM cdp_events sx
                    WHERE sx.company_id = $2::uuid AND sx.source = ev.source AND sx.event_name = ANY($3::text[])
                      AND sx.properties->>'order_key' = ev.properties->>'order_key')`;
+
+/**
+ * ★ 2026-12-29 C217 진입 무효(트리거 계약 voidWhenOrderSettled) — 「결제 안 한 주문」으로 들어온 실행 중 그 주문이 지금 결제를 기다리지 않는 것
+ *   (결제 · 취소 · 지움) · $1 실행 id 들 · $2 회사. 주문 = 진입 값 order_key(몰 접두 주문 번호 · journey-target-extractor 가 싣는다).
+ *   ★ Codex 1R — 주문 값이 없는 실행도 끝낸다(뽑은 직후 결제 · 취소돼 진입 값을 못 찾은 것 = 낸 고객에게 재촉 0).
+ */
+export const ENTRY_ORDER_SETTLED_SQL =
+  `SELECT e.id FROM journey_executions e
+    WHERE e.id = ANY($1::uuid[]) AND e.status = 'active'
+      AND NOT EXISTS (SELECT 1 FROM cdp_events o
+                       WHERE o.company_id = $2::uuid AND o.customer_id = e.customer_id AND ${unpaidOrderSql('o')}
+                         AND o.properties->>'order_id' = e.entry_event_properties->>'order_key')`;
 
 /** 여정 시작 사건이 가입인가(가입 묶음 신호를 켜는 조건 · 실행기 · 조건 칸 · 지도가 같은 규칙). */
 export const isSignupTrigger = (triggerEvent: string | null | undefined): boolean => String(triggerEvent || '') === 'customer.created';

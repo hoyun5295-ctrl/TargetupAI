@@ -17,6 +17,7 @@ import type { IdentifyInput } from './cdp-identity';
 import type { OrderInput } from './cdp-orders';
 import { normalizePhone } from './normalize';
 import { mallScopedIds } from './integration-row';
+import { summarizeProductNames } from './mall-product-normalize';
 
 export const WOO_SOURCE = 'woocommerce';
 
@@ -47,6 +48,15 @@ const STATUS_MAP: Record<string, OrderInput['status']> = {
   'auto-draft': 'pending',
 };
 
+/**
+ * ★ 2026-12-29 C217 — 결제를 기다리는 코어 상태(표에서 pending 으로 접히는 것 중 고객이 주문을 넣고 아직 안 낸 것만).
+ *   지운 주문(trash) · 임시 저장(draft · checkout-draft) · 모르는 상태는 결제를 재촉할 근거가 아니다.
+ */
+const WOO_AWAITING_PAYMENT_STATUSES: ReadonlySet<string> = new Set(['pending', 'on-hold', 'failed']);
+/** ★ 2026-12-29 C217 — 배송 시작 상태(1229 운영 실측 = 코드엠샵 `shipping` · 송장번호 · 택배사가 그 상태와 함께 들어온다) */
+const WOO_SHIPPED_STATUS = 'shipping';
+const wooStatusOf = (status: unknown): string => String(status ?? '').trim().toLowerCase().replace(/^wc-/, '');
+
 /** 몰 고유 상태 이름이 "결제는 끝났고 이행 중"을 뜻하는 낱말(허용 목록) — 운영 실측: shipping · delayed · hold-shipping */
 const WOO_FULFILLMENT_STATUS_RE = /(ship|deliver|delay|pack|prepar|transit)/;
 /** 환불·취소·반품·교환·실패 계열 이름 — 이행 낱말이 함께 있어도 매출로 올리지 않는다(예 return-shipping · 운영 실측 cancel-request) */
@@ -57,7 +67,7 @@ const WOO_REVERSAL_STATUS_RE = /(refund|return|cancel|exchang|fail)/;
  * @param hasRefund 그 주문에 환불 기록(refunds[])이 하나라도 있는가
  */
 export function mapWooOrderStatus(status: unknown, paidAt?: unknown, hasRefund?: boolean): OrderInput['status'] {
-  const s = String(status ?? '').trim().toLowerCase().replace(/^wc-/, '');
+  const s = wooStatusOf(status);
   const known = STATUS_MAP[s];
   if (known) return known;
   // 표에 없는 상태를 매출로 올리려면 세 근거가 모두 맞아야 한다(Codex 1001 R1 — 결제 시각 하나로는 환불 끝난 주문까지 올린다):
@@ -244,6 +254,7 @@ export function mapWooCustomerToCdp(raw: any, opts: WooMapOptions): WooMappedCus
   const phone = str(billing.phone) || str(raw.shipping?.phone) || undefined;
   if (!email && !phone) return null;
 
+  const joinedAt = wooDateToIso(raw.date_created_gmt, raw.date_created);
   const identify: IdentifyInput = {
     source: WOO_SOURCE,
     externalId: mallScopedIds({ provider: WOO_SOURCE, mallId }, { memberId: id }).memberExternalId,
@@ -251,6 +262,8 @@ export function mapWooCustomerToCdp(raw: any, opts: WooMapOptions): WooMappedCus
     phone,
     name: wooFullName(raw.first_name || billing.first_name, raw.last_name || billing.last_name),
     address: pickAddress(billing),
+    // ★ 2026-12-29 C217 — 몰이 준 가입 시각(신규 가입 판정의 근거 · 이른 값 유지 = 옛 회원은 신규가 아니다)
+    ...(joinedAt ? { joinedAt } : {}),
   };
   return { identify, consentRaw: wooMetaValue(raw.meta_data, opts.consentMetaKey) };
 }
@@ -317,6 +330,7 @@ export function mapWooOrderToCdp(raw: any, opts: WooMapOptions): WooMappedOrder 
 
   const lineItems: any[] = Array.isArray(raw.line_items) ? raw.line_items : [];
   const items = lineItems.map(mapLineItem);
+  const status = mapWooOrderStatus(raw.status, raw.date_paid_gmt ?? raw.date_paid, Array.isArray(raw.refunds) && raw.refunds.length > 0);
 
   const order: OrderInput = {
     source: WOO_SOURCE,
@@ -325,7 +339,8 @@ export function mapWooOrderToCdp(raw: any, opts: WooMapOptions): WooMappedOrder 
     email,
     phone,
     name,
-    status: mapWooOrderStatus(raw.status, raw.date_paid_gmt ?? raw.date_paid, Array.isArray(raw.refunds) && raw.refunds.length > 0),
+    status,
+    awaitingPayment: WOO_AWAITING_PAYMENT_STATUSES.has(wooStatusOf(raw.status)) && !str(raw.date_paid_gmt ?? raw.date_paid),
     totalAmount: toNumber(raw.total),
     itemCount: items.length || undefined,
     items: items.length ? items : undefined,
@@ -337,4 +352,24 @@ export function mapWooOrderToCdp(raw: any, opts: WooMapOptions): WooMappedOrder 
     currency: str(raw.currency) || 'KRW',
   };
   return { order, consentRaw: wooMetaValue(raw.meta_data, opts.consentMetaKey) };
+}
+
+/**
+ * ★ 2026-12-29 C217 — 배송 시작 신호(여정 custom_order_shipped). 배송 상태가 아니면 null.
+ *   주문번호 = 고객이 보는 번호(number) · 송장 = 코드엠샵 송장 메타 · 없는 값은 싣지 않는다 · 발생 시각 = 원문 수정 시각.
+ */
+export function wooShippedSignal(raw: any): { props: Record<string, unknown>; occurredAt: string } | null {
+  if (wooStatusOf(raw?.status) !== WOO_SHIPPED_STATUS) return null;
+  const occurredAt = wooDateToIso(raw.date_modified_gmt, raw.date_modified) || wooDateToIso(raw.date_created_gmt, raw.date_created);
+  if (!occurredAt) return null;
+  const names = (Array.isArray(raw.line_items) ? raw.line_items : []).map((li: any) => str(li?.name));
+  const props: Record<string, unknown> = {
+    order_id: str(raw.number) || str(raw.id),
+    order_amount: toNumber(raw.total),
+    product_name: summarizeProductNames(names),
+    tracking_no: str(wooMetaValue(raw.meta_data, '_msex_sheet_no')),
+    carrier: str(wooMetaValue(raw.meta_data, '_msex_dlv_name')),
+  };
+  for (const [k, v] of Object.entries(props)) if (v === undefined || v === '') delete props[k];
+  return { props, occurredAt };
 }

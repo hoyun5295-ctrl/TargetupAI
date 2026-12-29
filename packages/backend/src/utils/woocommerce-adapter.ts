@@ -19,6 +19,8 @@ import { buildWebhookIdempotencyKey } from './cdp-idempotency';
 import { normalizeWooMallId, wooTopicKind, WOO_SOURCE, type WooTopicResource, type WooTopicEvent } from './woocommerce-core';
 import { WOO_PROVIDER, getWooIntegration, processWooResource } from './woocommerce-client';
 import { withdrawMemberConsent } from './cdp-identity';
+import { recordOrderSignalOnce } from './order-signal';
+import { ORDER_DELETED_EVENT } from './journey-purchase-ledger';
 import { mallScopedIds } from './integration-row';
 
 const capabilities: ProviderCapabilities = {
@@ -108,7 +110,14 @@ export const woocommerceAdapter: IProviderAdapter = {
         await withdrawMemberConsent(companyId, WOO_SOURCE, mallScopedIds({ provider: WOO_SOURCE, mallId: parsed.mallId }, { memberId: resource.id }).memberExternalId, ctx.observedAt, integ.storeCode);
         return;
       }
-      // 주문 삭제 = 적재할 값이 없다(매출 되돌림은 refunded/cancelled 상태 갱신이 맡는다)
+      // 주문 삭제 = 적재할 값이 없다(매출 되돌림은 refunded/cancelled 상태 갱신이 맡는다) · ★ 1229 C217 지웠다는 사건만 남긴다(지운 주문에 결제 재촉 0)
+      if (parsed.kind.resource === 'order' && resource?.id != null) {
+        const ids = mallScopedIds({ provider: WOO_SOURCE, mallId: parsed.mallId }, { orderId: resource.id });
+        await recordOrderSignalOnce(companyId, {
+          source: WOO_SOURCE, eventName: ORDER_DELETED_EVENT, orderKey: ids.orderId, signalKey: ids.orderId, externalId: ids.externalId, props: {}, occurredAt: ctx.observedAt,
+        });
+        return;
+      }
       console.log(`[WooCommerce Adapter] 삭제 이벤트는 적재하지 않는다: ${event} id=${resource?.id}`);
       return;
     }

@@ -110,9 +110,12 @@ describe('K4 상태만 바꾸는 갈래 = 옛 결제(표식 없음 · 기록 당
     expect(body).toContain('const legacyApplied = props.revenue_applied === undefined && isRevenueApplied({ properties: props });');
     expect(body).toContain('JSON.stringify(legacyApplied ? { ...extra, revenue_applied: true } : extra)');
   });
-  it('cdp_events 상태를 쓰는 자리 = cdp-orders.ts 하나(다른 UPDATE 는 고객 연결만)', () => {
+  it('cdp_events 상태를 쓰는 자리 = cdp-orders.ts 하나(다른 UPDATE 는 고객 연결 · ★1229 C217 그때 증명된 회원 번호 한 칸만)', () => {
     const writers = backend.filter((f) => /UPDATE cdp_events\s+SET[\s\S]{0,200}properties/.test(code(f.text))).map((f) => f.rel);
-    expect(writers).toEqual(['backend/src/utils/cdp-orders.ts']);
+    expect(writers).toEqual(['backend/src/utils/cdp-events.ts', 'backend/src/utils/cdp-orders.ts']);
+    const link = code(backend.find((f) => f.rel === 'backend/src/utils/cdp-events.ts')!.text);
+    expect(link.match(/UPDATE cdp_events\s+SET/g)).toHaveLength(1);
+    expect(link).toContain("properties = properties || jsonb_build_object('member_ref', $4::text)");
   });
 });
 

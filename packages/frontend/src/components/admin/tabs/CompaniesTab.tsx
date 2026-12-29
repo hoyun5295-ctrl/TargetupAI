@@ -442,6 +442,7 @@ export default function CompaniesTab(props: CompaniesTabProps) {
         <TeamPitchModal
           company={pitchTarget}
           on={pitchOn(pitchTarget.id)}
+          watcher={pitchSettings.watcher}
           onClose={() => setPitchTarget(null)}
           onDone={async () => { setPitchTarget(null); await reloadPitch(); }}
           showAlert={showAlert}

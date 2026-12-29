@@ -36,6 +36,7 @@ export const TRIGGERS_WITH_EVENT_PROPS = [
   'custom_restock_interest',
   'custom_member_joined',   // ★ C178 D6 가입 즉시
   'cdp.cart_abandon',
+  'cdp.order_unpaid',   // ★ 1229 C217 결제 안 한 주문(그 주문의 상품 · 금액 = entryPropsFor)
 ] as const;
 
 export type TriggerGroup = 'tx' | 'lifecycle';
@@ -135,6 +136,13 @@ export const TRIGGER_EVENTS: TriggerDef[] = [
     eventFields: [],
     filters: { browse_days: 3 },   // 백엔드 기본값과 동일(journey-target-extractor)
     gated: true,   // product_view는 자사몰 연동이 있어야 발생한다(Codex 지적 수용)
+  },
+  // ★ 2026-12-29 C217 — 결제 안 한 주문(기다리는 시간 = 장바구니와 같은 칸 abandon_hours · 백엔드 기본값과 같은 1시간)
+  {
+    key: 'unpaid', triggerEvent: 'cdp.order_unpaid', templateCode: 'cart', group: 'tx', lane: 'moment',
+    label: '결제 안 한 주문', desc: '주문하고 결제하지 않으면',
+    eventFields: [{ key: 'product_name', label: '상품명' }, { key: 'order_amount', label: '주문금액' }],
+    filters: { abandon_hours: 1 }, gated: true,
   },
   {
     key: 'shipped', triggerEvent: 'custom_order_shipped', templateCode: 'cart', group: 'tx', lane: 'moment',

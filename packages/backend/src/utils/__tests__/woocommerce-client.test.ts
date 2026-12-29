@@ -645,14 +645,14 @@ describe('① 1클릭 연결 — 앱 인증 콜백 키 저장 · 웹훅 자동 �
     expect(await saveWooRestKeysFromAuth(COMPANY, MALL, { consumerKey: 'ck', consumerSecret: 'cs', permissions: 'read' })).toBe(false);
   });
 
-  it('ensureWooWebhooks: 목록에 없으면 주제 5개(★1028 K5 회원 삭제 추가)를 POST 로 만든다(delivery_url = 몰별 수신 주소 · secret = 행 webhook_secret · active · wp_api_v3) · id 를 meta 에 기록', async () => {
+  it('ensureWooWebhooks: 목록에 없으면 주제 6개(★1028 K5 회원 삭제 · ★1229 C217 주문 삭제)를 POST 로 만든다(delivery_url = 몰별 수신 주소 · secret = 행 webhook_secret · active · wp_api_v3) · id 를 meta 에 기록', async () => {
     q.mockImplementation(async (sql: string) => (sql.includes('SELECT') || sql.includes('RETURNING id') ? { rows: [row()] } : { rows: [] }));
     get.mockResolvedValueOnce({ status: 200, headers: {}, data: [] });
     let nextId = 100;
     request.mockImplementation(async (cfg: any) => ({ status: 201, headers: {}, data: { id: nextId++, topic: JSON.parse(cfg.data).topic, status: 'active' } }));
     const r = await ensureWooWebhooks(COMPANY, MALL);
-    expect(r).toEqual({ created: 5, existing: 0, reactivated: 0, ids: [100, 101, 102, 103, 104] });
-    expect(request).toHaveBeenCalledTimes(5);
+    expect(r).toEqual({ created: 6, existing: 0, reactivated: 0, ids: [100, 101, 102, 103, 104, 105] });
+    expect(request).toHaveBeenCalledTimes(6);
     const bodies = request.mock.calls.map((c: any[]) => JSON.parse(c[0].data));
     expect(bodies.map((b: any) => b.topic)).toEqual(WOO_WEBHOOK_TOPICS);
     for (const b of bodies) {
@@ -670,7 +670,7 @@ describe('① 1클릭 연결 — 앱 인증 콜백 키 저장 · 웹훅 자동 �
     // id 목록은 jsonb 파라미터($3)로 병합된다 — SQL 문자열이 아니라 인자에서 찾는다
     const upd = q.mock.calls.find((c: any[]) => String(c[0]).includes('UPDATE company_integrations') && String(c[1]?.[2] || '').includes('woo_webhook_ids'));
     expect(upd).toBeDefined();
-    expect(JSON.parse(upd![1][2])).toEqual({ woo_webhook_ids: [100, 101, 102, 103, 104] });
+    expect(JSON.parse(upd![1][2])).toEqual({ woo_webhook_ids: [100, 101, 102, 103, 104, 105] });
   });
 
   it('ensureWooWebhooks: 같은 수신 주소·주제가 이미 있으면 만들지 않고 셈(재연결 멱등) · 목록 조회는 per_page 100', async () => {
@@ -681,7 +681,7 @@ describe('① 1클릭 연결 — 앱 인증 콜백 키 저장 · 웹훅 자동 �
     ] });
     request.mockImplementation(async (cfg: any) => ({ status: 201, headers: {}, data: { id: 200, topic: JSON.parse(cfg.data).topic } }));
     const r = await ensureWooWebhooks(COMPANY, MALL);
-    expect(r.created).toBe(4);
+    expect(r.created).toBe(5);
     expect(r.existing).toBe(1);
     expect(r.ids).toContain(7);
     expect(new URL(get.mock.calls[0][0]).searchParams.get('per_page')).toBe('100');

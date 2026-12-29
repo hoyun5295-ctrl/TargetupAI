@@ -20,11 +20,11 @@ import { query } from '../config/database';
 import { netPurchaseSql, cdpEventNameMatchSql } from './cdp-order-revenue';   // ★ 2026-11-02 결제된 구매 CT(CT-J3)
 import { KST_TODAY_DATE_SQL } from './stats-aggregation';
 import { buildJourneySafetyFilter, buildReentryAntiJoin, openExecutionSql } from './journey-safety-filter';
-import { reentryFloorDays, DORMANT_ENTRY_WINDOW_DAYS } from './journey-trigger-capability';   // ★ 2026-11-10 C123 재진입 최솟값 · 휴면 창 = 계약 한 곳
+import { reentryFloorDays, DORMANT_ENTRY_WINDOW_DAYS, UNPAID_ORDER_EVENT, UNPAID_ORDER_DEFAULT_HOURS } from './journey-trigger-capability';   // ★ 2026-11-10 C123 재진입 최솟값 · 휴면 창 = 계약 한 곳
 import type { JourneyConsent } from './mall-consent';
 import { resolvePointsExpiringConfig, clampInt } from './journey-points-trigger';
 import { buildLedgerAntiJoin, hasBaseline } from './journey-entry-ledger';
-import { orderAttemptSql } from './journey-purchase-ledger';
+import { orderAttemptSql, unpaidOrderSql } from './journey-purchase-ledger';
 import { purchaseFactsSql, crossDoorEntryOwnedSql, mallEntryDaySql, ledgerEntryDaySql, LEDGER_PURCHASES_SQL } from './two-door-purchase';   // ★ 2026-11-04 C99 CT-D2 · CT-D5
 // ★ 2026-08-01 여정 재설계 §3-0-2 — "우리가 처음 본 사람" ≠ "신규 고객".
 //   추출은 회사 능력을 조회하지 않는다(Codex 3R). 술어는 데이터로만 평가되고,
@@ -40,7 +40,8 @@ import { normalizeProductFilters, mallItemKeySql, mallItemsSql, ledgerProductKey
 // ★ 2026-10-20 여정 V.3 §18 — 기존 여정 뒤에 붙이기(앞 여정을 마치면).
 import { readAfterConfig, outcomeStatuses, AFTER_JOURNEY_WINDOW_DAYS } from './journey-after-config';
 import { lineageColumnsReady, lineageJourneyIds } from './journey-lineage';
-import { getJourneyOwnerScopeSql } from './store-scope';   // ★ C104 G5 진입 입력 CT
+import { getJourneyOwnerScopeSql, eventMallScopeSql } from './store-scope';
+import { summarizeProductNames } from './mall-product-normalize';   // ★ C104 G5 진입 입력 CT
 import { journeyOwnerConsent } from './mall-consent';
 // ★ 2026-10-23 여정 결함 0 — 대상 조건 칸 표 한 곳(추출 · 검증 · 사람 말 · AI 메뉴 공용)
 import { CUSTOMER_CONDITION_FIELDS, BIRTH_MONTH_SQL, normalizeGenderCode, conditionFieldLabelList } from './journey-condition-fields';
@@ -263,7 +264,7 @@ export async function buildJourneyTargetQuery(
              AND customer_id IS NOT NULL
              -- ★ Phase 3: 창 [N, N+24h]로 확대 — 워처 다운타임(최대 ~1일) 견딤. cooldown 7일이 중복 진입 차단.
              AND occurred_at >= NOW() - (($2::int + 24) || ' hours')::interval
-             AND occurred_at <= NOW() - ($2 || ' hours')::interval
+             AND occurred_at <= NOW() - ($2 || ' hours')::interval${eventMallScopeSql(scopeSql, 'properties', '$1::uuid')}
            ORDER BY customer_id, occurred_at DESC
          )
          SELECT a.customer_id
@@ -291,6 +292,22 @@ export async function buildJourneyTargetQuery(
          LIMIT $${params.length}::int`, params };
     }
 
+    // ★ 2026-12-29 C217 — 결제 안 한 주문: 주문하고 N시간이 지나도록 결제를 기다리는 주문(장바구니와 같은 창 [N, N+24시간]).
+    case 'cdp.order_unpaid': {
+      const params: any[] = [companyId, String(unpaidHoursOf(filters))];
+      const antiJoin = journeyId && reentry ? buildReentryAntiJoin('c', params, journeyId, reentry.allowReentry, reentry.cooldownDays, reentry.floorDays, reentry.lineageIds) : '';
+      const cond = applyCustomerConditions(filters.customer_conditions || [], filters.logic || 'AND', params, consent);
+      params.push(limitParam(limit));
+      return { sql: `WITH unpaid AS (${unpaidOrderRowsSql(scopeSql, '$2')})
+         SELECT u.customer_id
+         FROM unpaid u
+         INNER JOIN customers c ON c.id = u.customer_id AND c.company_id = $1::uuid
+         WHERE ${buildJourneySafetyFilter('c', consent?.isTrue)}${scopeSql}
+         ${antiJoin}
+         ${cond ? ` AND ${cond}` : ''}
+         LIMIT $${params.length}::int`, params };
+    }
+
     // ★ §11-5 #12 — 상품 조회 후 N일 미구매 (장바구니와 같은 창 구조, 구매 부재는 양 문 합산)
     case 'cdp.browse_no_purchase': {
       const d = clampInt(filters.browse_days, 3, 1, 30);
@@ -306,7 +323,7 @@ export async function buildJourneyTargetQuery(
              AND event_name = 'product_view'
              AND customer_id IS NOT NULL
              AND occurred_at >= NOW() - (($2::int + 24) || ' hours')::interval
-             AND occurred_at <= NOW() - ($2 || ' hours')::interval
+             AND occurred_at <= NOW() - ($2 || ' hours')::interval${eventMallScopeSql(scopeSql, 'properties', '$1::uuid')}
            ORDER BY customer_id, occurred_at DESC
          )
          SELECT v.customer_id
@@ -677,7 +694,7 @@ async function productBuyersTargetQuery(
     ? `SELECT DISTINCT e.customer_id FROM cdp_events e, ${mallItemsSql('e')} it
         WHERE e.company_id = $1::uuid AND ${netPurchaseSql('e')} AND e.customer_id IS NOT NULL   -- ★ 2026-11-02 CT-J3
           AND e.occurred_at >= NOW() - INTERVAL '7 days'
-          AND ${mallItemKeySql('it')} = ANY($2::text[])`
+          AND ${mallItemKeySql('it')} = ANY($2::text[])${eventMallScopeSql(scopeSql, 'e.properties', '$1::uuid')}`
     : `SELECT DISTINCT p.customer_id FROM ${LEDGER_PURCHASES_SQL} p   -- ★ 2026-11-04 C102 G1(CT-D6)
         WHERE p.company_id = $1::uuid AND p.customer_id IS NOT NULL AND p.purchase_date IS NOT NULL
           AND p.purchase_date >= ((NOW() AT TIME ZONE 'Asia/Seoul') - INTERVAL '7 days')
@@ -724,7 +741,7 @@ export async function cdpEventTargetQuery(
     params.push(limitParam(limit));
     return { sql: `SELECT DISTINCT f.customer_id FROM (${purchaseFactsSql({ companyRef: '$1::uuid', sinceAt: `NOW() - INTERVAL '7 days'` })}) f
        INNER JOIN customers c ON c.id = f.customer_id AND c.company_id = $1::uuid
-       WHERE ${buildJourneySafetyFilter('c', consent?.isTrue)}${scopeSql}
+       WHERE ${buildJourneySafetyFilter('c', consent?.isTrue)}${scopeSql}${eventMallScopeSql(scopeSql, 'f.properties', '$1::uuid')}
          ${cond ? ` AND ${cond}` : ''}
        LIMIT $${params.length}::int`, params };
   }
@@ -745,7 +762,7 @@ export async function cdpEventTargetQuery(
        AND ${cdpEventNameMatchSql('e', '$2')}   -- ★ 2026-11-02 구매 이름이면 결제된 구매(3-4 ① · CT-J3)
        AND e.customer_id IS NOT NULL
        AND ${timeClause}
-       AND ${buildJourneySafetyFilter('c', consent?.isTrue)}${scopeSql}
+       AND ${buildJourneySafetyFilter('c', consent?.isTrue)}${scopeSql}${eventMallScopeSql(scopeSql, 'e.properties', '$1::uuid')}
        ${cond ? ` AND ${cond}` : ''}
      LIMIT $${params.length}::int`, params };
 }
@@ -844,7 +861,7 @@ export async function selectCdpEventRowsForCursor(
        AND ${cursorClause}
        AND e.${axis} <= $4::timestamptz
        AND e.occurred_at >= e.created_at - ($5 || ' hours')::interval
-       AND ${buildJourneySafetyFilter('c', consent?.isTrue)}${scopeSql}
+       AND ${buildJourneySafetyFilter('c', consent?.isTrue)}${scopeSql}${eventMallScopeSql(scopeSql, 'e.properties', '$1::uuid')}
        ${cond ? ` AND ${cond}` : ''}
        ${usedClause}
      ORDER BY e.${axis} ASC, e.id ASC
@@ -985,6 +1002,7 @@ export async function selectCartAbandonProperties(
   companyId: string,
   customerIds: string[],
   abandonHours: number,
+  scopeSql = '',   // ★ 1229 C217 — 대상 뽑기와 같은 몰의 담기만(다른 몰 상품이 문안에 실리지 않게)
 ): Promise<Record<string, Record<string, any>>> {
   if (customerIds.length === 0) return {};
   const r = await query(
@@ -994,7 +1012,7 @@ export async function selectCartAbandonProperties(
         AND e.event_name = 'cart_add'
         AND e.customer_id = ANY($2::uuid[])
         AND e.occurred_at >= NOW() - (($3::int + 24) || ' hours')::interval
-        AND e.occurred_at <= NOW() - ($3 || ' hours')::interval
+        AND e.occurred_at <= NOW() - ($3 || ' hours')::interval${eventMallScopeSql(scopeSql, 'e.properties', '$1::uuid')}
       ORDER BY e.customer_id, e.occurred_at DESC`,
     [companyId, customerIds, String(abandonHours)],
   );
@@ -1005,19 +1023,65 @@ export async function selectCartAbandonProperties(
   return map;
 }
 
+const unpaidHoursOf = (filters: Record<string, any> | null | undefined): number => clampInt(filters?.abandon_hours, UNPAID_ORDER_DEFAULT_HOURS, 1, 168);
+
+/**
+ * ★ 2026-12-29 C217 — 고객마다 창 [N, N+24시간] 안의 마지막 결제 대기 주문(대상 뽑기 · 진입 값 · 자동 재진입이 같은 문장) · $1 = 회사 · hoursRef = 기다린 시간 자리.
+ *   그 뒤에 산 고객(몰 · 매장 · 취소 · 환불한 구매는 산 것이 아니다 CT-J3)과 다시 주문해 기다리는 고객(새 주문이 N시간을 채우면 그때 들어온다)은 뺀다.
+ */
+function unpaidOrderRowsSql(scopeSql: string, hoursRef: string, customersRef?: string): string {
+  return `SELECT w.* FROM (SELECT DISTINCT ON (o.customer_id) o.customer_id, o.occurred_at AS ordered_at, o.properties
+            FROM cdp_events o
+           WHERE o.company_id = $1::uuid AND o.customer_id ${customersRef ? `= ANY(${customersRef})` : 'IS NOT NULL'}
+             AND ${unpaidOrderSql('o')}
+             AND o.occurred_at >= NOW() - ((${hoursRef}::int + 24) || ' hours')::interval
+             AND o.occurred_at <= NOW() - (${hoursRef} || ' hours')::interval${eventMallScopeSql(scopeSql, 'o.properties', '$1::uuid')}
+           ORDER BY o.customer_id, o.occurred_at DESC) w
+         WHERE NOT EXISTS (
+           SELECT 1 FROM cdp_events e2
+           WHERE e2.company_id = $1::uuid AND e2.customer_id = w.customer_id AND e2.occurred_at > w.ordered_at
+             AND (${netPurchaseSql('e2')} OR ${unpaidOrderSql('e2')})
+         )
+           AND NOT EXISTS (
+             SELECT 1 FROM ${LEDGER_PURCHASES_SQL} p2
+             WHERE p2.company_id = $1::uuid AND p2.customer_id = w.customer_id
+               AND p2.purchase_date IS NOT NULL
+               AND p2.purchase_date > (w.ordered_at AT TIME ZONE 'Asia/Seoul')
+           )`;
+}
+
+/** ★ 2026-12-29 C217(Codex 1R) — 자동 재진입 후보에 더하는 조건: 「결제 안 한 주문」 = 지금 그 주문이 있는 고객만(완료 이력만으로 넣으면 낸 고객에게 재촉한다) · 그 밖 = 빈 글자. $1 = 회사 */
+export function reentryStillDueSql(j: { trigger_event: string | null; trigger_filters?: Record<string, any> | null }, idCol: string, scopeSql: string): string {
+  if (j.trigger_event !== UNPAID_ORDER_EVENT) return '';
+  return ` AND ${idCol} IN (SELECT u.customer_id FROM (${unpaidOrderRowsSql(scopeSql, `'${unpaidHoursOf(j.trigger_filters)}'`)}) u)`;
+}
+
+/** 그 주문의 상품 · 금액 · 주문 열쇠(보내기 전 「아직 결제 전인가」 확인용) */
+async function selectUnpaidOrderProperties(companyId: string, customerIds: string[], hours: number, scopeSql: string): Promise<Record<string, Record<string, any>>> {
+  const r = await query(unpaidOrderRowsSql(scopeSql, '$3', '$2::uuid[]'), [companyId, customerIds, String(hours)]);
+  return Object.fromEntries(r.rows.map((x: any) => {
+    const p = x.properties || {};
+    const product = summarizeProductNames(Array.isArray(p.items) ? p.items.map((it: any) => it?.productName) : []);
+    return [x.customer_id, { order_key: p.order_id, order_amount: Number(p.total_amount) || 0, ...(product ? { product_name: product } : {}) }];
+  }));
+}
+
 /**
  * ★ 2026-11-02 설계서 3-8 · D5 — 진입 정보 = 한 함수(진입 감시 · 재진입이 부른다 · 옛: 재진입은 진입 정보 없이 넣어 포인트 목표 · 장바구니 변수가 비었다).
- *   장바구니 이탈 = 그 고객의 담은 상품 사건 · 포인트 소멸 = 진입 때 포인트(종료 신호 points_used 의 기준) · 그 밖 = 없음(undefined).
+ *   장바구니 이탈 = 그 고객의 담은 상품 사건 · 결제 안 한 주문 = 그 주문(★ 1229 C217) · 포인트 소멸 = 진입 때 포인트(종료 신호 points_used 의 기준) · 그 밖 = 없음(undefined).
  *   진입 표식(__entry)은 넣지 않는다 — 트리거 사건 · 앞 여정 표식은 그 넣기 자리가 싣는다(재진입 행 = 표식 없음 · 생애 지도 규칙).
  */
 export async function entryPropsFor(
   j: { company_id: string; trigger_event: string | null; trigger_filters?: Record<string, any> | null },
   customerIds: string[],
+  /** ★ 1229 C217 — 대상을 뽑을 때 쓴 범위 조각 그대로(두 몰 회원의 다른 몰 상품이 실리지 않게) */
+  scopeSql: string,
 ): Promise<Record<string, Record<string, any>> | undefined> {
   if (customerIds.length === 0) return undefined;
   if (j.trigger_event === 'cdp.cart_abandon') {
-    return selectCartAbandonProperties(j.company_id, customerIds, Number((j.trigger_filters || {}).abandon_hours || 24));
+    return selectCartAbandonProperties(j.company_id, customerIds, Number((j.trigger_filters || {}).abandon_hours || 24), scopeSql);
   }
+  if (j.trigger_event === UNPAID_ORDER_EVENT) return selectUnpaidOrderProperties(j.company_id, customerIds, unpaidHoursOf(j.trigger_filters), scopeSql);
   if (j.trigger_event === 'customer.points_expiring') {
     const pr = await query(`SELECT id, points FROM customers WHERE id = ANY($1::uuid[]) AND company_id = $2::uuid`, [customerIds, j.company_id]);
     const out: Record<string, Record<string, any>> = {};

@@ -33,6 +33,7 @@ import { ensureAnonymousLink, linkBrowserMember } from './cdp-identity';
 // ★ 2026-06-25 (gap 5): 자사몰 전송 시각 미래 클램프(커서·통계 왜곡 차단)
 import { clampOccurredAt } from './cdp-occurred-at';
 import { isUuid } from './normalize';
+import { eventMallScopeSql } from './store-scope';
 import { hasCartLiquidVars } from './liquid-templating';   // ★ 2026-11-02 장바구니 Liquid 판정 = 순수 파일 한 곳(보낼 글 판정 CT-J10 과 같은 함수)
 import { maskPII } from './pii-masking';
 import { isOverMonthlyCdpLimit, recordCdpApiCall } from './cdp-auth';
@@ -320,13 +321,15 @@ export { hasCartLiquidVars };
 export async function enrichLiquidContextWithCart(
   template: string,
   companyId: string,
-  customerId: string | null
+  customerId: string | null,
+  /** ★ 1229 C217 — 여정 주인의 범위 조각(담당자 = 자기 몰에서 담은 것만 · 빈 글자 = 지금 그대로) */
+  scopeSql = '',
 ): Promise<Record<string, any>> {
   if (!customerId || !hasCartLiquidVars(template)) return {};
   try {
     const r = await query(
       `SELECT properties FROM cdp_events
-       WHERE company_id = $1::uuid AND customer_id = $2::uuid AND event_name = 'cart_add'
+       WHERE company_id = $1::uuid AND customer_id = $2::uuid AND event_name = 'cart_add'${eventMallScopeSql(scopeSql, 'properties', '$1::uuid')}
        ORDER BY occurred_at DESC LIMIT 1`,
       [companyId, customerId]
     );
@@ -423,6 +426,12 @@ function normalizeBrowserEvent(e: Record<string, any>): NormalizedBrowserEvent |
   return { eventName: mapped, properties: maskPII(rest) as Record<string, any>, trustLevel };
 }
 
+/** 회원 번호가 몰 접두 꼴(`{몰}:{번호}`)이면 그대로 · 접두 없는 번호(회원 아이디일 수 있다)는 남기지 않는다 */
+const mallMemberRef = (externalId: unknown): string | null => {
+  const s = String(externalId ?? '');
+  return s.includes(':') ? s.slice(0, 200) : null;
+};
+
 /**
  * 브라우저 SDK 배치 1건을 cdp_events에 정규화 적재.
  * 1) 배치 식별 해소: 회원 토큰이 맞는 identify(또는 회원 증명) → 서버 연결의 고객에 잇기만(linkBrowserMember · ★1028 K4)
@@ -449,6 +458,7 @@ export async function ingestBrowserEvents(
   let customerId: string | null = null;
   let identityLinkId: string | null = null;
   let didIdentify = false;
+  let memberRef: string | null = null;   // ★ 1229 C217 — 증명된 회원 번호(몰 접두 꼴만) = 이 행동이 일어난 몰(store-scope eventMallScopeSql)
 
   // ★ 2026-10-04 브라우저 배치를 고객에 잇는 근거는 몰 서버가 비밀키로 받은 회원 토큰이 **이 회사·이 회원**과 맞는 것 하나뿐이다.
   //   이 입구는 공개키 + Origin 헤더 글자 비교뿐이라(Origin 은 브라우저 밖에서 바꿔 보낼 수 있다) 누구나 부를 수 있다.
@@ -478,6 +488,7 @@ export async function ingestBrowserEvents(
       customerId = r.customerId;
       identityLinkId = r.linkId;
       didIdentify = true;
+      memberRef = mallMemberRef(identifyEvt.external_id);
     } else {
       console.log('[CDP ingestBrowser] 서버 연결이 없거나 고객이 둘 이상 — 익명 적재');
     }
@@ -487,6 +498,7 @@ export async function ingestBrowserEvents(
   if (!customerId && identifyEvts.length === 0 && batch.member?.externalId
     && verifyCdpMemberToken(batch.member.memberToken, companyId, batch.member.externalId)) {
     customerId = (await linkBrowserMember(companyId, batch.member.externalId))?.customerId ?? null;
+    if (customerId) memberRef = mallMemberRef(batch.member.externalId);
   }
 
   // 익명 이벤트라도 anonymous link 1건 보장 (추후 회원 가입 시 추적 흐름 일치)
@@ -529,7 +541,7 @@ export async function ingestBrowserEvents(
           identityLinkId,
           customerId,
           norm.eventName,
-          JSON.stringify(norm.properties || {}),
+          JSON.stringify({ ...(norm.properties || {}), ...(memberRef ? { member_ref: memberRef } : {}) }),
           anonymousId,
           batch.sessionId || null,
           norm.trustLevel,
@@ -559,10 +571,11 @@ export async function ingestBrowserEvents(
   if (customerId && anonymousId && didIdentify) {
     const upd = await query(
       `UPDATE cdp_events SET customer_id = $1::uuid, created_at = NOW()
+              ${memberRef ? `, properties = properties || jsonb_build_object('member_ref', $4::text)` : ''}
        WHERE company_id = $2::uuid AND anonymous_id = $3
          AND customer_id IS NULL
          AND received_at >= NOW() - INTERVAL '30 days'`,
-      [customerId, companyId, anonymousId]
+      [customerId, companyId, anonymousId, ...(memberRef ? [memberRef] : [])]
     );
     backfilled = upd.rowCount || 0;
   }

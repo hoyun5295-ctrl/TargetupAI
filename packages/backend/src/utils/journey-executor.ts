@@ -87,7 +87,7 @@ import { isDemoCompany } from './demo-company';   // ★ 2026-10-09 시연 회�
 import { aiOperatorAllowedForWorker } from './plan-guard';
 import { lineageColumnsReady } from './journey-lineage';
 import { applyVariantToStep, latestSnapshotSql, stepSendVersions } from './journey-step-versions';   // ★ 2026-11-02 판 읽기 CT(설계서 3-0 CT-J1)
-import { purchasedSinceEntrySql, isSignupTrigger, ENTRY_PURCHASE_VOIDED_SQL, ENTRY_EVENT_SUPERSEDED_SQL } from './journey-goal-purchase';
+import { purchasedSinceEntrySql, isSignupTrigger, ENTRY_PURCHASE_VOIDED_SQL, ENTRY_EVENT_SUPERSEDED_SQL, ENTRY_ORDER_SETTLED_SQL } from './journey-goal-purchase';
 // ★ 2026-10-31 칸 관문 — 「그날 검사를 마쳤다」 판정 조각 한 곳(설계서 docs/2026-10-31-journey-step-gate-notice-design.md §2-1 · §2-2 · 뿌리 R30)
 import { stepHeldSql, stepSendableSql, holdStepForCopyIssue } from './journey-pretest-notifier';
 import { journeyCopyIssue } from './send-placeholder-gate';   // ★ 2026-11-02 보낼 글 판정 CT(설계서 3-0 CT-J10)   // ★ 2026-11-02 보낼 판 판정 CT(설계서 3-0 CT-J1 · 3-18)
@@ -581,6 +581,7 @@ async function processStepBatch(input: ExecutionRow[]): Promise<BatchResult> {
   const voidGates: Array<{ sql: string; params: any[]; reason: string; label: string }> = [];
   if (contract?.purchaseStream) voidGates.push({ sql: ENTRY_PURCHASE_VOIDED_SQL, params: [], reason: 'order_cancelled', label: '진입 구매 취소 · 환불' });
   if (contract?.supersededBy?.length) voidGates.push({ sql: ENTRY_EVENT_SUPERSEDED_SQL, params: [contract.supersededBy], reason: 'order_superseded', label: '같은 주문 결제 · 취소' });
+  if (contract?.voidWhenOrderSettled) voidGates.push({ sql: ENTRY_ORDER_SETTLED_SQL, params: [], reason: 'order_settled', label: '진입 주문 결제 · 취소' });   // ★ 1229 C217
   for (const gate of voidGates) {
     const voided = await query(gate.sql, [execs.map((e) => e.execution_id), head.company_id, ...gate.params]);
     if (voided.rows.length > 0) {

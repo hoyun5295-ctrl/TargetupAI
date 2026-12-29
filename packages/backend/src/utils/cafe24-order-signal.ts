@@ -10,6 +10,7 @@
  *   신청만으로 매출을 빼지 않는다 · 매출 차감 = 90029 환불 · 90026 취소 확정 갈래). event_code 없는 원문 = 주문 조회 원문(일괄 · 처리 CT 가 채움).
  */
 import { firstPositiveAmount } from './normalize';
+import { summarizeProductNames } from './mall-product-normalize';
 
 /**
  * ★ 2026-10-04 카페24 주문 상태 코드 → 주문 적재 CT 의 상태(cdp-orders · 매출 판정은 'paid'·'completed'·'cancelled'·'refunded' 만 안다).
@@ -73,10 +74,9 @@ const paymentMethodText = (v: unknown): string =>
 /** 상품 이름 = 첫 상품 + 「외 N건」(원문 ordering_product_name 쉼표 묶음 · 없으면 품목 이름) */
 function productNameOf(r: Record<string, any>): string | undefined {
   const names = typeof r.ordering_product_name === 'string' && r.ordering_product_name.trim()
-    ? r.ordering_product_name.split(',').map((x: string) => x.trim()).filter(Boolean)
-    : (Array.isArray(r.items) ? r.items.map((it: any) => String(it?.product_name ?? '').trim()).filter(Boolean) : []);
-  if (names.length === 0) return undefined;
-  return names.length === 1 ? names[0] : `${names[0]} 외 ${names.length - 1}건`;
+    ? r.ordering_product_name.split(',')
+    : (Array.isArray(r.items) ? r.items.map((it: any) => it?.product_name) : []);
+  return summarizeProductNames(names);
 }
 
 /**

@@ -149,6 +149,14 @@ export function isWatchLogViewer(superAdminId?: string | null): Promise<boolean>
 }
 
 /**
+ * ★ 2026-12-29 C217 Team 제안 메뉴 켜기 · 끄기 권한 — TEAM_PITCH_SWITCH_IDS(기본 'ceo,suran').
+ * Harold 명시: 「suran 관리자에서 켜고 끌 수 있게」. 감시(열람 기록 · 외부 IP 허용)는 isWatchLogViewer 그대로 = 대표만.
+ */
+export function isTeamPitchSwitcher(superAdminId?: string | null): Promise<boolean> {
+  return isSuperAdminAllowed(superAdminId, 'TEAM_PITCH_SWITCH_IDS', 'ceo,suran', 'team-pitch-switch', 'teamPitchSwitch');
+}
+
+/**
  * ★ 2026-10-07 공개 소개 페이지 방문 · 시연 요청 열람 권한 — INTRO_LEADS_VIEWER_IDS(기본 'ceo,suran').
  * Harold 명시: 「슈퍼관리자에 나랑 suran 이 계정만 볼 수 있도록」. 다른 축과 별도 env.
  */

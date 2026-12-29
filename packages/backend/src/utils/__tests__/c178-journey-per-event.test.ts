@@ -58,7 +58,7 @@ describe('C9 트리거 다섯 = 커서 · 계약', () => {
     }
   });
   it('「사건마다」 = 결제 완료 · 입금 대기 · 반품 신청 + 가입 즉시(★Codex D6 1R #1) · 입금 대기만 결제 · 취소로 무효', () => {
-    expect(TRIGGER_CONTRACTS.filter((c) => c.perEvent).map((c) => c.event).sort()).toEqual(['custom_member_joined', 'custom_order_deposit_pending', 'custom_order_paid', 'custom_order_return_requested']);
+    expect(TRIGGER_CONTRACTS.filter((c) => c.perEvent).map((c) => c.event).sort()).toEqual(['custom_member_joined', 'custom_order_deposit_pending', 'custom_order_paid', 'custom_order_return_requested', 'custom_order_shipped']);   // ★ 1229 C217 배송 시작
     expect(TRIGGER_CONTRACTS.filter((c) => c.supersededBy).map((c) => [c.event, c.supersededBy])).toEqual([['custom_order_deposit_pending', ['custom_order_paid', 'custom_order_cancelled']]]);
   });
   it('화면 key = paid · deposit · return_request · refunded · restock_interest', () => {

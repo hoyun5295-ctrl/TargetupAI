@@ -12,13 +12,14 @@
 
 import { buildSdkScriptTag } from './cdp-sdk-script';
 
-/** 우리가 받는 웹훅 주제 5종(서버 WOO_WEBHOOK_TOPICS 와 같음 · ★1028 회원 삭제 추가) — 고객사가 우커머스 관리자에서 이 주제로 웹훅을 만든다. */
-export const WOO_WEBHOOK_TOPICS = ['order.created', 'order.updated', 'customer.created', 'customer.updated', 'customer.deleted'] as const;
+/** 우리가 받는 웹훅 주제(서버 WOO_WEBHOOK_TOPICS 와 같음 · ★1028 회원 삭제 · ★1229 주문 삭제 추가) — 고객사가 우커머스 관리자에서 이 주제로 웹훅을 만든다. */
+export const WOO_WEBHOOK_TOPICS = ['order.created', 'order.updated', 'customer.created', 'customer.updated', 'customer.deleted', 'order.deleted'] as const;
 
 /** 우커머스 관리자 화면의 주제 표기(영문 표기 그대로 · 한국어 관리자에서는 번역된 라벨이 보일 수 있다) */
 export const WOO_TOPIC_LABEL: Record<(typeof WOO_WEBHOOK_TOPICS)[number], string> = {
   'order.created': '주문 생성(Order created)',
   'order.updated': '주문 수정(Order updated)',
+  'order.deleted': '주문 삭제(Order deleted)',
   'customer.created': '고객 생성(Customer created)',
   'customer.updated': '고객 수정(Customer updated)',
   'customer.deleted': '고객 삭제(Customer deleted)',

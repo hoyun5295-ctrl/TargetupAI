@@ -178,3 +178,10 @@ export function wooStoreProductAvailability(p: any): WooStoreAvailability {
   if (p.is_in_stock === false) return 'sold_out';
   return 'ok';
 }
+
+/** 주문의 상품 이름 한 줄 = 첫 상품 + 「외 N건」(이름 없는 품목은 세지 않는다 · 하나도 없으면 undefined) */
+export function summarizeProductNames(names: ReadonlyArray<unknown>): string | undefined {
+  const list = names.map((n) => String(n ?? '').trim()).filter(Boolean);
+  if (list.length === 0) return undefined;
+  return list.length === 1 ? list[0] : `${list[0]} 외 ${list.length - 1}건`;
+}

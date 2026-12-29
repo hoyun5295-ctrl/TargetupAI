@@ -9,6 +9,7 @@
  */
 import { escapeLiteral } from 'pg';
 import { query } from '../config/database';
+import { mallIdPrefixSql } from './integration-row';
 
 /**
  * 고객 매장 격리 SQL 조각 — 파라미터 번호를 쓸 수 없는 자리(한 조각을 여러 쿼리에 이어 붙이는 대시보드 카드 등)용.
@@ -21,6 +22,23 @@ export function buildCustomerStoreFilterLiteral(companyId: string, storeCodes: s
   // ★ 2026-09-27 S5-04 — 조인 쿼리(cdp_events e JOIN customers c 등)에서 id가 모호해지지 않게 별칭(선택). 없으면 종전과 1바이트도 같다.
   const col = alias ? `${alias}.id` : 'id';
   return ` AND ${col} IN (SELECT customer_id FROM customer_stores WHERE company_id = ${escapeLiteral(String(companyId))} AND store_code = ANY(ARRAY[${codes}]::text[]))`;
+}
+
+/**
+ * ★ 2026-12-29 C217 — 사건이 온 몰까지 그 범위인가(고객 범위 조각 scopeSql 의 짝 · 여정 대상 뽑기가 사건 행에 붙인다).
+ *   고객은 두 몰의 회원일 수 있다 → 고객 소속만 보면 A 몰 주문이 B 몰 담당자의 여정까지 시작했다.
+ *   몰 = 사건 속성의 몰 접두 번호(order_key · order_id · member_ref)로 찾은 연동 행 · 그 행의 분류코드가 범위 밖이면 뺀다.
+ *   범위 없는 주인(관리자 · 분류 체계 없는 회사) = 빈 조각 · 몰을 알 수 없는 사건 · 분류코드 없는 몰 = 빼지 않는다(지금 그대로).
+ *   코드 목록은 buildCustomerStoreFilterLiteral 이 만든 글자를 그대로 잇는다(바로 위 함수 · 범위를 넘기는 자리 어디서도 짝이 빠지지 않게 인자를 늘리지 않는다).
+ * @param props 사건 속성 식(예: 'e.properties') · @param companyRef 회사 id 식(예: '$1::uuid')
+ */
+export function eventMallScopeSql(scopeSql: string, props: string, companyRef: string): string {
+  const codes = scopeSql.match(/ AND store_code = (ANY\([\s\S]*\))\)$/)?.[1];
+  if (!codes) return '';
+  const prefix = mallIdPrefixSql('mi');
+  return ` AND NOT EXISTS (SELECT 1 FROM company_integrations mi
+                WHERE mi.company_id = ${companyRef} AND COALESCE(mi.meta->>'store_code', '') <> '' AND NOT (mi.meta->>'store_code' = ${codes})
+                  AND ${prefix} <> '' AND starts_with(COALESCE(${props}->>'order_key', ${props}->>'order_id', ${props}->>'member_ref', ''), ${prefix}))`;
 }
 
 /**

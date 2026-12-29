@@ -8,11 +8,8 @@
  * 신호는 적재가 옛 스냅숏(stale)이어도 쓴다 — 신호는 전이 기록이고 열쇠로 한 번만 쓰이므로, 적재는 끝났는데 신호 쓰기에서 실패한 전달을
  * 재처리할 때(같은 받은 시각 = stale) 신호가 영영 빠지지 않게.
  */
-import { query } from '../config/database';
 import { syncOrder, identifyOrderCustomer, type OrderInput } from './cdp-orders';
-import { trackEvent } from './cdp-events';
-import { cdpEventNameMatchSql } from './cdp-order-revenue';
-import { withKeyedLock } from './keyed-lock';
+import { recordOrderSignalOnce } from './order-signal';   // ★ 1229 C217 한 전이 한 번 = 몰 공용 CT
 import { mallScopedIds } from './integration-row';
 import { getCafe24Integration, type Cafe24Integration } from './cafe24-client';
 import type { WebhookCtx } from './cdp-webhook-delivery';
@@ -77,7 +74,7 @@ function syncInputOf(event: string, r: Record<string, any>, verdict: { status: s
 }
 
 /**
- * 신호 기록 CT — 한 전이 한 번. 주문 적재와 같은 주문 잠금 안에서 같은 회사 · 출처 · 이름 · 전이 열쇠가 있으면 쓰지 않는다.
+ * 신호 기록 — 한 전이 한 번(기록 = 공용 CT order-signal.recordOrderSignalOnce).
  * 전이 열쇠 = 몰 범위 주문 번호(orderKey · syncOrder 주문 번호와 같은 값) · 환불은 거기에 그 기록의 refund_code.
  * 속성 order_key = 같은 주문의 다른 신호를 찾는 열쇠(입금 대기 진입 무효 관문 · journey-goal-purchase ENTRY_EVENT_SUPERSEDED_SQL).
  * 반환 = 새로 쓴 사건 id · 이미 있으면 null.
@@ -88,22 +85,9 @@ export async function recordOrderSignal(
 ): Promise<string | null> {
   const name = CAFE24_SIGNAL_EVENT[input.signal.kind];
   const signalKey = input.signal.kind === 'refunded' ? `${input.orderKey}:${input.signal.key}` : input.orderKey;
-  return withKeyedLock('cdp-order', `${companyId}:${SOURCE}:${input.orderKey}`, async () => {
-    const hit = await query(
-      `SELECT 1 AS one FROM cdp_events
-        WHERE company_id = $1::uuid AND source = $2 AND ${cdpEventNameMatchSql('cdp_events', '$3')} AND properties->>'signal_key' = $4
-        LIMIT 1`,
-      [companyId, SOURCE, name, signalKey],
-    );
-    if (hit.rows.length > 0) return null;
-    const r = await trackEvent(companyId, {
-      source: SOURCE,
-      eventName: name,
-      externalId: input.externalId,
-      properties: { ...input.signal.props, order_key: input.orderKey, signal_key: signalKey },
-      occurredAt: input.signal.occurredAt,
-    });
-    return r.eventId;
+  return recordOrderSignalOnce(companyId, {
+    source: SOURCE, eventName: name, orderKey: input.orderKey, signalKey, externalId: input.externalId,
+    props: input.signal.props, occurredAt: input.signal.occurredAt,
   });
 }
 

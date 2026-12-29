@@ -10,7 +10,7 @@
 
 import { useSendPolicy, sendWindowText } from '../../utils/send-policy';
 import { useState, useRef, useEffect } from 'react';
-import { Bell, ShoppingBag, CalendarCheck, ShoppingCart, Truck, ArrowLeft, Zap, Clock, Users, MessageSquare, UserPlus, Moon, Cake, Coins, CreditCard, Landmark, RotateCcw, Receipt, PackageCheck } from 'lucide-react';
+import { Bell, Hourglass, ShoppingBag, CalendarCheck, ShoppingCart, Truck, ArrowLeft, Zap, Clock, Users, MessageSquare, UserPlus, Moon, Cake, Coins, CreditCard, Landmark, RotateCcw, Receipt, PackageCheck } from 'lucide-react';
 // ★ 2026-07-28 트리거 카탈로그 + 템플릿 호환 판정 — 백엔드 switch 8종과 1:1(단일 출처).
 import { TRIGGER_EVENTS, PICKER_TRIGGERS, resolveTriggerCompat, type TriggerDef } from '../../utils/journey-trigger-catalog';
 import AlimtalkChannelPanel, {
@@ -48,6 +48,7 @@ const TRIGGER_DECOR: Record<string, { icon: typeof ShoppingBag; gradient: string
   purchase: { icon: ShoppingBag, gradient: 'from-emerald-400 to-teal-500' },
   reservation: { icon: CalendarCheck, gradient: 'from-blue-400 to-indigo-500' },
   cart: { icon: ShoppingCart, gradient: 'from-amber-400 to-orange-500' },
+  unpaid: { icon: Hourglass, gradient: 'from-amber-400 to-rose-500' },   // ★ 1229 C217
   shipped: { icon: Truck, gradient: 'from-violet-400 to-purple-500' },
   signup: { icon: UserPlus, gradient: 'from-teal-400 to-cyan-500' },
   dormant: { icon: Moon, gradient: 'from-slate-400 to-slate-600' },

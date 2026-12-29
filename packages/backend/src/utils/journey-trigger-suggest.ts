@@ -52,6 +52,7 @@ const SERVER_TRIGGER_KEYS = new Set([
   // ★ 2026-12-05 C178 카페24 주문 · CS 알림
   'paid', 'deposit', 'return_request', 'refunded', 'restock_interest',
   'member_joined',   // ★ C178 D6 가입 즉시
+  'unpaid',   // ★ 1229 C217 결제 안 한 주문
 ]);
 
 /**

@@ -35,7 +35,7 @@ import { firstRunAtFor, isNightExemptStep } from './send-time-util';
 import { sendTimingForTrigger, autoReentryFloorDays } from './journey-trigger-capability';
 import { backfillPerDayOf, entryCapExceeded, dailyRoomInLock } from './journey-step-limits';
 import { interleaveByCompany } from './concurrency';
-import { JOURNEY_COUNT_CAP, entryPropsFor } from './journey-target-extractor';
+import { JOURNEY_COUNT_CAP, entryPropsFor, reentryStillDueSql } from './journey-target-extractor';
 
 /**
  * ★ 2026-10-25 여정 구조체크 2차 #6(뿌리 대장 R1) — 재진입도 진입 감시와 같은 진입 규칙 셋을 지난다.
@@ -163,7 +163,7 @@ export async function runReentryBatch(): Promise<void> {
                AND je.completed_at IS NOT NULL
                AND je.completed_at <= NOW() - ($2 * INTERVAL '1 day')
                -- ★ Fix #1 (2026-06-05): 추출과 동일한 공통 안전필터(is_active·sms_opt_in·is_opt_out·is_invalid·수신거부 회사+전화).
-               AND ${buildJourneySafetyFilter('c', consent?.isTrue)}${scopeSql}
+               AND ${buildJourneySafetyFilter('c', consent?.isTrue)}${scopeSql}${reentryStillDueSql(j, 'je.customer_id', scopeSql)}
                -- 미완료(진행 중 · 멈춤)이거나 **계보의 어느 실행이든 끝난 지 대기일 안**이면 넣지 않는다(상태 무관 · 오래된 완료 이력이 있어도 방금 ended 로 끝난 고객 제외 · ★ C123 Codex 설계 1R #1 · C126 D1 · D4)
                AND NOT EXISTS (
                  SELECT 1 FROM journey_executions je2
@@ -199,7 +199,7 @@ export async function runReentryBatch(): Promise<void> {
           }
           const ids = picked.slice(0, JOURNEY_COUNT_CAP);   // 회차 상한(진입 감시와 같은 상수 · 남은 분 = 다음 회차 · 완료가 이른 순)
           // ★ 2026-11-02 설계서 3-8 · D5 — 진입 정보 = 진입 감시와 같은 함수(포인트 소멸 = 진입 때 포인트 · 장바구니 = 담은 상품 · 그 밖 = 없음 · 진입 표식 없음)
-          const props = await entryPropsFor(j, ids);
+          const props = await entryPropsFor(j, ids, scopeSql);
           // ★ 2026-11-02 첫 칸 시각 = 갈래(트리거 계약 · 진입 감시와 같은 함수 · 설계서 3-2 ②) · 진입 시각 = 이 트랜잭션의 NOW()(넣는 entered_at 과 같은 값 · Codex 구현 1R)
           const txNow: Date = (await client.query('SELECT NOW() AS now')).rows[0].now;
           const nextRunAt = firstRunAtFor(sendTimingForTrigger(String(j.trigger_event || '')), String(first.rows[0].delay_mode || 'relative'), Number(first.rows[0].delay_hours || 0), first.rows[0].target_hour_kst ?? null, txNow, { nightExempt: isNightExemptStep(first.rows[0]) });

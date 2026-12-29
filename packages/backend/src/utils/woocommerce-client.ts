@@ -32,8 +32,9 @@ import { integrationProblemOf, type IntegrationProblem } from './integration-pro
 import { registerMallAllowedOrigins, releaseMallAllowedOrigins, mallPlatformOrigins } from './mall-origins';
 import { openSecret, sealSecret, sealMetaSecrets, webhookSecretColumnFitsSealed } from './secret-box';   // ★1028 K8
 import { syncOrder } from './cdp-orders';
+import { recordOrderSignalOnce } from './order-signal';   // ★ 1229 C217 배송 시작 신호
 import { identifyCustomer, parseConsentValue, isConsentAbsent, CdpPhoneRequiredError } from './cdp-identity';
-import { WOO_SOURCE, normalizeWooMallId, wooSiteOrigin, wooSelfHost, mapWooCustomerToCdp, mapWooOrderToCdp, wooMemberIdFormat, wooConsentReadable, type WooTopicResource } from './woocommerce-core';
+import { WOO_SOURCE, normalizeWooMallId, wooSiteOrigin, wooSelfHost, mapWooCustomerToCdp, mapWooOrderToCdp, wooShippedSignal, wooMemberIdFormat, wooConsentReadable, type WooTopicResource } from './woocommerce-core';
 export { wooSiteOrigin };
 import { normalizeWooStoreProduct, type MallProduct } from './mall-product-normalize';
 
@@ -79,9 +80,10 @@ export const wooTuning = {
   orderPageConcurrency: envInt('WOO_BACKFILL_ORDER_CONCURRENCY', 2, 8),
 };
 export const STORE_PAGE_MAX = 100;                  // Store API per_page 상한
-/** 우리가 받는 웹훅 주제 4종 — 1클릭 연결이 REST 로 자동 생성한다(화면 안내 문안과 같은 목록) */
+/** 우리가 받는 웹훅 주제 — 1클릭 연결이 REST 로 자동 생성한다(화면 안내 문안과 같은 목록) */
 // ★1028 K5 — customer.deleted(회원 삭제 = 광고 수신 철회 · 쓰기 권한 몰은 30분 점검이 자동으로 만든다)
-export const WOO_WEBHOOK_TOPICS = ['order.created', 'order.updated', 'customer.created', 'customer.updated', 'customer.deleted'] as const;
+// ★1229 C217 — order.deleted(지운 주문에 「결제 안 한 주문」 문자 0 · 같은 점검이 만든다)
+export const WOO_WEBHOOK_TOPICS = ['order.created', 'order.updated', 'customer.created', 'customer.updated', 'customer.deleted', 'order.deleted'] as const;
 const HTTP_TIMEOUT_MS = 20000;
 const USER_AGENT = 'Hanjullo-CDP/1.0';
 /**
@@ -1098,6 +1100,14 @@ async function applyWooResource(
   //   회원이 주문 뒤 몰에서 거부하면 그 옛 주문의 상태가 바뀌는 순간 동의로 되돌아갔다 · M2). 판정 = 식별 CT(회원 연결이 있으면 무시).
   const consent = parseConsentValue(m.consentRaw);
   const placed = await syncOrder(companyId, { ...m.order, ...store, memberIdFormat, ...(consent !== undefined ? { smsOptIn: consent } : {}) });
+  // ★ 2026-12-29 C217 — 배송 시작 신호(주문마다 한 번 · 진입 = 여정 감시 정기 회차). 옛 스냅숏이어도 쓴다: 적재는 끝났는데 신호 쓰기에서
+  //   실패한 전달을 다시 처리할 때 신호가 빠지지 않게(cafe24-order-handle 과 같은 규칙).
+  const shipped = wooShippedSignal(raw);
+  if (shipped) {
+    await recordOrderSignalOnce(companyId, {
+      source: WOO_SOURCE, eventName: 'custom_order_shipped', orderKey: m.order.orderId, signalKey: m.order.orderId, externalId: m.order.externalId, ...shipped,
+    });
+  }
   return placed.stale ? 'stale' : 'synced';
 }
 

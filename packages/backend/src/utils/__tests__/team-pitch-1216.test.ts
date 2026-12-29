@@ -10,13 +10,14 @@ import path from 'path';
 import type { AddressInfo } from 'net';
 
 vi.hoisted(() => { if (!process.env.JWT_SECRET) process.env.JWT_SECRET = 'test-only-not-a-secret'; });
-const h = vi.hoisted(() => ({ sent: [] as any[], audits: [] as any[], viewers: new Set<string>(['sa-ceo']), auditDown: false, duringOwner: null as null | (() => Promise<unknown>) }));
+const h = vi.hoisted(() => ({ sent: [] as any[], audits: [] as any[], viewers: new Set<string>(['sa-ceo']), switchers: new Set<string>(['sa-ceo', 'sa-suran']), auditDown: false, duringOwner: null as null | (() => Promise<unknown>) }));
 vi.mock('../system-alert', () => ({ sendSystemAlert: vi.fn(async (p: any) => { h.sent.push(p); return 1; }) }));
 vi.mock('../audit-log', async (orig) => ({
   ...(await orig<typeof import('../audit-log')>()),
   recordAuditLog: vi.fn(async (a: any) => { h.audits.push(a); }),
   recordAuditLogStrict: vi.fn(async (a: any) => { if (h.auditDown) throw new Error('db down'); h.audits.push(a); }),
   isWatchLogViewer: vi.fn(async (id: string) => h.viewers.has(id)),
+  isTeamPitchSwitcher: vi.fn(async (id: string) => h.switchers.has(id)),
 }));
 vi.mock('../../config/database', () => ({ query: vi.fn(async () => ({ rows: [{ company_name: '결온' }] })) }));
 // 주인 조회 = 처음 보는 IP 는 최대 4초 — 그 사이에 일어나는 일을 h.duringOwner 로 끼운다
@@ -41,6 +42,7 @@ import {
 import { query } from '../../config/database';
 import { teamPitchViewRoutes, teamPitchUserRoutes, teamPitchAdminRoutes } from '../../routes/team-pitch';
 import { loadPitchWatch, loadPitchWatchHistory } from '../pitch-watch';
+import { PERMISSION_MATRIX } from '../admin-role';
 vi.mock('../pitch-watch', () => ({ loadPitchWatch: vi.fn(async () => ({ rows: [], truncated: false })), loadPitchWatchHistory: vi.fn(async () => []) }));
 
 const CO = '11111111-2222-4333-8444-555555555555';
@@ -61,6 +63,7 @@ beforeAll(async () => {
   app.use('/api/team-pitch', teamPitchUserRoutes);
   app.use('/api/admin/team-pitch', teamPitchAdminRoutes);
   await new Promise<void>((r) => { server = app.listen(0, '127.0.0.1', () => r()); });
+  server.keepAliveTimeout = 120_000;   // 느린 컴퓨터에서 시험 사이가 5초(기본)를 넘으면 끊긴 연결을 다시 써서 ECONNRESET(1229)
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(() => { server?.close(); fs.rmSync(dir, { recursive: true, force: true }); delete process.env.PITCH_DIR; delete process.env.WATCH_OFFICE_IPS; delete process.env.TEAM_PITCH_RESTRICTED_IDS; });
@@ -430,5 +433,22 @@ describe('라우트 — 메뉴 · 주소 · 페이지', () => {
     expect(typeof s.pageUpdatedAt).toBe('string');
     const bad = await fetch(`${base}/api/admin/team-pitch/external`, { method: 'PUT', headers: { ...sa('sa-ceo'), 'content-type': 'application/json' }, body: JSON.stringify({ allow: 'yes' }) });
     expect(bad.status).toBe(400);
+  });
+  it('★1229 C217 켜고 끄기 계정(suran) = 업체 켜기 · 끄기만 · 켠 업체 id 만 받는다 · 외부 IP 허용 · 열람 기록 403', async () => {
+    const suran = { 'x-test-user': JSON.stringify({ userId: 'sa-suran', userType: 'super_admin', loginId: 'sa-suran' }), 'content-type': 'application/json' };
+    const url = (p: string) => `${base}/api/admin/team-pitch${p}`;
+    const put = (enabled: boolean) => fetch(url(`/companies/${CO}`), { method: 'PUT', headers: suran, body: JSON.stringify({ enabled }) });
+    expect(await (await put(true)).json()).toEqual({ enabled: true });
+    expect(await (await fetch(url('/settings'), { headers: suran })).json()).toEqual({ watcher: false, companyIds: [CO] });
+    expect(await (await put(false)).json()).toEqual({ enabled: false });
+    expect(await (await fetch(url('/settings'), { headers: suran })).json()).toEqual({ watcher: false, companyIds: [] });
+    expect((await fetch(url('/external'), { method: 'PUT', headers: suran, body: JSON.stringify({ allow: true }) })).status).toBe(403);
+    expect((await fetch(url('/watch'), { headers: suran })).status).toBe(403);
+    expect((await readTeamPitchSettings()).externalAllow).toBe(false);
+  });
+  it('★1229 C217 권한 = 감시와 다른 축(기본 ceo · suran) · 지원팀원 등급은 막는다', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../audit-log.ts'), 'utf8');
+    expect(src).toContain("'TEAM_PITCH_SWITCH_IDS', 'ceo,suran', 'team-pitch-switch', 'teamPitchSwitch'");
+    expect(PERMISSION_MATRIX.find((r) => r.key === 'teamPitchSwitch')?.levels).toEqual({ super: 'RW', lead: 'RW', support: 'NONE' });
   });
 });

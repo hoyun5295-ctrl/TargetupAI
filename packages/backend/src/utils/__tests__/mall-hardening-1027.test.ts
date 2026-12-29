@@ -49,6 +49,23 @@ describe('K1-6 orderSnapshotVerdict — 옛 스냅숏 · 같은 시각 · 종결
   it('같은 시각 = 취소 · 환불만 쓴다(동률에서 취소가 이김)', () => {
     expect(orderSnapshotVerdict({ srcAt: T1, cancelSeenAt: null }, rec('cancelled', 'source', T1))).toBe('apply');
     expect(orderSnapshotVerdict({ srcAt: T1, cancelSeenAt: null }, rec('paid', 'source', T1))).toBe('stale');
+    // ★ 1229 C217 — 결제 대기 표식을 싣는 몰 = 같은 초의 본문이 어느 순서로 와도 끝이 같다(가장 늦은 시각의 가장 나아간 상태) · 매출은 그 끝이 결제일 때만 한 번
+    type S = { srcAt: string; status: string; awaitingPayment: boolean };
+    const o = (srcAt: string, status: string, awaitingPayment = false): S => ({ srcAt, status, awaitingPayment });
+    const sets: S[][] = [
+      [o(T1, 'pending', true), o(T1, 'pending'), o(T1, 'paid')],
+      [o(T0, 'cancelled'), o(T1, 'refunded'), o(T1, 'paid')],
+      [o(T0, 'paid'), o(T1, 'cancelled'), o(T2, 'pending', true), o(T2, 'paid')],
+      [o(T0, 'pending', true), o(T1, 'pending'), o(T1, 'paid'), o(T1, 'cancelled')],
+    ];
+    const perms = (a: S[]): S[][] => (a.length < 2 ? [a] : a.flatMap((x, n) => perms([...a.slice(0, n), ...a.slice(n + 1)]).map((r) => [x, ...r])));
+    const run = (list: S[]) => list.reduce<{ last: (S & { cancelSeenAt: string | null }) | null; net: number }>((a, x) => {
+      if (orderSnapshotVerdict(a.last, { ...x, kind: 'source' }) === 'stale') return a;
+      const cancel = ['cancelled', 'refunded'].includes(x.status);
+      return { last: { ...x, cancelSeenAt: a.last?.cancelSeenAt ?? (cancel ? x.srcAt : null) }, net: cancel ? 0 : x.status === 'paid' ? 1 : a.net };
+    }, { last: null, net: 0 });
+    expect(sets.map((set) => [...new Set(perms(set).map((p) => { const r = run(p); return `${r.last!.srcAt}|${r.last!.status}|${r.last!.awaitingPayment}|${r.net}`; }))]))
+      .toEqual([[`${T1}|paid|false|1`], [`${T1}|refunded|false|0`], [`${T2}|paid|false|1`], [`${T1}|cancelled|false|0`]]);
   });
   it('src_at 없는 옛 행 = 무엇이든 그 뒤', () => {
     expect(orderSnapshotVerdict({ srcAt: null, cancelSeenAt: null }, rec('paid'))).toBe('apply');

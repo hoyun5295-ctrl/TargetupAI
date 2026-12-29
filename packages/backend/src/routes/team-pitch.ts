@@ -8,7 +8,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import rateLimit from 'express-rate-limit';
 import { authenticate, requireSuperAdmin } from '../middlewares/auth';
-import { isWatchLogViewer } from '../utils/audit-log';
+import { isWatchLogViewer, isTeamPitchSwitcher } from '../utils/audit-log';
 import { PITCH_RATE, PITCH_RESPONSE_HEADERS } from '../utils/watch-alert';
 import { parseVisitDays } from '../utils/public-visits';
 import { loadPitchWatch, loadPitchWatchHistory } from '../utils/pitch-watch';
@@ -103,20 +103,32 @@ teamPitchUserRoutes.post('/open', rateLimit({ ...TEAM_PITCH_RATE, standardHeader
   }
 });
 
-// ── 관리(슈퍼관리자 + 감시 기록 권한) ──
+// ── 관리(슈퍼관리자) ── ★ 2026-12-29 C217 두 권한: 업체 켜기 · 끄기 = isTeamPitchSwitcher(기본 ceo · suran) 또는 감시 권한 ·
+//   열람 기록 · 외부 IP 허용 · 그 설정 값 = 감시 권한(isWatchLogViewer · 기본 ceo)만.
 export const teamPitchAdminRoutes = Router();
 teamPitchAdminRoutes.use(authenticate, requireSuperAdmin, async (req: Request, res: Response, next: NextFunction) => {
+  let watcher = false;
   let ok = false;
-  try { ok = await isWatchLogViewer(req.user?.userId); } catch { ok = false; }
+  try {
+    watcher = await isWatchLogViewer(req.user?.userId);
+    ok = watcher || await isTeamPitchSwitcher(req.user?.userId);
+  } catch { ok = false; }
+  res.locals.pitchWatcher = watcher;
   if (ok) return next();
   res.status(403).json({ error: '이 기능을 사용할 권한이 없습니다.', code: 'FORBIDDEN' });
 });
+const watcherOnly = (_req: Request, res: Response, next: NextFunction) => {
+  if (res.locals.pitchWatcher === true) return next();
+  res.status(403).json({ error: '이 기능을 사용할 권한이 없습니다.', code: 'FORBIDDEN' });
+};
 
 teamPitchAdminRoutes.get('/settings', async (_req: Request, res: Response) => {
   try {
     const s = await readTeamPitchSettings();
     res.setHeader('Cache-Control', 'private, no-store');
+    if (res.locals.pitchWatcher !== true) return res.json({ watcher: false, companyIds: s.companies });   // 켜고 끄는 단추에 필요한 것만
     return res.json({
+      watcher: true,
       companyIds: s.companies,
       companies: await teamPitchCompanyNames(s.companies),
       externalAllow: s.externalAllow,
@@ -141,7 +153,7 @@ teamPitchAdminRoutes.put('/companies/:id', async (req: Request, res: Response) =
   }
 });
 
-teamPitchAdminRoutes.put('/external', async (req: Request, res: Response) => {
+teamPitchAdminRoutes.put('/external', watcherOnly, async (req: Request, res: Response) => {
   if (typeof req.body?.allow !== 'boolean') return res.status(400).json({ error: '요청 꼴이 맞지 않습니다.' });
   try {
     const externalAllow = await setTeamPitchExternal(req.body.allow, { actorUserId: req.user?.userId, req });
@@ -153,7 +165,7 @@ teamPitchAdminRoutes.put('/external', async (req: Request, res: Response) => {
 });
 
 /** ★1224 C209 제안 감시 — 두 제안 페이지의 열람 · 막힘 · 시도 + 켜고 끈 이력(한 줄 = 한 번 연 것 · 어디까지 봤고 무엇을 눌렀나) */
-teamPitchAdminRoutes.get('/watch', async (req: Request, res: Response) => {
+teamPitchAdminRoutes.get('/watch', watcherOnly, async (req: Request, res: Response) => {
   try {
     res.setHeader('Cache-Control', 'private, no-store');
     const days = parseVisitDays(req.query?.days);

@@ -78,6 +78,16 @@ export function orderAttemptSql(alias: string): string {
   return `${alias}.event_name IN ('purchase', 'order_placed')`;
 }
 
+/** 몰에서 주문을 지웠다는 사건(속성 order_key = 몰 접두 주문 번호 · 우커머스 삭제 웹훅). 주문 행과 따로 남겨 삭제와 주문이 어느 순서로 와도 답이 같다. */
+export const ORDER_DELETED_EVENT = 'custom_order_deleted';
+
+/** ★ 2026-12-29 C217 — 지금 결제를 기다리는 주문인가(alias = cdp_events 행 · 표식 = 주문 적재 awaitingPayment · 결제 · 취소 · 지움이면 거짓). 대상 뽑기와 보내기 전 확인이 같이 쓴다. */
+export function unpaidOrderSql(alias: string): string {
+  return `(${alias}.event_name = 'order_placed' AND ${alias}.properties->>'awaiting_payment' = 'true'
+    AND NOT EXISTS (SELECT 1 FROM cdp_events od WHERE od.company_id = ${alias}.company_id AND od.source = ${alias}.source
+                       AND od.event_name = '${ORDER_DELETED_EVENT}' AND od.properties->>'order_key' = ${alias}.properties->>'order_id'))`;
+}
+
 /**
  * ★ 2026-08-02 §13-5 — 화면이 "매장 구매는 하루 모아 다음 날 오전에 나갑니다"를 말하려면 **마지막으로 언제 도착했는지**를 알아야 한다.
  * ★ 2026-11-04 C99 T8 — 두 문을 따로 알린다(들어온 적 있는 문만 · 옛: 문 하나만 골라 두 문 회사에 매장 안내가 없었다).

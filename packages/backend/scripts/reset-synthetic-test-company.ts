@@ -19,6 +19,11 @@
  * 실행(운영 서버 · packages/backend · 새 코드 배포 뒤 · 서버가 떠 있어야 한다 · .env 에 SYNTHETIC_DATA_COMPANY_IDS 를 먼저 적는다):
  *   점검: npx ts-node scripts/reset-synthetic-test-company.ts <회사 id>
  *   실행: npx ts-node scripts/reset-synthetic-test-company.ts <회사 id> --apply --expect=<점검 총 건수>
+ *
+ * ★ 2026-12-29 C217 지우지 않고 더하기만(--keep) — 실제 번호 고객이 있는 회사(영업팀장 회사)에 합성 고객을 얹는다: ① 을 통째로 건너뛰고 ② ③ 만 한다.
+ *   지킴 = 허용 목록 · 시연 아님 · 싱크 키 · 싱크 사용 그대로 + **싱크 에이전트가 붙어 있지 않은 회사만**(시크릿을 새로 발급하면 그 에이전트가 끊긴다).
+ *   점검: npx ts-node scripts/reset-synthetic-test-company.ts <회사 id> --keep
+ *   실행: npx ts-node scripts/reset-synthetic-test-company.ts <회사 id> --keep --apply
  * 끝나면 시크릿 파일 한 줄(SYNTHETIC_SYNC_KEYS=…)을 .env 에 옮기고 재기동 → 매일 합성 데이터 워커가 이 회사도 돈다.
  */
 import 'dotenv/config';
@@ -40,10 +45,11 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const companyId = (args.find((a) => !a.startsWith('--')) || '').trim().toLowerCase();
   const apply = args.includes('--apply');
+  const keep = args.includes('--keep');
   const expectArg = args.find((a) => a.startsWith('--expect='));
   const expect = expectArg ? Number(expectArg.split('=')[1]) : NaN;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(companyId)) throw new Error('회사 id(uuid)를 첫 인자로 주세요.');
-  if (apply && !Number.isInteger(expect)) throw new Error('--apply 에는 --expect=<점검 총 건수> 가 필요합니다.');
+  if (apply && !keep && !Number.isInteger(expect)) throw new Error('--apply 에는 --expect=<점검 총 건수> 가 필요합니다.');
   if (!syntheticDataCompanyIds().has(companyId)) throw new Error('허용 목록(.env SYNTHETIC_DATA_COMPANY_IDS)에 없는 회사입니다. 먼저 적어 주세요.');
 
   // ── ① 고객 데이터 지우기(점검 = 쓰기 0)
@@ -63,6 +69,23 @@ async function main(): Promise<void> {
     if (co.use_db_sync !== true) throw new Error('이 회사는 싱크 사용(use_db_sync)이 꺼져 있습니다. 중단합니다.');
     apiKey = String(co.api_key);
 
+    if (keep) {
+      const n = await client.query(
+        `SELECT (SELECT COUNT(*)::int FROM customers WHERE company_id = $1::uuid) AS customers,
+                (SELECT COUNT(*)::int FROM customers WHERE company_id = $1::uuid AND (phone IS NULL OR phone !~ $2)) AS real_customers,
+                (SELECT COUNT(*)::int FROM purchases WHERE company_id = $1::uuid) AS purchases,
+                (SELECT COUNT(*)::int FROM sync_agents WHERE company_id = $1::uuid) AS agents`,
+        [companyId, SYNTHETIC_PHONE_PATTERN],
+      );
+      await client.query('ROLLBACK');   // 이 갈래는 여기서 읽기만 한다(지우기 0)
+      const k = n.rows[0];
+      console.log(`${co.company_name} (${companyId}) · 지금 고객 ${k.customers}명(실제 번호 ${k.real_customers}명) · 구매 ${k.purchases}건 · 싱크 에이전트 ${k.agents}대`);
+      if (Number(k.agents) > 0) throw new Error('싱크 에이전트가 등록된 회사라 시크릿을 새로 발급하지 않습니다(그 에이전트가 끊깁니다). 중단합니다.');
+      if (!apply) {
+        console.log(`\n점검만 했습니다(쓰기 0). 지금 고객은 그대로 두고 합성 고객 ${DEMO_SEED_CUSTOMERS}명을 더하려면: npx ts-node scripts/reset-synthetic-test-company.ts ${companyId} --keep --apply`);
+        return;
+      }
+    } else {
     // 전원 가짜 번호인가 — 번호가 없거나 가짜 모양이 아니면 실제 고객 데이터일 수 있다
     const bad = await client.query(
       `SELECT (SELECT COUNT(*)::int FROM customers WHERE company_id = $1::uuid AND (phone IS NULL OR phone !~ $2)) AS customers,
@@ -108,6 +131,7 @@ async function main(): Promise<void> {
     if (Number(left.rows[0].customers) + Number(left.rows[0].purchases) !== 0) throw new Error('지운 뒤에도 고객 · 구매가 남아 전부 되돌립니다.');
     await client.query('COMMIT');
     console.log(`\n지웠습니다: 총 ${p.total}행 · 백업 파일 ${backupPath}(권한 600 · 확인 뒤 지우세요)`);
+    }
   } catch (e) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw e;
@@ -136,14 +160,14 @@ async function main(): Promise<void> {
   const seeded = await pushDemoSeed({ apiKey, apiSecret: secret }, now);
   console.log(`고객 ${seeded.customers}명 · 구매 ${seeded.purchases}건을 싱크 경로로 넣었습니다.`);
   const counts = await query(
-    `SELECT (SELECT COUNT(*)::int FROM customers WHERE company_id = $1::uuid) AS customers,
+    `SELECT (SELECT COUNT(*)::int FROM customers WHERE company_id = $1::uuid AND phone ~ $2) AS customers,
             (SELECT COUNT(*)::int FROM purchases WHERE company_id = $1::uuid AND source_row_key LIKE 'demo-v2-%') AS purchases`,
-    [companyId],
+    [companyId, SYNTHETIC_PHONE_PATTERN],
   );
   const gotCustomers = Number(counts.rows[0].customers);
   const gotPurchases = Number(counts.rows[0].purchases);
   const wantPurchases = expectedSeedPurchaseCount(today);
-  console.log(`확인: 고객 ${gotCustomers}명(기대 ${DEMO_SEED_CUSTOMERS}) · 구매 ${gotPurchases}건(기대 ${wantPurchases})`);
+  console.log(`확인: 합성 고객 ${gotCustomers}명(기대 ${DEMO_SEED_CUSTOMERS}) · 구매 ${gotPurchases}건(기대 ${wantPurchases})`);
   if (gotCustomers < DEMO_SEED_CUSTOMERS || gotPurchases < wantPurchases) {
     throw new Error('합성 데이터가 덜 들어갔습니다. 서버가 떠 있는지 확인하고 같은 명령(점검 → 실행)을 다시 실행해 주세요.');
   }

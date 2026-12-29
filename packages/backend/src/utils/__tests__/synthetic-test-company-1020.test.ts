@@ -138,4 +138,14 @@ describe('스크립트 계약(소스)', () => {
     expect(reset).toMatch(/REPEATABLE READ/);
     expect(reset).toMatch(/from '\.\.\/src\/utils\/fk-delete-plan'/);
   });
+  it('★1229 C217 더하기만(--keep) = 지우기 갈래에 닿지 않는다 · 싱크 에이전트가 있으면 시크릿을 새로 내지 않는다 · 점검은 쓰기 0', () => {
+    const from = reset.indexOf('if (keep) {');
+    const branch = reset.slice(from, reset.indexOf('} else {', from));
+    expect(from).toBeGreaterThan(reset.indexOf('is_demo'));
+    expect(branch).not.toMatch(/backupThenDelete|planDeletion|DELETE|INSERT|UPDATE|COMMIT/);
+    expect(branch).toMatch(/sync_agents/);
+    expect(branch.indexOf("ROLLBACK")).toBeLessThan(branch.indexOf('if (!apply)'));
+    expect(branch.indexOf('throw new Error')).toBeLessThan(branch.indexOf('if (!apply)'));
+    expect(reset.indexOf('planDeletion(')).toBeGreaterThan(reset.indexOf('} else {', from));
+  });
 });

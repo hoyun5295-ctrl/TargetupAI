@@ -111,6 +111,7 @@ const TRIGGER_KO: Record<string, string> = {
   'custom_order_refunded': '환불을 마친 고객',
   'custom_restock_interest': '관심 상품이 다시 입고된 고객',
   'custom_member_joined': '방금 회원가입한 고객',
+  'cdp.order_unpaid': '주문하고 결제하지 않은 고객',   // ★ 1229 C217
   'custom': '지정 조건 매칭 고객',
 };
 

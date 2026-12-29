@@ -419,35 +419,35 @@ describe('W-3 꺼진 웹훅 다시 켜기', () => {
     let nid = 4;
     request.mockImplementation(async (cfg: any) => ({ status: cfg.method === 'PUT' ? 200 : 201, headers: {}, data: { id: cfg.method === 'PUT' ? 2 : nid++ } }));
     const r = await ensureWooWebhooks(COMPANY, MALL);
-    expect(r).toEqual({ created: 2, existing: 3, reactivated: 1, ids: [1, 2, 3, 4, 5] });   // ★1028 K5 주제 5종(회원 삭제)
+    expect(r).toEqual({ created: 3, existing: 3, reactivated: 1, ids: [1, 2, 3, 4, 5, 6] });   // ★1028 K5 회원 삭제 · ★1229 C217 주문 삭제 = 주제 6종
     const put = request.mock.calls.map((c: any[]) => c[0]).filter((c: any) => c.method === 'PUT');
     expect(put).toHaveLength(1);
     expect(put[0].url).toBe('https://www.lensgogo.info/wp-json/wc/v3/webhooks/2');
     expect(JSON.parse(put[0].data)).toEqual({ status: 'active' });
   });
   it('바뀐 것이 없으면 연동 행을 다시 쓰지 않는다(주기 워커가 회차마다 부른다)', async () => {
-    q.mockImplementation(async (sql: string) => (String(sql).includes('SELECT') ? { rows: [row({ woo_webhook_ids: [1, 2, 3, 4, 5] })] } : { rows: [] }));
+    q.mockImplementation(async (sql: string) => (String(sql).includes('SELECT') ? { rows: [row({ woo_webhook_ids: [1, 2, 3, 4, 5, 6] })] } : { rows: [] }));
     const url = buildWooWebhookUrl(MALL);
     get.mockResolvedValueOnce({ status: 200, headers: {}, data: [...WOO_WEBHOOK_TOPICS].map((topic, n) => ({ id: n + 1, topic, delivery_url: url, status: 'active' })) });
     const r = await ensureWooWebhooks(COMPANY, MALL);
-    expect(r).toEqual({ created: 0, existing: 5, reactivated: 0, ids: [1, 2, 3, 4, 5] });
+    expect(r).toEqual({ created: 0, existing: 6, reactivated: 0, ids: [1, 2, 3, 4, 5, 6] });
     expect(q.mock.calls.some((c: any[]) => String(c[0]).includes('UPDATE company_integrations'))).toBe(false);
   });
   it('우리 웹훅 식별: 몰이 수신 주소 표기를 바꿔 돌려줘도 우리가 만든 id 면 우리 것 — 회차마다 새로 만들지 않는다', async () => {
-    q.mockImplementation(async (sql: string) => (String(sql).includes('SELECT') ? { rows: [row({ woo_webhook_ids: [11, 12, 13, 14, 15] })] } : { rows: [] }));
+    q.mockImplementation(async (sql: string) => (String(sql).includes('SELECT') ? { rows: [row({ woo_webhook_ids: [11, 12, 13, 14, 15, 16] })] } : { rows: [] }));
     const other = buildWooWebhookUrl(MALL) + '/';
     get.mockResolvedValueOnce({ status: 200, headers: {}, data: [...WOO_WEBHOOK_TOPICS].map((topic, n) => ({ id: 11 + n, topic, delivery_url: other, status: 'active' })) });
     const r = await ensureWooWebhooks(COMPANY, MALL);
-    expect(r).toEqual({ created: 0, existing: 5, reactivated: 0, ids: [11, 12, 13, 14, 15] });
+    expect(r).toEqual({ created: 0, existing: 6, reactivated: 0, ids: [11, 12, 13, 14, 15, 16] });
     expect(request).not.toHaveBeenCalled();
   });
   it('웹훅이 100개 넘는 몰: 뒤 쪽까지 읽어 우리 것을 찾는다(한 쪽만 보고 또 만들지 않는다)', async () => {
-    q.mockImplementation(async (sql: string) => (String(sql).includes('SELECT') ? { rows: [row({ woo_webhook_ids: [501, 502, 503, 504, 505] })] } : { rows: [] }));
+    q.mockImplementation(async (sql: string) => (String(sql).includes('SELECT') ? { rows: [row({ woo_webhook_ids: [501, 502, 503, 504, 505, 506] })] } : { rows: [] }));
     const url = buildWooWebhookUrl(MALL);
     get.mockResolvedValueOnce({ status: 200, headers: {}, data: Array.from({ length: 100 }, (_, n) => ({ id: n + 1, topic: 'order.created', delivery_url: 'https://other.example/hook', status: 'active' })) });
     get.mockResolvedValueOnce({ status: 200, headers: {}, data: [...WOO_WEBHOOK_TOPICS].map((topic, n) => ({ id: 501 + n, topic, delivery_url: url, status: 'active' })) });
     const r = await ensureWooWebhooks(COMPANY, MALL);
-    expect(r).toEqual({ created: 0, existing: 5, reactivated: 0, ids: [501, 502, 503, 504, 505] });
+    expect(r).toEqual({ created: 0, existing: 6, reactivated: 0, ids: [501, 502, 503, 504, 505, 506] });
     expect(get).toHaveBeenCalledTimes(2);
     expect(new URL(get.mock.calls[1][0]).searchParams.get('page')).toBe('2');
     expect(request).not.toHaveBeenCalled();
@@ -494,8 +494,8 @@ describe('W-3 꺼진 웹훅 다시 켜기', () => {
       });
       let releaseList!: (v: any) => void;
       get.mockReturnValueOnce(new Promise((r) => { releaseList = r; }));          // 점검이 목록 조회에서 멈춰 있다
-      // 그다음 목록 조회 = 제거의 재확인(점검이 만든 4개가 몰에 있다)
-      get.mockImplementation(async () => ({ status: 200, headers: {}, data: [700, 701, 702, 703, 704].map((id, n) => ({ id, topic: [...WOO_WEBHOOK_TOPICS][n], delivery_url: buildWooWebhookUrl(MALL), status: 'active' })) }));
+      // 그다음 목록 조회 = 제거의 재확인(점검이 만든 것이 몰에 있다)
+      get.mockImplementation(async () => ({ status: 200, headers: {}, data: [700, 701, 702, 703, 704, 705].map((id, n) => ({ id, topic: [...WOO_WEBHOOK_TOPICS][n], delivery_url: buildWooWebhookUrl(MALL), status: 'active' })) }));
       let nextId = 700;
       request.mockImplementation(async (cfg: any) => (cfg.method === 'DELETE' ? { status: 200, headers: {}, data: {} } : { status: 201, headers: {}, data: { id: nextId++ } }));
 
@@ -507,10 +507,10 @@ describe('W-3 꺼진 웹훅 다시 켜기', () => {
       expect(request).not.toHaveBeenCalled();                                       // 점검이 안 끝났으니 제거도 아직
       releaseList({ status: 200, headers: {}, data: [] });
 
-      expect(await ensuring).toMatchObject({ created: 5, ids: [700, 701, 702, 703, 704] });
-      expect(await removing).toBe(5);
-      expect(methods()).toEqual(['POST', 'POST', 'POST', 'POST', 'POST', 'DELETE', 'DELETE', 'DELETE', 'DELETE', 'DELETE']);
-      expect(request.mock.calls.slice(5).map((c: any[]) => c[0].url)).toEqual([700, 701, 702, 703, 704].map((id) => `https://www.lensgogo.info/wp-json/wc/v3/webhooks/${id}?force=true`));
+      expect(await ensuring).toMatchObject({ created: 6, ids: [700, 701, 702, 703, 704, 705] });
+      expect(await removing).toBe(6);
+      expect(methods()).toEqual([...Array(6).fill('POST'), ...Array(6).fill('DELETE')]);
+      expect(request.mock.calls.slice(6).map((c: any[]) => c[0].url)).toEqual([700, 701, 702, 703, 704, 705].map((id) => `https://www.lensgogo.info/wp-json/wc/v3/webhooks/${id}?force=true`));
       expect(state.meta.woo_webhook_ids).toBeUndefined();
     });
     it('id 는 추적값이라 행 상태와 무관하게 적는다(해제 직후 끝난 점검이 만든 것도 제거가 찾는다)', () => {

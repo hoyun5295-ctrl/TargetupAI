@@ -24,8 +24,10 @@ describe('3-1 트리거 계약 = 발송 갈래 강제(설계서 표 그대로)',
     'custom_order_refunded': 'immediate', 'custom_restock_interest': 'immediate',
     // ★ 2026-12-05 C178 D6 「카페24 가입만 즉시」
     'custom_member_joined': 'immediate',
+    // ★ 2026-12-29 C217 결제 안 한 주문 = 장바구니와 같은 갈래(기다린 시간을 채운 사람을 모아)
+    'cdp.order_unpaid': 'daily',
   };
-  it('24종 전부 갈래가 있고 설계서 표와 같다', () => {
+  it('25종 전부 갈래가 있고 설계서 표와 같다', () => {
     expect(TRIGGER_CONTRACTS.map((c) => c.event).sort()).toEqual(Object.keys(EXPECT).sort());
     for (const c of TRIGGER_CONTRACTS) expect(c.sendTiming, c.event).toBe(EXPECT[c.event]);
   });

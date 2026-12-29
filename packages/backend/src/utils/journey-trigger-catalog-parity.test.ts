@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 // ★ 2026-08-08 이어달리기 — 간선·템플릿 코드는 문자열 대조가 아니라 **실제 값**으로 맞춘다.
 //   (정규식은 형태가 조금만 달라도 통과한다 — 2026-07-31 표시 축 교훈)
-import { TRIGGER_CONTRACTS, getTriggerContract, isRegisteredTriggerEvent } from './journey-trigger-capability';
+import { TRIGGER_CONTRACTS, UNPAID_ORDER_EVENT, getTriggerContract, isRegisteredTriggerEvent } from './journey-trigger-capability';
 import { TRIGGER_EVENTS } from '../../../frontend/src/utils/journey-trigger-catalog';
 
 const CATALOG = resolve(process.cwd(), '../frontend/src/utils/journey-trigger-catalog.ts');
@@ -57,6 +57,7 @@ describe('여정 트리거 카탈로그 ↔ 백엔드 실동작', () => {
     expect([...triggers].sort()).toEqual([
       'cdp.browse_no_purchase',
       'cdp.cart_abandon',
+      'cdp.order_unpaid',   // ★ 1229 C217 결제 안 한 주문
       'cdp.purchase',
       'cdp.reservation_created',
       'custom_member_joined',   // ★ 1205 C178 D6 카페24 가입 즉시
@@ -102,10 +103,13 @@ describe('여정 트리거 카탈로그 ↔ 백엔드 실동작', () => {
     const propsFn = exSrc.slice(exSrc.indexOf('export async function entryPropsFor('), exSrc.indexOf('\n}\n', exSrc.indexOf('export async function entryPropsFor(')));
     const cartCarries = /trigger_event === 'cdp\.cart_abandon'/.test(propsFn)
       && /selectCartAbandonProperties/.test(propsFn)
-      && /entryPropsFor\(j, ids\)/.test(watcherSrc);
+      && /entryPropsFor\(j, ids, entry\.scopeSql\)/.test(watcherSrc);
+    // ★ 1229 C217 결제 안 한 주문 = 같은 진입 정보 함수가 그 주문의 상품 · 금액을 싣는다
+    const unpaidCarries = /trigger_event === UNPAID_ORDER_EVENT\) return selectUnpaidOrderProperties/.test(propsFn);
 
     const backend = new Set(cursorTriggers);
     if (cartCarries) backend.add('cdp.cart_abandon');
+    if (unpaidCarries) backend.add(UNPAID_ORDER_EVENT);
 
     expect(
       [...catalogEventPropTriggers()].sort(),

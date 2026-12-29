@@ -86,6 +86,11 @@ export interface OrderInput {
    * 첫 구매 판정(journey-trigger-watcher qualifyPurchaseTransition)이 F 를 「이전 구매 있음」으로 읽는다(연결 전 구매 이력이 한줄로에 없어서).
    */
   firstOrder?: 'T' | 'F';
+  /**
+   * ★ 2026-12-29 C217 — 고객이 주문을 넣고 결제를 기다리는 상태인가(몰 어댑터가 원문 상태로 정한다 · 우커머스). 주문 사건 속성 awaiting_payment 로만 남는다.
+   *   여정 「결제 안 한 주문」은 이 값이 true 인 주문만 본다(어댑터가 싣지 않는 몰 = 대상 아님).
+   */
+  awaitingPayment?: boolean;
 }
 
 export interface OrderResult {
@@ -117,20 +122,31 @@ const srcMs = (iso: string | null | undefined): number => {
   return Number.isFinite(t) ? t : -Infinity;
 };
 
+/** 한 주문의 한 스냅숏 = 상태 + 결제 대기 표식(행 = 마지막에 쓴 본문의 것 · 매출 반영 기록이 아니다) */
+type OrderSnap = { status?: string; awaitingPayment?: unknown };
+/**
+ * ★ 1229 C217 같은 초에 온 본문의 순서 — 결제를 기다림 0 < 기다리지 않음(결제 시각은 있는데 상태만 결제 전) 1 < 결제 2 < 취소 · 환불 3.
+ *   행과 들어온 본문을 같은 함수로 매긴다 = 어느 순서로 와도 끝이 같다. 표식을 싣지 않는 몰 = 모름(undefined).
+ */
+const snapStep = (s: OrderSnap): number | undefined =>
+  typeof s.awaitingPayment !== 'boolean' ? undefined
+    : isCancelStatus(s.status ?? '') ? 3 : isRevenueStatus(s.status ?? '') ? 2 : s.awaitingPayment ? 0 : 1;
+
 /**
  * 이 스냅숏을 쓸 것인가(I3 · K1-6). 3-A · 3-B · 3-C · 4단계 모든 갈래가 쓰기 전에 지난다.
  *   - 들어온 src_at < 마지막 src_at = stale · 같으면 취소 · 환불만 apply(동률에서 취소가 이김) · 더 늦으면 apply
+ *   - ★ 1229 C217 — 동률이어도 더 나아간 본문은 apply(snapStep 이 큼 · 몰 수정 시각 = 초 단위 · 같은 초에 주문 · 결제가 오면 영영 결제 전으로 남았다) · 단계를 모르는 몰 = 지금 그대로
  *   - 종결 규칙(먼저): 취소 · 환불을 본 주문(cancel_seen_at)의 결제 본문 = source 종류는 src_at > cancel_seen_at 일 때만 · received 종류는 0
  */
 export function orderSnapshotVerdict(
-  last: { srcAt: string | null; cancelSeenAt: string | null } | null,
-  incoming: { srcAt: string; status: string; kind: OrderSrcKind },
+  last: ({ srcAt: string | null; cancelSeenAt: string | null } & OrderSnap) | null,
+  incoming: { srcAt: string; status: string; kind: OrderSrcKind; awaitingPayment?: boolean },
 ): 'apply' | 'stale' {
   if (!last) return 'apply';
   const inc = srcMs(incoming.srcAt);
   const prev = srcMs(last.srcAt);
   if (inc < prev) return 'stale';
-  if (inc === prev && !isCancelStatus(incoming.status)) return 'stale';
+  if (inc === prev && !isCancelStatus(incoming.status) && !((snapStep(incoming) ?? 0) > (snapStep(last) ?? 9))) return 'stale';
   if (last.cancelSeenAt && isRevenueStatus(incoming.status)) {
     if (incoming.kind === 'received') return 'stale';
     if (!(inc > srcMs(last.cancelSeenAt))) return 'stale';
@@ -244,8 +260,8 @@ export async function syncOrder(
 
   // ★ 1027 K1-6 — 늦게 온 옛 스냅숏은 쓰지 않는다(상태 갱신 · 승격 · 매출 0 · 수신 = superseded)
   const verdict = orderSnapshotVerdict(
-    existing ? { srcAt: lastSrcRaw || null, cancelSeenAt: lastCancelRaw || null } : null,
-    { srcAt, status: input.status, kind: orderSrcKind(input.source) },
+    existing ? { srcAt: lastSrcRaw || null, cancelSeenAt: lastCancelRaw || null, status: String(props.status ?? ''), awaitingPayment: props.awaiting_payment } : null,
+    { srcAt, status: input.status, kind: orderSrcKind(input.source), awaitingPayment: input.awaitingPayment },
   );
   if (verdict === 'stale') return { rfmUpdated: false, stale: true };
 
@@ -258,6 +274,7 @@ export async function syncOrder(
   // ★1205 C178 Codex 구현 1R #4 — 몰이 알려 준 최초 주문(first_order)도 이 값으로 = 새 구매 · 승격 · 되살림 · 상태 갱신이 같은 규칙(원문에 없으면 기존 값 유지)
   const extra = {
     ...(input.firstOrder ? { first_order: input.firstOrder } : {}),
+    ...(input.awaitingPayment !== undefined ? { awaiting_payment: input.awaitingPayment } : {}),
     ...(input.statusKnown === false
       ? { status_known: false, status_raw: String(input.statusRaw ?? input.status).slice(0, 60), status_unknown_at: srcAt }
       : {}),

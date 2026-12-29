@@ -15,6 +15,8 @@ export const TIMING: Record<string, { key: string; before: string; after: string
   'customer.birthday_approaching': { key: 'days_before', before: '생일', after: '일 전에 들어와요', def: 7, min: 0, max: 90 },
   // ★ 2026-10-27 자사몰 대비 K1-10 — 결제 전 주문도 주문 시도라 이 여정에서 빠진다(서버 orderAttemptSql)
   'cdp.cart_abandon': { key: 'abandon_hours', before: '장바구니에 담고', after: '시간 동안 사지 않으면 들어와요', def: 24, min: 1, max: 168, note: '결제 전 주문이 있어도 보내지 않아요' },
+  // ★ 2026-12-29 C217 — 같은 저장 칸(abandon_hours) · 기본값 = 서버 UNPAID_ORDER_DEFAULT_HOURS
+  'cdp.order_unpaid': { key: 'abandon_hours', before: '주문하고', after: '시간 동안 결제하지 않으면 들어와요', def: 1, min: 1, max: 168, note: '그사이 결제하거나 취소하면 보내지 않아요' },
 };
 const PURCHASE_FLOW = ['cdp.purchase', 'purchase.first', 'customer.dormant_return'];
 export const STANDING_TRIGGERS = ['custom', 'customer.dormant'];

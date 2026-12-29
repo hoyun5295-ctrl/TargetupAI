@@ -218,6 +218,7 @@ describe('mapWooCustomerToCdp — 회원 JSON → IdentifyInput(+ 수신동의 r
       phone: '010-0000-0001',
       name: '홍길동',
       address: '테헤란로 1 2층',
+      joinedAt: '2026-09-01T00:00:00Z',   // ★ 1229 C217 신규 가입 여정의 근거 = 몰 가입 시각(GMT)
     });
     expect(r!.consentRaw).toBe('true');
   });
@@ -268,6 +269,7 @@ describe('mapWooOrderToCdp — 주문 JSON → OrderInput(+ 수신동의 raw)', 
       // ★ 2026-10-27 자사몰 대비 K1-3 · K1-6 — 결제 시각(date_paid_gmt · 이 본문에 없음) · 원문 수정 시각(source 종류 시계)
       paidAt: undefined,
       srcAt: '2026-09-14T09:28:08Z',
+      awaitingPayment: false,   // ★ 1229 C217 결제를 기다리는 주문 표식(이 주문 = 처리 중 = 결제됨)
       currency: 'KRW',
     });
     expect(r!.consentRaw).toBe('Y');

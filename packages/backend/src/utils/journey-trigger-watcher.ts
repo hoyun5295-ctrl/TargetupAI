@@ -490,7 +490,7 @@ async function processJourneyTrigger(j: ActiveJourney, ctx: DateScanCtx): Promis
   const cut = ids.length >= extractLimit;
   // ★ 2026-11-11 C129(D11) — 날짜형 시작: 기록하는 회차 = 창을 다 본 회차(잘리지 않음) 또는 하루 몫 여정의 회차(그날 몫 = 종전 뜻).
   //   회차 상한으로 잘린 회차는 기록 문장을 돌리지 않는다 → 끝나지 않은 회차(그날은 회차를 열 때 이미 미완료 · 다음 5분 회차가 이어서).
-  const r = await enqueueCandidates(j, ids, afterProps ?? await entryPropsFor(j, ids), expect, scan ? { on: scan.on, advance: !cut || backfill != null } : undefined);
+  const r = await enqueueCandidates(j, ids, afterProps ?? await entryPropsFor(j, ids, entry.scopeSql), expect, scan ? { on: scan.on, advance: !cut || backfill != null } : undefined);
   if (r.scanDone) ctx.done = true;
   return { matched: r.matched, enqueued: r.enqueued, skipped: r.skipped, truncated: cut };
 }

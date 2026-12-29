@@ -78,7 +78,7 @@ describe('워커 배선(원문)', () => {
     expect(cd).toContain("${openExecutionSql('e')} LIMIT 1");   // ★ 1111 C126 다른 판의 미완료(진행 중 · 멈춤)
     expect(w).toContain('je.journey_id = ANY($6::uuid[])');
     const ex = SRC('journey-target-extractor.ts');
-    expect((ex.match(/reentry\.lineageIds\)/g) || []).length).toBe(8);   // ★1020 V.3 §18 앞 여정을 마치면 +1
+    expect((ex.match(/reentry\.lineageIds\)/g) || []).length).toBe(9);   // ★1020 V.3 §18 앞 여정을 마치면 +1 · ★1229 C217 결제 안 한 주문 +1
     expect(ex).toContain("reentry?.lineageIds && reentry.lineageIds.length > 1");
   });
 });

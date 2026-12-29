@@ -98,7 +98,7 @@
 | `journeys` | `last_event_cursor`(+`_id`) | 자사몰 이벤트 도착 축 커서 · ★1020 붙인 여정에서는 앞 여정을 마친 고객을 받기 시작한 기준 시각(감시가 전진시키지 않음) |
 | `journeys` | `entry_ends_on date`(★1020 V.3 실행완료) | 새 고객을 받는 마지막 날(시작 카드) |
 | `journeys` | `last_purchase_cursor`(+`_id`) | 구매 원장 도착 축 커서 |
-| `journeys` | CHECK `journeys_trigger_event_registered` | 시작 사건 화이트리스트(레지스트리와 1:1 · 16 → 17(0930) → **18(1020 `journey.after`)**) |
+| `journeys` | CHECK `journeys_trigger_event_registered` | 시작 사건 화이트리스트(레지스트리와 1:1 · 16 → 17(0930) → 18(1020 `journey.after`) → 24(1205) → **25(C217-DDL-1 `cdp.order_unpaid`)**) |
 | `journey_entry_ledger` | `state_value` | 이전 상태 기억(등급 변동 판정) |
 | `journey_anchor_dispatch` | PK(journey, step, customer, send_date) | 고객별 발송일 멱등 — §12 날짜축의 기반 |
 | `cdp_events` | `(company_id, event_name, created_at, id)` | 도착 축 커서 조회 |
@@ -121,6 +121,7 @@
 | 2026-11-02 | **엔진 재설계(C93 · 미배포)** — 스팸 검사 = 고친 글만 발송을 막고 통과한 글은 7일 재검사 · 걸리면 그 칸만 보류(여정 멈춤 0) · 「발송 전 안내」 문자 폐지 · 한 번 보내기 = 정산 뒤 적재 + 회복 · 회사 격리 · 공정(실행기 회사 줄 · 감시 섞기 · 스팸 큐 회전) · 실발송 스팸 몰림 안내 · 담당자 상황판 /manager-board · 월요일 주간 요약 · DDL C93-DDL-1 · 2 · 3 | `docs/2026-11-01-journey-automarketing-engine-design.md` · `status/BUGS.md` B-1101-7 |
 | 2026-11-01 | **작업 화면 후속(C92 · 미배포)** — 작업 화면 = 화면 전체 · 큰 화면 작업대 가운데 1360 · 휴대폰 틀 280 · PC 글 13 · 최대 인원 = 선택 · 상한을 비운 날짜 기준 · 한 번 보내기 = 넣기 한 문장이 한 시점 전원(B-1101-7 ①② · R40 · 실 PG 시험) · ③④ 처리량 · 회사 격리 = 부하 시험 뒤 설계 | `status/BUGS.md` B-1101-7 · `docs/ROOT-LEDGER.md` R40 |
 | 2026-11-01 | **재발 방지 배포 1(C89 · d6e05ff5 · DDL 5 실행 1101)** — 혜택 판정 한 벌(값 · 종류 짝 · R33 · B1-1a 짝 판정 구조 교체) · 사람 값 원장 `journeys.copy_facts`(B1-3) · 혜택 · 링크 넣기 = 원장 + 전 칸 한 트랜잭션(B1-2) · 스팸 판정 4값 · 확인 문자 · 보내기 전 재작성 후보(B1-4 · R36) · 채널 이름 SMS · LMS · MMS(B1-5) · B-1101-2 · 3. **배포 2(C91 · Codex 구현 4R approve)** = 3단 칸 화면(휴대폰 · 설정 한 판 · 점검 판) · 점검 응답(켜기와 같은 판정 · `GET /operator/journeys/:id/check`) · 칸 저장 뒤 자동 스팸 검사 · 자리표시 판정 한 벌 · 메모리 한 곳 · AI 출구(검사 + 표식) · 화면 입구 하나 | [설계서](2026-11-01-journey-recurrence-prevention-design.md) · [구조체크 사실 장부](2026-11-01-journey-full-structure-check.md) |
+| 2026-12-29 | **우커머스 여정(C217)** — 시작 사건 「결제 안 한 주문」(`cdp.order_unpaid` · 주문하고 N시간(기본 1) 뒤에도 결제 대기 · 그 뒤 구매 · 다시 주문이면 뺌 · 결제 · 취소되면 `voidWhenOrderSettled` 로 발송 없이 끝) · 몰에서 지운 주문(`custom_order_deleted`)도 뺌 · 자동 재진입도 같은 문장으로 다시 봄(`reentryStillDueSql`) · 배송 시작 = 주문마다 다시 받음(`reentryRequired` · `perEvent` + `multiStep` = 뒤 칸도 둘 수 있음 · 한 회차의 둘째 주문은 10분 뒤 회차) · 장바구니 문자의 `{{cart.*}}` 도 자기 몰 담기 · 분류코드 담당자의 여정 = 사건이 온 몰까지 자기 범위(`store-scope.ts:eventMallScopeSql` · 관리자 = 전체 그대로 · 몰을 모르는 사건 = 빼지 않음) · 우커머스 신규 가입 · 배송 시작 신호 |
 | 2026-10-23 | **여정 결함 0** — 구조체크 결함 17 전부 닫음(기록만 0) · 뿌리 3(같은 사실 여러 곳 · 기록만으로 넘김 · 프롬프트 모순) = 사실마다 CT 하나 + 건너뛰기를 막는 짝 시험 · 만들기 한 길 · 담당자 = 자기 여정 · V.3 §16 · B-1020-3 닫힘 · DDL 0 | [설계 · 기록](2026-10-23-journey-zero-defect-design.md) |
 | 2026-10-20 | **V.3 대개편(배포 · DDL 완료 1020) + §18 기존 여정 뒤에 붙이기(배포 · CHECK DDL 완료 1020 · 서버 반영 확인)** — 켜진 여정 그 자리 수정 · 새 모양 한 흐름 · 200 계보당 1번 · 운영 10 계보당 하루 1번 · 크레딧이 모자라면 선불 · 후불 모두 멈춤 · 다시 켜기 구멍 4 · 작업 화면 + 큰 휴대폰 · 지도 한눈에 · 기존 고객 받기 | [설계서](2026-10-20-journey-v3-design.md) — 결정 §15 / 묶음 §13 / 구현 기록 §17 |
 | 2026-08-08 | **꾸미기 컬럼 배선 정정 · 발송 시점 직접 입력**(Harold 접수) — `data-profile` 응답 키 어긋남으로 꾸미기 칩·변수 카드가 0630 이래 죽어 있던 것을 고치고, 초기 조회 5개의 응답 키를 테스트로 고정. 상세 = §6-1 08-08(6) 행 | 표시·배선만 · 발송 경로 무변경 |

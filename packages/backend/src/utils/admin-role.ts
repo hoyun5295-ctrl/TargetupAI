@@ -190,6 +190,13 @@ export const PERMISSION_MATRIX: PermissionRow[] = [
     levels: { super: 'R', lead: 'NONE', support: 'NONE' },
   },
   {
+    // ★ 2026-12-29 C217 Team 제안 메뉴 켜기 · 끄기 — ENV 허용 목록(기본 ceo,suran)과 AND(Harold 「suran 관리자에서 켜고 끌 수 있게」)
+    key: 'teamPitchSwitch',
+    area: 'Team 제안 메뉴 켜기 · 끄기',
+    screens: '고객사 목록의 제안 메뉴 켜기 · 끄기(열람 기록 · 외부 IP 허용은 감시 기록 권한)',
+    levels: { super: 'RW', lead: 'RW', support: 'NONE' },
+  },
+  {
     // ★ 2026-10-07 공개 소개 페이지 방문 · 시연 요청 — ENV 허용 목록(기본 ceo,suran)과 AND(Harold 「나랑 suran 만」)
     key: 'introLeads',
     area: '소개 방문 · 시연 요청',

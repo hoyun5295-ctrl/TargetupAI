@@ -30,7 +30,9 @@ export type TriggerKey =
   // ★ 2026-12-05 C178 카페24 주문 · CS 알림(설계서 docs/2026-12-05-c178-cafe24-order-cs-alimtalk-design.md §5-4)
   | 'paid' | 'deposit' | 'return_request' | 'refunded' | 'restock_interest'
   // ★ 2026-12-05 C178 D6 카페24 가입 즉시(Harold 「카페24 가입만 즉시」)
-  | 'member_joined';
+  | 'member_joined'
+  // ★ 2026-12-29 C217 — 결제 안 한 주문
+  | 'unpaid';
 
 export const TRIGGER_KEYS: TriggerKey[] = [
   'purchase', 'reservation', 'cart', 'shipped',
@@ -39,6 +41,7 @@ export const TRIGGER_KEYS: TriggerKey[] = [
   'product',
   'paid', 'deposit', 'return_request', 'refunded', 'restock_interest',
   'member_joined',
+  'unpaid',
 ];
 
 /**
@@ -72,6 +75,8 @@ export interface CompanyJourneyFacts {
   hasProductPurchases?: boolean;
   /** ★ 2026-12-05 C178 — 카페24 몰 연동 행이 있는가(주문 · CS 알림 다섯은 카페24 웹훅 신호로만 생긴다 · 없으면 잠금 · 영영 0건 방지). */
   hasCafe24Mall?: boolean;
+  /** ★ 2026-12-29 C217 — 결제를 기다리는 주문이 들어온 적이 있는가(몰 어댑터가 표식을 싣는 몰만 · 우커머스) */
+  hasUnpaidOrders?: boolean;
 }
 
 export interface TriggerAvailability {
@@ -93,6 +98,11 @@ const RESERVATION_REASON = '예약 정보를 받는 연동이 아직 없어요. 
 /** ★ 2026-12-05 C178 — 카페24 주문 · CS 알림 다섯의 잠금 사유(화면에 그대로 · 설계서 §5-4) */
 export const CAFE24_MALL_LOCK_REASON = '카페24 몰을 연결하면 열려요.';
 
+/** ★ 2026-12-29 C217 — 「결제 안 한 주문」 시작 사건(대상 = journey-target-extractor · 결제 대기 판정 = journey-purchase-ledger unpaidOrderSql) */
+export const UNPAID_ORDER_EVENT = 'cdp.order_unpaid';
+/** 주문 뒤 이만큼 지나도 결제하지 않으면 들어온다(시간 · 저장값 abandon_hours 가 없을 때 · 화면 journey-start-form 과 같은 값) */
+export const UNPAID_ORDER_DEFAULT_HOURS = 1;
+
 export function resolveTriggerAvailability(facts: CompanyJourneyFacts): TriggerAvailability[] {
   const f = facts || ({} as CompanyJourneyFacts);
   const yes = (key: TriggerKey, reason: string): TriggerAvailability => ({ key, available: true, reason });
@@ -109,6 +119,10 @@ export function resolveTriggerAvailability(facts: CompanyJourneyFacts): TriggerA
     f.hasCartEvents
       ? yes('cart', '장바구니에 담고 결제하지 않으면 발송합니다.')
       : no('cart', '장바구니 정보가 아직 들어오지 않았어요. 자사몰을 연동하면 열립니다.'),
+
+    f.hasUnpaidOrders
+      ? yes('unpaid', '주문하고 결제하지 않으면 발송합니다.')
+      : no('unpaid', '결제하지 않은 주문이 아직 들어오지 않았어요. 우커머스 몰을 연동하면 열립니다.'),
 
     f.hasShippedEvents
       ? yes('shipped', '배송이 시작되면 발송합니다.')
@@ -264,14 +278,21 @@ export interface TriggerContract {
   /**
    * ★ 2026-12-05 C178 「주문마다」(설계서 §5-6-2) — 같은 고객의 사건이 이어 와도 사건마다 한 번씩 넣는다(주문 안내 알림).
    *   넣기가 같은 고객의 열린 실행(들어온 지 10분 안) · 같은 배치의 앞 사건 뒤에 그 고객 사건을 보류한다(planCdpCursorBatch opts).
-   *   이 트리거 여정은 첫 칸 「발생 즉시」 알림 하나만(대기 칸 = 활성화 관문이 막음 · journey-activate-gate).
+   *   이 트리거 여정은 첫 칸 「발생 즉시」 알림 하나만(대기 칸 = 활성화 관문이 막음 · journey-activate-gate) — multiStep 이면 그 제한 없음.
    */
   perEvent?: boolean;
+  /** ★ 2026-12-29 C217 — perEvent 인데 뒤 칸(배송 며칠 뒤 안내)도 둘 수 있다. 그 고객의 다음 사건은 앞 실행이 들어온 지 10분 뒤 회차가 넣는다. */
+  multiStep?: boolean;
   /**
    * ★ 2026-12-05 C178 — 진입 사건과 같은 주문(속성 order_key)에 이 이름들의 사건이 생기면 그 실행은 발송 없이 끝난다
    *   (실행기 진입 무효 관문 · journey-goal-purchase ENTRY_EVENT_SUPERSEDED_SQL · 입금 대기 → 결제 · 취소).
    */
   supersededBy?: string[];
+  /**
+   * ★ 2026-12-29 C217 — 진입한 주문이 더는 결제를 기다리지 않으면(결제 · 취소 · 지움) 그 실행은 발송 없이 끝난다
+   *   (실행기 진입 무효 관문 · journey-goal-purchase ENTRY_ORDER_SETTLED_SQL · 목표 종료를 꺼 둔 여정에서도 낸 주문에 재촉 0).
+   */
+  voidWhenOrderSettled?: boolean;
 }
 
 /** ★ 2026-11-10 C123 — 휴면 전환의 진입 창 길이(일 · 기준일 ~ 기준일 + 이 값 · 대상 뽑기와 재진입 최솟값이 같은 상수 = 한 번의 휴면 전환에 한 번) */
@@ -304,7 +325,10 @@ export const TRIGGER_CONTRACTS: TriggerContract[] = [
   { event: 'customer.points_expiring',      key: 'points',   label: '포인트 소멸 임박', desc: '보유 포인트가 사라지기 전에', lane: 'moment', cls: 'transition', implemented: true,  exit: 'points_used', templateCode: 'custom', cooldownMinDays: 1, sendTiming: 'daily' },
   // §3-2 사건 발생형
   { event: 'cdp.cart_abandon',              key: 'cart',     label: '장바구니', desc: '장바구니에 담기면', lane: 'moment', cls: 'event',      implemented: true,  exit: 'purchase', cooldownMinDays: 1, templateCode: 'cart', sendTiming: 'daily' },  // §9-N1
-  { event: 'custom_order_shipped',          key: 'shipped',  label: '배송 시작', desc: '배송이 시작되면', lane: 'moment', cls: 'event',      implemented: true,  exit: 'steps_done', templateCode: 'cart', cooldownMinDays: 0, sendTiming: 'immediate' },
+  // ★ 2026-12-29 C217 — 결제 안 한 주문(장바구니와 같은 모양 · 하루 묶음). 카페24 입금 안내(무통장 주문 즉시)와 다르다 = N시간 기다려도 결제가 없을 때.
+  { event: UNPAID_ORDER_EVENT,              key: 'unpaid',   label: '결제 안 한 주문', desc: '주문하고 결제하지 않으면', lane: 'moment', cls: 'event', implemented: true, exit: 'purchase', cooldownMinDays: 1, templateCode: 'cart', sendTiming: 'daily', voidWhenOrderSettled: true },
+  // ★ 2026-12-29 C217 — 두 번째 주문의 배송도 안내한다(reentryRequired · 최솟값 0 = 주문마다 · perEvent = 한 회차에 두 주문이 와도 둘째를 건너뛰지 않는다)
+  { event: 'custom_order_shipped',          key: 'shipped',  label: '배송 시작', desc: '배송이 시작되면', lane: 'moment', cls: 'event',      implemented: true,  exit: 'steps_done', templateCode: 'cart', reentryRequired: true, perEvent: true, multiStep: true, cooldownMinDays: 0, sendTiming: 'immediate' },
   { event: 'cdp.browse_no_purchase',        key: 'browse',   label: '조회 후 미구매', desc: '상품을 보고 구매하지 않으면', lane: 'moment', cls: 'event',      implemented: true,  exit: 'purchase', cooldownMinDays: 1, templateCode: 'cart', sendTiming: 'daily' }, // #12
   // ★ 2026-12-05 C178 카페24 주문 · CS 알림(설계서 §5-4) — 신호 = 카페24 웹훅 · 신호 기록 CT(cafe24-order-handle) · 관심 재입고 CT(cafe24-restock-interest).
   //   주문 안내 셋 = 주문마다(perEvent) · 사건마다 다시 받음 · 재진입 최솟값 0(사건 커서 시작) · 즉시. 입금 대기는 같은 주문의 결제 · 취소로 무효.
@@ -390,7 +414,8 @@ export function perEventShapeIssue(
   triggerEvent: string,
   steps: ReadonlyArray<{ type?: string | null; delay?: unknown; delayMode?: string | null }>,
 ): string | null {
-  if (!getTriggerContract(triggerEvent)?.perEvent) return null;
+  const c = getTriggerContract(triggerEvent);
+  if (!c?.perEvent || c.multiStep) return null;
   const live = steps.filter((x) => String(x.type || 'message') !== 'end');
   const one = live.length === 1 ? live[0] : null;
   const immediate = one && String(one.type || 'message') === 'message' && Number(one.delay || 0) === 0 && String(one.delayMode || 'relative') === 'relative';

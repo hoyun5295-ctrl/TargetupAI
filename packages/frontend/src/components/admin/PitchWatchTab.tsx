@@ -221,7 +221,8 @@ const WATCH_URL = (days: string) => `${TEAM_PITCH_API}/watch?days=${days}`;
 const HISTORY_FIRST = 5;
 
 export default function PitchWatchTab() {
-  const { settings, failed, reload } = useTeamPitchSettings();
+  const { settings: loaded, failed, reload } = useTeamPitchSettings();
+  const settings = loaded?.watcher ? loaded : null;
   const watch = usePitchWatch(WATCH_URL);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');

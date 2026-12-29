@@ -738,7 +738,7 @@ describe('3-7 · 3-8 진입 속도 · 진입 정보(D4 · D5)', () => {
     expect(inserters.sort()).toEqual(['journey-anchor-scheduler.ts', 'journey-reentry-worker.ts', 'journey-trigger-watcher.ts']);
     for (const f of inserters) {
       if (ALLOW[f]) continue;
-      expect(src(f), f).toMatch(/await entryPropsFor\(j, ids\)/);
+      expect(src(f), f).toMatch(/await entryPropsFor\(j, ids, (entry\.)?scopeSql\)/);   // ★ 1229 C217 — 대상을 뽑은 범위 그대로
       for (const m of src(f).matchAll(/INSERT INTO journey_executions[\s\S]*?\)/g)) expect(m[0], f).toContain('entry_event_properties');
     }
     // 진입 정보 판정(장바구니 · 포인트) = 그 함수 밖 0

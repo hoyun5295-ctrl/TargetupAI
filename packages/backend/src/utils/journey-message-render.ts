@@ -11,6 +11,7 @@
  * 다른 것 하나: 링크 줄이기(short-url)는 실제 발송에서만 만든다(미리보기 · 검사가 추적 링크를 만들면 안 된다).
  */
 import { brandIdentityOf } from './brand-scope';
+import { getOwnerCustomerScopeSql } from './store-scope';
 import { query } from '../config/database';
 import { prepareSendMessage, prepareFieldMappings, getOpt080Number, findVarTokens, buildAdMessage } from './messageUtils';
 import { sanitizeUnsendableForSms } from './message-sanitizer';
@@ -20,6 +21,7 @@ import { latestSnapshotSql, loadStepVariantRows, stepSendVersions } from './jour
 import { hasRecoMark, maskRecoSlot, fillRecoSlot, RecoSlotLostError } from './reco-slot';   // ★ 2026-11-13 C133 F2 ① 추천 상품 자리
 import { recoTextFor } from './product-reco';
 import { v3LiveState } from './v3-stage';
+import { UNPAID_ORDER_EVENT } from './journey-trigger-capability';
 import { resolveCdpCursorEventName } from './journey-cdp-cursor';   // ★ 2026-12-05 C178 사건 커서 여정 = 진입 사건 값이 있다
 
 export type JourneySmsType = 'SMS' | 'LMS' | 'MMS';
@@ -58,6 +60,8 @@ export interface JourneyRenderShared {
   fieldMappings: Awaited<ReturnType<typeof prepareFieldMappings>>;
   opt080Number: string;
   company: { name: string; brand_name: string };
+  /** ★ 1229 C217 — 여정 작성자의 고객 범위 조각({{ cart.* }} = 그 몰에서 담은 것만) */
+  scopeSql: string;
 }
 export async function loadJourneyRenderShared(companyId: string, createdBy: string | null): Promise<JourneyRenderShared> {
   const fieldMappings = await prepareFieldMappings(companyId);
@@ -65,7 +69,7 @@ export async function loadJourneyRenderShared(companyId: string, createdBy: stri
   // Liquid 회사 정보({{ company.name }} · {{ company.brand_name }})
   // ★ 2026-12-16 C190 브랜드명 = 여정 작성자(createdBy) 범위 · 상호 = 회사 값
   const id = await brandIdentityOf({ companyId, userId: createdBy || null });
-  return { fieldMappings, opt080Number, company: { name: id.company_name || '', brand_name: id.brand_name || '' } };
+  return { fieldMappings, opt080Number, company: { name: id.company_name || '', brand_name: id.brand_name || '' }, scopeSql: await getOwnerCustomerScopeSql(companyId, createdBy) };
 }
 
 /**
@@ -84,7 +88,8 @@ export async function journeyCopyContext(
     knownVarNames: hasVar ? new Set(Object.keys(await prepareFieldMappings(companyId))) : new Set<string>(),
     cartJourney: String(triggerEvent || '') === CART_TRIGGER_EVENT,
     // ★ 2026-12-05 C178 — 사건 커서로 들어오는 여정만 실행에 진입 사건 값이 있다({{ event.* }} 을 채울 수 있다)
-    eventJourney: resolveCdpCursorEventName(String(triggerEvent || '')) !== null,
+    // ★ 2026-12-29 C217 — 「결제 안 한 주문」도 진입 값에 주문 상품 · 금액이 있다(entryPropsFor)
+    eventJourney: resolveCdpCursorEventName(String(triggerEvent || '')) !== null || triggerEvent === UNPAID_ORDER_EVENT,
     // ★ 2026-11-13 C133 F2 ① — 추천 자리가 든 본문이 있을 때만 단계 개방을 읽는다(없으면 조회 0). 닫힘이 확인된 회사만 막는다:
     //   요금제를 못 읽은 순간(모름)에 이미 검사를 지난 글을 멈추지 않는다 — 나가는 것은 어느 갈래든 담당자가 본 후보 · 대체 문장이다.
     recoAllowed: bodies.some((t) => hasRecoMark(t)) ? (await v3LiveState('reco', companyId)) !== 'closed' : false,
@@ -113,7 +118,7 @@ export interface JourneySmsRendered {
 export async function renderJourneySmsMessage(input: JourneySmsRenderInput): Promise<JourneySmsRendered> {
   const msgType = journeySmsType(input.channel);
   const isAd = resolveJourneyAdFlag(input.channel, input.isAd ?? undefined);
-  const { fieldMappings, opt080Number, company } = input.shared ?? await loadJourneyRenderShared(input.companyId, input.createdBy);
+  const { fieldMappings, opt080Number, company, scopeSql } = input.shared ?? await loadJourneyRenderShared(input.companyId, input.createdBy);
 
   // ★ 2026-11-13 C133 F2 ① — 추천 자리(맞는 꼴 하나)를 맨 앞에서 영문 · 숫자 표식으로 바꿔 둔다. 자리가 없으면 reco = null · template = 원문 그대로.
   const reco = maskRecoSlot(String(input.template || ''));
@@ -141,7 +146,7 @@ export async function renderJourneySmsMessage(input: JourneySmsRenderInput): Pro
     try {
       // 장바구니 리커버리({{ cart.product_name }} 등) — 템플릿에 {{ cart.* }} 가 없으면 조회하지 않는다
       const { enrichLiquidContextWithCart } = await import('./cdp-events');
-      const cartContext = await enrichLiquidContextWithCart(template, input.companyId, customer.id || null);
+      const cartContext = await enrichLiquidContextWithCart(template, input.companyId, customer.id || null, scopeSql);
       if (cartContext && Object.keys(cartContext).length > 0) externalContext = { ...externalContext, ...cartContext };
     } catch (err: any) {
       console.warn('[journey-message-render] cart context skip:', err?.message);

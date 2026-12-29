@@ -33,6 +33,7 @@ import { getMessageVariableColumnFields } from './standard-field-map';
 // ★ 2026-08-01 여정 재설계 — 신규/기존 판정 능력(순수 CT). 타입·판정 규칙은 그쪽이 소유한다.
 import { resolveNewCustomerJudgement, type CompanyIdentityCapability } from './journey-identity-signals';
 import { joinedAtEvidence } from './customer-joined-at';
+import { orderAttemptSql } from './journey-purchase-ledger';   // ★ 1229 C217 결제 대기 주문
 import { LEDGER_PURCHASES_SQL } from './two-door-purchase';   // ★ 2026-11-04 C102 G1 원장 구매 행(CT-D6)   // ★ 2026-11-02 가입 근거 CT(CT-J6) · ★ 2026-11-04 C99 T10 = 쓰는 길
 import type { CompanyJourneyFacts } from './journey-trigger-capability';
 import { receiveEligibleSql } from './integration-token';   // ★ 2026-12-05 C178 웹훅 받는 연동 행 조건(CT · 카페24 웹훅 수신과 같은 식)
@@ -290,6 +291,8 @@ export async function getCompanyJourneyFacts(companyId: string): Promise<Company
        EXISTS (SELECT 1 FROM cdp_events WHERE company_id = $1::uuid AND event_name = 'product_view') AS has_browse_events,
        EXISTS (SELECT 1 FROM customers WHERE company_id = $1::uuid AND COALESCE(grade, '') <> '') AS has_grade,
        EXISTS (SELECT 1 FROM cdp_events WHERE company_id = $1::uuid AND event_name = 'custom_order_shipped') AS has_shipped_events,
+       -- ★ 2026-12-29 C217 — 결제를 기다린 적 있는 주문(표식을 싣는 몰만). 지금은 결제됐어도 근거다(표식 칸 자체가 그 몰이 표식을 싣는다는 뜻)
+       EXISTS (SELECT 1 FROM cdp_events e WHERE e.company_id = $1::uuid AND ${orderAttemptSql('e')} AND e.properties ? 'awaiting_payment') AS has_unpaid_orders,
        -- ★ 2026-09-30 여정 V2 3차 — 상품 단위 구매(자사몰 주문 상품 목록 · 매장 원장 상품 코드/이름). 상품 재구매 여정의 근거.
        (EXISTS (SELECT 1 FROM cdp_events WHERE company_id = $1::uuid AND event_name = 'purchase'
                   AND jsonb_typeof(properties->'items') = 'array' AND jsonb_array_length(properties->'items') > 0)
@@ -317,6 +320,7 @@ export async function getCompanyJourneyFacts(companyId: string): Promise<Company
     hasShippedEvents: row.has_shipped_events === true,
     hasProductPurchases: row.has_product_purchases === true,
     hasCafe24Mall: row.has_cafe24_mall === true,
+    hasUnpaidOrders: row.has_unpaid_orders === true,
   };
 }
 

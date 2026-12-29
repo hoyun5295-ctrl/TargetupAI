@@ -94,6 +94,11 @@ export function mallIdPrefix(scope: MallScope): string {
   return scope.provider === 'woocommerce' ? `${scope.mallId}:` : '';
 }
 
+/** mallIdPrefix 의 SQL 쌍둥이 — mi = company_integrations 별칭(빈 글자 = 접두 없는 몰) */
+export function mallIdPrefixSql(mi: string): string {
+  return `CASE WHEN jsonb_typeof(${mi}.meta->'id_prefix') = 'string' THEN ${mi}.meta->>'id_prefix' WHEN ${mi}.provider = 'woocommerce' THEN ${mi}.mall_id || ':' ELSE '' END`;
+}
+
 /**
  * 그 몰의 외부 번호 — memberExternalId = 회원 번호만(회원 정보 웹훅 · 가져오기) · externalId = 주문의 고객 열쇠(회원 → guest → order) ·
  * orderId = 주문 번호(번호가 없으면 빈 글자). 접두는 셋 모두 같은 몰 접두.

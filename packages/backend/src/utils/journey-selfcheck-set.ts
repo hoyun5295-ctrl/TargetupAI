@@ -126,6 +126,7 @@ export const SELFCHECK_SET_EXCLUDED: Readonly<Record<string, string>> = {
   'custom_order_refunded': '합성 데이터가 카페24 주문 사건을 보내지 않는다',
   'custom_restock_interest': '합성 데이터가 카페24 관심 상품 사건을 보내지 않는다',
   'custom_member_joined': '합성 데이터가 카페24 회원 가입 사건을 보내지 않는다',
+  'cdp.order_unpaid': '합성 데이터가 결제 전 주문을 보내지 않는다',   // ★ 1229 C217
   'cdp.reservation_created': '예약 연동이 없어 모든 회사에서 잠겨 있다',
   'custom': '고른 고객에게 · 날짜 예약 · 한 번 보내기 = 매일 돌지 않거나 대상 조건을 따로 정해야 한다',
 };
