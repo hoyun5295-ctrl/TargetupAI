@@ -57,6 +57,13 @@ function latestAvailableVersion(): string | null {
 }
 
 /**
+ * SDK 파일이 나가는 주소 전부 — app.ts 가 **출처 검사(cors)보다 앞에** 한 번 붙인다(★ 2026-12-29 B-1229-2).
+ *   누구나 받는 공개 파일이라 응답이 스스로 `*` 를 붙인다. 출처 검사 뒤에 있으면 허용 목록 밖 Origin 이 붙은 요청이 여기 닿기 전에 500 이 되고,
+ *   카페24 는 등록할 때 그렇게 열어 보므로 스크립트 등록을 거절한다(422).
+ */
+export const SDK_FILE_PATHS = ['/sdk/:version/hanjul.min.js', '/api/cdp/sdk/:version/hanjul.min.js', '/api/cafe24/sdk/:version/hanjul.min.js'];
+
+/**
  * SDK 파일 서빙 (Express 핸들러). 요청 버전 파일이 있으면 그걸, 없으면 최신 커밋 버전을 서빙.
  * 카페24 scripttag + 수동 스니펫 + 레거시 /sdk/ 공용.
  */

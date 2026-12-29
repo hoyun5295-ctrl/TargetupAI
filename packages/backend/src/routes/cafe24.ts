@@ -19,7 +19,6 @@
 
 import { Router, Request, Response, json } from 'express';
 import { randomBytes } from 'crypto';
-import { serveSdkFile } from '../utils/sdk-serve';
 import { authenticate } from '../middlewares/auth';
 import { query } from '../config/database';
 import { deliverWebhookToCompanies, extractWebhookResource } from '../utils/cdp-webhook-delivery';
@@ -130,12 +129,6 @@ router.post('/webhook', json({ limit: '1mb', verify: (req: any, _res, buf) => { 
 
 // ★ 2026-09-28 한줄로 V2 R310 — 앱 실행 파라미터 실측 로그(A-0 · POST /launch-log) 제거.
 //   확정용 임시 경로였고, 인증 없이 받은 값(사용자 이름 등)을 로그에 남겼다. 화면 호출도 함께 뺐다(Cafe24LaunchPage).
-
-// ════════════════════════════════════════════════════════════════════
-// SDK 서빙 (CORS) — 공개(인증 전). ★ 2026-07-08 공용 CT(utils/sdk-serve.ts)로 추출·재사용.
-//   서빙 로직·CORS·버전 폴백은 serveSdkFile 단일 정의 — /api/cdp/sdk/·레거시 /sdk/ 와 동일.
-// ════════════════════════════════════════════════════════════════════
-router.get('/sdk/:version/hanjul.min.js', serveSdkFile);
 
 // ════════════════════════════════════════════════════════════════════
 // 회사 admin 인증 — authorize / callback / status / disconnect
