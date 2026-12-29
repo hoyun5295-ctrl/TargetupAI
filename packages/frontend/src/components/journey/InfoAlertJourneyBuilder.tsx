@@ -12,7 +12,7 @@ import { useSendPolicy, sendWindowText } from '../../utils/send-policy';
 import { useState, useRef, useEffect } from 'react';
 import { Bell, Hourglass, ShoppingBag, CalendarCheck, ShoppingCart, Truck, ArrowLeft, Zap, Clock, Users, MessageSquare, UserPlus, Moon, Cake, Coins, CreditCard, Landmark, RotateCcw, Receipt, PackageCheck } from 'lucide-react';
 // ★ 2026-07-28 트리거 카탈로그 + 템플릿 호환 판정 — 백엔드 switch 8종과 1:1(단일 출처).
-import { TRIGGER_EVENTS, PICKER_TRIGGERS, resolveTriggerCompat, type TriggerDef } from '../../utils/journey-trigger-catalog';
+import { TRIGGER_EVENTS, PICKER_TRIGGERS, resolveTriggerCompat, eventFieldsOf, bindEventVars, type TriggerDef } from '../../utils/journey-trigger-catalog';
 import AlimtalkChannelPanel, {
   validateAlimtalkChannelState,
   type AlimtalkSenderProfile,
@@ -108,6 +108,8 @@ export default function InfoAlertJourneyBuilder({ senders, templates, customerFi
   //   못 만드는 것은 숨기지 않고 사유와 함께 잠근다. 만들어지고 켜졌는데 0건으로 도는 상태가 제일 나쁘다.
   const [dataCap, setDataCap] = useState<Record<string, { available: boolean; reason: string }> | null>(null);
   const [dataCapFailed, setDataCapFailed] = useState(false);
+  // ★ 2026-12-29 C221 — 이 회사 배송 시작 사건이 싣는 칸(송장번호 없이 오는 몰은 주문번호 · 상품명 · 주문금액을 고르게)
+  const [shippedKeys, setShippedKeys] = useState<string[] | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -118,7 +120,7 @@ export default function InfoAlertJourneyBuilder({ senders, templates, customerFi
         });
         const data = await res.json();
         if (!alive) return;
-        if (data?.success && data.triggers) setDataCap(data.triggers);
+        if (data?.success && data.triggers) { setDataCap(data.triggers); setShippedKeys(Array.isArray(data.shippedKeys) ? data.shippedKeys : null); }
         else setDataCapFailed(true);
       } catch {
         if (alive) setDataCapFailed(true);
@@ -132,13 +134,13 @@ export default function InfoAlertJourneyBuilder({ senders, templates, customerFi
   // ★ 2026-07-28 템플릿이 쓰는 변수로 붙일 수 있는 트리거를 가른다.
   //   `#{주문번호}`가 든 템플릿을 가입 트리거에 붙이면 진입 properties가 없어 빈 값으로 나간다.
   //   AI 판단이 아니라 규칙으로 갈리는 문제라 순수 함수(카탈로그)가 판정한다.
-  const compat = resolveTriggerCompat(selectedTemplate?.content || '', hasMallIntegration);
+  const compat = resolveTriggerCompat(selectedTemplate?.content || '', hasMallIntegration, shippedKeys);
   const allowedTriggers = compat.allowed;
   // ★ 허용 목록으로 **폴백하지 않는다**. 첫 허용 트리거로 갈아끼우면 아래 mismatch가 영원히 false가 되고,
   //   사용자가 고르지도 않은 트리거로 여정이 저장된다. (Codex 1R 지적, 실결함)
   //   고른 값이 못 쓰게 됐으면 그대로 두고 막은 뒤, 사용자가 다시 고르게 한다.
   const tx: TriggerDef = TRIGGER_EVENTS.find((t) => t.key === txKey) || TRIGGER_EVENTS[0];
-  const eventVars = startKind === 'event' ? tx.eventFields : [];
+  const eventVars = startKind === 'event' ? eventFieldsOf(tx, shippedKeys) : [];
   const triggerMismatch = startKind === 'event'
     && !!selectedTemplate
     && !allowedTriggers.some((t) => t.key === tx.key);
@@ -176,6 +178,7 @@ export default function InfoAlertJourneyBuilder({ senders, templates, customerFi
     && !triggerMismatch
     && !eventVarsInNonEventFlow
     && !dataBlockedForSelected
+    && !(startKind === 'event' && tx.key === 'shipped' && !dataCap && !dataCapFailed)   // ★ C221 배송 사건이 싣는 값을 읽는 동안(읽기 전에는 빈칸이 될 템플릿을 가릴 수 없다)
     && pointsMinOk
     && (startKind !== 'one_shot' || scheduleMode === 'now' || !!scheduledAt);
 
@@ -249,7 +252,7 @@ export default function InfoAlertJourneyBuilder({ senders, templates, customerFi
         messageTemplate: selectedTemplate?.content || '',
         alimtalkProfileId: alimtalk.profileId,
         alimtalkTemplateCode: alimtalk.templateCode,
-        alimtalkVariableMap: alimtalk.variableMap,
+        alimtalkVariableMap: bindEventVars(alimtalk.variableMap, eventVars),   // ★ C221 고른 시작 시점의 칸으로
         alimtalkNextType: alimtalk.nextType,
         alimtalkNextContents: alimtalk.nextContents,
         alimtalkNextSubject: alimtalk.nextSubject,
@@ -426,7 +429,7 @@ export default function InfoAlertJourneyBuilder({ senders, templates, customerFi
           </div>
         )}
 
-        {(startKind !== 'event' || tx.eventFields.length === 0) && (
+        {eventVars.length === 0 && (
           <p className="text-[11px] text-amber-800 mt-2">이벤트 데이터가 없어 템플릿 변수는 고객 필드(이름·등급 등)만 매핑됩니다.</p>
         )}
         {triggerMismatch && (

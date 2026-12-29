@@ -445,11 +445,13 @@ describe('W-3 꺼진 웹훅 다시 켜기', () => {
     q.mockImplementation(async (sql: string) => (String(sql).includes('SELECT') ? { rows: [row({ woo_webhook_ids: [501, 502, 503, 504, 505, 506] })] } : { rows: [] }));
     const url = buildWooWebhookUrl(MALL);
     get.mockResolvedValueOnce({ status: 200, headers: {}, data: Array.from({ length: 100 }, (_, n) => ({ id: n + 1, topic: 'order.created', delivery_url: 'https://other.example/hook', status: 'active' })) });
+    get.mockResolvedValueOnce({ status: 200, headers: {}, data: [] });   // ★ C221 이름 찾기 — 손으로 다른 이름을 붙인 우리 웹훅은 여기 안 나온다
     get.mockResolvedValueOnce({ status: 200, headers: {}, data: [...WOO_WEBHOOK_TOPICS].map((topic, n) => ({ id: 501 + n, topic, delivery_url: url, status: 'active' })) });
     const r = await ensureWooWebhooks(COMPANY, MALL);
     expect(r).toEqual({ created: 0, existing: 6, reactivated: 0, ids: [501, 502, 503, 504, 505, 506] });
-    expect(get).toHaveBeenCalledTimes(2);
-    expect(new URL(get.mock.calls[1][0]).searchParams.get('page')).toBe('2');
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(new URL(get.mock.calls[1][0]).searchParams.get('search')).toBe('한줄로');
+    expect(new URL(get.mock.calls[2][0]).searchParams.get('page')).toBe('2');
     expect(request).not.toHaveBeenCalled();
   });
   it('목록 끝을 확인 못 하면(쪽수 상한) 만들지 않고 연동 행의 id 목록도 줄여 쓰지 않는다', async () => {
@@ -457,7 +459,7 @@ describe('W-3 꺼진 웹훅 다시 켜기', () => {
     get.mockResolvedValue({ status: 200, headers: {}, data: Array.from({ length: 100 }, (_, n) => ({ id: n + 1, topic: 'order.created', delivery_url: 'https://other.example/hook', status: 'active' })) });
     const r = await ensureWooWebhooks(COMPANY, MALL);
     expect(r).toEqual({ created: 0, existing: 0, reactivated: 0, ids: [] });
-    expect(get).toHaveBeenCalledTimes(10);
+    expect(get).toHaveBeenCalledTimes(11);   // 쪽수 상한 10 + 이름 찾기 1(★ C221)
     expect(request).not.toHaveBeenCalled();
     expect(q.mock.calls.some((c: any[]) => String(c[0]).includes('UPDATE company_integrations'))).toBe(false);
   });

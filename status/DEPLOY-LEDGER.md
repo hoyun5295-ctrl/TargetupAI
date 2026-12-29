@@ -159,7 +159,8 @@
 | C214 | 미커밋 |
 | C215 | a2a08532 |
 | C216 | 4b278c28 |
-| C217 | 미커밋 |
+| C217 | 3135cbce |
+| C221 | 미커밋 |
 
 ## §1 대기
 
@@ -5056,6 +5057,16 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS events jsonb;
 - 결과: 1226 15:23 끝(Harold 서버 출력 · 1226 「배포 시작하자」) · 커밋 94cc4ff2(이 세션 17파일만) · push · 서버 pull 14:48 · 백엔드 build:safe 14:49 [verify-dist] 통과(.js 1011 · 두 판 4044 일치) · 프론트 build:safe 14:52(lazy 청크 66 실존) · loading 0 → reload 15:23:13 online · unstable 0 · /health 200 · 로그인 없이 /api/video-cf = 401 · dist judge 4 · 1 · reads 2 · 오늘 오류 기록 전체 = 새 종류 0(팝폰 자사몰 CORS blocked 3 = 지난 날들에도 있음 · app.ts 는 이번에 안 바뀜 / demo-data 안내) · 남은 = 화면 확인 · 4명 시안 1편(50 크레딧)
 - 되돌리기: 옛 dist(사람마다 옷이 든 시안을 이미 맡겼으면 그 일이 끝난 뒤)
 
+### C221-H1 · 한줄로 배포(배송 시작 알림톡의 값 + 웹훅이 아주 많은 몰의 알림 연결 · 백엔드 + 프론트 · DDL 0 · ENV 0)
+- 카드: C221
+- 단계: 한줄로 배포(업무 시간 밖)
+- 선행: Codex 5R approve · backend · frontend tsc 0 · 실 PG 전체 · 단위 전체(push 관문) · 커밋(경로 지정) · push
+- 의미 바꿈: 예(웹훅이 100개를 넘는 몰 = 우리 이름으로 찾아 빠진 주제를 만든다 · 송장번호 없이 배송 신호가 오는 회사 = 배송 시작에 주문번호 · 상품명 · 주문금액을 고르고 운송장번호 템플릿은 막힌다 · 알림톡 변수는 고른 시작 시점의 칸에 다시 이어진다 · 켜져 있는 자사몰 「주문 완료」 계열 여정의 #{주문번호} · #{상품명} 이 빈칸에서 실제 값으로 바뀐다)
+- 기대: OPS §2-2 순서 · 백엔드 빌드 → 프론트 빌드 → 재시작 → 4분 뒤 첫 수집 회차가 이로이로도쿄 웹훅 둘을 만든다
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · /health 200 · 재시작 뒤 새 오류 0 · 이에스 네 몰 meta.woo_webhook_ids 전부 여섯 · 화면 = 정보 알림 만들기 → 배송 시작
+- 되돌리기: 옛 dist(새로 만든 웹훅 둘은 남아도 무해 = 받는 코드가 이미 있다)
+- 결과: (배포 뒤)
+
 ### C217-H1 · 한줄로 배포(우커머스 여정 = 신규 가입 · 배송 시작 · 결제 안 한 주문 · 몰마다 구분 + suran 제안 메뉴 켜기 + 가상 고객 더하기 · 백엔드 + 프론트 · DDL 1(배포 뒤) · ENV 2(가상 고객))
 - 카드: C217
 - 단계: 한줄로 배포(업무 시간 밖)
@@ -5064,7 +5075,7 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS events jsonb;
 - 기대: OPS §2-2 순서 · 백엔드 빌드 → 프론트 빌드 → 재시작 → C217-DDL-1
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · /health 200 · 재시작 뒤 새 오류 0 · 이에스 = custom_order_shipped 가 쌓이는가 · joined_at 이 채워지는가 · 네 몰의 웹훅이 여섯 개가 되는가(meta.woo_webhook_ids)
 - 되돌리기: 옛 dist
-- 결과: 대기
+- 결과: 2026-12-29 12:42:44 재시작(점심 · Harold 지시 · loading 0 · fixing 0) · HEAD 3135cbce · [verify-dist] 통과 · online · /health 200 · 표식 다섯 전부 있음 · 단위 전체 15,855건(push 관문) · 오류 줄 = 이로이로도쿄 수집 연결 실패 2(재시작 뒤가 아니라 그날 전체를 센 수 = 시각 견주기의 T · 빈칸 차이 · 두 번째 재시작 뒤에도 2 그대로) · 가상 고객 = ENV SYNTHETIC_DATA_COMPANY_IDS 에 d284960d 더함 → 스크립트 --keep 점검(고객 6 · 실제 번호 6 · 구매 0 · 에이전트 0) → --keep --apply = 고객 3,000 · 구매 13,477 → SYNTHETIC_SYNC_KEYS 3개 → 12:51:18 재시작 → 12:52 그날 몫 98명(고객 3,104 · 구매 13,710) · 12:52 확인 = 웹훅 여섯(일본이모 · 렌즈고고 · 렌즈007) · 이로이로도쿄 4(그 회차 앞) · 배송 시작 신호 527 · 결제 대기 2 · 가입 시각 2
 
 ### C217-DDL-1 · journeys 시작 사건 CHECK 25값(「결제 안 한 주문」 cdp.order_unpaid 하나 추가) · 배포 뒤
 - 카드: C217
@@ -5074,7 +5085,7 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS events jsonb;
 - 기대: 서버 psql 에서 아래 블록 · 확인 = 같은 pg_get_constraintdef 조회
 - 확인: 25값(cdp.order_unpaid 포함) · 이름 그대로
 - 되돌리기: 「결제 안 한 주문」 여정이 없을 때만 24값으로 같은 방식 교체(남겨도 무해 = 값 추가)
-- 결과: 대기
+- 결과: 2026-12-29 12:44 Harold 서버 출력 = 앞 24 · 0 → ALTER 2 · COMMIT → 뒤 25 · 1
 
 ```sql ddl:C217-DDL-1
 SET lock_timeout = '1s';
@@ -5144,11 +5155,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS ai_audio_jobs_company_live_uq ON ai_audio_jobs
 - 카드: C214
 - 단계: 한줄로 배포(재시작 = 고객 화면 10 ~ 15초 끊김 · 업무 시간 피함)
 - 선행: C214-DDL-1 실행 출력 확인 → 음원 엔진 소리 확인(서버 명령 · 유료 약 0.1달러 · 열쇠 값 출력 0) → 예시 소리 만들기(.62 · 스크래치 audio-examples-make.js · 유료 약 3,200원 · Harold 승인 1228) → 노트북으로 받아 종류마다 하나 고르기(Harold) → 노트북에서 packages/backend/scripts/import-audio-examples.ts 로 넣기(「예시 열둘 모두 소리가 있음」) → 서버 ENV 두 줄(AUDIO_STUDIO_MUSIC_MODEL=lyria-4 · AUDIO_STUDIO_TTS_MODEL=gemini-3.8-flash-tts · 값은 소리 확인에서 실제로 된 이름으로) → 커밋(경로 지정) · push
-- 의미 바꿈: 예(① 상품 로고가 읽히는 영상 = 로고 자리 · 방향을 글로 적고 로고 확대 사진을 한 장 더 보냄 · 완성 원본의 로고가 사진과 다르면 차감 없이 「못 만듦」 ② 사진을 올리면 상품만 남김 ③ 완성 요청에 확인한 파일의 지문이 필요(옛 화면을 켜 둔 채면 새로고침 안내) / 로고가 없는 상품 · 예시 · Team 접수 꼴 · 크레딧 50 · 150 = 변화 0)
+- 의미 바꿈: 예(① 상품 로고가 읽히는 영상 = 로고 자리 · 방향을 글로 적고 로고 확대 사진을 한 장 더 보냄 · 완성 원본의 로고가 사진과 다르면 차감 없이 「못 만듦」 ② 사진을 올리면 상품만 남김 ③ 완성 요청에 확인한 파일의 지문이 필요(옛 화면을 켜 둔 채면 새로고침 안내) ④ 함께 싣는 고침(Harold 1229 「함께 고치기」) = 템플릿으로 만든 DM 의 편집 화면에 고칠 칸이 나옴(BUGS B-1229-T1 · `/api/dm/tpl-render`) / 로고가 없는 상품 · 예시 · Team 접수 꼴 · 크레딧 50 · 150 = 변화 0)
 - 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 → pm2 reload targetup-backend
-- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · 로그인 없이 /api/audio-studio/quote = 401 · dist grep 'C-6'(utils/video-cf-tools.js 또는 video-cf-mark.js 1 이상) · 재시작 뒤 에러 로그 새 종류 0 · 화면 = 음원 스튜디오에서 배경음악 한 번(10크레딧) → 「영상에 쓰기」 → 상품만 나오는 CF 초안 한 편(50크레딧) → 로고 나란히 · 음악 바꾸기 · 모델 CF 셔츠 초안 한 편(50크레딧)의 로고 방향
+- 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · 로그인 없이 /api/audio-studio/quote = 401 · dist grep 'tplRenderOf'(routes/dm.js · utils/dm/dm-template-blocks.js 각 1 이상) · 'C-6'(utils/video-cf-tools.js 또는 video-cf-mark.js 1 이상) · 재시작 뒤 에러 로그 새 종류 0 · 화면 = 템플릿으로 만든 DM 편집 → 템플릿 블록을 누르면 사진 · 글 · 값 칸이 나옴 · 음원 스튜디오에서 배경음악 한 번(10크레딧) → 「영상에 쓰기」 → 상품만 나오는 CF 초안 한 편(50크레딧) → 로고 나란히 · 음악 바꾸기 · 모델 CF 셔츠 초안 한 편(50크레딧)의 로고 방향
 - 되돌리기: 옛 dist(표 ai_audio_jobs 는 남겨도 옛 코드가 모름) · 음원 · 상품 CF 만 끄기 = ENV 두 줄 지우고 재시작(모델 CF 는 그대로)
-- 결과: 진행 중 · ① 소리 확인 1228 17:28(.62 · 운영 열쇠 그대로 · lyria-4 · gemini-3.8-flash-tts) = 목소리 200 6.5초 wav 9.4초 · 노래 200 22.6초 mp3 45.1초 → 노트북에서 실제 makeTake 통과(15초 판 = 31.0초부터 · 마지막 박 13.1초) · 듣기 판단 = Harold 대기 · ② 예시 소리 만들기 1228 22:21(.62) = MADE 28 · FAIL 0 · FILES 28 / 28(음악 24 · 나레이션 4 · ~/audio-examples) · 노트북 Downloads/audio-examples 로 받음(28 · 끊김 0) · 받아쓰기 대조 = 「결온」이 노래마다 「결혼」으로 들림(소리가 같음) · 고르는 화면 = 같은 폴더 「듣고 고르기.html」 · ③ 네 카드(song-open · song-sale · voice-product · voice-store) 브랜드 「소요」로 바꿔 다시 만들기 1228 23:22(Harold 승인 · 약 900원) = MADE 8 · FAIL 0 · 8 / 8(~/audio-examples-soyo) → 노트북 Downloads/audio-examples 에 바꿔 넣음(결온 판 = 「이전 결온」 폴더) · 받아쓰기 = 「소요」 여덟 모두 들림 · song-sale 1 · 3번은 가운데를 못 받아씀 · 고르기 = Harold 대기
+- 결과: 진행 중 · ① 소리 확인 1228 17:28(.62 · 운영 열쇠 그대로 · lyria-4 · gemini-3.8-flash-tts) = 목소리 200 6.5초 wav 9.4초 · 노래 200 22.6초 mp3 45.1초 → 노트북에서 실제 makeTake 통과(15초 판 = 31.0초부터 · 마지막 박 13.1초) · 듣기 판단 = Harold 대기 · ② 예시 소리 만들기 1228 22:21(.62) = MADE 28 · FAIL 0 · FILES 28 / 28(음악 24 · 나레이션 4 · ~/audio-examples) · 노트북 Downloads/audio-examples 로 받음(28 · 끊김 0) · 받아쓰기 대조 = 「결온」이 노래마다 「결혼」으로 들림(소리가 같음) · 고르는 화면 = 같은 폴더 「듣고 고르기.html」 · ③ 네 카드(song-open · song-sale · voice-product · voice-store) 브랜드 「소요」로 바꿔 다시 만들기 1228 23:22(Harold 승인 · 약 900원) = MADE 8 · FAIL 0 · 8 / 8(~/audio-examples-soyo) → 노트북 Downloads/audio-examples 에 바꿔 넣음(결온 판 = 「이전 결온」 폴더) · 받아쓰기 = 「소요」 여덟 모두 들림 · song-sale 1 · 3번은 가운데를 못 받아씀 · ④ 1229 12:47 넣음 = 노래 2 · 1 · 2 · 2 · 배경 1 · 1 · 3 · 2 · 나레이션 넷(받아쓰기 · 앞뒤 빈 소리로 고름 · Harold 가 들어 보고 바꿀 수 있음 = import 스크립트 다시 + 프론트 빌드) · 「예시 열둘 모두 소리가 있음」 · ⑤ 1229 Harold 「전부다 한줄카페 한줄웨어 한줄뷰티 한줄의원」 = 예시 소리 16개 다시 만들기 명령 드림(첫 실행 = 명령에 부품 위치가 빠져 멈춤 · 비용 0 · 13:33 다시 드림) · 출력 대기 · ⑥ 1229 이용 약관 확인(설계서 §15) = MP3 는 받은 그대로 내려 줌
 
 ### C213-H1 · 한줄로 배포(영상 스튜디오 원본 받기 60 → 200MB + 만드는 중에 영영 머물지 않게 · 백엔드만 · DDL 0 · ENV 0)
 - 카드: C213

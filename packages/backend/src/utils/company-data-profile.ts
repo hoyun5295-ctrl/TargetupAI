@@ -324,6 +324,23 @@ export async function getCompanyJourneyFacts(companyId: string): Promise<Company
   };
 }
 
+/**
+ * ★ 2026-12-29 C221 — 이 회사 배송 시작 사건이 실제로 싣는 칸(최근 50건의 절반 넘게 값이 있는 것). 화면이 알림톡에 넣을 값을 이것으로 고르게 한다
+ *   (우커머스 몰은 배송이 시작될 때 송장번호가 없다 → 운송장번호를 고르면 빈칸으로 나간다).
+ */
+export async function shippedEventKeys(companyId: string): Promise<string[]> {
+  const r = await query(
+    `WITH recent AS (
+       SELECT properties FROM cdp_events
+        WHERE company_id = $1::uuid AND event_name = 'custom_order_shipped' AND jsonb_typeof(properties) = 'object'
+        ORDER BY occurred_at DESC LIMIT 50)
+     SELECT p.key FROM recent CROSS JOIN LATERAL jsonb_each_text(recent.properties) p
+      WHERE btrim(p.value) <> '' GROUP BY p.key HAVING COUNT(*) * 2 > (SELECT COUNT(*) FROM recent)`,
+    [companyId],
+  );
+  return r.rows.map((x: any) => String(x.key));
+}
+
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // AI 시스템 프롬프트 변환
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

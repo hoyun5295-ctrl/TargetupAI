@@ -254,6 +254,7 @@ describe('mapWooOrderToCdp — 주문 JSON → OrderInput(+ 수신동의 raw)', 
     expect(r!.order).toEqual({
       source: 'woocommerce',
       orderId: 'ilbonimo.com:727',
+      orderNo: '727',   // ★ C221 고객이 보는 번호(number)
       externalId: 'ilbonimo.com:25',
       email: 'hong@example.invalid',
       phone: '010-0000-0001',

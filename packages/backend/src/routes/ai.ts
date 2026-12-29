@@ -144,7 +144,7 @@ import { describeJourneyTrigger } from '../utils/journey-step-format';
 import { normalizeStartKind } from '../utils/journey-start-kind';
 // ★ D210+ Phase 2-fix1 (Harold 명시 2026-05-23): CT-58 — 회사 customer DB 실측 프로필 조회.
 //   /operator/data-profile endpoint = 마케팅 담당자 검토 UI 안내 카드 data source.
-import { getCompanyDataProfile, getCompanyJourneyFacts } from '../utils/company-data-profile';
+import { getCompanyDataProfile, getCompanyJourneyFacts, shippedEventKeys } from '../utils/company-data-profile';
 // ★ 2026-08-01 여정 재설계 §2-3 — 회사가 준 데이터로 만들 수 있는 여정만 연다(못 여는 것은 사유와 함께 잠근다).
 import { resolveTriggerAvailability, toAvailabilityMap, hasAnyAvailableTrigger, sendTimingLine } from '../utils/journey-trigger-capability';
 // ★ D192 (2026-05-22): CT-51 Journey 통계 통합 진입점 — 옛 단순 통계(getJourneyStats/listExecutions)를 완전 진화 — buildJourneyStats (overview + steps + segments + hourly + weekday + variants) + listJourneyEnteredCustomers (회사 격리 + 페이지네이션)
@@ -4296,8 +4296,10 @@ router.get('/operator/journeys-data-capability', async (req: Request, res: Respo
     // ★ 2026-08-02 §13-5 — 매장 구매 정책을 화면이 말하려면 어느 문이 진실인지와 마지막 도착 시각이 필요하다.
     //   조회가 실패해도 가능 여부 판정까지 막지 않는다(문구가 빠질 뿐이다).
     const purchaseDoor = await getPurchaseDoorStatus(companyId).catch(() => null);
+    // ★ 2026-12-29 C221 — 배송 시작 알림톡에 넣을 수 있는 값(못 읽으면 null = 화면은 지금 목록 그대로)
+    const shippedKeys = await shippedEventKeys(companyId).catch(() => null);
     // ★ 2026-09-30 여정 V2 4차 — 끝 칸 쓰기 스위치(JOURNEY_END_CHIP_ENABLED · 운영 한 주기 뒤 켠다). 화면은 켜졌을 때만 끝 칸 · 갈림 만들기를 보인다.
-    return res.json({ success: true, triggers: toAvailabilityMap(list), anyAvailable: hasAnyAvailableTrigger(list), purchaseDoor, features: { endChip: isEndChipEnabled() } });
+    return res.json({ success: true, triggers: toAvailabilityMap(list), anyAvailable: hasAnyAvailableTrigger(list), purchaseDoor, shippedKeys, features: { endChip: isEndChipEnabled() } });
   } catch (err: any) {
     return journeyError(res, err, 'data capability', '여정 가능 여부 조회 실패');
   }

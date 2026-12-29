@@ -244,6 +244,43 @@ export const TRIGGER_EVENTS: TriggerDef[] = [
 /** ★ 2026-09-30 V2 3차 — 목록에서 바로 고를 수 있는 트리거(상품 고르기 창 전용 트리거 제외). 고르기 화면 · AI 추천 후보는 이 목록만. */
 export const PICKER_TRIGGERS: TriggerDef[] = TRIGGER_EVENTS.filter((t) => t.requiresConfig !== 'product_pick');
 
+/** ★ 2026-12-29 C221 — 송장번호 없이 오는 배송 시작 사건이 실을 수 있는 값(백엔드 woocommerce-core wooShippedSignal 의 속성 이름) */
+const SHIPPED_WITHOUT_TRACKING = [
+  { key: 'order_id', label: '주문번호' }, { key: 'product_name', label: '상품명' }, { key: 'order_amount', label: '주문금액' }, { key: 'carrier', label: '택배사' },
+];
+
+/**
+ * ★ 2026-12-29 C221 — 이 회사에서 그 시작 시점이 채워 주는 값. 배송 시작만 회사마다 다르다:
+ *   shippedKeys = 그 회사 배송 사건이 실제로 싣는 칸(백엔드 shippedEventKeys) · 못 읽었거나 비었거나 송장번호가 있으면 목록 그대로.
+ */
+export function eventFieldsOf(t: TriggerDef, shippedKeys: string[] | null): TriggerDef['eventFields'] {
+  if (t.key !== 'shipped' || !shippedKeys?.length || shippedKeys.includes('tracking_no')) return t.eventFields;
+  return SHIPPED_WITHOUT_TRACKING.filter((f) => shippedKeys.includes(f.key));
+}
+
+/**
+ * ★ 2026-12-29 C221 — 템플릿 변수 이름이 가리키는 그 시점의 칸(호환 판정 · 변수 잇기가 같이 쓴다). 이름 = 라벨(주문번호) 또는 칸 열쇠(order_no) =
+ *   템플릿을 고를 때 자동으로 잇는 규칙(AlimtalkChannelPanel)과 같다. 열쇠가 시점마다 달라도 라벨이 같으면 같은 값이다(order_no · order_id = 주문번호).
+ *   store_name 은 고객 칸에도 있어 열쇠로는 보지 않는다(고객 값으로 잇는다).
+ */
+function eventFieldFor(name: string, fields: TriggerDef['eventFields']): TriggerDef['eventFields'][number] | undefined {
+  if (name === 'store_name') return undefined;
+  const labels = TRIGGER_EVENTS.flatMap((t) => t.eventFields).filter((f) => f.key === name).map((f) => f.label);
+  return fields.find((f) => f.key === name || f.label === name) || fields.find((f) => labels.includes(f.label));
+}
+
+/**
+ * ★ 2026-12-29 C221 — 알림톡 변수를 고른 시작 시점의 칸에 잇는다. 템플릿을 고를 때 이어 둔 칸은 그때의 시작 시점 것이라
+ *   시점을 바꾸면 비거나 다른 칸을 가리킨다(주문 완료의 주문번호 = order_no · 배송 시작 = order_id → 빈칸으로 나감). 고객 칸 · 직접 적은 값은 두고 본다.
+ */
+export function bindEventVars(map: Record<string, string>, fields: TriggerDef['eventFields']): Record<string, string> {
+  return Object.fromEntries(Object.entries(map).map(([token, value]) => {
+    const field = eventFieldFor(token.slice(2, -1).trim(), fields);
+    const eventValue = TRIGGER_EVENTS.some((t) => t.eventFields.some((f) => value === `@@${f.key}@@`));
+    return [token, field && (!value || eventValue) ? `@@${field.key}@@` : value];
+  }));
+}
+
 /** 템플릿 내용에서 `#{...}` 변수명을 뽑는다(중괄호 제외). */
 export function extractTemplateVariableNames(content: string): string[] {
   const matches = String(content || '').match(/#\{[^}]+\}/g) || [];
@@ -265,40 +302,36 @@ export interface TriggerCompatResult {
  * - 이벤트 변수(주문번호·예약일시 등)를 쓰면 → 그 변수를 채워주는 트리거만 허용.
  * - 고객 변수(#{이름}·#{등급})만 쓰면 → 8종 전부 허용(고객 필드는 어느 트리거에서나 치환된다).
  *
- * 판정 기준은 **변수 이름이 어떤 트리거의 eventFields 라벨과 일치하는가**다.
+ * 판정 기준은 **변수 이름이 어떤 트리거의 eventFields 라벨 · 칸 열쇠와 일치하는가**다(eventFieldFor).
  * 회사가 승인받은 템플릿의 변수명은 자유라 완전 일치가 아닐 수 있는데,
  * 그때는 이벤트 변수로 보지 않아 8종이 다 열린다 — 막는 쪽이 아니라 여는 쪽으로 실패한다.
  * (잘못 막으면 쓸 수 있는 조합을 못 쓰게 되고, 잘못 열어도 검토 화면에서 사람이 본다)
  */
-export function resolveTriggerCompat(templateContent: string, hasMallIntegration = false): TriggerCompatResult {
+export function resolveTriggerCompat(templateContent: string, hasMallIntegration = false, shippedKeys: string[] | null = null): TriggerCompatResult {
   const vars = extractTemplateVariableNames(templateContent);
   const available = PICKER_TRIGGERS.filter((t) => !t.gated || hasMallIntegration);
 
-  // 변수명 → 그 변수를 채워줄 수 있는 트리거 목록.
+  // 이벤트 변수인가 = 어느 트리거든 그 이름의 값을 갖는가.
   // ★ 소유자 판정은 **전체 카탈로그**로 한다(available 아님). gated로 먼저 걸러내면
   //   자사몰 미연동 회사에서 `#{운송장번호}`의 소유자(배송)가 사라져 "이벤트 변수 없음"으로 오판하고
   //   가입·생일 같은 트리거가 전부 열린다 — 값이 빈 채로 발송된다. (Codex 1R 지적, 실결함)
-  const varToTriggers = new Map<string, TriggerDef[]>();
-  for (const v of vars) {
-    const owners = TRIGGER_EVENTS.filter((t) => t.eventFields.some((f) => f.label === v));
-    if (owners.length > 0) varToTriggers.set(v, owners);
-  }
-
-  const eventVarsFound = Array.from(varToTriggers.keys());
+  const eventVarsFound = vars.filter((v) => TRIGGER_EVENTS.some((t) => eventFieldFor(v, t.eventFields)));
   if (eventVarsFound.length === 0) {
     return { allowed: available, blocked: [], eventVarsFound: [] };
   }
 
   // 발견된 이벤트 변수를 **전부** 채워줄 수 있는 트리거만 허용한다.
-  const allowed = available.filter((t) =>
-    eventVarsFound.every((v) => (varToTriggers.get(v) || []).some((o) => o.triggerEvent === t.triggerEvent)),
-  );
+  const missing = (t: TriggerDef, fields: TriggerDef['eventFields']) => eventVarsFound.filter((v) => !eventFieldFor(v, fields));
+  const allowed = available.filter((t) => missing(t, eventFieldsOf(t, shippedKeys)).length === 0);
   const allowedSet = new Set(allowed.map((t) => t.triggerEvent));
   const blocked = available
     .filter((t) => !allowedSet.has(t.triggerEvent))
     .map((t) => ({
       trigger: t,
-      reason: TRIGGERS_WITH_EVENT_PROPS.includes(t.triggerEvent as any)
+      // ★ C221 — 목록에는 있는데 이 회사 배송 사건에는 없는 값(송장번호)이면 그 까닭을 말한다
+      reason: missing(t, t.eventFields).length === 0
+        ? `배송이 시작될 때 ${missing(t, eventFieldsOf(t, shippedKeys)).join('·')} 값이 아직 들어오지 않아 빈칸으로 나가요`
+        : TRIGGERS_WITH_EVENT_PROPS.includes(t.triggerEvent as any)
         ? `이 트리거는 ${eventVarsFound.join('·')} 값을 주지 않아요`
         : `이 트리거에는 거래 정보가 없어 ${eventVarsFound.join('·')}가 빈 채로 나가요`,
     }));

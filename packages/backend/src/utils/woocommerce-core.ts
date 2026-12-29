@@ -53,7 +53,7 @@ const STATUS_MAP: Record<string, OrderInput['status']> = {
  *   지운 주문(trash) · 임시 저장(draft · checkout-draft) · 모르는 상태는 결제를 재촉할 근거가 아니다.
  */
 const WOO_AWAITING_PAYMENT_STATUSES: ReadonlySet<string> = new Set(['pending', 'on-hold', 'failed']);
-/** ★ 2026-12-29 C217 — 배송 시작 상태(1229 운영 실측 = 코드엠샵 `shipping` · 송장번호 · 택배사가 그 상태와 함께 들어온다) */
+/** ★ 2026-12-29 C217 — 배송 시작 상태(1229 운영 실측 = 코드엠샵 `shipping` · 송장번호는 이때 없고 `completed` 와 함께 54 ~ 126시간 뒤에 들어온다) */
 const WOO_SHIPPED_STATUS = 'shipping';
 const wooStatusOf = (status: unknown): string => String(status ?? '').trim().toLowerCase().replace(/^wc-/, '');
 
@@ -335,6 +335,7 @@ export function mapWooOrderToCdp(raw: any, opts: WooMapOptions): WooMappedOrder 
   const order: OrderInput = {
     source: WOO_SOURCE,
     orderId: ids.orderId,
+    orderNo: str(raw.number) || undefined,
     externalId,
     email,
     phone,

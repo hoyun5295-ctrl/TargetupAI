@@ -25,7 +25,8 @@ import { runJourneyTriggerWatcher } from '../journey-trigger-watcher';
 import { runReentryBatch } from '../journey-reentry-worker';
 import { woocommerceAdapter } from '../woocommerce-adapter';
 import { renderJourneySmsMessage } from '../journey-message-render';
-import { getCompanyJourneyFacts } from '../company-data-profile';
+import { getCompanyJourneyFacts, shippedEventKeys } from '../company-data-profile';
+import { fillAlimtalkVarMap } from '../alimtalk-vars';
 
 const A = 'mall-a.invalid.net';
 const B = 'mall-b.invalid.net';
@@ -51,13 +52,13 @@ async function company(name: string): Promise<Co> {
 }
 const CODE: Record<string, string> = { [A]: 'CODE_A', [B]: 'CODE_B' };
 /** 주문 원문 하나를 운영 길 그대로 넣는다 — hoursAgo = 주문 시각 */
-async function order(co: string, mall: string, p: { phone: string; member: number; status: string; hoursAgo: number; id?: number; paidAgo?: number; modAgo?: number; /** 수정 시각(결제 시각)을 글자로 못 박기 */ at?: string; paid?: boolean }): Promise<string> {
+async function order(co: string, mall: string, p: { phone: string; member: number; status: string; hoursAgo: number; id?: number; paidAgo?: number; modAgo?: number; /** 수정 시각(결제 시각)을 글자로 못 박기 */ at?: string; paid?: boolean; /** 고객이 보는 주문번호(주문번호 플러그인을 쓰는 몰은 id 와 다르다) */ number?: string; /** 품목 이름들 */ names?: string[] }): Promise<string> {
   const id = p.id ?? orderSeq++;
   const raw = {
-    id, number: String(id), status: p.status, date_created_gmt: iso(p.hoursAgo), date_modified_gmt: iso(p.modAgo ?? p.paidAgo ?? p.hoursAgo), ...(p.paidAgo !== undefined ? { date_paid_gmt: iso(p.paidAgo) } : {}),
+    id, number: p.number ?? String(id), status: p.status, date_created_gmt: iso(p.hoursAgo), date_modified_gmt: iso(p.modAgo ?? p.paidAgo ?? p.hoursAgo), ...(p.paidAgo !== undefined ? { date_paid_gmt: iso(p.paidAgo) } : {}),
     ...(p.at ? { date_modified_gmt: p.at, date_paid_gmt: p.paid ? p.at : null } : {}),
     total: '35000', customer_id: p.member, billing: { first_name: '길동', last_name: '홍', phone: p.phone },
-    line_items: [{ name: '렌즈 A', product_id: 1, quantity: 1, total: '35000', price: 35000 }],
+    line_items: (p.names ?? ['렌즈 A']).map((name, i) => ({ name, product_id: i + 1, quantity: 1, total: '35000', price: 35000 })),
     meta_data: [{ key: '_msex_sheet_no', value: '123456789012' }, { key: '_msex_dlv_name', value: 'CJ대한통운' }],
   };
   expect(await processWooResource(co, mall, 'order', raw, null, CODE[mall])).not.toBe('skipped');
@@ -101,6 +102,60 @@ describe('배송 시작', () => {
     expect(ev).toHaveLength(1);
     expect(ev[0]).toMatchObject({ c, properties: { order_key: `${A}:501`, order_id: '501', tracking_no: '123456789012', carrier: 'CJ대한통운' } });
     expect((await getCompanyJourneyFacts(co)).hasShippedEvents).toBe(true);
+    expect((await shippedEventKeys(co)).sort()).toEqual(expect.arrayContaining(['carrier', 'order_amount', 'order_id', 'product_name', 'tracking_no']));
+  });
+
+  // ★ C221 — 화면이 고르게 할 값 = 최근 배송 사건의 절반 넘게 값이 있는 칸(빈 글자는 없는 것 · 다른 회사 사건은 안 본다)
+  it('송장번호가 드물게만 오는 회사 = 송장번호 칸을 돌려주지 않는다 · 배송 사건이 없으면 빈 목록', async () => {
+    const { co } = await company('C221 배송 값');
+    const other = await company('C221 다른 회사');
+    expect(await shippedEventKeys(co)).toEqual([]);
+    const put = (id: string, properties: Record<string, unknown>) => insertMinimalRow(pool, 'cdp_events', { id: randomUUID(), company_id: id, source: 'woocommerce', event_name: 'custom_order_shipped', occurred_at: new Date(), properties });
+    await put(co, { order_id: '1', product_name: '렌즈', tracking_no: '123' });
+    await put(co, { order_id: '2', product_name: '렌즈', tracking_no: '' });
+    await put(co, { order_id: '3', product_name: '렌즈', tracking_no: '  ' });
+    await put(co, { order_id: '4' });
+    await put(other.co, { tracking_no: '9', carrier: 'x' });
+    expect((await shippedEventKeys(co)).sort()).toEqual(['order_id', 'product_name']);
+    expect((await shippedEventKeys(other.co)).sort()).toEqual(['carrier', 'tracking_no']);
+  });
+});
+
+// ★ C221(C178 F5) — 화면이 고르게 하는 주문번호(order_no) · 상품명(product_name)을 자사몰 구매 사건은 order_id · items 로 갖고 있어 빈칸으로 나갔다
+describe('주문 완료 알림톡 = 주문번호 · 상품명 · 결제금액이 채워진다', () => {
+  const MAP = { '#{주문번호}': '@@order_no@@', '#{상품명}': '@@product_name@@', '#{결제금액}': '@@total_amount@@' };
+  const purchaseRows = async (c: Co) => selectCdpEventRowsForCursor(
+    c.co, 'purchase', {}, { at: new Date(Date.now() - 86400_000), eventId: null, axis: 'created_at' }, new Date(Date.now() + 60_000), 72, 100, await getOwnerCustomerScopeSql(c.co, c.admin));
+  const text = (r: { properties?: Record<string, any> | null }) => fillAlimtalkVarMap('#{주문번호} / #{상품명} / #{결제금액}', MAP, r.properties!);
+  it('우커머스 주문 = 고객이 보는 번호(배송 시작과 같은 번호) · 결제 대기로 먼저 와도 같다', async () => {
+    const c = await company('C221 주문 완료');
+    const tel = phone();
+    await order(c.co, A, { id: 951, number: '10951', phone: tel, member: 51, status: 'pending', hoursAgo: 2 });
+    await order(c.co, A, { id: 951, number: '10951', phone: tel, member: 51, status: 'processing', hoursAgo: 2, paidAgo: 1 });
+    await order(c.co, A, { id: 951, number: '10951', phone: tel, member: 51, status: 'shipping', hoursAgo: 2, paidAgo: 1, modAgo: 0.5 });
+    const [row] = await purchaseRows(c);
+    expect(text(row)).toBe('10951 / 렌즈 A / 35000');
+    expect(row.properties).toMatchObject({ order_id: `${A}:951` });
+    const ship = await pool.query(`SELECT properties->>'order_id' AS n FROM cdp_events WHERE company_id = $1 AND event_name = 'custom_order_shipped'`, [c.co]);
+    expect(ship.rows).toEqual([{ n: '10951' }]);
+  });
+  it('목록이 이벤트 한도를 넘는 큰 주문 = 매출 한 번 · 상품명은 200자까지 남는다(이모지가 자르는 자리에 걸려도 저장된다)', async () => {
+    const c = await company('C221 큰 주문');
+    const long = `${'가'.repeat(199)}🎁`;
+    const cust = await order(c.co, A, { id: 961, phone: phone(), member: 61, status: 'processing', hoursAgo: 1, paidAgo: 1, names: Array.from({ length: 400 }, () => long) });
+    const [row] = await purchaseRows(c);
+    expect(row.properties).toMatchObject({ items_omitted: true, order_no: '961', product_name: long });
+    expect((await pool.query(`SELECT total_purchase_amount::int AS amt, purchase_count::int AS n FROM customers WHERE id = $1`, [cust])).rows).toEqual([{ amt: 35000, n: 1 }]);
+  });
+  it('접두 없는 몰(카페24 등) = 주문번호 그대로 · 상품 여럿 = 외 N건 · 이미 실린 값은 그대로', async () => {
+    const c = await company('C221 접두 없음');
+    const cu = await order(c.co, A, { id: 952, phone: phone(), member: 52, status: 'pending', hoursAgo: 1 });
+    const put = (id: string, properties: Record<string, unknown>) => insertMinimalRow(pool, 'cdp_events', { id: randomUUID(), company_id: c.co, customer_id: cu, source: 'cafe24', event_name: 'purchase', occurred_at: new Date(), properties: { status: 'paid', ...properties } });
+    await put('1', { order_id: '20261229-0000012', items: [{ productName: '가' }, { productName: '나' }] });
+    await put('3', { order_id: `${A}:953`, items: [{ productName: '라' }] });   // 배포 전에 쌓인 우커머스 사건(order_no 없음) = 몰 주소만 뗀다
+    await put('2', { order_id: 'SDK-1', order_no: 'N-1', product_name: '직접 실은 이름', items: [{ productName: '다' }] });
+    const got = (await purchaseRows(c)).map((r) => [r.properties!.order_no, r.properties!.product_name]).sort();
+    expect(got).toEqual([['20261229-0000012', '가 외 1건'], ['953', '라'], ['N-1', '직접 실은 이름']]);
   });
 });
 

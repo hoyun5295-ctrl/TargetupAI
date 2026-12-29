@@ -78,6 +78,7 @@ describe('큰 주문(상품 목록이 이벤트 속성 한도를 넘음)', () =>
     expect(props.item_count).toBe(400);
     expect(props.revenue_applied).toBe(true);
     expect(props.items_omitted).toBe(true);
+    expect(props.product_name).toBe(`${'가'.repeat(20)} 외 399건`);   // ★ C221 목록이 빠져도 알림톡 상품명은 남는다
     expect(idx(RFM_ADD)).toBeGreaterThan(-1);
   });
 

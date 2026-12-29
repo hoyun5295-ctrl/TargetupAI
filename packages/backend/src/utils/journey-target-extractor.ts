@@ -50,6 +50,7 @@ import { getGenderVariants } from './normalize';
 import { isCallbackRegistered, individualCallbackOf } from './callback-filter';   // ★ C105 H2
 import { normalizePhone } from './normalize-phone';
 import { sqlNumberParam } from './normalize';   // ★ C105 H4(R59)
+import { mallIdPrefixSql } from './integration-row';   // ★ C221 구매 사건의 주문번호에서 몰 접두 떼기
 
 /**
  * ★ 2026-11-02 설계서 §16 G2 — 대상 SQL 한 벌(트리거 갈래마다 고객 id 를 고르는 문장 + 값 · 글자는 옛 갈래 그대로).
@@ -805,6 +806,18 @@ export function triggerEntryUsedSql(lineageRef: string, customerRef: string, key
                      AND tu.entry_event_properties->'__entry'->>'key' = ${keyRef})`;
 }
 
+/**
+ * ★ 2026-12-29 C221(C178 F5) — 자사몰 구매 사건의 진입 값에 화면이 고르게 하는 이름(주문 완료의 order_no · product_name)을 채운다.
+ *   구매 사건은 order_id(몰 접두 번호) · items 로 갖고 있어 알림톡 주문번호 · 상품명이 빈칸으로 나갔다. 사건이 이미 실은 값은 그대로 둔다
+ *   (우커머스 = 고객이 보는 번호 number 를 적재 때 order_no 로 싣는다 · 옛 사건만 id 로 채운다).
+ */
+function purchaseEntryProps(p: Record<string, any> | null, mallPrefix: string | null): Record<string, any> | null {
+  if (!p) return null;
+  const product = p.product_name || summarizeProductNames(Array.isArray(p.items) ? p.items.map((it: any) => it?.productName) : []);
+  const orderNo = p.order_no || String(p.order_id ?? '').slice((mallPrefix || '').length);
+  return { ...p, ...(orderNo ? { order_no: orderNo } : {}), ...(product ? { product_name: product } : {}) };
+}
+
 export async function selectCdpEventRowsForCursor(
   companyId: string,
   eventName: string,
@@ -853,6 +866,9 @@ export async function selectCdpEventRowsForCursor(
     `SELECT e.id, e.customer_id, e.created_at, e.occurred_at,
             e.created_at::text AS created_at_raw, e.occurred_at::text AS occurred_at_raw,
             ${mallEntryDaySql('e')} AS entry_day,
+            ${eventName !== 'purchase' ? 'NULL' : `(SELECT ${mallIdPrefixSql('mi')} FROM company_integrations mi
+               WHERE mi.company_id = $1::uuid AND starts_with(e.properties->>'order_id', ${mallIdPrefixSql('mi')})
+               ORDER BY length(${mallIdPrefixSql('mi')}) DESC LIMIT 1)`} AS mall_prefix,
             e.properties FROM cdp_events e
      INNER JOIN customers c ON c.id = e.customer_id AND c.company_id = $1::uuid
      WHERE e.company_id = $1::uuid
@@ -876,7 +892,7 @@ export async function selectCdpEventRowsForCursor(
     // 커서 전진용 DB 원문 — JS Date 왕복은 마이크로초를 절사해 마지막 밀리초 묶음이 재진입한다(2026-08-02).
     createdAtRaw: x.created_at_raw ?? null,
     occurredAtRaw: x.occurred_at_raw ?? null,
-    properties: x.properties ?? null,
+    properties: eventName === 'purchase' ? purchaseEntryProps(x.properties ?? null, x.mall_prefix) : x.properties ?? null,
     entryDay: x.entry_day ?? null,
   }));
 }

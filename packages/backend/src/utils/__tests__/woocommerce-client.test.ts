@@ -687,6 +687,60 @@ describe('① 1클릭 연결 — 앱 인증 콜백 키 저장 · 웹훅 자동 �
     expect(new URL(get.mock.calls[0][0]).searchParams.get('per_page')).toBe('100');
   });
 
+  // ★ 2026-12-29 C221 — 웹훅이 아주 많은 몰(운영 실측 = 이로이로도쿄 51,325개 · 목록은 1,000개까지만 읽는다 → 새 주제가 영영 안 만들어졌다)
+  describe('목록 끝까지 못 읽는 몰 = 우리 이름으로 찾는다', () => {
+    const junk = (n: number, from: number) => Array.from({ length: n }, (_, i) => ({ id: from + i, topic: 'product.updated', delivery_url: '', status: 'disabled' }));
+    const ours = (ids: number[]) => ids.map((id, i) => ({ id, topic: WOO_WEBHOOK_TOPICS[i], delivery_url: buildWooWebhookUrl(MALL), status: 'active' }));
+    /** page 쪽 = 남의 것 100개(first 가 있으면 첫 쪽에 섞는다) · 이름 찾기 = named */
+    const bigMall = (named: any[], known: number[], first: any[] = []) => {
+      q.mockImplementation(async (sql: string) => (sql.includes('SELECT') || sql.includes('RETURNING id') ? { rows: [row({ meta: { ...row().meta, woo_webhook_ids: known } })] } : { rows: [] }));
+      get.mockImplementation(async (url: string) => {
+        const p = new URL(url).searchParams;
+        if (p.get('search')) return { status: 200, headers: {}, data: named };
+        const page = Number(p.get('page'));
+        return { status: 200, headers: {}, data: page === 1 ? [...first, ...junk(100 - first.length, 1000)] : junk(100, page * 1000) };
+      });
+      let nextId = 900;
+      request.mockImplementation(async (cfg: any) => ({ status: 201, headers: {}, data: { id: nextId++, topic: JSON.parse(cfg.data || '{}').topic } }));
+    };
+
+    it('빠진 주제 둘만 만든다 · 이름 찾기는 「한줄로」', async () => {
+      bigMall(ours([1, 2, 3, 4]), [1, 2, 3, 4]);
+      const r = await ensureWooWebhooks(COMPANY, MALL);
+      expect(r).toEqual({ created: 2, existing: 4, reactivated: 0, ids: [1, 2, 3, 4, 900, 901] });
+      expect(request.mock.calls.map((c: any[]) => JSON.parse(c[0].data).topic)).toEqual(WOO_WEBHOOK_TOPICS.slice(4));
+      expect(get.mock.calls.map((c: any[]) => new URL(c[0]).searchParams.get('search')).filter(Boolean)).toEqual(['한줄로']);
+    });
+
+    it('다 있으면 만들지 않고 목록을 끝까지 읽지 않는다(첫 쪽에 있으면 1번 · 이름으로 찾으면 2번)', async () => {
+      bigMall([], [1, 2, 3, 4, 5, 6], ours([1, 2, 3, 4, 5, 6]));
+      expect(await ensureWooWebhooks(COMPANY, MALL)).toMatchObject({ created: 0, existing: 6 });
+      expect(get).toHaveBeenCalledTimes(1);
+      get.mockClear();
+      bigMall(ours([1, 2, 3, 4, 5, 6]), [1, 2, 3, 4, 5, 6]);
+      expect(await ensureWooWebhooks(COMPANY, MALL)).toMatchObject({ created: 0, existing: 6 });
+      expect(get).toHaveBeenCalledTimes(2);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('이름 찾기가 우리 것을 못 돌려주면(만든 적은 있는데 0건) 또 만들지 않는다 = 회차마다 쌓이지 않는다', async () => {
+      bigMall([], [1, 2, 3, 4]);
+      expect(await ensureWooWebhooks(COMPANY, MALL)).toMatchObject({ created: 0 });
+      // 이름 찾기를 무시하고 전체 목록을 돌려주는 몰 = 한 쪽이 꽉 찬다 → 끝을 모른다
+      bigMall(junk(100, 5000), []);
+      expect(await ensureWooWebhooks(COMPANY, MALL)).toMatchObject({ created: 0 });
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('해제 뒤 제거 = 이름으로 찾은 것을 지우고 정리를 끝낸다', async () => {
+      bigMall(ours([1, 2, 3, 4]), [1, 2, 3, 4]);
+      q.mockImplementation(async (sql: string) => (sql.includes('SELECT') ? { rows: [row({ status: 'revoked', meta: { ...row().meta, woo_key_permissions: 'read_write', woo_webhook_ids: [1, 2, 3, 4] } })] } : { rows: [] }));
+      expect(await removeWooWebhooks(COMPANY, MALL)).toBe(4);
+      const settle = q.mock.calls.filter((c: any[]) => String(c[0]).includes("- 'woo_webhook_cleanup'")).pop();
+      expect(JSON.parse(settle![1][2])).toEqual({});
+    });
+  });
+
   it('ensureWooWebhooks: 쓰기 권한 없는 키(401/403) → WooApiError · REST 키 없는 몰 → no_keys', async () => {
     q.mockImplementation(async (sql: string) => (sql.includes('SELECT') ? { rows: [row()] } : { rows: [] }));
     get.mockResolvedValueOnce({ status: 403, headers: {}, data: { code: 'woocommerce_rest_cannot_view' } });

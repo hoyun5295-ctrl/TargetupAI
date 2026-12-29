@@ -27,6 +27,7 @@ import { clampOccurredAt } from './cdp-occurred-at';   // ★ C102 G9
 import { decideOrderRevenueAction, isCancelStatus, isRevenueApplied, isRevenueStatus, netPurchaseSql } from './cdp-order-revenue';
 import { kstDateKey } from './agency-send-state';
 import type { MemberIdFormat } from './mall-consent';
+import { summarizeProductNames } from './mall-product-normalize';
 // ★ 2026-09-26 한줄로 V2 R1-34 — 같은 주문 웹훅 직렬화(공용 잠금 CT)
 import { withKeyedLock } from './keyed-lock';
 import { lockCompanyPurchaseSummary, resolvePurchaseSummaryBranch, LEDGER_PURCHASES_SQL } from './two-door-purchase';   // ★ 2026-11-04 C99 회사 잠금 · 갈래
@@ -40,6 +41,8 @@ import { migrationPendingOn503 } from './db-errors';
 export interface OrderInput {
   source: string;
   orderId: string;                          // 자사몰 주문 번호 (idempotency)
+  /** ★ 2026-12-29 C221 — 고객이 보는 주문번호가 orderId 와 따로 있는 몰만(우커머스 number · 주문번호 플러그인을 쓰면 id 와 다르다). 알림톡 주문번호 = properties.order_no */
+  orderNo?: string;
   // 회원 식별 (identifyCustomer로 위임)
   externalId: string;
   email?: string;
@@ -174,7 +177,9 @@ function purchaseEventProperties(input: OrderInput, extra: Record<string, unknow
   };
   if (validateProperties(full).ok) return full;
   const { items: _omitted, ...rest } = full;
-  return { ...rest, items_omitted: true };
+  // ★ C221 목록이 빠져도 알림톡 상품명은 남긴다 · 200자 = 이 칸 때문에 한도를 다시 넘지 않게(코드 포인트로 자름 = 이모지 반쪽은 jsonb 가 거부해 매출이 안 들어간다)
+  const name = summarizeProductNames((input.items ?? []).map((it) => it?.productName));
+  return { ...rest, items_omitted: true, product_name: name && [...name].slice(0, 200).join('') };
 }
 
 /**
@@ -273,6 +278,7 @@ export async function syncOrder(
   // 모르는 상태 표식 = 받아들인 쓰기마다 다시 쓴다(알려진 상태로 바뀌면 지운다 · 원문 글자 · 본 시각 · Codex 1R)
   // ★1205 C178 Codex 구현 1R #4 — 몰이 알려 준 최초 주문(first_order)도 이 값으로 = 새 구매 · 승격 · 되살림 · 상태 갱신이 같은 규칙(원문에 없으면 기존 값 유지)
   const extra = {
+    ...(input.orderNo ? { order_no: input.orderNo } : {}),
     ...(input.firstOrder ? { first_order: input.firstOrder } : {}),
     ...(input.awaitingPayment !== undefined ? { awaiting_payment: input.awaitingPayment } : {}),
     ...(input.statusKnown === false

@@ -1566,19 +1566,33 @@ export function ensureWooWebhooks(companyId: string, mallId: string): Promise<Wo
   return runSerial(wooWebhookLine(companyId, mallId), () => ensureWooWebhooksInLine(companyId, mallId));
 }
 
+/** 우리가 만드는 웹훅 이름의 앞말 — 목록이 긴 몰에서 이 말로 찾는다 */
+const WOO_WEBHOOK_NAME = '한줄로';
+
 /**
- * 몰의 웹훅 목록을 끝 쪽까지 읽는다. complete = false 면 쪽수 상한에 걸려 끝을 확인 못 한 것이다.
+ * 몰의 웹훅 목록을 읽는다. complete = false 면 우리 것이 더 있는지 모르는 것이다. enough = 이만하면 됐다(더 읽지 않는다).
  * 배열이 아닌 응답(보안 플러그인의 안내 화면 · 오류 객체)은 "없음"이 아니라 "모름"이다 → bad_response.
+ * ★ 2026-12-29 C221 — 한 쪽을 넘는 몰은 우리 이름으로 찾는다(운영 실측 = 이로이로도쿄 51,325개 → 쪽수 상한에 걸려 새 주제가 만들어지지 않았다).
+ *   이름 찾기를 끝으로 믿는 조건 = 한 쪽 안에 끝났고 우리 것이 나왔거나 만든 적이 없을 때. 만든 적이 있는데 0건이면 찾기가 안 되는 몰이다(믿으면 회차마다 새로 만든다).
  */
-async function listWooWebhooks(integ: WooIntegration): Promise<{ items: any[]; complete: boolean }> {
-  const items: any[] = [];
-  for (let page = 1; page <= WOO_WEBHOOK_LIST_MAX_PAGES; page++) {
-    const res = await wooAuthedRequest(integ, 'GET', (base) => wooRestUrl(base, 'webhooks', { per_page: WOO_WEBHOOK_LIST_PAGE, page }));
+async function listWooWebhooks(integ: WooIntegration, enough: (items: any[]) => boolean = () => false): Promise<{ items: any[]; complete: boolean }> {
+  const read = async (page: number, search?: string): Promise<any[]> => {
+    const res = await wooAuthedRequest(integ, 'GET', (base) => wooRestUrl(base, 'webhooks', { per_page: WOO_WEBHOOK_LIST_PAGE, page, search }));
     if (!Array.isArray(res.data)) throw new WooApiError('bad_response', undefined, Number(res.status));
-    items.push(...res.data);
-    if (res.data.length < WOO_WEBHOOK_LIST_PAGE) return { items, complete: true };
+    return res.data;
+  };
+  const items = await read(1);
+  if (items.length < WOO_WEBHOOK_LIST_PAGE || enough(items)) return { items, complete: true };
+  const named = await read(1, WOO_WEBHOOK_NAME);
+  items.push(...named);
+  if (enough(items)) return { items, complete: true };
+  for (let page = 2; page <= WOO_WEBHOOK_LIST_MAX_PAGES; page++) {
+    const rows = await read(page);
+    items.push(...rows);
+    if (rows.length < WOO_WEBHOOK_LIST_PAGE) return { items, complete: true };
   }
-  return { items, complete: false };
+  const found = named.some(isOurWooWebhook(integ, buildWooWebhookUrl(integ.mallId)));
+  return { items, complete: named.length < WOO_WEBHOOK_LIST_PAGE && (found || integ.webhookIds.length === 0) };
 }
 
 /** 우리 웹훅인가 = 수신 주소가 같거나 우리가 만든 id(몰이 주소 표기를 바꿔 돌려줘도 알아본다). 점검과 제거가 같은 판정을 쓴다. */
@@ -1593,9 +1607,9 @@ async function ensureWooWebhooksInLine(companyId: string, mallId: string): Promi
   if (!hasKeys(integ)) throw new WooApiError('no_keys');
   if (!integ.webhookSecret) throw new WooApiError('no_integration', '웹훅 secret 이 없습니다. 몰을 다시 저장해주세요.');
   const deliveryUrl = buildWooWebhookUrl(mallId);
-  // 목록은 끝 쪽까지 읽는다 — 한 쪽만 보면 웹훅이 많은 몰에서 우리 것을 못 찾아 회차마다 새로 만든다. 끝을 확인 못 하면(상한) 만들지 않는다.
-  const { items: existingList, complete: listComplete } = await listWooWebhooks(integ);
+  // 목록은 주제가 다 보일 때까지 읽는다 — 한 쪽만 보면 웹훅이 많은 몰에서 우리 것을 못 찾아 회차마다 새로 만든다. 있는지 모르면 만들지 않는다.
   const mine = isOurWooWebhook(integ, deliveryUrl);
+  const { items: existingList, complete: listComplete } = await listWooWebhooks(integ, (items) => WOO_WEBHOOK_TOPICS.every((t) => items.some((w) => String(w?.topic) === t && mine(w))));
   const ids: number[] = [];
   const createdIds: number[] = [];
   let created = 0;
@@ -1616,7 +1630,7 @@ async function ensureWooWebhooksInLine(companyId: string, mallId: string): Promi
       }
       if (!listComplete) continue;   // 목록 끝을 확인 못 했다 — 있는지 모르는 것을 또 만들지 않는다
       const res = await wooAuthedRequest(integ, 'POST', (base) => wooRestUrl(base, 'webhooks', {}), {
-        name: `한줄로 · ${topic}`,
+        name: `${WOO_WEBHOOK_NAME} · ${topic}`,
         topic,
         delivery_url: deliveryUrl,
         secret: integ.webhookSecret,
