@@ -26,7 +26,7 @@
 | (가) 손으로 만든 발표 파일(1202 신사에그의원 · 1212 시세이도 · 1223 기업은행 · 롯데월드 · 만드는 법 = §13) | 원본 HTML(`marketing/proposals/2026-11-hanjul-proposal/proposal-sinsa-egg.html`)에 글꼴 · 그림을 넣어 파일 하나로 묶고 서버 폴더에 직접 둔다 | 같은 공개 문 · 같은 문자 · 감사 · **열람 기록 = 원본과 무관하게 서버가 끼움**(★1224 C209 · 원본에 든 옛 신호는 재움) |
 | (나) 업종 틀 맞춤 제안 주소(1203 ~ ) | 「맞춤 제안 주소」 화면에서 틀 · 업체 이름 · 스샷 → 이미지 만들기 → 미리보기 → 주소 만들기 | 같은 공개 문 · 문자 · 감사 + 열람 상세이력 |
 
-> ★1230 다음 판 = 고객사 전용 11쪽(손으로 만드는 (가) 갈래의 새 구성) + 자세한 활동 기록 + 만나기 단추 = [C223 설계서](2026-12-30-c223-dedicated-pitch-page-design.md) · 1단계(기록 · 만나기 요청 받기) = 구현(§4-2 · §4-4) · 11쪽 제작 = C220 배포 뒤
+> ★1230 다음 판 = 고객사 전용 11쪽(손으로 만드는 (가) 갈래의 새 구성) + 자세한 활동 기록 + 만나기 단추 = [C223 설계서](2026-12-30-c223-dedicated-pitch-page-design.md) · 1단계(기록 · 만나기 요청 받기) = 배포 끝 1230(89cb650a · §4-2 · §4-4) · 11쪽 제작 = 다음
 
 두 갈래 모두 공개 문은 하나다(`routes/pitch-public.ts` → `watch-alert.ts` 피치 절).
 
@@ -146,7 +146,7 @@
 | 상세이력 | 위 + `isWatchLogViewer`(ENV `WATCH_VIEWER_IDS` · 코드 기본 ceo) |
 | 판독 정산 · 준비 여부 | AI 영업 내부 회사(ENV `OUTREACH_COMPANY_ID` · 없으면 틀 목록 `ready: false` = 「준비 안 됨」) |
 | 열람 문자 받는 번호 | ENV `WATCH_ALERT_PHONES`(대표 번호) |
-| 만나기 요청 문자 받는 번호 | 위 + ENV `PITCH_REPLY_PHONES`(영업 담당 · 쉼표로 여럿 · 없으면 대표만 · ★C223) |
+| 만나기 요청 문자 받는 번호 | 대표만(★1230 Harold 「나만 받으면돼」) · 늘릴 때만 ENV `PITCH_REPLY_PHONES`(쉼표로 여럿 · 지금 안 넣음 · ★C223) |
 | 공개 폴더 | ENV `PITCH_DIR` · 없으면 서버 홈 `~/pitch-pages/`(저장소 밖) · 초안 = 그 안 `drafts/` · 손으로 닫아 둔 (가) 파일 보관 = `~/pitch-closed/`(서버 운영 관례 · 코드 0) |
 | 열람 감사 | `audit_logs` action `pitch_open` · `pitch_reply`(★C223 만나기 요청) · `pitch_issue` · `pitch_close` · `pitch_reopen` · target_type `pitch_page` · 주소 = `details.page`(앞 8자 · `target_id` 는 uuid 칸이라 비움) |
 | 방문 기록 | `public_page_visits`(C145 표 · `page` = `pitch-<8자>` · ★1203 `max_slide smallint` = 원장 C174-DDL-1 · ★1223 `slide_seconds integer[]` = 원장 C205-DDL-1 · ★1224 `events jsonb` = 원장 C209-DDL-1) · 90일 보관 · 표 정의 = `status/SCHEMA.md` |
@@ -189,6 +189,7 @@
 | `3b45f4db` · `93b3a760` | 1223 | ★ C205 상세이력 = 쪽별 머문 시간 · 회선 주인(해외 이름) · 자동 접속 의심 · 휠(터치패드 · Ctrl 확대) 고침 · 설계서 §11 · 배포 1224 07:29 · 손 판 기업은행 17쪽 · 롯데월드 19쪽 |
 | `5b2fd69e` | 1219 | ★ C196 영상 쪽 예시 CF 고르기(화장품 = 결온 세라 · 의류 = 비키니 세라 · 맞춤 제안에서만) · 설계서 `docs/2026-12-19-c196-pitch-cf-choice-design.md` |
 | e56bfa9d | 1225 | ★ C209 누른 것까지 상세이력 · 기록 스크립트 = 서버가 끼움 · 읽기 = `utils/pitch-watch.ts` 한 곳 · 「제안 감시」 메뉴(원장 C209) |
+| 89c9bfd0 | 1230 | ★ C223 활동 기록 자세히(틀 % · 틀 안 누름 · 영상 본 초 · 들어온 링크 · 240개) · 만나기 요청 받기 · 열람 문자에 회사 이름(배포 13:48 · 원장 C223-H1) |
 
 - 1203 신사에그 미팅 취소 → (가) 발표 파일은 서버에서 `~/pitch-closed/` 로 옮겨 닫음(지우지 않음).
 - 포스터 색감 맞춤 = 이 배포(82419526) 전에 발급한 주소는 다시 발급해야 적용. 열람 기록은 C209 배포 뒤 모든 주소에 바로 적용(서버가 끼움).
@@ -204,11 +205,29 @@
 
 | 차례 | 하는 일 | 자리 |
 |---|---|---|
-| 1 | 원본 복사 = **`proposal-lotteworld.html` 에서 시작한다**(휠 고침 · 휴대폰 세로 모양이 모두 든 가장 새 판 · 열람 기록은 서버가 끼우니 원본에 넣지 않는다 · 기업은행 판은 세로 모양이 다름) | `proposal-<업체>.html` |
+| 1 | 원본 복사 = **`proposal-paulaschoice.html` 에서 시작한다**(★1230 · 화면 가운데의 쪽을 재는 열람 기록 · 느린 휠 · 줄어드는 만나기 단추 · 휴대폰 세로는 그림 — 롯데월드 판은 휴대폰에서 앞쪽으로 되돌아올 때 뒤쪽 시간으로 남을 수 있다 · 열람 기록은 서버가 끼우니 원본에 넣지 않는다 · 기업은행 판은 세로 모양이 다름) | `proposal-<업체>.html` |
 | 2 | 예시 그림 = 이미지 스튜디오 실제 프롬프트 함수로 만든 결과물만 · 예시 화면 = 실제 렌더러 | `assets/<업체>/` · `tools/gen_ibk_examples.ts` · `tools/gen_ibk_event.ts`(행사 페이지 엔진) · `tools/gen_lotteworld_examples.ts` |
 | 3 | 넘침 · 끝선 · 작은 글자 재기 | `tools/measure_slides.js` |
 | 4 | 파일 하나로 묶기 = `node tools/bundle_shiseido.js --src=proposal-<업체>.html <출력>` | 출력 = `scratch/<업체>-pitch/`(깃 밖) |
 | 5 | 사실 · 문구 독립 검토 지적 0 → 노트북에서 서버 홈으로 올리기 → 아래 규칙대로 놓기 | 서버 `~/pitch-pages/` |
+
+**전용 제안 한 벌 만드는 차례**(★1230 C223 · 폴라초이스가 본 · 구성과 글 규칙 = [설계서](2026-12-30-c223-dedicated-pitch-page-design.md) §2)
+
+| 차례 | 하는 일 | 바꾸는 것 / 명령 |
+|---|---|---|
+| 1 | 상품 여섯과 둘째 소식을 정해 Harold 확인 | 공식몰 상품 이름 그대로 · 공지는 사실만 · 라벨이 읽히는 정면 사진 |
+| 2 | 상품만 남긴 그림 | `assets/<업체>/cut/*.png`(원본 라벨과 나란히 대조) |
+| 3 | 예시 만들기 | `tools/gen_paulaschoice_examples.ts` 를 복사해 `GOODS`(이름 · 주소 · 점 자리 `cap` · 칸 색) · `BRAND` · `MALL` · 고객센터 · 제목 · 둘째 DM 을 바꾼다 → `ex/*.html` 넷 + `proposal-<업체>-dm.html` |
+| 4 | 휴대폰 그림과 메일 그림 | `tools/shot_paulaschoice.js` 복사(자르는 높이만) → 나온 그림 크기를 본문 `width/height` 에 적는다(없으면 늦게 뜰 때 본 쪽 기록이 틀린다) |
+| 4-1 | 문자 그림과 포스터(유료 · 금액 승인 먼저) | `tools/poster_prompts.ts` 에 제품 이름 · 장면 · 글을 넣어 이미지 스튜디오 요청문을 뽑는다(무료) → 한 장 0.75크레딧 → 원본 병과 확대해 나란히 대조. 반투명 뚜껑 안쪽을 지어내면 `tools/keep_cap.js` 로 실제 사진의 뚜껑을 얹는다(무료 · 다시 만들어도 같은 결과였다) |
+| 4-2 | 15초 영상(유료 · 금액 승인 먼저) | 네 장면 요청문(본 = `tools/film_prompt_serum.txt`) → 480p 15크레딧으로 라벨과 색 확인 → 720p 30크레딧(페이지에서는 휴대폰 크기라 1080p 60 은 필요 없다) → `tools/compose_product_cf.ts` 의 네 줄을 바꿔 자막 · 음악 · 브랜드 화면 · AI 생성 표시를 얹는다(무료). 반투명한 부분을 가까이 잡는 장면은 넣지 않는다(없는 부품을 지어낸다) |
+| 5 | 본문 | `proposal-paulaschoice.html` 복사 → 회사 이름 · 쪽 바탕색 · 3쪽 그림 셋 · 4쪽 영상 · 6쪽 문안 셋 · 11쪽 단추 자리(글자와 제품을 안 가리게) |
+| 6 | 재기 | `node tools/measure_slides.js <파일> none` · `node tools/sweep_dedicated.js <파일>`(창 크기 441 · 휴대폰 폭 11 · 가림과 넘침 0) |
+| 7 | 독립 검토 지적 0 | 요청문 본 = `scratch/c223/codex-c223-paula5-r5.txt` · 첫 판 본 = `scratch/c223/codex-c223-paula5-r3.txt` |
+| 8 | 마지막 조립 | `node tools/finish_dedicated.js <업체> <회사 이름>` → `scratch/<업체>-pitch/final/` 에 본 페이지와 DM 한 장(곁 파일 포함) · QR 과 「바로 열기」를 채운다 · 다시 돌려도 주소는 그대로 · 보기용 초안만 묶을 때 = `node tools/bundle_shiseido.js --draft --src=proposal-<업체>.html <scratch 경로>`(⛔ 파일 이름을 `--src=` 없이 적으면 그 파일이 출력 자리가 되어 원본이 덮인다 · 1230 실제로 덮어써서 되살림) |
+| 9 | 서버에 놓기 → 사무실에서 단추를 눌러 문자 확인 → **아이폰으로 4쪽 영상 눌러 보기**(영상이 파일 안에 든 방식이라 옛 iOS 에서 안 나온 기록이 있음 · 안 나와도 첫 장면 그림은 보임) → 메일 | 아래 규칙 |
+
+고정 = 쪽 순서 · 큰 글자 · 7 · 8 · 9쪽 · 단추 · 기록 안내. 직접발송만 쓰는 회사(톤28)는 8쪽을 직접발송판으로 바꾼다.
 
 **서버에 놓는 규칙**(재시작 0 · 명령은 Harold 실행)
 - 새 주소 = `openssl rand -hex 16` 32자. 파일 = `<32자>.html` + 곁 파일 `<32자>.meta.json`(`template` · `company` · `draftId` · `draftVersion` · `issuedBy` · `issuedAt` · `slideCount`). 곁 파일이 있어야 「맞춤 제안 주소」 목록과 상세이력에 뜨고, `slideCount` 가 본 쪽의 분모다.
@@ -225,3 +244,4 @@
 |---|---|---|---|
 | 기업은행 | `proposal-ibk.html` | 17 | `scratch/ibk-pitch/ibk-pitch.html`(c4b16776fd29) |
 | 롯데월드 | `proposal-lotteworld.html` | 19 | `scratch/lotteworld-pitch/lotteworld-pitch.html`(699b7410655f) |
+| 폴라초이스 | `proposal-paulaschoice.html` | 11 | 아직 안 올림 · 올릴 때 `finish_dedicated.js` 로 조립 · 보기용 초안 = `scratch/paulaschoice-pitch/paulaschoice.draft.html`(게시 금지) |

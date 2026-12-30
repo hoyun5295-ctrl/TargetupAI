@@ -1,0 +1,15 @@
+모델 happy_wan · 9:16 · 15초 · 소리 끔 · 참고 그림 = 흰 바탕 상품 사진 한 장(image_references) · 480p 시험 15크레딧 → 720p 30크레딧
+
+Style & Mood: a bold, art-directed Korean beauty brand film with no people at all. A seamless sky-blue studio world built of simple smooth blue steps, rich clean colour, crisp morning sunlight with soft bounce, real purple glass, real milky frosted cap, real glossy liquid, macro detail, precise motion-control camera. One signature idea runs through the film: morning light climbs the steps one by one until it reaches the bottle. One continuous 15-second film of four cuts, each change a hard cut. The same single serum bottle, the same blue steps and the same morning sunlight in every cut.
+
+References: the serum bottle matches the product photo exactly: an upright cylinder of deep purple glass with small white printed lettering on the front, a tall rounded dome cap and a slightly wider purple base. The dome cap is milky white frosted plastic, almost opaque, exactly as in the photo: only a very faint soft gray blur inside, no visible pump, no visible nozzle, no screw threads. The bottle always stands upright and still, its printed front facing the camera, never turning.
+
+Dynamic Description:
+Cut 1 (0.00-4.00s): WIDE FRONT VIEW, locked off: three wide sky-blue steps rise toward the top step where the whole purple serum bottle stands in soft shade. A crisp edge of warm sunlight climbs the steps one at a time from the bottom and reaches the bottle, which lights up bright purple. Hard cut to.
+Cut 2 (4.00-7.40s): EXTREME CLOSE-UP of a smooth glossy pale lilac surface, no bottle in the picture: one single round clear drop falls in from above, lands softly and spreads into a small glossy dome, sunlight sparkling inside it. The camera is locked off. Hard cut to.
+Cut 3 (7.40-11.00s): CLOSE-UP from a low three-quarter angle of the smooth empty blue steps only, no bottle in the picture: the front edges of three steps fill the frame, and one after another each step lights up as a warm band of sunlight arrives on it, first the lowest, then the middle, then the highest. The camera glides very slowly upward along the steps. Hard cut to.
+Cut 4 (11.00-15.00s): HERO FRONT VIEW, locked off: the same serum bottle fully lit on the top blue step, placed in the lower two thirds of the frame, a large empty plain pale blue wall above it, one long crisp shadow falling to the right. The light grows slightly brighter and holds still until the end.
+
+Static Description: a seamless sky-blue studio set of plain smooth steps with no lettering on the set, crisp warm sunlight from the left, no furniture, no mirror, no screens, no plants.
+
+No people, no hands, no face, only one serum bottle. No on-screen text, no subtitles, no captions, no watermarks, no signs, no other logos, no price tag, no splashes, no bubbles, no extra bottles. Exactly one serum bottle wherever it appears, never duplicated; its shape, purple glass, milky frosted cap and printed front are exactly as in the product photo, sharp and unchanged, never redrawn and never added.
