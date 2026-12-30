@@ -24,6 +24,7 @@ import { expandSlidePagesForSwipe, isSwipeImagePage, slideFillClassOf } from './
 import { isCatalogDm, isCatalogEnabled, catalogFirstImageUrl, CATALOG_VIEWPORT_META, renderCatalogOgMeta, renderCatalogCss, renderCatalogHtml, renderCatalogScript, renderCatalogMobileGridButton } from './dm-viewer-catalog';
 // ★ 2026-09-16 장 넘김 효과(settings.effect · 밀어내기 기본 = 미삽입 = 현행 바이트 동일)
 import { effectOf, effectBodyClass, renderEffectCss, renderEffectScript } from './dm-effect';
+import { isClockLook, isSwipeSection, SWIPE_SCRIPT } from './dm-template-looks';
 import { applyRecoOrder } from './dm-reco-order';   // ★ 2026-11-14 C133 F2 ① 받는 분마다 관심 상품을 앞에
 
 export { inlineImage, youtubeEmbedUrl };
@@ -366,7 +367,8 @@ function renderPagesHtml(
   const shortCode = dm.short_code || '';
 
   const allSections: Section[] = pages.flatMap((p) => p.sections);
-  const hasCountdown = allSections.some((s) => s.type === 'countdown');
+  const hasCountdown = allSections.some((s) => s.type === 'countdown' || isClockLook(s));
+  const hasSwipe = allSections.some(isSwipeSection); // ★ C220 밀어서 참여
   const totalPages = pages.length;
   // ★ 2026-09-15 카탈로그 보기 게이트 — **고른 DM만**(settings.catalog · Harold 정정 : 자동 아님) AND slides AND 펼친 뒤 전 장이 이미지 무대 · 2장 이상(isCatalogDm). 조건 밖 = 아래 삽입 전부 빈 문자열.
   const catalog = mode === 'slides' && isCatalogEnabled(dm) && isCatalogDm(pages as any);
@@ -1137,7 +1139,7 @@ ${catalog ? renderCatalogScript() : ''}${renderEffectScript(fx)}
   });
   /* dm-participation:end */
 })();
-${hasCountdown ? COUNTDOWN_SCRIPT : ''}
+${hasCountdown ? COUNTDOWN_SCRIPT : ''}${hasSwipe ? SWIPE_SCRIPT : ''}
 </script>
 </body>
 </html>`;

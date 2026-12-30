@@ -32,6 +32,7 @@
 10. **이메일 지원 블록 목록은 한 벌이다.** 진실 = `EMAIL_BLOCK_WHITELIST`. AI 프롬프트 줄 집합 = `EMAIL_AI_BLOCK_TYPES` ⊆ 화이트리스트 · 프론트 팔레트(`make-flow`) = 화이트리스트 · `EmailVisualEditor`는 그 값을 import(사본 0). `email-block-copies.test.ts`가 고정.
 11. **원장이 지키는 것은 "소비"까지다.** 값이 출력에 실리는지를 지키지, 실제 단말·메일 클라이언트에서 보이는지는 지키지 않는다. 실제 보임은 접수 회사 킷 fixture 방식(실물 DOM 리허설)으로 따로 본다.
 12. **출력 무회귀.** 미지정 값 = 현행 출력 한 글자도 안 바뀐다. 바뀌는 것은 "값을 넣은 행"뿐이고 그것이 접수 수정 자체다. 바뀌는 출력은 설계서 §5에 적는다.
+13. **꼬리의 꼭 칸은 넣는 칸과 같은 표에서 나온다(★1224 C207 · R137).** 꼭 칸 = `dm-brand-frame.ts` 의 `FRAME_FIELDS` 하나. 칸을 더하면 기본정보 탭에 같은 칸을 쓰는 입력이 있어야 한다(계약 시험 T1). 막는 글은 빠진 칸과 넣는 곳을 말하고 화면은 그 자리에서 창을 연다. 첫 발행 판정은 `dmPublishBlockOf` 하나이고 [발행]과 [보내기]가 같이 부른다. 꼬리 맞춤은 고객 화면이 읽는 `pages` 와 `sections` 사본에 함께 쓰고, 읽은 판 그대로일 때만 쓴다.
 
 ## 3) 구조 — 한 속성이 지나는 네 면
 
@@ -76,6 +77,8 @@
 | 2026-10-15 | 보내기 창(`MakeSendModal`) 「고칠 곳 N곳」 = 검수 항목을 만들기 화면과 같은 변환기(`fixItemsOf` · must)로 목록 표시 + 「만들기 화면에서 고치기」(창 닫기 → 레일의 [고치기]) · 막는 판정·문구 무변경(B-1015-5 · 임은지) | `staff-tickets-1015b.test.ts` |
 | 2026-12-08 | **C180 첫 화면** = 인라인 템플릿 목록 · 내 DM · 내 이메일 목록 → 입구 카드(DM 넷 · 이메일 둘) + 큰 창(템플릿 창 · 만든 것 창 다섯 장씩) · 템플릿 미리보기 = 가상 예시 브랜드 · 사진(백엔드 CT `utils/dm/dm-template-examples.ts:templateExampleOf` · DB · AI 0 · 발행 렌더 무접촉) · 큰 창 틀 `components/make/hub/HubModal.tsx` = 이미지 · 인앱 · 영상 스튜디오 공용 · a903943f 배포 1208 · 닫힘 | [설계서](2026-12-08-c180-dm-email-first-screen-design.md)(§10 = 배포 기록) · `dm-template-examples-1208.test.ts` |
 | 2026-12-09 | DM 블록 지우기 키 · 붙은 블록 창 ESC = 편집 화면이 맨 위 층일 때만(겹친 창 판정 `lib/dialog-keys.ts` 한 곳 · C182 와 한 배포 d2354863) | [C182 설계서](2026-12-08-c182-video-studio-design.md) §12 · `credit-confirm-dialog-1209.test.ts` |
+| 2026-12-24 | **C207 꼬리 회사 정보** = 대표자 · 사업장 주소를 넣는 칸 · 막히면 그 자리에서 회사 정보 창(`BrandInfoGate`) · 「보내기」로 바로 보내도 발행과 같은 검사 · 종목 · 업종 칸 정리 · cfef81fb · 뿌리 R137 | [설계서](2026-12-24-c207-footer-company-info-design.md) · `c207-footer-company-info-1224.test.ts` · 실 PG 같은 이름 |
+| 2026-12-30 | **C220 첫 장면 17가지** = 템플릿 `tpl` 섹션의 `fields.look`(장면) + 놀이 · 접수 섹션의 `skin`(겉그림) · 그리기 `dm-template-looks.ts` · 그림과 차감 `dm-template-make.ts` · 새 창 = `GET /templates?set=2`(없으면 옛 목록 = Team) · 희망 시간 남기기(설문 · 받은 사람만 · 답은 DM 결과 화면) · 장면이 없는 DM = 옛 바이트 그대로 | [설계서](2026-12-29-c220-template-looks-design.md) · `c220-looks-1230.test.ts` · `c220-make-1230.pg.test.ts` · `c220-old-bytes-1230.test.ts` |
 
 ## 6) 다음 축(기록 · 착수 판단 = Harold님)
 

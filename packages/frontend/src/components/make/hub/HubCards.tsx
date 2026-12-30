@@ -6,21 +6,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, Clapperboard, Link2, Lock, Plus, RefreshCw, Volume2 } from 'lucide-react';
 import TemplateFrame from '../../dm/template/TemplateFrame';
-import type { TplCard, TplChannel, TplGallery } from '../../dm/tpl-api';
+import { tplCost, type TplCard, type TplChannel, type TplGallery } from '../../dm/tpl-api';
 import { CHIP_STATUS_LABEL, type ChipStatus } from '../../../utils/make-flow';
 import '../../../styles/make-hub.css';
 
 /** 부채 키 = 등록부 키 그대로(시험이 templatesFor 채널 판에 다 있음을 고정) · 갤러리에 없는 키는 빼고 갤러리 앞쪽으로 채움 */
 export const FAN_KEYS = {
-  dm: ['tpl:a-food-signature', 'tpl:a-beauty-texture', 'tpl:a-fashion-look', 'tpl:b-grid', 'tpl:c-wheel'],
-  email: ['tpl:a-food-signature', 'tpl:a-beauty-texture', 'tpl:a-fashion-look', 'tpl:c-wheel', 'tpl:a-food-visit', 'tpl:a-beauty-steps', 'tpl:a-fashion-pair'],
+  dm: ['tpl:s-float', 'tpl:s-film', 'tpl:s-menu', 'tpl:s-gift', 'tpl:s-clock'],
+  email: ['tpl:s-float', 'tpl:s-film', 'tpl:s-colors', 'tpl:s-menu', 'tpl:s-texture', 'tpl:s-video', 'tpl:c-wheel'],
 } as const;
 
-/** 갈래 이름(템플릿 창 탭과 같은 글) */
-export const TPL_TAB_LABEL: Record<TplChannel, Record<TplCard['branch'], string>> = {
-  dm: { A: '신제품 상세', B: '상품 모음', C: '추첨 이벤트' },
-  email: { A: '신제품 소개', B: '상품 모음', C: '이벤트 알림' },
-};
+/** 묶음 이름(템플릿 창 칩과 같은 글 · 서버 표) */
+export const packLabel = (g: TplGallery | null, t: TplCard) => g?.packs?.find((p) => p.value === t.pack)?.label || '';
 
 export function fanOf(g: TplGallery | null, channel: TplChannel): TplCard[] {
   if (!g) return [];
@@ -90,7 +87,7 @@ export function HubTemplateCard({ channel, g, failed, onReload, onOpen, disabled
           <>
             <div className="mh-lbl">
               <span className="mh-chip dark">템플릿</span>
-              {front && <span className="mh-chip light">{TPL_TAB_LABEL[channel][front.branch]}</span>}
+              {front && <span className="mh-chip light">{packLabel(g, front)}</span>}
             </div>
             <div className="mh-fan" aria-hidden="true">
               {cards.map((t, i) => (channel === 'email' ? (
@@ -107,7 +104,7 @@ export function HubTemplateCard({ channel, g, failed, onReload, onOpen, disabled
                 </div>
               )))}
             </div>
-            {front && <div className="mh-nm"><span className="mh-chip acc"><span key={front.key} className="mh-swap">{front.name} · {front.quote.total}크레딧</span></span></div>}
+            {front && <div className="mh-nm"><span className="mh-chip acc"><span key={front.key} className="mh-swap">{front.name} · {tplCost(front)}</span></span></div>}
           </>
         )}
       </div>

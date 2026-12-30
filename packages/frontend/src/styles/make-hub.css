@@ -195,6 +195,15 @@
 .mh-tc.on{border-color:var(--mh-acc);box-shadow:0 0 0 3px var(--mh-accSoft)}
 .mh-tc .mh-fr{position:relative}
 .mh-tc .mh-fr::after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,#fff);pointer-events:none}
+/* ★ 1230 C220 첫 장면이 다 보이는 카드 · 묶음 칩 */
+.mh-tc.mh-full .mh-fr::after{display:none}
+.mh-packs{display:flex;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none;padding:3px 0}
+.mh-packs button{flex:none;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--mh-line);background:#fff;color:var(--mh-ink2);font-size:13px;font-weight:700;white-space:nowrap;transition:background .15s,color .15s,border-color .15s}
+.mh-packs button:hover{border-color:#94a3b8}
+.mh-packs button.on{background:var(--mh-ink);border-color:var(--mh-ink);color:#fff}
+.mh-packs button:focus-visible{outline:3px solid var(--mh-accRing);outline-offset:1px}
+.mh-pv .mh-meta.mh-col{flex-direction:column;gap:3px;align-items:flex-start}
+.mh-pv .mh-meta.mh-col span{white-space:normal;line-height:1.45}
 .mh-tc .mh-in{padding:8px 12px 12px}
 .mh-tc .mh-t1{display:flex;align-items:center;gap:6px;min-width:0}
 .mh-tc .mh-t1 b{font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}

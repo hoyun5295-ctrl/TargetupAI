@@ -36,6 +36,7 @@ import {
 } from '../../utils/email-themes';
 import {
   createSection, normalizeOrder, resequence, moveWithin, SECTION_META, type Section,
+  patchSectionProps,
 } from '../../utils/dm-section-defaults';
 import type { SectionType } from '../../utils/dm-section-defaults';
 // ★ 2026-10-14 이메일 블록 목록 사본 1벌(make-flow) — 백엔드 EMAIL_BLOCK_WHITELIST 와의 일치는 email-block-copies.test.ts가 고정
@@ -286,7 +287,7 @@ export default function EmailVisualEditor({
     if (!selectedId) return;
     setSections((prev) => prev.map((s) => {
       if (s.id !== selectedId) return s;
-      let next = { ...s, props: { ...(s.props as any), ...patch } } as Section;
+      let next = { ...s, props: patchSectionProps(s, patch) } as Section;
       // ★ 2026-07-13 DM 교훈(타이포 구도 함정) — 이미지 미사용 구도에 이미지가 들어오면 기본 구도로 자동 전환
       //   (안 그러면 업로드해도 화면에 안 나와 "안 된다" 신고가 된다)
       if (typeof patch.image_url === 'string' && patch.image_url.trim() && s.type === 'hero' && (s as any).treatment === 'typographic') {

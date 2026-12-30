@@ -25,7 +25,7 @@ import { PanelBlock, TreatmentTiles, Swatches, Segmented, AlignControl, EMAIL_BA
 import { fetchEmailPreview, useRenderedHtml } from '../../hooks/useRenderedHtml';
 import { emailHiddenFieldsFor } from '../../constants/email-editor-hidden-fields';
 import { EMAIL_TREATMENT_OPTIONS, emailMotifLabel, type EmailDesign } from '../../utils/email-themes';
-import { createSection, normalizeOrder, resequence, moveWithin, type Section, type SectionType } from '../../utils/dm-section-defaults';
+import { createSection, normalizeOrder, patchSectionProps, resequence, moveWithin, type Section, type SectionType } from '../../utils/dm-section-defaults';
 import { blockLabel, blockPanelSub, blockSummary, emailPaletteItems, isAutoBlock, type MakePaletteItem } from '../../utils/make-flow';
 import { peekBuildResult, clearBuildResult, type BuildResultHandoff } from '../../utils/ai-build';
 import { AI_GENERATE_COSTS, CONFIRM_CREDIT_COSTS, creditText } from '../../constants/credit';
@@ -290,7 +290,7 @@ export default function EmailEditScreen({
     if (!selected) return;
     changeSections((prev) => prev.map((s) => {
       if (s.id !== selected.id) return s;
-      let next = { ...s, props: { ...(s.props as any), ...patch } } as Section;
+      let next = { ...s, props: patchSectionProps(s, patch) } as Section;
       if (typeof patch.image_url === 'string' && patch.image_url.trim() && s.type === 'hero' && (s as any).treatment === 'typographic') next = { ...next, treatment: 'classic' } as Section;
       return next;
     }));

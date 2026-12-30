@@ -15,8 +15,10 @@ const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: redu
  * ★ 1208 C180 autoPan = 입구 부채 앞 판일 때 불러온 뒤 천천히 훑음 · fill = 큰 창 미리보기(틀 높이 = 부모 높이 ·
  *   iframe 은 문서 전체 높이로 그리고 손이 닿지 않게 · 굴림은 부모 문서의 틀이 맡아 초점이 iframe 안으로 들어가지 않는다).
  */
-export default function TemplateFrame({ tplKey, age, ratio = 1.7, scroll = false, channel = 'dm', autoPan = false, fill = false }: {
+export default function TemplateFrame({ tplKey, age, ratio = 1.7, scroll = false, channel = 'dm', autoPan = false, fill = false, live = false }: {
   tplKey: string; age: 'base' | 'senior'; ratio?: number; scroll?: boolean; channel?: TplChannel; autoPan?: boolean; fill?: boolean;
+  /** ★ 1230 C220 큰 DM 미리보기 = 실제로 누르고 넘겨 본다(스크립트는 그대로 막힘 · 링크는 새 창으로만 가게 하고 틀이 새 창을 막아 아무 데도 안 간다) */
+  live?: boolean;
 }) {
   const docW = channel === 'email' ? MAIL_W : PHONE_W;
   const box = useRef<HTMLDivElement>(null);
@@ -35,14 +37,14 @@ export default function TemplateFrame({ tplKey, age, ratio = 1.7, scroll = false
     return () => ro.disconnect();
   }, []);
   useEffect(() => {
-    let live = true;
+    let alive = true;
     setHtml(null);
     setFailed(false);
     setDocH(0);
     if (fill) box.current?.scrollTo?.(0, 0);
-    templatePreview(tplKey, age, channel).then((h) => { if (live) setHtml(h); }).catch(() => { if (live) setFailed(true); });
-    return () => { live = false; };
-  }, [tplKey, age, channel, fill]);
+    templatePreview(tplKey, age, channel).then((h) => { if (alive) setHtml(live ? h.replace('<head>', '<head><base target="_blank">') : h); }).catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [tplKey, age, channel, fill, live]);
   useEffect(() => {
     if (!autoPan || !docH || reducedMotion()) { setAuto(false); return; }
     const t = window.setTimeout(() => setAuto(true), 900);
@@ -69,9 +71,9 @@ export default function TemplateFrame({ tplKey, age, ratio = 1.7, scroll = false
               srcDoc={html}
               onLoad={measure}
               scrolling="no"
-              tabIndex={-1}
-              aria-hidden="true"
-              style={{ width: docW, height: docH || 1, border: 0, display: 'block', transformOrigin: '0 0', transform: `scale(${scale})`, pointerEvents: 'none' }}
+              tabIndex={live ? 0 : -1}
+              aria-hidden={live ? undefined : 'true'}
+              style={{ width: docW, height: docH || 1, border: 0, display: 'block', transformOrigin: '0 0', transform: `scale(${scale})`, pointerEvents: live ? 'auto' : 'none' }}
             />
           </div>
         ) : loader}

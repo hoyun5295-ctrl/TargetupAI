@@ -278,7 +278,47 @@ export type ReviewItem = { rating: number; author: string; body: string; date?: 
 export type ReviewsProps = { title?: string; reviews: ReviewItem[]; show_average_rating?: boolean; show_more_link?: string; star_color?: string; };
 
 // ★ 1206 §26-4 템플릿 블록 — backend 미러(렌더 = 서버 dm-template-blocks 한 곳)
-export type TplProps = { block: string; age?: 'base' | 'senior'; palette?: Record<string, string>; fields: Record<string, unknown>; };
+export type TplProps = { block: string; age?: 'base' | 'senior'; palette?: Record<string, string | boolean>; fields: Record<string, unknown>; };
+
+/**
+ * 섹션 칸 고치기 한 곳(DM · 메일 편집 저장소가 모두 이 함수로 덮는다) — 템플릿 블록은 칸이 `fields` 한 묶음이라 보낸 칸만 덮는다(상품 줄 `items` 도 줄마다).
+ * 사진은 올리는 데 시간이 걸린다. 묶음째 덮으면 그사이 고친 글과 값이 올리기 시작할 때의 값으로 되돌아간다.
+ */
+export function patchSectionProps(section: { type: string; props: unknown }, patch: Record<string, any>): any {
+  const cur = (section.props || {}) as Record<string, any>;
+  if (section.type !== 'tpl' || !patch.fields) return { ...cur, ...patch };
+  const items = Array.isArray(patch.fields.items) && Array.isArray(cur.fields?.items) ? { items: cur.fields.items.map((x: any, i: number) => ({ ...x, ...patch.fields.items[i] })) } : {};
+  return { ...cur, ...patch, fields: { ...cur.fields, ...patch.fields, ...items } };
+}
+
+/** ★ C220 장면의 큰 사진 바꾸기(바꿀 칸만) — 옛 사진에서 나온 것(앞에 겹친 인물 · 메일용 그림)을 버리고, 화면 가득한 새 사진 위에서도 글이 읽히게 바탕을 깐다 */
+export function lookImagePatch(props: TplProps, url: string): Pick<TplProps, 'fields' | 'palette'> {
+  const f = props.fields || {};
+  return {
+    fields: { image: url, layer: undefined, still: undefined, ...(f.fit === 'cut' ? { fit: 'card' } : {}) },
+    palette: f.fit === 'cover' ? { ...props.palette, top_scrim: true, bottom_scrim: true } : props.palette,
+  };
+}
+
+/**
+ * ★ C220 첫 장면과 그 아래 상품 모음(products 블록)은 같은 상품을 보인다 — 장면에서 고친 이름 · 값 · 주소를 상품 모음의 그 상품에도 옮긴다(한 DM 에 값이 둘이 되지 않게).
+ * was · now = 고친 장면의 앞 · 뒤 · list = 살필 섹션(다른 장에 있을 수 있어 장마다 부른다) · 그 상품 = 같은 자리 + 고치기 전 이름과 주소가 같은 것.
+ * 사진은 장면마다 다르므로 옮기지 않는다 · 색 목록 · 복제한 다른 장면은 따로 고치는 것이라 건드리지 않는다.
+ */
+export function syncTplItems<S extends { type: string; props: unknown }>(list: S[], was: S | undefined, now: S | undefined): S[] {
+  const fieldsOf = (s: S | undefined): any => (s?.type === 'tpl' ? (s.props as any)?.fields : null);
+  const a = fieldsOf(was)?.items, b = fieldsOf(now)?.items;
+  if (!fieldsOf(now)?.look || !Array.isArray(a) || !Array.isArray(b) || a === b) return list;
+  const same = (x: any, y: any) => String(x?.name ?? '') === String(y?.name ?? '') && String(x?.url ?? '') === String(y?.url ?? '');
+  // 이번에 바뀐 칸만(복제한 장면에서 다른 줄을 고쳐도 옛 값이 되돌아오지 않게)
+  const changed = (i: number) => Object.fromEntries(['name', 'price', 'sale_price', 'url'].filter((k) => a[i]?.[k] !== b[i]?.[k]).map((k) => [k, b[i]?.[k]]));
+  return list.map((s) => {
+    const f = fieldsOf(s);
+    if ((s.props as any)?.block !== 'products' || !Array.isArray(f?.items)) return s;
+    const items = f.items.map((x: any, i: number) => (a[i] && b[i] && same(a[i], x) ? { ...x, ...changed(i) } : x));
+    return { ...s, props: { ...(s.props as any), fields: { ...f, items } } };
+  });
+}
 
 export type SectionPropsMap = {
   // 옛 11

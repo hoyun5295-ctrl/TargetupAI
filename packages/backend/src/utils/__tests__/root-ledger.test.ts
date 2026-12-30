@@ -1570,6 +1570,7 @@ describe('R4 넓힘(1025) — 원장 직접 차감 = 허용 목록 · 회사 AI 
 const ACCEPT_ALWAYS_OK: Record<string, string> = {
   'utils/ai-segment-generator.ts': '조건 변환은 쓸 수 없는 결과면 던진다(빈 조건 · 형식 오류 · 검증 실패 = SegmentGenerationError)',
   'services/ai.ts': '타겟 추천 = 형식 오류면 던지고 · 조건이 비어도 채널 · 시각 · 변수 추천이 결과다',
+  'utils/dm/dm-template-make.ts': '★1230 C220 첫 장면 그림 = 생성 · 다듬기 · 이 회사 폴더 저장이 모두 run 안 · 하나라도 못 하면 던진다(차감 0 · 올린 사진으로)',
 };
 describe('R4 짝(1026) — 걷기 전 내놓은 결과는 한 함수로 되돌리고 · 쓸 결과는 최종 결과로 판정한다', () => {
   it('정산을 try 로 감싸 손으로 되돌리는 꼴 0(되돌리기 실패 = 경보가 있는 settleOrUndo 한 벌)', () => {
@@ -1868,6 +1869,7 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   "utils/dm/dm-ai.ts|JSON 형식이 아닙니다: ": "AI 응답 해석 실패(다시 시도 · 고객에게는 라우트 안내 문장)",
   "utils/dm/dm-ai.ts|JSON 파싱 실패: …, raw: …": "AI 응답 해석 실패(다시 시도 · 고객에게는 라우트 안내 문장)",
   "utils/dm/dm-ai.ts|JSON 배열 형식이 아닙니다": "AI 응답 해석 실패(다시 시도 · 고객에게는 라우트 안내 문장)",
+  "utils/dm/dm-template-make.ts|모델 기준 그림 없음": "서버 자산 빠짐(★1230 C220 셋이 입기 · 같은 함수가 받아 올린 사진 진열대로 이어 감 · 차감 0 · 고객 응답 길 0)",
   "services/ai-orchestrator.ts|OrchestratorAI: target_a": "AI 응답 해석 실패(다시 시도 · 고객에게는 라우트 안내 문장)",
   "services/ai-orchestrator.ts|OrchestratorAI: message_": "AI 응답 해석 실패(다시 시도 · 고객에게는 라우트 안내 문장)",
   "services/ai-orchestrator.ts|판정 형식 아님: …": "AI 응답 해석 실패(★C177 R122 · checkCompliance 같은 함수 catch 가 받아 판정 못함 · completed false · 고객에게는 고정 안내 문장 · 로그만)",

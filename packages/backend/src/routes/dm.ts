@@ -117,7 +117,7 @@ import {
 } from '../utils/dm/dm-interaction';
 import { parseWinnerRows } from '../utils/dm/dm-interaction-core';
 import { templateOf } from '../utils/dm/dm-template-registry';   // ★ 1206 §26-4
-import { templateMaterialsOf, templateQuoteOf, buildTemplateDm, readTemplateCapture, templatePreviewHtml, templateGalleryOf } from '../utils/dm/dm-template-build';
+import { templateMaterialsOf, templateQuoteOf, buildTemplateDm, readTemplateCapture, templatePreviewHtml, templateGalleryOf, gallerySetOf, quoteStageOf } from '../utils/dm/dm-template-build';
 import { tplRenderOf } from '../utils/dm/dm-template-blocks';
 import { dmRecipientLink } from '../utils/dm/dm-recipient-link';   // ★ 1206 §26-5 C-3
 import { brandFrameOf, saveBrandFrame, FRAME_FIELDS } from '../utils/dm/dm-brand-frame';
@@ -1810,9 +1810,11 @@ dmRouter.get('/:id/recipient-detail', requireDmAccess, async (req: any, res: any
 
     // 발행물 섹션 순서대로 여정 구성 (조회/클릭 0인 섹션도 포함 = 어디서 멈췄는지 보이게)
     const seen = new Set<string>();
+    const propsOf = new Map<string, any>();
     const sections = extractFlatSectionsFromDm(dm).map((s: any) => {
       const id = String(s?.id || '');
       seen.add(id);
+      propsOf.set(id, s?.props);
       const c = si[id];
       return {
         id,
@@ -1841,7 +1843,7 @@ dmRouter.get('/:id/recipient-detail', requireDmAccess, async (req: any, res: any
       sectionId: r.section_id,
       sectionType: r.section_type,
       typeLabel: dmSectionTypeLabel(String(r.section_type || '')),
-      summary: summarizeDmResponse(String(r.section_type || ''), r.response_data),
+      summary: summarizeDmResponse(String(r.section_type || ''), r.response_data, propsOf.get(String(r.section_id))),
       occurredAt: r.occurred_at,
     }));
 
@@ -2884,7 +2886,7 @@ dmRouter.get('/templates', dmHandlers.templates = async (req: any, res: any) => 
     const companyId = req.user?.companyId;
     if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
     // ★ 1206 §26-5 갤러리 한 판 = CT(메일 갤러리 · Team 다리 문이 같은 함수)
-    return res.json({ success: true, ...(await templateGalleryOf(requestBrandScope(req, companyId), 'dm')) });
+    return res.json({ success: true, ...(await templateGalleryOf(requestBrandScope(req, companyId), 'dm', gallerySetOf(req.query?.set))) });
   } catch (err: any) {
     return templateFail(res, err, '템플릿 목록 불러오기');
   }
@@ -2908,8 +2910,8 @@ dmRouter.post('/templates/quote', dmHandlers.templateQuote = async (req: any, re
     if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
     const tpl = templateOf(req.body?.key);
     if (!tpl) return res.status(400).json({ success: false, error: '템플릿을 다시 골라 주세요.', code: 'TEMPLATE_UNKNOWN' });
-    const m = await templateMaterialsOf(companyId, tpl, req.body?.input, { materialOnly: req.body?.stage === 'material' });
-    return res.json({ success: true, quote: templateQuoteOf(tpl), product: m.product ? { name: m.product.name, photo_url: m.product.photoUrl } : null, products: m.products?.length || 0 });
+    const m = await templateMaterialsOf(companyId, tpl, req.body?.input, quoteStageOf(req.body?.stage));
+    return res.json({ success: true, quote: templateQuoteOf(tpl, 'dm', m), product: m.product ? { name: m.product.name, photo_url: m.product.photoUrl } : null, products: m.products?.length || 0 });
   } catch (err: any) {
     return templateFail(res, err, '견적');
   }
@@ -2922,14 +2924,15 @@ dmRouter.post('/templates/build', singleFlight('dm-template', dmHandlers.templat
     if (!companyId) return res.status(403).json({ error: '회사 권한이 필요합니다.' });
     const tpl = templateOf(req.body?.key);
     if (!tpl) return res.status(400).json({ success: false, error: '템플릿을 다시 골라 주세요.', code: 'TEMPLATE_UNKNOWN' });
-    const quote = templateQuoteOf(tpl);
+    // ★ 1230 C220 재료 판정 → 견적(고른 재료에 따라 만들 그림 수가 다르다) → 화면이 본 값과 견줌
+    const materials = await templateMaterialsOf(companyId, tpl, req.body?.input);
+    const quote = templateQuoteOf(tpl, 'dm', materials);
     if (typeof req.body?.expected_cost === 'number' && quote.total > req.body.expected_cost) {
       return res.status(402).json({ success: false, error: '비용이 바뀌었어요. 견적을 다시 확인해 주세요.', code: 'QUOTE_CHANGED', quote });
     }
-    const materials = await templateMaterialsOf(companyId, tpl, req.body?.input);
     const token = isValidAttemptToken(req.body?.attempt_token) ? String(req.body.attempt_token) : undefined;
     const r = await buildTemplateDm({ companyId, userId: req.user?.userId, tpl, materials, age: req.body?.age === 'senior' ? 'senior' : req.body?.age === 'base' ? 'base' : undefined, idempotencyToken: token });
-    return res.json({ success: true, dm: { id: r.dm.id, title: r.dm.title }, charged: r.charged, poster_fallback: r.posterFallback, copy_flags: r.copyFlags, preset_section_id: r.presetSectionId });
+    return res.json({ success: true, dm: { id: r.dm.id, title: r.dm.title }, charged: r.charged, poster_fallback: r.posterFallback, copy_flags: r.copyFlags, preset_section_id: r.presetSectionId, images: r.images, charged_total: r.chargedTotal });
   } catch (err: any) {
     return templateFail(res, err, 'DM 만들기');
   }

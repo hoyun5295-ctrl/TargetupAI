@@ -42,7 +42,7 @@ describe('등록부', () => {
   });
   it('템플릿 표시 판정 = 등록부 키만(한 줄 구성 · 지금 DM = false)', () => {
     expect(isTemplateDm('tpl:b-grid')).toBe(true);
-    expect(isTemplateDm('tpl:없는키')).toBe(false);
+    expect(isTemplateDm('tpl:없는키')).toBe(true);   // ★ C220 앞 판으로 되돌려도 발행 잠금 유지
     expect(isTemplateDm('line:c-sale')).toBe(false);
     expect(isTemplateDm(null)).toBe(false);
     expect(templateIndustryOf('beauty')).toBe('beauty');

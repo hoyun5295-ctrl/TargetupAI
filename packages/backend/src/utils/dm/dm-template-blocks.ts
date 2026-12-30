@@ -6,8 +6,9 @@
  * - 움직임 = CSS 만 · 처음 그림이 다 보임(시작 투명 0 · 스크립트가 켜야 보이는 꼴 0 · 0-⑤) · 50대 이상 단계 = 본문 17px 이상(0-⑦).
  * - 꼬리(frame) = 그 회사 정보 + 수신거부뿐 · 빠진 칸 = 그 줄 통째로 안 그림 · 구분점은 있는 값끼리만(J-4).
  */
-import { escapeHtml, safeUrl, safeColor, dmKstDateTime } from './dm-section-renderer';
+import { escapeHtml, safeUrl, safeColor, dmKstDateTime, renderSection } from './dm-section-renderer';
 import { dmRecipientLink } from './dm-recipient-link';
+import { lookOf, renderLook, type TplLook } from './dm-template-looks';
 
 export type TplFieldKind = 'text' | 'long' | 'url' | 'image' | 'price' | 'date';
 export interface TplField { id: string; label: string; kind: TplFieldKind; /** 사람 칸(혜택 · 가격 · 기간 · 주소) = AI 가 채우지 않는다 */ human?: boolean }
@@ -41,13 +42,42 @@ export const TPL_BLOCK_FIELDS: Record<string, TplField[]> = {
     f('s3_title', '3단계'), f('s3_line', '3단계 설명', 'long'),
   ],
   gallery: [f('title', '사진 제목'), f('subtitle', '사진 설명', 'long')],
-  products: [f('title', '기획전 제목'), f('subtitle', '부제', 'long'), f('benefit', '혜택', 'text', true), f('ends_at', '세일 끝 시각', 'date', true), f('mood_image', '분위기 사진', 'image')],
+  products: [f('title', '기획전 제목'), f('subtitle', '부제', 'long'), f('benefit', '혜택', 'text', true), f('period', '기간', 'text', true), f('ends_at', '세일 끝 시각', 'date', true), f('mood_image', '분위기 사진', 'image')],
   cta: [f('benefit', '혜택', 'text', true), f('period', '기간', 'text', true), f('cta_label', '단추 글'), f('cta_url', '단추 주소', 'url', true)],
   event_head: [f('title', '이벤트 제목'), f('subtitle', '이벤트 설명', 'long'), f('period', '기간', 'text', true)],
   // ★ 1206 §26-5 C-1 이벤트 알림(메일 판 C) · 연결 칸(event_dm_id · event_dm_code) · 정지 그림 = 만들기가 넣음(편집 칸 아님) · 기간 = 그 이벤트 DM 값
   event_notice: [f('title', '이벤트 제목'), f('subtitle', '이벤트 설명', 'long'), f('period', '기간', 'text', true), f('cta_label', '단추 글')],
   frame: [],
 };
+// ★ C220 첫 장면마다 고칠 칸(글 칸은 지금 블록 이름 그대로 · 문구 AI · 메일 렌더 · 평문이 고침 없이 따라온다)
+const H = Object.fromEntries(TPL_BLOCK_FIELDS.hero_photo.map((x) => [x.id, x])) as Record<string, TplField>;
+const hero = (...ids: string[]) => ids.map((id) => H[id]);
+const FACT = ['price', 'sale_price', 'benefit', 'period', 'cta_label', 'cta_url'];
+const pictureOf = (label: string): TplField => ({ ...H.image, label });
+export const TPL_LOOK_FIELDS: Record<TplLook, TplField[]> = {
+  float: hero('image', 'eyebrow', 'title', 'subtitle', ...FACT),
+  cover: [pictureOf('인물 사진'), ...hero('eyebrow', 'title', 'subtitle', ...FACT)],
+  texture: [pictureOf('제형 사진'), ...hero('eyebrow', 'title', 'subtitle'), f('n1', '짚는 글 1(12자까지)'), f('n2', '짚는 글 2(12자까지)'), f('n3', '짚는 글 3(12자까지)'), ...hero(...FACT)],
+  shelf: hero('title'),
+  film: hero('title'),
+  colors: hero('title', ...FACT),
+  through: [H.image, f('big', '큰 글자(띄어쓰기 없이 두 글자에서 네 글자)'), ...hero('title', ...FACT)],
+  trio: hero('eyebrow', 'title'),
+  video: [f('poster_image', '영상이 뜨기 전 그림', 'image'), ...hero('eyebrow', 'title', 'subtitle', ...FACT)],
+  menu: hero('title'),
+  word: [pictureOf('인물 사진'), ...hero('eyebrow', 'title', 'subtitle', 'cta_label')],
+  night: [pictureOf('매장 사진'), ...hero('eyebrow', 'title', 'subtitle'), f('when', '행사 날짜와 시간', 'text', true), f('place', '오시는 곳', 'text', true), ...hero('cta_label', 'cta_url')],
+  slide: hero('image', 'eyebrow', 'title', 'price', 'sale_price', 'benefit', 'period'),
+  clinic: [pictureOf('원내 사진'), ...hero('eyebrow', 'title')],
+  gift: TPL_BLOCK_FIELDS.event_head,
+  capsule: TPL_BLOCK_FIELDS.event_head,
+  clock: hero('image', 'title', 'subtitle', 'price', 'sale_price', 'benefit').concat([f('end_at', '끝나는 시각', 'date', true)], hero('cta_label', 'cta_url')),
+};
+/** 첫 장면 글 길이(공백 포함) — 글이 사진 위에 놓여, 넘치면 상품이나 얼굴을 덮는다 · 문구 AI 만 지킨다(담당자가 고친 글은 그대로) */
+export const LOOK_COPY_MAX: Record<string, number> = { eyebrow: 16, title: 20, subtitle: 34, cta_label: 12, big: 4, n1: 12, n2: 12, n3: 12 };
+/** 그 블록의 칸 — 장면이 있으면 장면 칸(편집기 · 문구 AI · 평문이 같은 표) */
+export const tplFieldsOf = (block: string, look?: unknown): TplField[] => { const k = lookOf(look); return k ? TPL_LOOK_FIELDS[k] : TPL_BLOCK_FIELDS[block] || []; };
+
 /** 마법사로만 넣는 메일 블록(§26-5 A-3) · 한 블록 판정 = 섹션에 `tpl` 이 있음 */
 export function isTemplateEmail(sections: unknown): boolean {
   return Array.isArray(sections) && sections.some((x: any) => x?.type === 'tpl');
@@ -180,13 +210,15 @@ const RENDER: Record<string, (c: Ctx) => string> = {
       const rate = price && sale && Number(String(x.sale_price).replace(/[^0-9]/g, '')) < Number(String(x.price).replace(/[^0-9]/g, ''))
         ? Math.round((1 - Number(String(x.sale_price).replace(/[^0-9]/g, '')) / Number(String(x.price).replace(/[^0-9]/g, ''))) * 100) : 0;
       // 칸 = 세로 flex · 단추 margin-top:auto = 같은 줄 칸끼리 단추 높이가 같다(상품 이름 1줄 · 2줄이 섞여도 · 1214 시세이도 덱 직원 의견)
-      return `<a href="${safeUrl(s(x.url) || '#')}" target="_blank" rel="noopener" data-dm-product-link style="display:flex;flex-direction:column;text-decoration:none;color:${c.pal.ink};position:relative">
+      // ★ C220 주소가 없는 메뉴 = 링크 · 단추 없는 카드(옛 상품 모음은 주소가 꼭 있어 그대로)
+      const tag = s(x.url) || c.f.no_link !== true ? 'a' : 'div';
+      return `<${tag}${tag === 'a' ? ` href="${safeUrl(s(x.url) || '#')}" target="_blank" rel="noopener" data-dm-product-link` : ''} style="display:flex;flex-direction:column;text-decoration:none;color:${c.pal.ink};position:relative">
         ${layout === 'rank' ? `<span style="position:absolute;left:8px;top:8px;z-index:1;min-width:28px;height:28px;padding:0 6px;border-radius:8px;background:${c.pal.ink};color:${c.pal.bg};${i === 0 ? 'transform:scale(1.15);transform-origin:top left;' : ''}font-weight:900;font-size:14px;display:flex;align-items:center;justify-content:center">${i + 1}</span>` : ''}
         ${img(x.image, s(x.name), `width:100%;aspect-ratio:${big ? '4/3' : '1/1'};object-fit:cover;border-radius:14px;background:${c.pal.soft}`)}
         <div style="font-size:${big ? t.body + 2 : t.small + 1}px;font-weight:700;margin-top:8px;line-height:1.4;word-break:keep-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(s(x.name))}</div>
         <div style="margin:4px 0 8px;font-variant-numeric:tabular-nums">${rate ? `<span style="${NOWRAP}color:#e5484d;font-weight:900;margin-right:4px">${rate}%</span>` : ''}<span style="${NOWRAP}font-weight:900;font-size:${big ? t.h2 - 3 : t.body}px">${sale || price}</span>${rate ? ` <span style="${NOWRAP}font-size:${t.small - 1}px;color:${c.pal.sub};text-decoration:line-through">${price}</span>` : ''}</div>
-        <div class="dm-cta" style="display:block;min-height:0;margin-top:auto;padding:9px 0;border-radius:10px;background:var(--dm-primary,#111);color:var(--dm-primary-contrast,#fff);font-size:${t.small}px;font-weight:800;text-align:center">구매하기</div>
-      </a>`;
+        ${tag === 'a' ? `<div class="dm-cta" style="display:block;min-height:0;margin-top:auto;padding:9px 0;border-radius:10px;background:var(--dm-primary,#111);color:var(--dm-primary-contrast,#fff);font-size:${t.small}px;font-weight:800;text-align:center">구매하기</div>` : ''}
+      </${tag}>`;
     };
     let body = '';
     if (layout === 'big_first' && items.length) body = `${card(items[0], 0, true)}<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px">${items.slice(1).map((x, i) => card(x, i + 1)).join('')}</div>`;
@@ -196,12 +228,13 @@ const RENDER: Record<string, (c: Ctx) => string> = {
       body = [...groups.entries()].map(([g, xs]) => `<div style="font-size:${t.body + 1}px;font-weight:900;margin:18px 0 10px">${escapeHtml(g)}</div><div style="display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px">${xs.map((x, i) => `<div style="flex:0 0 46%;scroll-snap-align:start;display:grid">${card(x, i)}</div>`).join('')}</div>`).join('');
     } else if (layout === 'lookbook') body = `${img(c.f.mood_image, s(c.f.title) || '분위기 사진', 'width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:18px;margin-bottom:18px')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${items.map((x, i) => card(x, i)).join('')}</div>`;
     else body = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${items.map((x, i) => card(x, i)).join('')}</div>`;
+    const facts = joinPresent([s(c.f.benefit), s(c.f.period)]);
     const ends = layout === 'timesale' && s(c.f.ends_at) ? `<div style="display:inline-block;margin-top:10px;padding:6px 12px;border-radius:999px;background:${c.pal.ink};color:${c.pal.bg};font-size:${t.small}px;font-weight:800">${escapeHtml(dmKstDateTime(s(c.f.ends_at)))} 까지</div>` : '';
     return `<div style="background:${c.pal.bg};color:${c.pal.ink};padding:32px 18px">
       <div style="text-align:center;margin-bottom:20px">
         <div style="font-size:${t.h1 - 2}px;font-weight:900;letter-spacing:-0.02em;word-break:keep-all">${escapeHtml(s(c.f.title) || '[기획전 제목]')}</div>
         ${s(c.f.subtitle) ? `<div style="font-size:${t.body}px;color:${c.pal.sub};margin-top:8px;line-height:1.6;word-break:keep-all">${escapeHtml(s(c.f.subtitle))}</div>` : ''}
-        ${s(c.f.benefit) ? `<div style="display:inline-block;margin-top:12px;padding:7px 12px;border-radius:999px;background:${c.pal.soft};font-size:${t.small}px;font-weight:800">${escapeHtml(s(c.f.benefit))}</div>` : ''}
+        ${facts ? `<div style="display:inline-block;margin-top:12px;padding:7px 12px;border-radius:999px;background:${c.pal.soft};font-size:${t.small}px;font-weight:800">${escapeHtml(facts)}</div>` : ''}
         ${ends}
       </div>${body}</div>`;
   },
@@ -216,7 +249,7 @@ const RENDER: Record<string, (c: Ctx) => string> = {
   event_head(c) {
     const t = T(c);
     const prizes = Array.isArray(c.f.prizes) ? (c.f.prizes as any[]).filter((x) => x && s(x.name)).slice(0, 6) : [];
-    return `<div style="background:${c.pal.bg};color:${c.pal.ink};padding:36px 20px 20px;text-align:center">
+    return `${img(c.f.image, s(c.f.title) || '이벤트', 'width:100%;aspect-ratio:4/3;object-fit:cover')}<div style="background:${c.pal.bg};color:${c.pal.ink};padding:36px 20px 20px;text-align:center">
       <div style="font-size:${t.small}px;font-weight:800;letter-spacing:0.12em;color:${c.pal.sub}">EVENT</div>
       <div style="font-size:${t.h1}px;font-weight:900;line-height:1.25;margin-top:8px;word-break:keep-all">${escapeHtml(s(c.f.title) || '[이벤트 제목]')}</div>
       ${s(c.f.subtitle) ? `<div style="font-size:${t.body}px;color:${c.pal.sub};margin-top:10px;line-height:1.6;word-break:keep-all;white-space:pre-line">${escapeHtml(s(c.f.subtitle))}</div>` : ''}
@@ -381,16 +414,17 @@ const EMAIL_RENDER: Record<string, (c: ECtx) => string> = {
       const rate = price && sale && Number(String(x.sale_price).replace(/[^0-9]/g, '')) < Number(String(x.price).replace(/[^0-9]/g, ''))
         ? Math.round((1 - Number(String(x.sale_price).replace(/[^0-9]/g, '')) / Number(String(x.price).replace(/[^0-9]/g, ''))) * 100) : 0;
       const href = safeUrl(s(x.url) || '#');
+      const open = !s(x.url) && c.f.no_link === true ? 'div' : '';   // ★ C220 주소가 없는 메뉴 = 링크 · 단추 없는 카드
       // 칸 = 위(그림 · 이름 · 가격) + 밑(단추) 두 덩어리 · 두 칸 표가 밑을 줄마다 따로 한 행에 둔다(twoCol feet)
       return {
-        top: `<a href="${href}" target="_blank" style="display:block;text-decoration:none;color:${c.pal.ink}">
+        top: `<${open || `a href="${href}" target="_blank"`} style="display:block;text-decoration:none;color:${c.pal.ink}">
         ${layout === 'rank' ? `<div style="display:inline-block;min-width:28px;height:28px;line-height:28px;padding:0 6px;margin-bottom:6px;border-radius:8px;background:${c.pal.ink};color:${c.pal.bg};font-weight:900;font-size:14px;text-align:center">${i + 1}</div>` : ''}
         ${eimg(c, x.image, s(x.name), big ? 560 : 274, `border-radius:14px;background:${c.pal.soft}`)}
         <div style="font-size:${big ? t.body + 2 : t.small + 1}px;font-weight:700;margin-top:8px;line-height:1.4;word-break:keep-all">${escapeHtml(s(x.name))}</div>
         <div style="margin-top:4px">${rate ? `<span style="${NOWRAP}color:#e5484d;font-weight:900;margin-right:4px">${rate}%</span>` : ''}<span style="${NOWRAP}font-weight:900;font-size:${big ? t.h2 - 3 : t.body}px">${sale || price}</span>${rate ? ` <span style="${NOWRAP}font-size:${t.small - 1}px;color:${c.pal.sub};text-decoration:line-through">${price}</span>` : ''}</div>
-      </a>`,
+      </${open || 'a'}>`,
         // 단추만 따로 링크가 되므로 링크 이름에 상품명을 싣는다(화면낭독기 링크 목록에서 「구매하기」 여섯 개가 구분되게)
-        foot: `<a href="${href}" target="_blank" aria-label="${escapeHtml(`${s(x.name)} 구매하기`)}" style="display:block;text-decoration:none;color:${c.pal.ink}"><div style="margin-top:8px;padding:9px 0;border-radius:10px;background:${c.e.primary};color:#ffffff;font-size:${t.small}px;font-weight:800;text-align:center">구매하기</div></a>`,
+        foot: open ? '' : `<a href="${href}" target="_blank" aria-label="${escapeHtml(`${s(x.name)} 구매하기`)}" style="display:block;text-decoration:none;color:${c.pal.ink}"><div style="margin-top:8px;padding:9px 0;border-radius:10px;background:${c.e.primary};color:#ffffff;font-size:${t.small}px;font-weight:800;text-align:center">구매하기</div></a>`,
       };
     };
     const grid = (xs: any[], from = 0) => { const cs = xs.map((x, i) => card(x, i + from)); return twoCol(cs.map((k) => k.top), cs.map((k) => k.foot)); };
@@ -402,12 +436,13 @@ const EMAIL_RENDER: Record<string, (c: ECtx) => string> = {
       body = [...groups.entries()].map(([g, xs]) => `<div style="font-size:${t.body + 1}px;font-weight:900;margin:18px 0 10px">${escapeHtml(g)}</div>${grid(xs)}`).join('');
     } else if (layout === 'lookbook') body = `${eimg(c, c.f.mood_image, s(c.f.title) || '분위기 사진', 564, 'border-radius:18px;margin-bottom:18px')}${grid(items)}`;
     else body = grid(items);
+    const facts = joinPresent([s(c.f.benefit), s(c.f.period)]);
     const ends = layout === 'timesale' && s(c.f.ends_at) ? `<div style="display:inline-block;margin-top:10px;padding:6px 12px;border-radius:999px;background:${c.pal.ink};color:${c.pal.bg};font-size:${t.small}px;font-weight:800">${escapeHtml(dmKstDateTime(s(c.f.ends_at)))} 까지</div>` : '';
     return `${TD(c.pal.bg, c.pal.ink, '32px 18px')}
       <div style="text-align:center;margin-bottom:20px">
         <div style="font-size:${t.h1 - 2}px;font-weight:900;letter-spacing:-0.02em;word-break:keep-all">${escapeHtml(s(c.f.title) || '[기획전 제목]')}</div>
         ${s(c.f.subtitle) ? `<div style="font-size:${t.body}px;color:${c.pal.sub};margin-top:8px;line-height:1.6;word-break:keep-all">${escapeHtml(s(c.f.subtitle))}</div>` : ''}
-        ${s(c.f.benefit) ? `<div style="display:inline-block;margin-top:12px;padding:7px 12px;border-radius:999px;background:${c.pal.soft};font-size:${t.small}px;font-weight:800">${escapeHtml(s(c.f.benefit))}</div>` : ''}
+        ${facts ? `<div style="display:inline-block;margin-top:12px;padding:7px 12px;border-radius:999px;background:${c.pal.soft};font-size:${t.small}px;font-weight:800">${escapeHtml(facts)}</div>` : ''}
         ${ends}
       </div>${body}</td></tr>`;
   },
@@ -505,6 +540,9 @@ export function renderTplBlock(props: any): string {
   if (!fn) return `<div class="dm-section dm-tpl" style="padding:24px;text-align:center;color:#999">[템플릿 블록]</div>`;
   const fields = props?.fields && typeof props.fields === 'object' ? props.fields : {};
   const senior = props?.age === 'senior';
+  // ★ C220 첫 장면(look) = 그 장면 그림 · 이름 모를 값 = 지금 블록 그대로
+  const look = block === 'hero_photo' || block === 'event_head' ? renderLook({ fields, palette: props?.palette, age: props?.age }) : null;
+  if (look) return `<div class="dm-section dm-tpl" data-tpl-block="${escapeHtml(block)}" data-tpl-look="${escapeHtml(s(fields.look))}">${look}</div>`;
   // 움직임 = CSS 만 · 위치만 움직이고 투명도는 건드리지 않음(처음 그림이 다 보임 · 0-⑤) · 움직임 끔 설정 = 멈춤 · 50대 이상 단계 = 움직임 0(0-⑦)
   const motion = senior ? '' : `<style>@keyframes dmTplRise{from{transform:translateY(10px) scale(.985)}to{transform:none}}.dm-tpl-m img{animation:dmTplRise .7s ease-out both}@media (prefers-reduced-motion:reduce){.dm-tpl-m img{animation:none}}</style>`;
   return `<div class="dm-section dm-tpl${senior ? '' : ' dm-tpl-m'}" data-tpl-block="${escapeHtml(block)}">${motion}${fn({ pal: palOf(props?.palette), senior, f: fields })}</div>`;
@@ -516,5 +554,7 @@ export function renderTplBlock(props: any): string {
  */
 export function tplRenderOf(body: any): { html: string; fields: TplField[] } {
   const p = body?.props && typeof body.props === 'object' ? body.props : body;
-  return { html: renderTplBlock(p), fields: TPL_BLOCK_FIELDS[s(p?.block)] || [] };
+  // ★ C220 장면의 놀이 · 접수 판(skin)도 서버가 그린 그대로 편집 화면에 보인다
+  if (['roulette', 'survey', 'limited_quantity'].includes(s(body?.type)) && p?.skin) return { html: renderSection({ id: 'preview', type: body.type, order: 0, visible: true, props: p } as any, {}), fields: [] };
+  return { html: renderTplBlock(p), fields: tplFieldsOf(s(p?.block), p?.fields?.look) };
 }

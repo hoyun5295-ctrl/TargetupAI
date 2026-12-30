@@ -15,7 +15,7 @@ import axios from 'axios';
 import { watchProxyRefusals } from '../utils/team-proxy-mode';
 import { attachCreditInterceptor } from '../lib/credit-interceptor';
 import type { Section, SectionType, SectionProps } from '../utils/dm-section-defaults';
-import { createSection as newSection, normalizeOrder, isMaxCountExceeded, SECTION_META } from '../utils/dm-section-defaults';
+import { createSection as newSection, normalizeOrder, isMaxCountExceeded, SECTION_META, patchSectionProps, syncTplItems } from '../utils/dm-section-defaults';
 import { isLineTemplateDm, regroupLineTemplatePages } from '../utils/one-line';   // ★ 2026-10-17 템플릿 캠페인 배치 전환
 
 // ────────────── 타입 ──────────────
@@ -858,10 +858,12 @@ export const useDmBuilderStore = create<DmBuilderState>((set, get) => ({
   updateSectionProps: (id, patch) => {
     // ★ D216+ debounce pushHistory (500ms — 매 키스트로크 영역 부담 차단)
     scheduleHistoryPush(() => get().pushHistory());
-    set((s) => markDirty(updateCurrentPageSections(s, (list) =>
-      list.map((sec) => {
-        if (sec.id !== id) return sec;
-        const next = { ...sec, props: { ...sec.props, ...patch } as SectionProps };
+    // 그 섹션이 있는 장을 고친다(지금 장이 아니어도 · 사진을 올리는 동안 다른 장으로 넘어가도 남는다)
+    set((s) => {
+      const was = s.pages.flatMap((p) => p.sections).find((sec) => sec.id === id);
+      if (!was) return {};
+      const patched = (sec: Section): Section => {
+        const next = { ...sec, props: patchSectionProps(sec, patch) as SectionProps };
         // ★ 2026-07-13 (Harold 신고) — 이미지를 아예 그리지 않는 구도(히어로 타이포 / 텍스트카드 리드·인용)에
         //   이미지가 새로 업로드되면 이미지 쓰는 기본 구도로 자동 전환. AI가 이미지 없는 시점에 타이포 구도를
         //   확정 저장한 뒤 사용자가 업로드해도 화면에 안 나오던 함정 차단. 업로더·상품 자동채움 등 전 주입
@@ -871,9 +873,13 @@ export const useDmBuilderStore = create<DmBuilderState>((set, get) => ({
           if (sec.type === 'hero' && sec.treatment === 'typographic') next.treatment = 'classic';
           if (sec.type === 'text_card' && (sec.treatment === 'lead' || sec.treatment === 'quote')) next.treatment = 'classic';
         }
-        return next;
-      }),
-    )));
+        return next as Section;
+      };
+      const now = patched(was);
+      // ★ C220 같은 상품을 보이는 상품 모음은 다른 장(옆으로 넘기기)에 있을 수 있다 → 모든 장에 옮긴다
+      const pages = s.pages.map((p) => ({ ...p, sections: normalizeOrder(syncTplItems(p.sections.map((sec) => (sec.id === id ? now : sec)), was, now)) }));
+      return markDirty({ pages, sections: pages[s.currentPageIndex]?.sections ?? s.sections });
+    });
     scheduleAutosave(() => { if (get().dmId) void get().save({ silent: true }); });
   },
 

@@ -329,6 +329,7 @@ export const DM_PROBE_CONTEXT: {
     // ★ 1206 §26-4 템플릿 블록 = 칸 값 묶음(fields) · 글자 단계(age)
     'tpl.fields': { title: '탐침 머리 글', cta_label: '탐침 단추' },
     'tpl.age': 'senior',
+    'tpl.palette': { bg: '#123456', ink: '#fedcba' },
     'survey.questions[].options': ['X1', 'X2'],
     'slideshow.slide_ratio': '3:4',
     'tab_cards.tabs[].content_type': 'image',

@@ -22,6 +22,7 @@ import type { Section, SectionType, HeaderProps, HeroProps, CouponProps, Countdo
 import { PARTICIPATION_TYPES } from './dm-section-registry';
 import { instantTokenOnly } from './dm-interaction-core';
 import { renderTplBlock } from './dm-template-blocks';
+import { limitedSkin, rouletteSkin, surveySkin } from './dm-template-looks';
 import type { DmBrandKit } from './dm-tokens';
 import { publicImageUrl, youtubeEmbedUrl } from './dm-viewer-utils';
 import { dmIcon, dmEventCard } from './dm-render-primitives';
@@ -1173,6 +1174,8 @@ function renderPoll(p: any): string {
 }
 
 function renderSurvey(p: any): string {
+  const skin = p?.skin ? surveySkin(p) : null; // ★ C220 희망 시간 남기기
+  if (skin) return skin;
   const questions = Array.isArray(p?.questions) ? p.questions : [];
   if (questions.length === 0) {
     return `<div class="dm-section dm-survey" style="padding:var(--dm-sp-4);text-align:center;color:var(--dm-neutral-400);font-style:italic">[설문 질문을 추가해주세요]</div>`;
@@ -1263,6 +1266,9 @@ function renderLuckyDraw(p: any): string {
 
 function renderRoulette(p: any): string {
   const segs = Array.isArray(p?.segments) ? p.segments.map((s: any) => ({ id: String(s.id), label: String(s.label || '') })) : [];
+  // ★ C220 겉그림(skin) = 템플릿 장면의 상자 · 캡슐 · 없으면 아래 지금 그림
+  const skin = p?.skin ? rouletteSkin(p, escapeHtml(JSON.stringify(segs))) : null;
+  if (skin) return skin;
   // ★ 2026-07-22 (임은지) 당첨 경품(prize_count>0) 라벨을 발행에 노출 — 휠(conic)엔 라벨이 없어 수신자가 당첨 가능 경품을 알 수 없던 갭. 편집 캔버스도 동일 필터 미러.
   const prizeSegs = Array.isArray(p?.segments) ? p.segments.filter((s: any) => Number(s.prize_count) > 0) : [];
   const prizeChips = prizeSegs.length > 0
@@ -1354,6 +1360,8 @@ function renderInstantCoupon(p: any): string {
 }
 
 function renderLimitedQuantity(p: any): string {
+  const skin = p?.skin ? limitedSkin(p) : null; // ★ C220 밀어서 참여
+  if (skin) return skin;
   const remaining = p.current_remaining ?? p.total_quantity ?? 0;
   const total = p.total_quantity || 1;
   const percent = Math.max(0, Math.min(100, (remaining / total) * 100));

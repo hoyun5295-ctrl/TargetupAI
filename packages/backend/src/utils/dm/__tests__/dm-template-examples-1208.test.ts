@@ -49,12 +49,12 @@ describe('미리보기 = 예시 브랜드로 채움', () => {
     }
   });
 
-  it('3 · 사진 = /templates/examples/ · /templates/event- 만 · 그 파일이 frontend/public 에 있음', () => {
-    for (const ch of CHANNELS) for (const t of templatesFor(ch)) {
+  it('3 · 사진 = /templates/examples/ · looks/ · event- 만 · 그 파일이 frontend/public 에 있음', () => {
+    for (const ch of CHANNELS) for (const t of [...templatesFor(ch), ...templatesFor(ch, 2)]) {
       const srcs = srcsOf(templatePreviewHtml(t, 'base', ch));
       expect(srcs.length, t.key).toBeGreaterThan(0);
       for (const s of srcs) {
-        expect(s, `${ch} ${t.key}`).toMatch(/^\/templates\/(examples\/|event-)/);
+        expect(s, `${ch} ${t.key}`).toMatch(/^\/templates\/(examples\/|looks\/|event-)/);
         expect(existsSync(resolve(FRONT, 'public', s.slice(1))), s).toBe(true);
       }
     }
@@ -91,7 +91,7 @@ describe('첫 화면 배선(글자 계약)', () => {
     for (const ch of CHANNELS) {
       const keys = block(ch);
       expect(keys, ch).toHaveLength(want[ch]);
-      const reg = new Set(templatesFor(ch).map((t) => t.key));
+      const reg = new Set(templatesFor(ch, 2).map((t) => t.key));
       for (const k of keys) expect(reg.has(k), `${ch} ${k}`).toBe(true);
     }
   });

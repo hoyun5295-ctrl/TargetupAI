@@ -1286,6 +1286,7 @@ export default function DmBuilderPage() {
             void refreshList();
             void handleEdit(id, 'scroll');
             const notes = [
+              n.costNote,
               n.posterFallback ? '첫 화면 포스터를 만들지 못해 상품 사진으로 채웠어요(포스터 몫은 차감하지 않았어요)' : '',
               n.copyFlags > 0 ? `근거를 찾지 못한 문구 ${n.copyFlags}곳은 비워 두었어요` : '',
               n.presetPending ? '당첨자 명단을 올려야 보낼 수 있어요' : '',

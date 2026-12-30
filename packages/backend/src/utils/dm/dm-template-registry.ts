@@ -5,20 +5,27 @@
  * 한줄로AI 갤러리 · 마법사 · Team 다리 문(/v1/dm/templates)이 같은 표를 읽는다. 등록 키 접두 = `tpl:`(한 줄 구성 표시와 다른 접두 · isTemplateDm).
  * ⚠ 0-⑨ 출고 기준 = 등록부에 올리기 전 Harold 가 실물 시안을 보고 고른다 — 이 표의 시안 그림(preview) = 견본 재료 서버 렌더(실제 결과물 사진 시안은 고른 뒤 채움).
  */
-export type TemplateBranch = 'A' | 'B' | 'C';
+import type { TplLook } from './dm-template-looks';
+
+/** D(★ C220) = 상품도 경품도 없이 사진 한 장(초대 · 예약) */
+export type TemplateBranch = 'A' | 'B' | 'C' | 'D';
 export type TemplateIndustry = 'beauty' | 'fashion' | 'food' | 'commerce';
 export type TemplateAge = '20s' | '30s_40s' | '50s_plus';
 export const TEMPLATE_AGES: readonly TemplateAge[] = ['20s', '30s_40s', '50s_plus'];
 export const TEMPLATE_AGE_LABEL: Record<TemplateAge, string> = { '20s': '20대', '30s_40s': '30 ~ 40대', '50s_plus': '50대 이상' };
 export const TEMPLATE_INDUSTRY_LABEL: Record<TemplateIndustry, string> = { beauty: '뷰티', fashion: '의류', food: '요식업', commerce: '커머스' };
 
+/** ★ C220 창의 묶음 칩 — 새 장면 + 남긴 상품 모음 · 행사 */
+export type TemplatePack = 'beauty' | 'fashion' | 'cafe' | 'clinic' | 'event' | 'many';
+export const TEMPLATE_PACK_LABEL: Record<TemplatePack, string> = { beauty: '뷰티', fashion: '패션', cafe: '카페', clinic: '병원', event: '행사', many: '상품 여러 개' };
+
 /** 블록 줄 한 칸 = 템플릿 블록(tpl) 또는 지금 기능 섹션(props 기본 위에 얹음) */
 export type TemplateBlock =
   | { type: 'tpl'; block: string; fields?: Record<string, unknown> }
-  | { type: 'roulette' | 'lucky_draw' | 'limited_quantity' | 'store_info' | 'countdown'; props?: Record<string, unknown> };
+  | { type: 'roulette' | 'lucky_draw' | 'limited_quantity' | 'store_info' | 'countdown' | 'survey' | 'instant_coupon'; props?: Record<string, unknown> };
 
 /** 마법사 칸 — material = 재료(주소 · 상품 · 경품 · 알릴 이벤트 DM) · human = 사람 칸(혜택 · 가격 · 기간 · 주소 · 당첨 방식) */
-export interface WizardField { id: string; label: string; step: 'material' | 'human'; kind: 'url' | 'text' | 'long' | 'price' | 'date' | 'products' | 'prizes' | 'choice' | 'event_dm'; required?: boolean; options?: string[] }
+export interface WizardField { id: string; label: string; step: 'material' | 'human'; kind: 'url' | 'text' | 'long' | 'price' | 'date' | 'products' | 'prizes' | 'choice' | 'event_dm' | 'who' | 'photo' | 'colors' | 'slots' | 'video'; required?: boolean; options?: string[] }
 
 /** ★ 1206 §26-5 A-1 채널 = 같은 등록부의 DM 판 · 메일 판(없으면 dm) */
 export type TemplateChannel = 'dm' | 'email';
@@ -37,6 +44,20 @@ export interface DmTemplate {
   wizard: WizardField[];
   /** A 첫 화면 포스터 프롬프트(글 = 템플릿 칸 값만 · 색감 = 사진 팔레트) · 없음 = 사진 첫 화면 */
   posterPrompt?: string;
+  /** ★ C220 첫 장면 · 묶음 칩 · 이럴 때 · 필요한 것(창의 카드) */
+  look?: TplLook;
+  pack?: TemplatePack;
+  when?: string;
+  need?: string;
+  /** 상품 개수 · 구매 주소가 꼭 있어야 하는지(없음 = 6 ~ 10 · 필수) · modelCount = 우리 모델이 입으면 꼭 이 수 */
+  products?: ProductRange;
+  modelCount?: number;
+}
+export interface ProductRange { min: number; max: number; url: boolean }
+/** 상품 개수 판정 한 곳(서버 재료 판정 · 목록 답 · 마법사가 같은 값) */
+export function productRangeOf(tpl: Pick<DmTemplate, 'products' | 'modelCount'>, withModel = false): ProductRange {
+  const r = tpl.products || { min: 6, max: 10, url: true };
+  return withModel && tpl.modelCount ? { ...r, min: tpl.modelCount, max: tpl.modelCount } : r;
 }
 
 const W = {
@@ -57,6 +78,24 @@ const W = {
   drawMode: { id: 'draw_mode', label: '추첨 방식', step: 'human', kind: 'choice', options: ['random', 'preset'] } as WizardField,
   store: { id: 'store_address', label: '매장 주소', step: 'human', kind: 'text', required: true } as WizardField,
   quantity: { id: 'total_quantity', label: '한정 수량', step: 'human', kind: 'price', required: true } as WizardField,
+  // ★ C220 새 칸
+  who: { id: 'who', label: '인물', step: 'material', kind: 'who', required: true } as WizardField,
+  texture: { id: 'texture_url', label: '제형 사진', step: 'material', kind: 'photo' } as WizardField,
+  place: { id: 'photo_url', label: '매장 사진', step: 'material', kind: 'photo', required: true } as WizardField,
+  room: { id: 'photo_url', label: '원내 사진이나 직원 사진', step: 'material', kind: 'photo', required: true } as WizardField,
+  eventPhoto: { id: 'photo_url', label: '행사 그림(없으면 준비된 그림)', step: 'material', kind: 'photo' } as WizardField,
+  colors: { id: 'colors', label: '색 목록', step: 'material', kind: 'colors', required: true } as WizardField,
+  video: { id: 'video_id', label: '첫 화면 영상', step: 'material', kind: 'video', required: true } as WizardField,
+  scene: { id: 'scene', label: '첫 화면 그림', step: 'material', kind: 'choice', options: ['make', 'asis'] } as WizardField,
+  slots: { id: 'slots', label: '희망 날짜와 시간', step: 'human', kind: 'slots' } as WizardField,
+  when: { id: 'when_text', label: '행사 날짜와 시간', step: 'human', kind: 'text', required: true } as WizardField,
+  site: { id: 'store_address', label: '오시는 곳 주소', step: 'human', kind: 'text', required: true } as WizardField,
+  booking: { id: 'booking_url', label: '예약 페이지 주소(있으면)', step: 'human', kind: 'url' } as WizardField,
+  gift: { id: 'benefit', label: '쿠폰 혜택', step: 'human', kind: 'text', required: true } as WizardField,
+  until: { id: 'expires_at', label: '쿠폰 기한', step: 'human', kind: 'date', required: true } as WizardField,
+  usage: { id: 'usage', label: '쿠폰 쓰는 법', step: 'human', kind: 'text', required: true } as WizardField,
+  endAt: { id: 'ends_at', label: '끝나는 시각', step: 'human', kind: 'date', required: true } as WizardField,
+  shopUrl: { id: 'cta_url', label: '단추를 누르면 갈 주소', step: 'human', kind: 'url' } as WizardField,
   eventDm: { id: 'event_dm_id', label: '알릴 이벤트 DM', step: 'material', kind: 'event_dm', required: true } as WizardField,
 };
 const A_WIZ = [W.url, W.price, W.sale, W.benefit, W.period, W.cta];
@@ -101,6 +140,8 @@ export const DM_TEMPLATES: readonly DmTemplate[] = [
     branch: 'B',
     name: { grid: '두 줄 그리드', big_first: '큰 첫 상품 + 그리드', rank: '순위', rows: '가로 넘김', timesale: '타임 세일', lookbook: '룩북' }[layout],
     summary: { grid: '상품 6 ~ 10 · 두 칸', big_first: '첫 상품 크게 · 나머지 두 칸', rank: '1 ~ 10 번호 · 첫째 강조', rows: '묶음마다 가로 줄', timesale: '카운트다운 + 그리드 · 할인율', lookbook: '분위기 컷 + 상품 태그' }[layout],
+    when: { grid: '상품을 고르게 보여 줄 때', big_first: '밀고 싶은 상품이 하나 있을 때', rank: '잘 팔리는 순서로 보여 줄 때', rows: '받는 사람이나 종류별로 나눌 때', timesale: '정해진 시각까지만 할인할 때', lookbook: '분위기 사진으로 시작할 때' }[layout],
+    need: '상품 6개에서 10개. 연동몰에서 불러올 수 있어요',
     industry: null,
     ages: layout === 'rows' || layout === 'lookbook' ? ['20s', '30s_40s'] : ALL_AGES,
     blocks: [head, { type: 'tpl', block: 'products', fields: { layout } }, ...(layout === 'timesale' ? [{ type: 'countdown' } as TemplateBlock] : []), cta, frame],
@@ -112,6 +153,8 @@ export const DM_TEMPLATES: readonly DmTemplate[] = [
     branch: 'C',
     name: { wheel: '룰렛', scratch: '복권 긁기', gift: '선물상자 고르기', capsule: '캡슐 뽑기' }[game],
     summary: { wheel: '돌림판 돌리기 · 바로 결과', scratch: '손가락으로 긁어 결과 보기', gift: '상자 셋 중 하나 열기', capsule: '손잡이 돌려 캡슐 열기' }[game],
+    when: { wheel: '누구나 아는 방식으로 참여를 끌 때', scratch: '긁는 재미로 결과를 보여 줄 때', gift: '상자 셋 중 하나를 고르게 할 때', capsule: '캡슐을 뽑게 할 때' }[game],
+    need: '경품 표만 채우면 됩니다',
     industry: null,
     ages: ALL_AGES,
     blocks: [head, { type: 'tpl', block: 'event_head' }, { type: 'roulette', props: { game } }, frame],
@@ -122,6 +165,8 @@ export const DM_TEMPLATES: readonly DmTemplate[] = [
     branch: 'C',
     name: '응모 추첨',
     summary: '응모 → 마감 뒤 추첨 · 발표',
+    when: '며칠 동안 응모를 받아 한 번에 뽑을 때',
+    need: '경품 표와 추첨 날짜',
     industry: null,
     ages: ALL_AGES,
     blocks: [head, { type: 'tpl', block: 'event_head' }, { type: 'lucky_draw' }, frame],
@@ -129,13 +174,46 @@ export const DM_TEMPLATES: readonly DmTemplate[] = [
   },
 ];
 
+// ─────────────── ★ C220 새 첫 장면 17(설계서 §3-1) ───────────────
+const products2 = (fields: Record<string, unknown> = {}): TemplateBlock => ({ type: 'tpl', block: 'products', fields: { layout: 'grid', ...fields } });
+const scene = (look: TplLook): TemplateBlock => ({ type: 'tpl', block: look === 'gift' || look === 'capsule' ? 'event_head' : 'hero_photo', fields: { look } });
+function lk(look: TplLook, pack: TemplatePack, branch: TemplateBranch, name: string, when: string, need: string, middle: TemplateBlock[], wizard: WizardField[], extra: Partial<DmTemplate> = {}): DmTemplate {
+  return { key: `tpl:s-${look}`, branch, name, summary: when, industry: null, ages: ALL_AGES, blocks: [scene(look), ...middle, frame], wizard, look, pack, when, need, ...extra };
+}
+const FACTS = [W.price, W.sale, W.benefit, W.period, W.cta];
+const LISTED: ProductRange = { min: 3, max: 6, url: true };
+export const LOOK_TEMPLATES: readonly DmTemplate[] = [
+  lk('float', 'beauty', 'A', '떠 있는 제품', '신제품 하나를 크게 알릴 때', '상품 사진 한 장으로 장면을 새로 만듭니다', [features], [W.url, ...FACTS]),
+  lk('cover', 'beauty', 'A', '화보 표지', '모델이 있는 시즌 캠페인', '인물 사진 한 장, 또는 우리 모델', [features], [W.url, W.who, ...FACTS]),
+  lk('texture', 'beauty', 'A', '질감 지도', '제형이나 재료를 보여 줄 때', '제형을 가까이 찍은 사진. 없으면 만들어 드립니다', [features], [W.url, W.texture, ...FACTS]),
+  lk('shelf', 'beauty', 'B', '눌러 보는 진열대', '여러 상품을 한 장면에서 고르게 할 때', '상품 사진 3장에서 6장', [products2()], [W.products, W.title, W.benefit, W.period], { products: LISTED }),
+  lk('film', 'fashion', 'B', '룩북 필름', '착장 여러 벌을 화보처럼 넘길 때', '착장 사진 3장부터. 우리 모델이 입을 수도 있어요', [products2()], [W.products, W.who, W.title, W.benefit, W.period], { products: { min: 3, max: 5, url: true }, modelCount: 3 }),
+  lk('colors', 'fashion', 'A', '색 고르기', '색이 여러 가지인 상품', '색마다 사진 한 장', [features], [W.url, W.colors, ...FACTS]),
+  lk('through', 'fashion', 'A', '글자 사이로', '상품 하나로 강하게 시작할 때', '상품 사진 한 장. 배경은 지워 드립니다', [features], [W.url, ...FACTS]),
+  lk('trio', 'fashion', 'B', '셋이 입은 한 줄', '함께 입는 옷, 가족이나 친구 세트', '옷 사진 2장이나 3장. 우리 모델 셋이 입습니다', [products2()], [W.products, W.title, W.benefit, W.period], { products: { min: 2, max: 3, url: true } }),
+  lk('video', 'cafe', 'A', '움직이는 첫 화면', '짧은 영상으로 시선을 잡을 때', '영상 스튜디오에서 완성한 영상 한 편', [features], [W.url, W.video, ...FACTS]),
+  lk('menu', 'cafe', 'B', '누르는 메뉴판', '메뉴를 한눈에 보여 줄 때', '메뉴 사진 4장에서 6장', [products2({ no_link: true })], [W.products, W.title, W.benefit, W.period], { products: { min: 4, max: 6, url: false } }),
+  lk('word', 'cafe', 'A', '사장님의 한마디', '사람이 직접 건네는 쿠폰', '사장님 사진 한 장, 또는 우리 모델', [{ type: 'instant_coupon' }, features], [W.url, W.who, W.gift, W.until, W.usage]),
+  lk('night', 'cafe', 'D', '눈 오는 밤 초대', '매장 행사에 초대할 때', '매장 바깥 사진 한 장', [{ type: 'survey', props: { skin: { look: 'slots' } } }, { type: 'store_info' }], [W.place, W.when, W.site, W.slots, W.booking]),
+  lk('slide', 'cafe', 'A', '밀어서 예약', '수량이 정해진 사전 주문', '상품 사진 한 장', [{ type: 'limited_quantity', props: { skin: { look: 'swipe' } } }, features], [W.url, W.scene, W.quantity, W.price, W.sale, W.benefit, W.period]),
+  lk('clinic', 'clinic', 'D', '예약 카드', '상담 예약, 정기 검진 안내', '원내 사진이나 직원 사진 한 장', [{ type: 'survey', props: { skin: { look: 'slots' } } }, { type: 'store_info' }], [W.room, W.site, W.slots, W.booking]),
+  lk('gift', 'event', 'C', '선물 상자 열기', '쿠폰을 재미있게 건넬 때', '경품 표만 채우면 됩니다', [{ type: 'roulette', props: { game: 'gift', skin: { look: 'gift' } } }], [W.prizes, W.eventPhoto, W.winMode, W.entry, W.period]),
+  lk('capsule', 'event', 'C', '캡슐 뽑기', '참여를 끌어내는 추첨 행사', '경품 표만 채우면 됩니다', [{ type: 'roulette', props: { game: 'capsule', skin: { look: 'capsule' } } }], [W.prizes, W.eventPhoto, W.winMode, W.entry, W.period]),
+  lk('clock', 'event', 'A', '줄어드는 시간', '오늘 끝나는 할인', '상품 사진 한 장과 끝나는 시각', [features], [W.url, W.scene, W.endAt, W.price, W.sale, W.benefit, W.cta]),
+];
+/** 메일로는 참여할 수 없는 장면 = 메일 목록에 없음(발행한 그 DM 을 「이벤트 알림」으로 알린다) */
+const DM_ONLY: readonly TplLook[] = ['gift', 'capsule', 'slide', 'night', 'clinic'];
+/** 새 창(set 2)에 남기는 옛 템플릿 — 대신할 장면이 없는 것만 · 상세 16 · 선물상자 · 캡슐은 빼되 키는 남는다 */
+const KEPT = (t: DmTemplate) => t.branch === 'B' || ['tpl:c-wheel', 'tpl:c-scratch', 'tpl:c-draw'].includes(t.key);
+export const templatePackOf = (t: DmTemplate): TemplatePack => t.pack || (t.branch === 'B' ? 'many' : 'event');
+
 export const TEMPLATE_KEY_PREFIX = 'tpl:';
 export function templateOf(key: unknown): DmTemplate | null {
-  return DM_TEMPLATES.find((t) => t.key === key) || null;
+  return DM_TEMPLATES.find((t) => t.key === key) || LOOK_TEMPLATES.find((t) => t.key === key) || null;
 }
-/** 템플릿 DM 판정 하나(dm_pages.template_id 접두) — 지금 DM · 한 줄 구성 DM 은 false */
+/** 템플릿 DM 판정 하나(dm_pages.template_id 접두) — 지금 DM · 한 줄 구성 DM 은 false · ★ C220 표에 없는 키도 템플릿(앞 판으로 되돌려도 발행 잠금이 풀리지 않게) */
 export function isTemplateDm(templateId: unknown): boolean {
-  return typeof templateId === 'string' && templateId.startsWith(TEMPLATE_KEY_PREFIX) && !!templateOf(templateId);
+  return typeof templateId === 'string' && templateId.startsWith(TEMPLATE_KEY_PREFIX);
 }
 /**
  * ★ 1206 §26-5 A-5 메일 판 블록 줄 = 같은 블록 키 · 다른 꼴만 — 포스터 첫 화면 = 사진 첫 화면(⑤ 그림 속 글 0) · 한정 수량 = 메일 렌더 0 이라 뺌 ·
@@ -144,6 +222,8 @@ export function isTemplateDm(templateId: unknown): boolean {
 export function templateBlocksFor(tpl: DmTemplate, channel: TemplateChannel): TemplateBlock[] {
   if (channel === 'dm') return tpl.blocks;
   if (tpl.branch === 'C') return [head, { type: 'tpl', block: 'event_notice' }, frame];
+  // ★ C220 장면의 메일 판 = 로고 띠 + 멈춘 그림(hero_photo) + 아래 이야기 · 참여 섹션은 메일에서 못 써서 뺌
+  if (tpl.look) return [head, ...tpl.blocks.filter((b) => b.type === 'tpl')];
   return tpl.blocks.filter((b) => b.type !== 'limited_quantity').map((b) => (b.type === 'tpl' && b.block === 'hero_poster' ? photo : b));
 }
 /**
@@ -154,16 +234,21 @@ const EMAIL_EVENT_LABEL = { name: '이벤트 알림', summary: '발행한 이벤
 export function templateLabelFor(tpl: DmTemplate, channel: TemplateChannel): { name: string; summary: string } {
   return channel === 'email' && tpl.branch === 'C' ? EMAIL_EVENT_LABEL : { name: tpl.name, summary: tpl.summary };
 }
-export function templatesFor(channel: TemplateChannel): readonly DmTemplate[] {
-  if (channel === 'dm') return DM_TEMPLATES;
+/** set 2 = 새 창(새 장면 + 남긴 옛 템플릿) · 없음 = 옛 목록 그대로(Team · 이미 열어 둔 화면) */
+export function templatesFor(channel: TemplateChannel, set?: 2): readonly DmTemplate[] {
   const firstC = DM_TEMPLATES.find((t) => t.branch === 'C');
+  if (set === 2) {
+    const looks = channel === 'dm' ? LOOK_TEMPLATES : LOOK_TEMPLATES.filter((t) => !DM_ONLY.includes(t.look!));
+    return [...looks, ...DM_TEMPLATES.filter((t) => (channel === 'dm' ? KEPT(t) : t.branch === 'B' || t === firstC))];
+  }
+  if (channel === 'dm') return DM_TEMPLATES;
   return DM_TEMPLATES.filter((t) => t.branch !== 'C' || t === firstC);
 }
-/** 메일 판 마법사 칸 = 블록에서 빠진 칸(한정 수량)을 뺌 · C = 알릴 이벤트 DM 하나(기간 · 경품 = 그 DM 값 · 다시 입력 0) */
+/** 메일 판 마법사 칸 = 메일에 보일 자리가 없는 칸(한정 수량 · 쿠폰 쓰는 법 = 메일에서는 쿠폰을 받지 않음)을 뺌 · C = 알릴 이벤트 DM 하나(기간 · 경품 = 그 DM 값 · 다시 입력 0) */
 export function templateWizardFor(tpl: DmTemplate, channel: TemplateChannel): WizardField[] {
   if (channel === 'dm') return tpl.wizard;
   if (tpl.branch === 'C') return [W.eventDm];
-  return tpl.wizard.filter((w) => w.id !== W.quantity.id);
+  return tpl.wizard.filter((w) => w.id !== W.quantity.id && w.id !== W.usage.id);
 }
 
 /** 회사 업종 코드(industry-codes) → 템플릿 업종(뷰티 · 의류 · 요식업 밖 = 커머스) */

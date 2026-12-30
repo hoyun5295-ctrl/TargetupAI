@@ -7,9 +7,8 @@
  * - templateReleaseBlock = 템플릿 DM 의 발행 잠금 판정 한 곳(꼬리 꼭 칸 J-3 · 지정 명단 C-3) · 템플릿 DM 이 아니면 판정 0
  */
 import fs from 'fs';
-import path from 'path';
 import sharp from 'sharp';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { query } from '../../config/database';
 import { callAIWithFallback } from '../../services/ai';
 import { extractJsonFromAiText } from '../ai-json';
@@ -31,20 +30,20 @@ import { storeDmImage } from './dm-image-upload';
 import { dmImageLocalPath } from './dm-viewer-utils';
 import { renderDmViewerHtml } from './dm-viewer';
 import { brandFrameOf, frameLabel, frameMissingText, type BrandFrame } from './dm-brand-frame';
-import { TPL_BLOCK_FIELDS, isTemplateEmail, EVENT_NOTICE_CTA } from './dm-template-blocks';
-import { templateExampleOf } from './dm-template-examples';
-import { isTemplateDm, templateBlocksFor, templateWizardFor, templatesFor, templateLabelFor, TEMPLATE_AGES, TEMPLATE_AGE_LABEL, TEMPLATE_INDUSTRY_LABEL, templateIndustryOf, type DmTemplate, type TemplateBlock, type TemplateChannel } from './dm-template-registry';
+import { TPL_LOOK_FIELDS, tplFieldsOf, isTemplateEmail, EVENT_NOTICE_CTA, LOOK_COPY_MAX } from './dm-template-blocks';
+import { COPY_SOURCE, POSTER_SOURCE, costOf, imageCountOf, lookKey, lookModelOf, makeLookImages, ownImagePath, paidKeysOf, readLookPhotos, readyEventImage, type LookImages, type LookInput, type LookMade, type LookPhotos } from './dm-template-make';
+import { endText, inkOn, lookOf, type TplLook } from './dm-template-looks';
+import { videoJobFile } from '../video-cf-jobs';
+import { cfModelCards } from '../video-cf-models';
+import { templateExampleOf, nextWeekdays, DEFAULT_SLOT_TIMES } from './dm-template-examples';
+import { isTemplateDm, templateBlocksFor, templateWizardFor, templatesFor, templateLabelFor, TEMPLATE_AGES, TEMPLATE_AGE_LABEL, TEMPLATE_INDUSTRY_LABEL, templateIndustryOf, templatePackOf, productRangeOf, TEMPLATE_PACK_LABEL, type DmTemplate, type TemplateBlock, type TemplateChannel } from './dm-template-registry';
 import { brandBasicOf, brandKitOf, type BrandScope } from '../brand-scope';
 import type { DmPublishBlock } from './dm-publish-core';
 import { renderEmailSections, extractEmailText } from '../email/email-section-renderer';
 import { normalizeEmailDesign, type EmailDesign } from '../email/email-tokens';
 import { createEmailCampaign, resolveEmailSender, emailFromMissingError } from '../email-channel';
-import { instantTokenOnly } from './dm-interaction-core';
+import { isSlotSurvey, recipientsOnly, slotOpen } from './dm-interaction-core';
 
-const COPY_SOURCE = 'dm-copy-generate';
-const POSTER_SOURCE = 'image-studio-generate';
-const PRODUCTS_MIN = 6;
-const PRODUCTS_MAX = 10;
 const PRIZES_MAX = 7; // 돌림판 칸 8 = 경품 7 + 꽝 1
 
 const bad = (msg: string, code = 'TEMPLATE_MATERIAL', extra: Record<string, unknown> | null = null) => new UserFacingError(400, code, msg, extra);
@@ -54,12 +53,6 @@ const priceOf = (v: unknown): number | null => {
   const n = Number(String(v ?? '').replace(/[^0-9.]/g, ''));
   return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
 };
-
-/** 이 회사 서빙 사진 주소 → 파일 경로(다른 회사 사진 0) */
-function ownImagePath(companyId: string, url: string): string | null {
-  const p = inappImageLocalPath(url) || dmImageLocalPath(url);
-  return p && path.basename(path.dirname(p)) === companyId ? p : null;
-}
 
 /**
  * 상품 · 경품 사진 주소 판정 한 곳 — 한줄로가 서빙하는 꼴(절대 · 상대 주소 같은 판정) = 이 회사 사진만 · 그 밖 상대 주소 0 ·
@@ -76,39 +69,48 @@ export type TemplatePrize = { name: string; count: number; probability: number; 
 export type TemplateMaterials = {
   human: Record<string, string>;
   /** A = 고른 카드 하나의 글 · 사진 */
-  product?: { name: string; text: string; photoUrl: string; photoPath: string };
+  product?: { name: string; text: string; photoUrl: string; photoPath: string; url?: string };
   products?: TemplateProduct[];
   prizes?: TemplatePrize[];
   winMode?: 'random' | 'preset_only' | 'mixed';
   entry?: 'anyone' | 'token_only';
   /** ★ 1206 §26-5 C-1 메일 판 C = 알릴 발행 이벤트 DM(짧은 코드 · 기간 = 그 DM 값 · 정지 그림 = 그 DM 의 놀이) */
   eventDm?: LiveTemplateEvent;
+  /** ★ C220 첫 장면의 재료(인물 · 사진 · 색 · 영상 · 그림 만들지) · 희망 날짜와 시간 */
+  look?: LookInput;
+  slots?: { dates: string[]; times: string[] };
+  /** 이 만들기의 재료 지문 = 첫 장면 템플릿 차감 키의 한 조각(attemptIdem) */
+  print?: string;
 };
 
 /** 진행 중 이벤트 = 이벤트 섹션이 있는 그 회사 발행 DM(26-4 갤러리 · 26-5 C-2 고르기 · 메일 C 재료가 같은 읽기) */
 const EVENT_TYPES = new Set(['roulette', 'lucky_draw', 'limited_quantity', 'instant_coupon']);
-/** token_only = 즉석 놀이 참여 자격이 「받은 링크만」(instantTokenOnly · 메일 C 마법사 사실 한 줄 「직접 넣은 주소는 … 참여할 수 없어요」) */
+/** token_only = 즉석 놀이 참여 자격이 「받은 링크만」(recipientsOnly · 메일 C 마법사 사실 한 줄 「직접 넣은 주소는 … 참여할 수 없어요」) */
 export type LiveTemplateEvent = { id: string; code: string; title: string; kinds: string[]; period: string; draw_at: string; still: string; token_only: boolean };
 /** 메일 알림 블록의 놀이 정지 그림(글자 없는 그림 · 프론트 공개 파일) — 돌림판 · 긁기 · 상자 · 캡슐 = 룰렛 놀이 · 응모 = 추첨 · 그 밖 = 상자 */
 const eventStillOf = (ev: any[]): string => {
   const r = ev.find((s) => s.type === 'roulette');
+  if (r?.props?.skin?.image) return String(r.props.skin.image);   // ★ C220 장면이 있는 놀이 = 그 장면의 그림
   const game = r ? (['wheel', 'scratch', 'gift', 'capsule'].includes(r.props?.game) ? r.props.game : 'wheel') : ev.some((s) => s.type === 'lucky_draw') ? 'draw' : 'gift';
   return `/templates/event-${game}.png`;
 };
-export async function liveTemplateEvents(companyId: string, dmId?: string): Promise<LiveTemplateEvent[]> {
+/** ★ C220 slots = 받은 사람만 남기는 희망 시간 DM 도 알릴 이벤트로 본다(한 건 확인 = 늘 · 목록 = 새 창 set 2 만 → 옛 목록 · Team 변화 0) */
+export async function liveTemplateEvents(companyId: string, dmId?: string, slots = !!dmId): Promise<LiveTemplateEvent[]> {
   const live = await query(
     `SELECT id, title, short_code, sections, pages, updated_at FROM dm_pages
       WHERE company_id = $1 AND short_code IS NOT NULL AND status = 'published'${dmId ? ' AND id::text = $2' : ''} ORDER BY updated_at DESC LIMIT 30`,
     dmId ? [companyId, dmId] : [companyId],
   );
   return live.rows.flatMap((dm: any) => {
-    const secs = extractFlatSectionsFromDm(dm);
-    const ev = secs.filter((s: any) => EVENT_TYPES.has(s?.type));
+    const secs = extractFlatSectionsFromDm(dm).filter((s: any) => s?.visible !== false);   // 받는 사람에게 보이는 것만(숨긴 놀이 · 장면을 알리지 않는다)
+    const ev = secs.filter((s: any) => EVENT_TYPES.has(s?.type) || (slots && isSlotSurvey(s?.type, s?.props) && recipientsOnly(s)));
     if (!ev.length) return [];
     const head = secs.find((s: any) => s?.type === 'tpl' && s.props?.block === 'event_head');
+    // 장면이 있는 DM = 그 장면의 그림 · 기간(메일용 멈춘 그림 먼저) · 옛 목록(Team)은 지금 갈래 그대로
+    const scene = slots ? secs.find((s: any) => s?.type === 'tpl' && lookOf(s.props?.fields?.look))?.props?.fields : undefined;
     const draw = ev.find((s: any) => s.type === 'lucky_draw');
-    return [{ id: String(dm.id), code: String(dm.short_code), title: str(dm.title, 200), kinds: ev.map((s: any) => s.type), period: str(head?.props?.fields?.period, 120), draw_at: str(draw?.props?.draw_at, 40), still: eventStillOf(ev),
-      token_only: ev.some((s: any) => s.type === 'roulette' && instantTokenOnly(s.props)) }];
+    return [{ id: String(dm.id), code: String(dm.short_code), title: str(dm.title, 200), kinds: ev.map((s: any) => s.type), period: str(head?.props?.fields?.period || scene?.period, 120), draw_at: str(draw?.props?.draw_at, 40), still: str(scene?.still || scene?.image, 600) || eventStillOf(ev),
+      token_only: ev.some((s: any) => recipientsOnly(s)) }];
   });
 }
 
@@ -116,7 +118,7 @@ export async function liveTemplateEvents(companyId: string, dmId?: string): Prom
  * 재료 판정 한 곳(0-3). input = 마법사 칸 표의 칸 값 + (A) 고른 카드(card_id · card_hash · photo_url) 또는 사진 길(photo_url · product_name).
  * ★ §26-5 A-1 channel = 메일 판 칸 표(templateWizardFor) · 메일 C = 알릴 이벤트 DM(발행 · 이벤트 섹션 · 이 회사)
  */
-export async function templateMaterialsOf(companyId: string, tpl: DmTemplate, rawInput: unknown, opts: { materialOnly?: boolean; channel?: TemplateChannel } = {}): Promise<TemplateMaterials> {
+export async function templateMaterialsOf(companyId: string, tpl: DmTemplate, rawInput: unknown, opts: { materialOnly?: boolean; productOnly?: boolean; channel?: TemplateChannel } = {}): Promise<TemplateMaterials> {
   const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Record<string, unknown>;
   const channel = opts.channel || 'dm';
   const wizard = templateWizardFor(tpl, channel);
@@ -136,8 +138,11 @@ export async function templateMaterialsOf(companyId: string, tpl: DmTemplate, ra
   if (missing.length) throw bad(`${missing.join(' · ')} 칸을 채워 주세요.`, 'TEMPLATE_MATERIAL', { missing });
   const out: TemplateMaterials = { human };
 
+  // ★ C220 productOnly = 마법사가 상품 주소만 먼저 읽는 단계(장면의 나머지 재료는 아직 안 봄)
+  if (tpl.look && !opts.productOnly) out.look = await lookInputOf(companyId, tpl, input, human);
+  if (!opts.materialOnly && wizard.some((w) => w.kind === 'slots') && !human.booking_url) out.slots = slotsOf(input.slots);
   if (tpl.branch === 'A') out.product = await productOf(companyId, input);
-  if (tpl.branch === 'B') out.products = productsOf(companyId, input.products);
+  if (tpl.branch === 'B') out.products = productsOf(companyId, input.products, tpl, !!out.look?.who?.model);
   if (tpl.branch === 'C' && channel === 'email') {
     const id = str(input.event_dm_id, 60);
     const ev = id ? (await liveTemplateEvents(companyId, id))[0] : undefined;
@@ -153,8 +158,72 @@ export async function templateMaterialsOf(companyId: string, tpl: DmTemplate, ra
       out.entry = winMode !== 'random' ? 'token_only' : (human.entry === 'anyone' ? 'anyone' : 'token_only');
     }
   }
+  // 재료 지문 = 판정이 끝난 값으로만(빈 칸 · 쉼표 · 칸 순서의 차이가 이미 없어짐) · 주소로 읽은 상품은 읽을 때마다 글과 사진 파일이 달라질 수 있어 고른 주소와 카드로
+  const p = out.product;
+  out.print = JSON.stringify({ ...out, product: p && (p.url ? [p.url, str(input.card_id, 80), str(input.photo_url, 600)] : [p.name, p.text, p.photoUrl]), eventDm: out.eventDm?.id });
   return out;
 }
+
+/** ★ C220 첫 장면의 재료 — 올린 사진 = 이 회사 것만 · 모델 = 고를 수 있는 어른만 · 영상 = 이 회사 완성 영상만 · 끝난 시각 거절 */
+async function lookInputOf(companyId: string, tpl: DmTemplate, input: Record<string, unknown>, human: Record<string, string>): Promise<LookInput> {
+  const has = (kind: string) => tpl.wizard.find((w) => w.kind === kind);
+  const need = (label: string) => bad(`${label} 칸을 채워 주세요.`, 'TEMPLATE_MATERIAL', { missing: [label] });
+  const own = (v: unknown, label: string) => { const url = str(v, 600); if (url && !ownImagePath(companyId, url)) throw bad(`${label}은 이 회사에 올린 사진으로 골라 주세요.`); return url; };
+  const out: LookInput = {};
+  const who = has('who');
+  if (who) {
+    const v = str(input.who, 700);
+    if (v.startsWith('model:')) {
+      if (!lookModelOf(v.slice(6))) throw bad('고른 모델을 쓸 수 없어요. 다른 모델을 골라 주세요.', 'TEMPLATE_MODEL');
+      out.who = { model: v.slice(6) };
+    } else if (tpl.branch !== 'B') {
+      const photo = own(v.replace(/^own:/, ''), '인물 사진');
+      if (!photo) throw need(who.label);
+      out.who = { photo };
+    }
+  }
+  const texture = tpl.wizard.find((w) => w.id === 'texture_url');
+  if (texture) out.texture = own(input.texture_url, texture.label) || undefined;
+  const place = tpl.branch !== 'A' ? tpl.wizard.find((w) => w.id === 'photo_url') : undefined;
+  if (place) {
+    out.photo = own(input.photo_url, place.label) || undefined;
+    if (!out.photo && place.required) throw need(place.label);
+  }
+  if (tpl.wizard.some((w) => w.id === 'scene')) out.scene = input.scene === 'asis' ? 'asis' : 'make';
+  if (has('colors')) {
+    const list = (Array.isArray(input.colors) ? input.colors : []).map((c: any) => ({ name: str(c?.name, 12), image: str(c?.image, 600) }));
+    if (list.length < 2 || list.length > 6) throw bad(`색은 2개에서 6개까지 넣어 주세요. 지금 ${list.length}개예요.`, 'TEMPLATE_COLORS');
+    list.forEach((c, i) => { if (!c.name || !templateImageOk(companyId, c.image)) throw bad(`${c.name || `${i + 1}번째 색`}의 이름과 사진을 넣어 주세요.`, 'TEMPLATE_COLORS'); });
+    out.colors = list;
+  }
+  const video = has('video');
+  if (video) {
+    const id = str(input.video_id, 60);
+    if (!id) throw need(video.label);
+    const hit = /^[0-9a-f-]{36}$/i.test(id) ? await videoJobFile(companyId, id) : null;
+    if (!hit || hit.job.stage !== 'final') throw bad('영상 스튜디오에서 완성한 영상을 골라 주세요.', 'TEMPLATE_VIDEO');
+    out.video = id;
+  }
+  for (const [id, label] of [['ends_at', '끝나는 시각'], ['expires_at', '쿠폰 기한']]) if (human[id] && kstMs(human[id]) <= Date.now()) throw bad(`${label}이 이미 지났어요. 앞으로의 시각으로 넣어 주세요.`, 'TEMPLATE_MATERIAL', { field: id });
+  return out;
+}
+/** 마법사 날짜 칸(한국 시각 「YYYY-MM-DDTHH:MM」) → 밀리초 */
+const kstMs = (v: string) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(v) ? v : `${v.length === 10 ? `${v}T23:59` : v.slice(0, 16)}:00+09:00`);
+
+/** ★ C220 희망 날짜 · 시간 — 앞으로 남은 것이 하나는 있어야 한다(지난 시간 판정 = 저장 문과 같은 slotOpen) */
+function slotsOf(raw: unknown): { dates: string[]; times: string[] } {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { dates?: unknown; times?: unknown };
+  const list = (v: unknown, re: RegExp, max: number) => [...new Set((Array.isArray(v) ? v : []).map((x) => str(x, 10)).filter((x) => re.test(x)))].sort().slice(0, max);
+  const dates = list(r.dates, /^\d{4}-\d{2}-\d{2}$/, 14), times = list(r.times, /^([01]\d|2[0-3]):[0-5]\d$/, 12);
+  if (!dates.length || !times.length) throw bad('희망 날짜와 시간을 하나 이상 넣어 주세요.', 'TEMPLATE_SLOTS');
+  const props = { questions: slotQuestions({ dates, times }) };
+  if (!dates.some((d) => times.some((t) => slotOpen(props, d, t, Date.now())))) throw bad('넣은 날짜와 시간이 모두 지났어요. 앞으로의 날짜로 바꿔 주세요.', 'TEMPLATE_SLOTS');
+  return { dates, times };
+}
+const slotQuestions = (s: { dates: string[]; times: string[] }) => [
+  { id: 'date', type: 'single', question: '날짜', options: s.dates, required: true },
+  { id: 'time', type: 'single', question: '시간', options: s.times, required: true },
+];
 
 /** A-1 = 주소 읽기(10분 캐시)에서 고른 카드 하나 · 지문 · 사진 대조 · 읽기 실패면 사진 길(올린 사진 + 상품 이름) */
 async function productOf(companyId: string, input: Record<string, unknown>): Promise<NonNullable<TemplateMaterials['product']>> {
@@ -188,20 +257,21 @@ async function productOf(companyId: string, input: Record<string, unknown>): Pro
   }
   const photoPath = photoUrl ? ownImagePath(companyId, photoUrl) : null;
   if (!photoUrl || !photoPath) throw bad('이 상품에 사진이 없어요. 상품 사진을 올려 주세요.', 'PHOTO_REQUIRED');
-  return { name: str(card.title, 80), text: [card.text, card.periodRaw].filter(Boolean).join('\n').slice(0, 1200), photoUrl, photoPath };
+  return { name: str(card.title, 80), text: [card.text, card.periodRaw].filter(Boolean).join('\n').slice(0, 1200), photoUrl, photoPath, url };
 }
 
-/** B-1-1 = 상품마다 꼭 칸(이름 · 가격 · 사진 · 구매 주소 http · https) · 6 ~ 10 */
-function productsOf(companyId: string, raw: unknown): TemplateProduct[] {
+/** B-1-1 = 상품마다 꼭 칸(이름 · 가격 · 사진 · 구매 주소 http · https) · 개수 · 주소 필수 = 템플릿마다(productRangeOf · 옛 여섯 = 6 ~ 10 · 필수) */
+function productsOf(companyId: string, raw: unknown, tpl: DmTemplate, withModel = false): TemplateProduct[] {
   const list = Array.isArray(raw) ? raw : [];
-  if (list.length < PRODUCTS_MIN || list.length > PRODUCTS_MAX) throw bad(`상품은 ${PRODUCTS_MIN}개에서 ${PRODUCTS_MAX}개까지 넣어 주세요. 지금 ${list.length}개예요.`, 'TEMPLATE_PRODUCT_COUNT');
+  const range = productRangeOf(tpl, withModel);
+  if (list.length < range.min || list.length > range.max) throw bad(range.min === range.max ? `모델이 입는 장면은 상품 ${range.min}개로 만들어요. 지금 ${list.length}개예요.` : `상품은 ${range.min}개에서 ${range.max}개까지 넣어 주세요. 지금 ${list.length}개예요.`, 'TEMPLATE_PRODUCT_COUNT');
   const problems: Array<{ product: string; missing: string[] }> = [];
   const out = list.map((r: any, i: number) => {
     const p: TemplateProduct = {
       name: str(r?.name, 80), price: priceOf(r?.price) || 0, sale_price: priceOf(r?.sale_price),
       image: str(r?.image, 600), url: str(r?.url, 600), group: str(r?.group, 30),
     };
-    const miss = [!p.name && '이름', !p.price && '가격', !templateImageOk(companyId, p.image) && '사진', !isHttp(p.url) && '구매 주소'].filter(Boolean) as string[];
+    const miss = [!p.name && '이름', !p.price && '가격', !templateImageOk(companyId, p.image) && '사진', !isHttp(p.url) && (range.url || p.url) && '구매 주소'].filter(Boolean) as string[];
     if (miss.length) problems.push({ product: p.name || `${i + 1}번째 상품`, missing: miss });
     return p;
   });
@@ -247,43 +317,65 @@ export async function readTemplateCapture(companyId: string, userId: string | un
   return { photo_url: saved.url, product_name: shot.name };
 }
 
-/** 견적 = 지금 단가표 항목(문구 쓰기 + A 포스터 · 메일 판 = 포스터 0 §26-5 ⑤) */
-export function templateQuoteOf(tpl: DmTemplate, channel: TemplateChannel = 'dm'): { copy: number; poster: number; total: number } {
+/** 견적 = 지금 단가표 항목(문구 쓰기 + A 포스터 · 메일 판 = 포스터 0 §26-5 ⑤ · ★ C220 첫 장면 = 만들 그림 수만큼 · 메일도 같은 그림) */
+export function templateQuoteOf(tpl: DmTemplate, channel: TemplateChannel = 'dm', m?: Pick<TemplateMaterials, 'look'>): { copy: number; poster: number; total: number } {
   const copy = getCreditCost(COPY_SOURCE);
-  const poster = tpl.posterPrompt && channel === 'dm' ? getCreditCost(POSTER_SOURCE) : 0;
+  const poster = tpl.look ? imageCountOf(tpl, m?.look) * getCreditCost(POSTER_SOURCE) : tpl.posterPrompt && channel === 'dm' ? getCreditCost(POSTER_SOURCE) : 0;
   return { copy, poster, total: copy + poster };
 }
+/** 고르는 것에 따라 값이 달라지는 장면(창의 카드 = 「3크레딧부터」) */
+const VARIES = ['cover', 'word', 'film', 'texture', 'slide', 'clock'];
+
+/** 견적 문의 단계(product = 상품만 읽음 · material = 재료까지 · 없음 = 전부) — DM · 메일 라우트가 같은 판정 */
+export const quoteStageOf = (stage: unknown) => ({ materialOnly: stage === 'material' || stage === 'product', productOnly: stage === 'product' });
 
 /** 갤러리 한 판 = 등록부(채널마다 블록 줄 · 칸 표 · 견적) + 회사 업종 + 진행 중 이벤트 — DM · 메일 갤러리 라우트 · Team 다리 문이 같은 함수 */
-export async function templateGalleryOf(scope: BrandScope, channel: TemplateChannel) {
+/** 목록 판 = 주소의 set 이 2 일 때만 새 창(DM · 메일 라우트가 같은 판정) */
+export const gallerySetOf = (v: unknown): 2 | undefined => (String(v) === '2' ? 2 : undefined);
+/** ★ C220 set 2 = 새 창 · 없음 = 옛 답 그대로(키 순서 · 칸 · 견적) */
+export async function templateGalleryOf(scope: BrandScope, channel: TemplateChannel, set?: 2) {
   const basic: any = await brandBasicOf(scope);
   return {
     industry: templateIndustryOf(basic?.industry_code),
     industries: Object.entries(TEMPLATE_INDUSTRY_LABEL).map(([value, label]) => ({ value, label })),
     ages: TEMPLATE_AGES.map((a) => ({ value: a, label: TEMPLATE_AGE_LABEL[a] })),
-    templates: templatesFor(channel).map((t) => ({
+    templates: templatesFor(channel, set).map((t) => ({
       key: t.key, branch: t.branch, ...templateLabelFor(t, channel), industry: t.industry, ages: t.ages,
       poster: !!t.posterPrompt && channel === 'dm', wizard: templateWizardFor(t, channel), blocks: templateBlocksFor(t, channel), quote: templateQuoteOf(t, channel),
       example: { brand: templateExampleOf(t).brand, subject: templateExampleOf(t).subject },
+      ...(set === 2 ? {
+        pack: templatePackOf(t), look: t.look || null, when: t.when || templateLabelFor(t, channel).summary, need: t.need || '', from: VARIES.includes(t.look || ''),
+        products: productRangeOf(t), products_model: productRangeOf(t, true),
+      } : {}),
     })),
-    live_events: await liveTemplateEvents(scope.companyId),
+    ...(set === 2 ? { packs: Object.entries(TEMPLATE_PACK_LABEL).map(([value, label]) => ({ value, label })), slot_defaults: { dates: nextWeekdays(5), times: DEFAULT_SLOT_TIMES }, models: cfModelCards().filter((x) => !x.minor).map(({ id, name, tag, v }) => ({ id, name, tag, v })) } : {}),
+    live_events: await liveTemplateEvents(scope.companyId, undefined, set === 2),
   };
 }
 
 /** AI 가 쓰는 글 칸 = 블록 칸 표의 사람 칸 · 사진 · 주소가 아닌 글 칸(머리 · 꼬리 = 회사 정보) */
-function aiFieldsOf(blocks: TemplateBlock[]): Array<{ key: string; label: string; long: boolean }> {
-  const out: Array<{ key: string; label: string; long: boolean }> = [];
+function aiFieldsOf(blocks: TemplateBlock[], m: TemplateMaterials): Array<{ key: string; label: string; long: boolean; max?: number }> {
+  const out: Array<{ key: string; label: string; long: boolean; max?: number }> = [];
   for (const b of blocks) {
     if (b.type !== 'tpl' || b.block === 'head' || b.block === 'frame') continue;
     // 포스터 첫 화면은 실패하면 사진 첫 화면으로 내려앉는다 = 사진 첫 화면 글 칸도 같이 쓴다
     for (const block of b.block === 'hero_poster' ? ['hero_poster', 'hero_photo'] : [b.block]) {
-      for (const f of TPL_BLOCK_FIELDS[block] || []) {
+      for (const f of tplFieldsOf(block, b.fields?.look)) {
         if (f.human || (f.kind !== 'text' && f.kind !== 'long')) continue;
-        out.push({ key: `${block}.${f.id}`, label: f.label, long: f.kind === 'long' });
+        out.push({ key: `${block}.${f.id}`, label: f.label, long: f.kind === 'long', ...(b.fields?.look && LOOK_COPY_MAX[f.id] ? { max: LOOK_COPY_MAX[f.id] } : {}) });
       }
+      // ★ C220 룩북 = 둘째 장부터 장마다 한 줄(그 상품 이름을 알려 준다)
+      if (b.fields?.look === 'film') (m.products || []).slice(1).forEach((p, i) => out.push({ key: `${block}.l${i + 2}`, label: `${i + 2}번째 장 큰 글(「${p.name}」)`, long: false, max: 16 }));
     }
   }
   return out;
+}
+
+/** 길이 안에 드는 문장까지만(말 중간에서 자르지 않는다 · 한 문장도 안 들면 비움 = 장면은 부제 없이도 선다) */
+export function wholeSentences(v: string, max: number): string {
+  if (v.length <= max) return v;
+  const ends = [...v.matchAll(/[.!?](?=\s|$)/g)].map((x) => x.index + 1).filter((i) => i <= max);
+  return v.slice(0, ends.pop() ?? 0);
 }
 
 function groundOf(m: TemplateMaterials): string {
@@ -292,6 +384,7 @@ function groundOf(m: TemplateMaterials): string {
     ...(m.products || []).map((p) => `${p.name} ${p.group}`),
     ...(m.prizes || []).map((p) => p.name),
     m.eventDm?.title, m.eventDm?.period,
+    ...(m.look?.colors || []).map((c) => c.name),
     ...Object.values(m.human),
   ].filter(Boolean).join('\n');
 }
@@ -321,20 +414,22 @@ type CopyOut = { copy: Record<string, string>; flags: Array<{ field: string; tex
  * 문구 AI 한 번 · 점검(지어낸 혜택 · 새 숫자 · 근거 없는 효능)에 걸린 칸은 비움 · 남은 칸이 하나도 없으면 쓸 결과가 아님(차감 0)
  * ★ §26-5 B 메일 판 = 같은 요청에 제목 후보 셋 · 미리 보기 글(B-3 꼴 · 같은 점검 세 함수 E-5 · 걸린 후보 = 버림)
  */
-async function writeCopy(companyId: string, userId: string, tpl: DmTemplate, blocks: TemplateBlock[], m: TemplateMaterials, idem: string, channel: TemplateChannel = 'dm'): Promise<CopyOut & { charged: boolean }> {
-  const fields = aiFieldsOf(blocks);
+async function writeCopy(companyId: string, userId: string, tpl: DmTemplate, blocks: TemplateBlock[], m: TemplateMaterials, idem: string, channel: TemplateChannel = 'dm', paid: ReadonlySet<string> = new Set()): Promise<CopyOut & { charged: boolean }> {
+  const fields = aiFieldsOf(blocks, m);
   const email = channel === 'email';
   if (fields.length === 0 && !email) return { copy: {}, flags: [], subjects: [], preheader: '', charged: false };
   const ground = groundOf(m);
   const label = templateLabelFor(tpl, channel);
   const user = [
     `[템플릿] ${label.name} · ${label.summary}`,
-    `[칸] ${fields.map((f) => `${f.key} = ${f.label}(${f.long ? '한두 문장' : '짧게'})`).join(' / ')}${email ? ' / subjects = 메일 제목 후보 셋 / preheader = 미리 보기 글' : ''}`,
+    `[칸] ${fields.map((f) => `${f.key} = ${f.label}(${f.max ? `공백 포함 ${f.max}자 안 · 한 문장` : f.long ? '한두 문장' : '짧게'})`).join(' / ')}${email ? ' / subjects = 메일 제목 후보 셋 / preheader = 미리 보기 글' : ''}`,
+    // ★ C220 병원 = 의료 광고라 예약 안내만
+    ...(tpl.pack === 'clinic' ? ['[주의] 병원 안내예요. 치료 · 효능 · 결과 · 비교 · 후기는 쓰지 말고 예약과 방문 안내만 써 주세요.'] : []),
     `[근거 글]\n${ground}`,
   ].join('\n\n');
   const flagged = (v: string) => findInventedBenefits(v, ground).length > 0 || findNewNumbers(v, ground).length > 0 || claimsInventedEfficacy(v, ground);
   const { result, charged } = await runChargedAi({
-    companyId, cost: getCreditCost(COPY_SOURCE), source: COPY_SOURCE, createdBy: userId, idempotencyKey: `${idem}:copy`,
+    companyId, cost: costOf(paid, `${idem}:copy`, COPY_SOURCE), source: COPY_SOURCE, createdBy: userId, idempotencyKey: `${idem}:copy`,
     run: async (): Promise<CopyOut> => {
       // 회사 목소리 = 목소리 CT 한 곳(HTML 판 글 = 어미 · 호칭 · 맺음만 · 템플릿 DM · 메일 = 판촉 광고)
       const { system } = await composeVoicePrompt({
@@ -347,7 +442,7 @@ async function writeCopy(companyId: string, userId: string, tpl: DmTemplate, blo
       const copy: Record<string, string> = {};
       const flags: Array<{ field: string; text: string }> = [];
       for (const f of fields) {
-        const v = str(parsed[f.key], f.long ? 160 : 40);
+        const v = f.long && f.max ? wholeSentences(str(parsed[f.key], 160), f.max + 10) : str(parsed[f.key], f.long ? 160 : 40);
         if (!v) continue;
         if (flagged(v)) { flags.push({ field: f.key, text: v }); continue; }
         copy[f.key] = v;
@@ -374,12 +469,12 @@ async function writeCopy(companyId: string, userId: string, tpl: DmTemplate, blo
 }
 
 /** A-2 첫 화면 포스터 · 실패(잔액 부족 포함 · 문구는 이미 정산됨) = null(사진 첫 화면으로 내려앉음 · 포스터 몫 차감 0) */
-async function makePoster(companyId: string, userId: string, tpl: DmTemplate, photoPng: Buffer, bg: string, idem: string): Promise<{ url: string; charged: boolean } | null> {
+async function makePoster(companyId: string, userId: string, tpl: DmTemplate, photoPng: Buffer, bg: string, idem: string, paid: ReadonlySet<string>): Promise<{ url: string; charged: boolean } | null> {
   if (!tpl.posterPrompt) return null;
   try {
     const cut = await cutoutOrPhoto(photoPng, companyId);
     const { result, charged } = await runChargedAi({
-      companyId, cost: getCreditCost(POSTER_SOURCE), source: POSTER_SOURCE, createdBy: userId, idempotencyKey: `${idem}:poster`,
+      companyId, cost: costOf(paid, `${idem}:poster`, POSTER_SOURCE), source: POSTER_SOURCE, createdBy: userId, idempotencyKey: `${idem}:poster`,
       run: async () => {
         const g = await generatePoster(`${tpl.posterPrompt} 바탕 색감 = ${bg} 계열.`, CHANNEL_PRESETS['use-dm'], { base64: cut.buffer.toString('base64'), mime: 'image/png' });
         const jpg = await sharp(Buffer.from(g.base64, 'base64')).jpeg({ quality: 90 }).toBuffer();
@@ -394,6 +489,11 @@ async function makePoster(companyId: string, userId: string, tpl: DmTemplate, ph
     return null;
   }
 }
+
+/** 상품 사진 읽기(DM · 메일 만들기 공통 · 차감 앞) — 지워졌거나 깨진 사진 = 바꿔 달라는 안내 */
+const productPng = async (file: string): Promise<Buffer> => {
+  try { return await sharp(fs.readFileSync(file)).png().toBuffer(); } catch { throw new UserFacingError(422, 'TEMPLATE_PHOTO_READ', '상품 사진을 읽지 못했어요. 사진을 다시 올려 주세요. 차감은 없어요.'); }
+};
 
 /** A-3 디테일 컷 = 같은 사진에서 자름 · ponytail: 자리 = 고정 셋(가운데 · 왼쪽 위 · 오른쪽 아래) · 특징 글과 사진을 함께 읽는 AI 자리 고르기 = 다음 */
 async function detailCuts(companyId: string, photo: Buffer): Promise<string[]> {
@@ -430,40 +530,75 @@ async function frameFieldsOf(companyId: string, userId: string | null, frame: Br
  */
 export async function buildTemplateDm(input: {
   companyId: string; userId: string; tpl: DmTemplate; materials: TemplateMaterials; age?: 'base' | 'senior'; idempotencyToken?: string;
-}): Promise<{ dm: any; charged: { copy: boolean; poster: boolean }; posterFallback: boolean; copyFlags: Array<{ field: string; text: string }>; presetSectionId: string | null }> {
+}): Promise<{ dm: any; charged: { copy: boolean; poster: boolean }; posterFallback: boolean; copyFlags: Array<{ field: string; text: string }>; presetSectionId: string | null } & MadeCost> {
   const { companyId, userId, tpl, materials: m } = input;
-  const idem = `dm-template:${companyId}:${input.idempotencyToken || randomUUID()}`;
   const age = input.age === 'senior' || (!input.age && tpl.ages.length === 1 && tpl.ages[0] === '50s_plus') ? 'senior' : 'base';
-  // 견적 총액 = 작업 전에 확인(문구만 내고 포스터에서 멈추는 일 0)
-  await checkCredit(companyId, templateQuoteOf(tpl).total, COPY_SOURCE);
+  const idem = attemptIdem('dm-template', companyId, input.idempotencyToken, tpl, m, age);
+  // 견적 총액 = 작업 전에 확인(문구만 내고 그림에서 멈추는 일 0) · 같은 시도에서 이미 낸 것은 빼고 본다
+  const paid = await checkTemplateCredit(companyId, tpl, 'dm', m, idem);
 
   // 사진 · 팔레트
   let photoPng: Buffer | null = null;
   let palette: Record<string, string> | undefined;
   if (m.product) {
-    photoPng = await sharp(fs.readFileSync(m.product.photoPath)).png().toBuffer();
+    photoPng = await productPng(m.product.photoPath);
     const pal = photoPaletteFromPng(photoPng);
     palette = pal ? { ...pal } : undefined;
   }
-  // 문구 먼저(못 씀 = 던짐 · 아무것도 차감되지 않은 채 끝) → 포스터(A)
-  const { copy, flags, charged: copyCharged } = await writeCopy(companyId, userId, tpl, tpl.blocks, m, idem);
-  const poster = photoPng ? await makePoster(companyId, userId, tpl, photoPng, palette?.bg || '#ffffff', idem) : null;
-  const posterFallback = !!tpl.posterPrompt && !poster;
+  // 디테일 컷 저장 = 차감 앞(메일과 같은 순서 · 디스크에 못 쓰면 차감 없이 끝난다)
   const cuts = photoPng ? await detailCuts(companyId, photoPng) : [];
+  // 문구 먼저(못 씀 = 던짐 · 아무것도 차감되지 않은 채 끝) → 포스터(A)
+  const photos = await readLookPhotos(companyId, tpl, m.look, m.products);
+  const free = await freeLookOf(companyId, userId, tpl, m, photoPng, idem, paid, photos);
+  const { copy, flags, charged: copyCharged } = await writeCopy(companyId, userId, tpl, tpl.blocks, m, idem, 'dm', paid);
+  const poster = photoPng ? await makePoster(companyId, userId, tpl, photoPng, palette?.bg || '#ffffff', idem, paid) : null;
+  const posterFallback = !!tpl.posterPrompt && !poster;
+  const made = free || await lookImagesOf(companyId, userId, tpl, m, photoPng, idem, paid, photos);
   const { frame } = await brandFrameOf({ companyId, userId });
   const ff = await frameFieldsOf(companyId, userId, frame);
-  const sections = assembleTemplateSections(tpl, tpl.blocks, { m, copy, posterUrl: poster?.url || null, cuts, palette, age, frame, ff });
+  const sections = assembleTemplateSections(tpl, tpl.blocks, { m, copy, posterUrl: poster?.url || null, cuts, palette, age, frame, ff, look: made?.look, eventImage: tpl.look ? null : readyEventImage(companyId, tpl.blocks) });
   const ai = (block: string, id: string) => copy[`${block}.${id}`] || '';
   const h = m.human;
 
-  const title = (ai('hero_photo', 'title') || ai('products', 'title') || ai('event_head', 'title') || m.product?.name || h.title_hint || tpl.name).slice(0, 80);
+  const title = (ai('hero_photo', 'title') || ai('products', 'title') || ai('event_head', 'title') || m.product?.name || h.title_hint || tpl.name).replace(/\s*\n\s*/g, ' ').slice(0, 80);
+  const cost = await madeCost(companyId, idem, made);
   const dm = await createDm(companyId, userId, {
     title, sections, layout_mode: 'scroll', template_id: tpl.key, approval_status: 'draft', ai_prompt: `템플릿 ${tpl.name}`,
   } as any);
   // 지정 명단 섹션 = 마법사가 같은 창에서 명단을 그 섹션으로 올린다(C-2)
   const presetSectionId = presetSectionsOf(sections)[0]?.id ?? null;
-  return { dm, charged: { copy: copyCharged, poster: !!poster?.charged }, posterFallback, copyFlags: flags, presetSectionId };
+  return { dm, charged: { copy: copyCharged, poster: !!poster?.charged }, posterFallback, copyFlags: flags, presetSectionId, ...cost };
 }
+
+/**
+ * 차감 키의 머리 한 곳 — 같은 시도(토큰) = 한 번 차감. 첫 장면 템플릿은 그림을 여러 장 만들므로 재료 지문까지 같아야 같은 시도다(재료를 바꾸면 새로 만드는 일 · 이미지 스튜디오 studioAttemptKey 와 같은 규칙 · 150자 안).
+ * 옛 템플릿 = 옛 키 그대로(배포를 사이에 두고 다시 눌러도 이미 낸 값을 찾는다).
+ */
+const attemptIdem = (head: string, companyId: string, token: string | undefined, tpl: DmTemplate, m: TemplateMaterials, age: string): string =>
+  `${head}:${companyId}:${token || randomUUID()}${tpl.look ? `:${createHash('sha256').update(`${tpl.key} ${age} ${m.print || ''}`).digest('hex').slice(0, 16)}` : ''}`;
+
+/** ★ C220 만든 그림과 실제로 쓴 크레딧 = 만들기가 끝난 때의 차감 원장(먼저 낸 몫 · 겹쳐 눌러 다른 요청이 낸 몫 포함) · 초안을 만들기 바로 앞에 부른다 */
+export type MadeCost = { images: LookMade['images']; chargedTotal: number };
+const madeCost = async (companyId: string, idem: string, made: LookMade | null): Promise<MadeCost> => {
+  const paid = await paidKeysOf(companyId, idem);
+  const copies = paid.has(`${idem}:copy`) ? 1 : 0;
+  const copy = copies * getCreditCost(COPY_SOURCE), pictures = (paid.size - copies) * getCreditCost(POSTER_SOURCE);
+  return { images: made?.images || [], chargedTotal: copy + pictures };
+};
+/** 총액 확인 한 곳(DM · 메일) — 돌려줌 = 그 시도에서 이미 낸 차감 키(원장 · 못 읽으면 던짐) */
+async function checkTemplateCredit(companyId: string, tpl: DmTemplate, channel: TemplateChannel, m: TemplateMaterials, idem: string): Promise<Set<string>> {
+  const paid = await paidKeysOf(companyId, idem);
+  const q = templateQuoteOf(tpl, channel, m);
+  const n = tpl.look ? imageCountOf(tpl, m.look) : 0;
+  const pictures = n ? Array.from({ length: n }, (_, i) => costOf(paid, lookKey(idem, i), POSTER_SOURCE)).reduce((a, b) => a + b, 0) : q.poster ? costOf(paid, `${idem}:poster`, POSTER_SOURCE) : 0;
+  await checkCredit(companyId, costOf(paid, `${idem}:copy`, COPY_SOURCE) + pictures, COPY_SOURCE);
+  return paid;
+}
+const lookImagesOf = (companyId: string, userId: string, tpl: DmTemplate, m: TemplateMaterials, productPhoto: Buffer | null, idem: string, paid: ReadonlySet<string>, photos: LookPhotos) => (
+  tpl.look ? makeLookImages({ companyId, userId, tpl, idem, paid, photos, look: m.look || {}, productPhoto, productUrl: m.product?.photoUrl, products: m.products }) : Promise.resolve(null));
+
+/** 새로 만드는 그림이 없는 장면 = 문구(차감)보다 먼저 만든다 — 영상 옮기기 · 저장에 실패하면 차감 없이 끝나야 하므로 */
+const freeLookOf = (...a: Parameters<typeof lookImagesOf>) => (a[2].look && imageCountOf(a[2], a[3].look) === 0 ? lookImagesOf(...a) : Promise.resolve(null));
 
 /** 지정 명단 섹션 가운데 그 회사 명단이 아직 없는 섹션(발행 관문) · dm_winners.section_id = uuid 칸이라 글자로 견준다 */
 export async function presetSectionsLacking(companyId: string, dmId: string, sections: any[]): Promise<any[]> {
@@ -510,42 +645,49 @@ export async function buildTemplateEmail(input: {
   companyId: string; userId: string; tpl: DmTemplate; materials: TemplateMaterials; age?: 'base' | 'senior'; idempotencyToken?: string;
   /** B-1 · B-2 Team 판 = 서윤 후보 중 마케터가 고른 · 고친 제목 · 미리 보기 글(B-3 꼴만 · 없으면 문구 AI 값) */
   subject?: unknown; preheader?: unknown;
-}): Promise<{ campaign: any; charged: { copy: boolean; poster: false }; copyFlags: Array<{ field: string; text: string }>; subjects: string[]; preheader: string }> {
+}): Promise<{ campaign: any; charged: { copy: boolean; poster: false }; copyFlags: Array<{ field: string; text: string }>; subjects: string[]; preheader: string } & MadeCost> {
   const { companyId, userId, tpl, materials: m } = input;
   if (!(await resolveEmailSender(companyId, null)).email) throw emailFromMissingError();
-  const idem = `email-template:${companyId}:${input.idempotencyToken || randomUUID()}`;
   const age = input.age === 'senior' || (!input.age && tpl.ages.length === 1 && tpl.ages[0] === '50s_plus') ? 'senior' : 'base';
+  const idem = attemptIdem('email-template', companyId, input.idempotencyToken, tpl, m, age);
   const blocks = templateBlocksFor(tpl, 'email');
+  const paid = await checkTemplateCredit(companyId, tpl, 'email', m, idem);
 
   let photoPng: Buffer | null = null;
   let palette: Record<string, string> | undefined;
   if (m.product) {
-    photoPng = await sharp(fs.readFileSync(m.product.photoPath)).png().toBuffer();
+    photoPng = await productPng(m.product.photoPath);
     const pal = photoPaletteFromPng(photoPng);
     palette = pal ? { ...pal } : undefined;
   }
   const cuts = photoPng ? await detailCuts(companyId, photoPng) : [];
-  const { copy, flags, subjects, preheader, charged } = await writeCopy(companyId, userId, tpl, blocks, m, idem, 'email');
+  const photos = await readLookPhotos(companyId, tpl, m.look, m.products);
+  const free = await freeLookOf(companyId, userId, tpl, m, photoPng, idem, paid, photos);
+  const { copy, flags, subjects, preheader, charged } = await writeCopy(companyId, userId, tpl, blocks, m, idem, 'email', paid);
+  const made = free || await lookImagesOf(companyId, userId, tpl, m, photoPng, idem, paid, photos);
   const { frame } = await brandFrameOf({ companyId, userId });
   const ff = await frameFieldsOf(companyId, userId, frame);
-  const sections = assembleTemplateSections(tpl, blocks, { m, copy, posterUrl: null, cuts, palette, age, frame, ff });
+  const sections = assembleTemplateSections(tpl, blocks, { m, copy, posterUrl: null, cuts, palette, age, frame, ff, look: made?.look, email: true });
 
   const name = `${templateLabelFor(tpl, 'email').name} ${new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)}`;
   const { subject, preheader: usedPreheader } = templateEmailCopyOf(input, { subjects, preheader }, sections, name);
   const design = normalizeEmailDesign({ preheader: usedPreheader });
   const brandKit = await brandKitOf({ companyId, userId });
+  const cost = await madeCost(companyId, idem, made);
   const campaign = await createEmailCampaign({
     companyId, createdBy: userId, name, subject,
     htmlBody: renderEmailSections(sections, { brandKit, design, publicBase: process.env.PUBLIC_BASE_URL }),
     textBody: extractEmailText(sections),
     isAd: true, aiGenerated: true, sections, design,
   });
-  return { campaign, charged: { copy: charged, poster: false }, copyFlags: flags, subjects, preheader: usedPreheader };
+  return { campaign, charged: { copy: charged, poster: false }, copyFlags: flags, subjects, preheader: usedPreheader, ...cost };
 }
 
 type AssembleCtx = {
   m: TemplateMaterials; copy: Record<string, string>; posterUrl: string | null; cuts: string[];
   palette?: Record<string, string>; age: 'base' | 'senior'; frame: BrandFrame; ff: { head: Record<string, unknown>; frame: Record<string, unknown> };
+  /** ★ C220 첫 장면 그림 묶음 · 메일 판인지 · (남긴 옛 행사) 준비된 큰 그림 */
+  look?: LookImages; email?: boolean; eventImage?: string | null;
 };
 
 /** 블록 줄 → 섹션(만들기 · 갤러리 미리보기가 같은 함수 · 순수 = DB · AI 0) · blocks = 채널 판 블록 줄(templateBlocksFor) */
@@ -557,7 +699,41 @@ function assembleTemplateSections(tpl: DmTemplate, blocks: TemplateBlock[], c: A
   const sections: Section[] = [];
   const push = (type: SectionType, props: Record<string, unknown>) => sections.push(createSection(type, `${type}-${randomUUID().slice(0, 8)}`, sections.length, props as any));
   const tplProps = (block: string, fields: Record<string, unknown>) => ({ block, age, ...(palette ? { palette } : {}), fields });
-  const ctaUrl = h.cta_url || frame.website || '';
+  const ctaUrl = h.cta_url || (tpl.look && (m.product?.url || h.booking_url)) || frame.website || '';
+  const L = c.look || {};
+  const age2 = age === 'senior' ? { age } : {};
+  /** 장면 바로 아래 놀이 · 접수 판 = 장면의 색을 이어 받는다(below = 그림 아래 끝 색에서 이어짐) */
+  const skinOf = (look: string, below: boolean, extra: Record<string, unknown> = {}) => {
+    const pal = (L.palette || {}) as Record<string, any>;
+    const bg = below ? pal.edge_bottom || pal.bg : pal.bg;
+    return { look, ...extra, palette: { ...pal, ...(bg ? { bg } : {}), ...(below && bg ? { top: inkOn(String(bg)) } : {}) }, ...age2 };
+  };
+  /** ★ C220 첫 장면 칸 — 글 칸은 지금 첫 화면 이름 그대로 · 그림 · 자리 · 색 = LookImages */
+  const lookFields = (look: TplLook): Record<string, unknown> => {
+    const own = look === 'word' || look === 'night';
+    const url = look === 'night' ? h.booking_url || '' : ctaUrl;
+    const t = (id: string) => ai('hero_photo', id);
+    const items = L.items?.map((x, i) => (look === 'film' && i > 0 ? { ...x, line: t(`l${i + 1}`) || x.line || '' } : x));
+    const end = look === 'clock' ? h.ends_at || '' : '';
+    // 그 장면이 보여 주는 칸만 싣는다(메일 판에 화면에 없던 값이 나오지 않게) · 단추 주소는 단추 글과 함께
+    const shown = new Set(TPL_LOOK_FIELDS[look].flatMap((f) => (f.id === 'cta_label' ? ['cta_label', 'cta_url'] : [f.id])));
+    if (c.email && end) shown.add('period');
+    // 메일에서는 쿠폰을 받을 수 없어 혜택 · 기한을 글로 보이고, 단추는 상품 페이지로 간다고 쓴다
+    const offer = c.email && look === 'word';
+    if (offer) ['benefit', 'period'].forEach((k) => shown.add(k));
+    const only = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([k]) => shown.has(k)));
+    return {
+      image: c.email ? L.still || L.image : L.image,
+      ...(c.email ? {} : { still: L.still, fit: L.fit, layer: L.layer, logo_url: ff.head.logo_url, brand_name: ff.head.brand_name, ...(ff.head.logo_backdrop ? { logo_backdrop: ff.head.logo_backdrop } : {}), items, poster_image: L.poster_image, video_url: L.video_url }),
+      title: t('title') || m.product?.name || h.title_hint || (tpl.branch === 'D' ? h.when_text || '예약을 받고 있어요' : '하나씩 눌러 보세요'),
+      ...only({
+        eyebrow: t('eyebrow'), subtitle: t('subtitle'), big: t('big'), n1: t('n1'), n2: t('n2'), n3: t('n3'),
+      price: h.price, sale_price: h.sale_price, benefit: h.benefit, period: c.email && end ? endText(end) : offer ? endText(h.expires_at) : h.period,
+      end_at: end || undefined, when: h.when_text, place: look === 'night' ? h.store_address : undefined,
+      cta_label: offer ? (url ? '자세히 보기' : '') : url || (own && !c.email) ? t('cta_label') || (look === 'word' ? '쿠폰 받기' : look === 'night' ? '시간 남기기' : tpl.branch === 'B' ? '보러 가기' : '자세히 보기') : '', cta_url: url,
+      }),
+    };
+  };
 
   for (const b of blocks) {
     if (b.type === 'tpl') {
@@ -582,7 +758,8 @@ function assembleTemplateSections(tpl: DmTemplate, blocks: TemplateBlock[], c: A
         }),
         steps: () => ({ title: ai('steps', 'title'), ...Object.fromEntries([1, 2, 3].flatMap((n) => [[`s${n}_title`, ai('steps', `s${n}_title`)], [`s${n}_line`, ai('steps', `s${n}_line`)]])) }),
         gallery: () => ({ title: ai('gallery', 'title'), subtitle: ai('gallery', 'subtitle'), images: [m.product?.photoUrl, ...cuts].filter(Boolean) }),
-        products: () => ({ ...base, items: m.products, title: ai('products', 'title') || h.title_hint, subtitle: ai('products', 'subtitle'), benefit: h.benefit, ends_at: h.ends_at, mood_image: m.products?.[0]?.image }),
+        // ★ C220 메일 룩북 = 모델이 입은 그림(값을 낸 세 장)을 그 상품 줄에 · 새 상품 모음 장면 = 기간도 여기(아래에 기간을 적는 블록이 따로 없다)
+        products: () => ({ ...base, items: c.email && tpl.look === 'film' ? m.products?.map((p, i) => ({ ...p, image: L.items?.[i]?.still || p.image })) : m.products, ...(tpl.look && h.period ? { period: h.period } : {}), title: ai('products', 'title') || h.title_hint, subtitle: ai('products', 'subtitle'), benefit: h.benefit, ends_at: h.ends_at, mood_image: m.products?.[0]?.image }),
         cta: () => ({ benefit: h.benefit, period: h.period, cta_label: ctaUrl ? (ai('cta', 'cta_label') || (tpl.branch === 'B' ? '전체 상품 보기' : '지금 보러 가기')) : '', cta_url: ctaUrl }),
         event_head: () => ({ title: ai('event_head', 'title'), subtitle: ai('event_head', 'subtitle'), period: h.period, prizes: (m.prizes || []).map((p) => ({ name: p.name, count: p.count, image: p.image })) }),
         // §26-5 C-1 = 연결 DM(아이디 · 만들 때 짧은 코드) · 기간 = 그 DM 값 · 정지 그림 = 그 DM 의 놀이 · 확률 · 수량 = 싣지 않음
@@ -592,16 +769,21 @@ function assembleTemplateSections(tpl: DmTemplate, blocks: TemplateBlock[], c: A
           cta_label: ai('event_notice', 'cta_label') || EVENT_NOTICE_CTA,
         }),
       };
-      push('tpl', tplProps(block, { ...base, ...(fieldsByBlock[block]?.() || {}) }));
+      const look = lookOf(base.look);
+      if (look && block === 'hero_photo') {
+        push('tpl', { block, age, palette: L.palette, fields: { ...base, ...lookFields(look) } });
+      } else if (look) {
+        push('tpl', { block, age, palette: L.palette, fields: { ...base, ...ff.head, ...fieldsByBlock[block]?.(), title: ai('event_head', 'title') || (look === 'gift' ? '상자를 열어 보세요' : '캡슐을 뽑아 보세요') } });
+      } else push('tpl', tplProps(block, { ...base, ...(fieldsByBlock[block]?.() || {}), ...(block === 'event_head' && c.eventImage ? { image: c.eventImage } : {}) }));
       continue;
     }
-    const extra = (b.props || {}) as Record<string, unknown>;
+    const { skin, ...extra } = (b.props || {}) as Record<string, unknown> & { skin?: { look: string } };
     if (b.type === 'roulette') {
       const prizes = m.prizes || [];
       const prizeSum = prizes.reduce((a, p) => a + p.probability, 0);
       const segments = prizes.map((p, i) => ({ id: String(i + 1), label: p.name, probability: p.probability / 100, reward_description: p.name, prize_count: p.count }));
       if (m.winMode === 'preset_only' || prizeSum < 100) segments.push({ id: String(prizes.length + 1), label: '다음 기회에', probability: m.winMode === 'preset_only' ? 1 : (100 - prizeSum) / 100 } as any);
-      push('roulette', { ...extra, segments, win_mode: m.winMode, entry: m.entry });
+      push('roulette', { ...extra, segments, win_mode: m.winMode, entry: m.entry, ...(skin ? { skin: skinOf(skin.look, false, { image: L.image }) } : {}) });
     } else if (b.type === 'lucky_draw') {
       push('lucky_draw', { ...extra, title: ai('event_head', 'title') || '응모하기', draw_at: h.draw_at, prizes: (m.prizes || []).map((p, i) => ({ rank: i + 1, name: p.name, count: p.count })), ...(h.draw_mode === 'preset' ? { draw_mode: 'preset' } : {}) });
     } else if (b.type === 'countdown') {
@@ -609,7 +791,14 @@ function assembleTemplateSections(tpl: DmTemplate, blocks: TemplateBlock[], c: A
     } else if (b.type === 'store_info') {
       push('store_info', { ...extra, address: h.store_address, phone: frame.cs_phone, website: frame.website, business_hours: frame.cs_hours });
     } else if (b.type === 'limited_quantity') {
-      push('limited_quantity', { ...extra, title: m.product?.name || ai('hero_photo', 'title'), total_quantity: Number(h.total_quantity) });
+      push('limited_quantity', { ...extra, title: m.product?.name || ai('hero_photo', 'title'), total_quantity: Number(h.total_quantity), ...(skin ? { skin: skinOf(skin.look, true) } : {}) });
+    } else if (b.type === 'instant_coupon') {
+      // 사장님의 한마디 = 받는 자리 바로 아래 즉석 쿠폰(혜택 · 기한 · 쓰는 법 = 사람이 넣은 값 그대로)
+      push('instant_coupon', { ...extra, coupon_label: h.benefit, discount_description: '', expires_at: h.expires_at, usage_instructions: h.usage });
+    } else if (b.type === 'survey') {
+      // 희망 시간 남기기 = 받은 사람만 · 예약 페이지 주소를 넣었으면 그리로 가는 단추(첫 장면에 단추가 없는 예약 카드만)
+      if (m.slots) push('survey', { ...extra, title: '오시기 편한 시간을 골라 주세요', questions: slotQuestions(m.slots), entry: 'token_only', success_text: '남겨 주셨어요. 확인하고 연락드릴게요.', skin: skinOf('slots', true, frame.cs_phone ? { phone: frame.cs_phone } : {}) });
+      else if (tpl.look === 'clinic' && h.booking_url) push('tpl', { block: 'cta', age, palette: L.palette, fields: { cta_label: '예약 페이지로 가기', cta_url: h.booking_url } });
     }
   }
   return sections;
@@ -619,7 +808,14 @@ function assembleTemplateSections(tpl: DmTemplate, blocks: TemplateBlock[], c: A
  * 갤러리 카드 · 템플릿 창 미리보기(0-1) = 만들기와 같은 섹션 조립 + 공개 뷰어 렌더 · 글 · 사진 = 예시 브랜드(templateExampleOf · ★1208 C180 §3) · 꼬리 사업자 칸 = ○○.
  * ★ §26-5 F 메일 판 = 같은 예시 + 메일 블록 줄 · 메일 렌더(폭 600 · 예시 이벤트 DM = 시험 링크)
  */
+/** 예시 브랜드의 단추 색(만들면 우리 회사 색으로 바뀜) */
+const SAMPLE_KIT = { primary_color: '#111111' };
 export function templatePreviewHtml(tpl: DmTemplate, age: 'base' | 'senior', channel: TemplateChannel = 'dm'): string {
+  const sections = templatePreviewSections(tpl, age, channel);
+  if (channel === 'email') return renderEmailSections(sections, { brandKit: SAMPLE_KIT, design: null, publicBase: process.env.PUBLIC_BASE_URL });
+  return renderDmViewerHtml({ id: 'template-preview', title: tpl.name, layout_mode: 'scroll', sections, brand_kit: SAMPLE_KIT }, '/api/dm/v');
+}
+export function templatePreviewSections(tpl: DmTemplate, age: 'base' | 'senior', channel: TemplateChannel = 'dm'): Section[] {
   const ex = templateExampleOf(tpl);
   const m: TemplateMaterials = {
     human: ex.human,
@@ -628,23 +824,28 @@ export function templatePreviewHtml(tpl: DmTemplate, age: 'base' | 'senior', cha
     prizes: ex.prizes,
     winMode: 'random',
     entry: 'token_only',
+    look: {}, slots: ex.slots,
     eventDm: { id: 'sample', code: 'sample', title: ex.eventDm.title, kinds: ['roulette'], period: ex.eventDm.period, draw_at: '', still: ex.eventDm.still, token_only: true },
   };
   const frame = { brand_name: ex.brand, company_name: '○○ 주식회사', ceo_name: '○○○', business_number: '000-00-00000', address: '○○시 ○○구 ○○로 00', cs_phone: '0000-0000' } as BrandFrame;
-  const sections = assembleTemplateSections(tpl, templateBlocksFor(tpl, channel), { m, copy: ex.copy, posterUrl: null, cuts: ex.cuts, age, frame, ff: { head: { brand_name: frame.brand_name }, frame: { ...frame } } });
-  if (channel === 'email') return renderEmailSections(sections, { brandKit: null, design: null, publicBase: process.env.PUBLIC_BASE_URL });
-  return renderDmViewerHtml({ id: 'template-preview', title: tpl.name, layout_mode: 'scroll', sections }, '/api/dm/v');
+  return assembleTemplateSections(tpl, templateBlocksFor(tpl, channel), {
+    m, copy: ex.copy, posterUrl: null, cuts: ex.cuts, age, frame, ff: { head: { brand_name: frame.brand_name }, frame: { ...frame } },
+    look: ex.look, email: channel === 'email', eventImage: channel === 'dm' ? ex.eventImage : null,
+  });
 }
 
 /** 머리 · 꼬리 블록을 지금 회사 정보로 맞춘 섹션(만든 뒤 저장한 회사 정보가 발행물 · 발송 메일에 들어가게) · 바뀐 것이 없으면 같은 배열 */
 /** opt080UserId = 080 번호를 고를 계정(기본 = 범위 계정 · 메일 발송 엔진은 지금처럼 회사 번호 = null) */
 export async function syncTemplateFrame(scope: BrandScope, sections: any[], frame?: BrandFrame, opt080UserId: string | null = scope.userId): Promise<any[]> {
-  if (!sections.some((s: any) => s?.type === 'tpl' && (s.props?.block === 'head' || s.props?.block === 'frame'))) return sections;
+  // ★ C220 첫 장면 안의 로고 · 이름(DM 판은 머리 띠 대신 장면에 얹는다)도 같은 값으로 맞춘다
+  const inScene = (s: any) => lookOf(s?.props?.fields?.look) && 'brand_name' in s.props.fields;
+  const mine = (s: any) => s?.type === 'tpl' && (s.props?.block === 'head' || s.props?.block === 'frame' || inScene(s));
+  if (!sections.some(mine)) return sections;
   const ff = await frameFieldsOf(scope.companyId, opt080UserId, frame || (await brandFrameOf(scope)).frame);
   let changed = false;
   const next = sections.map((s: any) => {
-    if (s?.type !== 'tpl' || (s.props?.block !== 'head' && s.props?.block !== 'frame')) return s;
-    const want = { ...(s.props.fields || {}), ...(s.props.block === 'head' ? ff.head : ff.frame) };
+    if (!mine(s)) return s;
+    const want = { ...(s.props.fields || {}), ...(s.props.block === 'frame' ? ff.frame : inScene(s) ? { logo_url: ff.head.logo_url, brand_name: ff.head.brand_name, ...(ff.head.logo_backdrop ? { logo_backdrop: ff.head.logo_backdrop } : {}) } : ff.head) };
     if (JSON.stringify(want) === JSON.stringify(s.props.fields || {})) return s;
     changed = true;
     return { ...s, props: { ...s.props, fields: want } };

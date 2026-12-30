@@ -997,6 +997,7 @@ export default function EmailCampaignsPage() {
               } catch { /* 목록에 초안이 있다 · 편집기는 목록에서 연다 */ }
             })();
             const notes = [
+              n.costNote,
               n.copyFlags > 0 ? `근거를 찾지 못한 문구 ${n.copyFlags}곳은 비워 두었어요` : '',
               n.adminNote,
             ].filter(Boolean);

@@ -8,6 +8,7 @@
  * 치명(fatal)이 1건이라도 있으면 can_publish=false.
  * 권장(recommend), 성과개선(improve)은 발행 차단 X.
  */
+import { isClockLook, kstIso } from './dm-template-looks';
 import type { Section } from './dm-section-registry';
 import type { DmBrandKit } from './dm-tokens';
 import { getContrastRatio } from './dm-tokens';
@@ -180,8 +181,9 @@ export function validateCoupons(sections: Section[]): ValidationItem[] {
 export function validateCountdown(sections: Section[]): ValidationItem[] {
   const out: ValidationItem[] = [];
   const now = Date.now();
-  for (const s of sections.filter((x) => x.type === 'countdown' && x.visible)) {
-    const p: any = s.props;
+  // ★ C220 첫 장면 「줄어드는 시간」도 같은 판정(끝 시각 = fields.end_at)
+  for (const s of sections.filter((x) => (x.type === 'countdown' || isClockLook(x)) && x.visible)) {
+    const p: any = isClockLook(s) ? { end_datetime: kstIso((s.props as any).fields.end_at) } : s.props;
     if (!p.end_datetime) {
       out.push({ area: 'countdown', severity: 'fatal', section_id: s.id, message: '카운트다운 종료 일시가 설정되지 않았어요.' });
       continue;

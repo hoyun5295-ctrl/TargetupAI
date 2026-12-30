@@ -83,7 +83,7 @@ import { isBuildMaterialsV1, aiAutoBuildEnabled, aiAutoBuildErrorResponse, build
 import { tryAcquireInflight, releaseInflight, singleFlight } from '../utils/inflight-lock';
 import { handleDmImageUpload } from '../utils/dm/dm-image-upload';
 import { templateOf } from '../utils/dm/dm-template-registry';   // ★ 1206 §26-5
-import { templateGalleryOf, templateMaterialsOf, templateQuoteOf, templatePreviewHtml, buildTemplateEmail, readTemplateCapture, syncTemplateFrame, templateEmailNow } from '../utils/dm/dm-template-build';
+import { templateGalleryOf, gallerySetOf, quoteStageOf, templateMaterialsOf, templateQuoteOf, templatePreviewHtml, buildTemplateEmail, readTemplateCapture, syncTemplateFrame, templateEmailNow } from '../utils/dm/dm-template-build';
 import { isTemplateEmail } from '../utils/dm/dm-template-blocks';
 import { brandFrameOf, saveBrandFrame, FRAME_FIELDS } from '../utils/dm/dm-brand-frame';
 
@@ -1818,7 +1818,7 @@ router.get('/templates', emailHandlers.templates = async (req: Request, res: Res
   const auth = await ensureEmailAccess(req, res);
   if (!auth) return;
   try {
-    return res.json({ success: true, ...(await templateGalleryOf({ companyId: auth.companyId, userId: auth.userId }, 'email')) });
+    return res.json({ success: true, ...(await templateGalleryOf({ companyId: auth.companyId, userId: auth.userId }, 'email', gallerySetOf(req.query?.set))) });
   } catch (err: any) {
     return emailTemplateFail(res, err, '템플릿 목록 불러오기');
   }
@@ -1844,10 +1844,10 @@ router.post('/templates/quote', emailHandlers.templateQuote = async (req: Reques
   try {
     const tpl = templateOf(req.body?.key);
     if (!tpl) return unknownTemplate(res);
-    const m = await templateMaterialsOf(auth.companyId, tpl, req.body?.input, { materialOnly: req.body?.stage === 'material', channel: 'email' });
+    const m = await templateMaterialsOf(auth.companyId, tpl, req.body?.input, { ...quoteStageOf(req.body?.stage), channel: 'email' });
     return res.json({
       // complete = 보내기 전 완성 저장 단가(지금 단가표 · Team 마법사 사실 한 줄 · 이 만들기 차감에는 들지 않음)
-      success: true, quote: { ...templateQuoteOf(tpl, 'email'), complete: getCreditCost('email-campaign-complete') },
+      success: true, quote: { ...templateQuoteOf(tpl, 'email', m), complete: getCreditCost('email-campaign-complete') },
       product: m.product ? { name: m.product.name, photo_url: m.product.photoUrl } : null, products: m.products?.length || 0,
       event_dm: m.eventDm ? { id: m.eventDm.id, title: m.eventDm.title, period: m.eventDm.period } : null,
     });
@@ -1863,17 +1863,18 @@ router.post('/templates/build', singleFlight('email-template', emailHandlers.tem
   try {
     const tpl = templateOf(req.body?.key);
     if (!tpl) return unknownTemplate(res);
-    const quote = templateQuoteOf(tpl, 'email');
+    // ★ 1230 C220 재료 판정 → 견적 → 화면이 본 값과 견줌(DM 문과 같은 순서)
+    const materials = await templateMaterialsOf(auth.companyId, tpl, req.body?.input, { channel: 'email' });
+    const quote = templateQuoteOf(tpl, 'email', materials);
     if (typeof req.body?.expected_cost === 'number' && quote.total > req.body.expected_cost) {
       return res.status(402).json({ success: false, error: '비용이 바뀌었어요. 견적을 다시 확인해 주세요.', code: 'QUOTE_CHANGED', quote });
     }
-    const materials = await templateMaterialsOf(auth.companyId, tpl, req.body?.input, { channel: 'email' });
     const token = isValidAttemptToken(req.body?.attempt_token) ? String(req.body.attempt_token) : undefined;
     const age = req.body?.age === 'senior' ? 'senior' : req.body?.age === 'base' ? 'base' : undefined;
     const r = await buildTemplateEmail({ companyId: auth.companyId, userId: auth.userId, tpl, materials, age, idempotencyToken: token, subject: req.body?.input?.subject, preheader: req.body?.input?.preheader });
     return res.json({
       success: true, campaign: { id: r.campaign.id, name: r.campaign.name, subject: r.campaign.subject },
-      charged: r.charged, copy_flags: r.copyFlags, subjects: r.subjects, preheader: r.preheader,
+      charged: r.charged, copy_flags: r.copyFlags, subjects: r.subjects, preheader: r.preheader, images: r.images, charged_total: r.chargedTotal,
     });
   } catch (err: any) {
     return emailTemplateFail(res, err, '메일 만들기');

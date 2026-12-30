@@ -58,6 +58,8 @@ export default function SectionRenderer({
   const treatment = selectTreatment(section.type, (section as any).treatment);
 
   const inner = (() => {
+    // ★ 1230 C220 첫 장면의 놀이 · 접수 판(skin) = 서버가 그린 그대로
+    if ((section.props as any)?.skin) return <TplSection props={section.props as any} type={section.type} />;
     switch (section.type) {
       case 'header':     return <HeaderSection props={withAlign(section.props)} storeName={storeName} onEdit={onEdit} />;
       case 'hero':       return <HeroSection props={withAlign(section.props)} onEdit={onEdit} treatment={treatment} />;

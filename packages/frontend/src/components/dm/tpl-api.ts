@@ -19,11 +19,11 @@ export type TplRender = { html: string; fields: TplFieldRow[] };
 
 const cache = new Map<string, Promise<TplRender>>();
 /** 같은 칸 값 = 같은 요청 한 번(편집 중 다시 그리기마다 서버를 두드리지 않는다) */
-export function renderTpl(props: unknown): Promise<TplRender> {
-  const key = JSON.stringify(props ?? {});
+export function renderTpl(props: unknown, type = 'tpl'): Promise<TplRender> {
+  const key = `${type}|${JSON.stringify(props ?? {})}`;
   let p = cache.get(key);
   if (!p) {
-    p = tplApi.post('/api/dm/tpl-render', { props }).then((r) => r.data as TplRender);
+    p = tplApi.post('/api/dm/tpl-render', { type, props }).then((r) => r.data as TplRender);
     p.catch(() => cache.delete(key));
     if (cache.size > 60) cache.delete(cache.keys().next().value as string);
     cache.set(key, p);
@@ -41,19 +41,26 @@ export const TPL_DOORS: Record<TplChannel, { list: string; preview: string; quot
 };
 export type TplWizardField = {
   id: string; label: string; step: 'material' | 'human';
-  kind: 'url' | 'text' | 'long' | 'price' | 'date' | 'products' | 'prizes' | 'choice' | 'event_dm';
+  kind: 'url' | 'text' | 'long' | 'price' | 'date' | 'products' | 'prizes' | 'choice' | 'event_dm' | 'who' | 'photo' | 'colors' | 'slots' | 'video';
   required?: boolean; options?: string[];
 };
 export type TplCard = {
-  key: string; branch: 'A' | 'B' | 'C'; name: string; summary: string; industry: string | null; ages: string[]; poster: boolean;
+  key: string; branch: 'A' | 'B' | 'C' | 'D'; name: string; summary: string; industry: string | null; ages: string[]; poster: boolean;
   wizard: TplWizardField[]; blocks: Array<{ type: string; block?: string }>; quote: { copy: number; poster: number; total: number };
   /** ★ 1208 C180 미리보기를 채운 예시 브랜드(가상) · 메일 제목 — 카드 표 · 메일 창 머리 */
   example?: { brand: string; subject: string };
+  /** ★ 1230 C220 새 창 — 묶음 · 첫 장면 · 이럴 때 · 필요한 것 · 고르는 것에 따라 값이 달라지는지 · 상품 개수(모델이 입으면 products_model) */
+  pack: string; look: string | null; when: string; need: string; from: boolean;
+  products: TplRange; products_model: TplRange;
 };
+export type TplRange = { min: number; max: number; url: boolean };
+export type TplModel = { id: string; name: string; tag: string; v: string };
+/** 카드 · 창 단추의 크레딧 글 */
+export const tplCost = (t: TplCard) => `${t.quote.total}크레딧${t.from ? '부터' : ''}`;
 export type TplOption = { value: string; label: string };
 /** 진행 중 이벤트 = 이벤트 섹션이 있는 발행 DM(메일 C 알림이 고른다) */
 export type TplLiveEvent = { id: string; code: string; title: string; kinds: string[]; period: string; draw_at: string; still: string; token_only: boolean };
-export type TplGallery = { industry: string; industries: TplOption[]; ages: TplOption[]; templates: TplCard[]; live_events?: TplLiveEvent[] };
+export type TplGallery = { industry: string; industries: TplOption[]; ages: TplOption[]; templates: TplCard[]; live_events?: TplLiveEvent[]; packs: TplOption[]; slot_defaults: { dates: string[]; times: string[] }; models: TplModel[] };
 
 /** ★ 1208 C180 갤러리 = 화면이 한 번 불러와 입구 부채 · 템플릿 창이 같이 쓴다 */
 export function useTplGallery(channel: TplChannel): { g: TplGallery | null; failed: boolean; reload: () => void } {
@@ -63,7 +70,7 @@ export function useTplGallery(channel: TplChannel): { g: TplGallery | null; fail
   useEffect(() => {
     let live = true;
     setFailed(false);
-    tplApi.get(TPL_DOORS[channel].list)
+    tplApi.get(TPL_DOORS[channel].list, { params: { set: 2 } })
       .then((r) => { if (live) setG(r.data as TplGallery); })
       .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
