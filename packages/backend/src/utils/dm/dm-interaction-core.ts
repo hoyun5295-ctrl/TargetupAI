@@ -204,6 +204,28 @@ export function instantTokenOnly(props: { win_mode?: unknown; entry?: unknown } 
   return instantWinModeOf(props) !== 'random' || props?.entry === 'token_only';
 }
 
+/** 받은 링크로만 참여하는 블록인가(★ C220 §7 · 저장 · 이벤트 목록 · 렌더가 같이 읽음) — 즉석 놀이 = 위 판정 그대로 · 설문 · 선착순 = props.entry(없으면 누구나 = 지금) */
+export function recipientsOnly(section: { type?: unknown; props?: any } | null | undefined): boolean {
+  if (section?.type === 'roulette') return instantTokenOnly(section.props);
+  return (section?.type === 'survey' || section?.type === 'limited_quantity') && section.props?.entry === 'token_only';
+}
+
+/** 희망 시간 남기기 = 설문 섹션 하나(질문 date · time · 겉그림 slots) · 일반 설문은 false */
+export function isSlotSurvey(type: unknown, props: any): boolean {
+  return type === 'survey' && props?.skin?.look === 'slots';
+}
+/** 그 날짜 · 시간을 지금 남길 수 있는가 — 섹션에 적힌 값 가운데 하나이고 한국 시각으로 아직 안 지남 */
+export function slotOpen(props: any, date: unknown, time: unknown, now: number = Date.now()): boolean {
+  const has = (id: string, v: unknown) => (Array.isArray(props?.questions) ? props.questions : []).some((q: any) => q?.id === id && Array.isArray(q.options) && q.options.includes(v));
+  return has('date', date) && has('time', time) && Date.parse(`${date}T${time}:00+09:00`) > now;
+}
+/** 남긴 시간을 사람이 읽는 글로 — 2027-01-05 · 14:00 → 「1/5 화 14:00」 */
+export function slotText(date: unknown, time: unknown): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date ?? ''));
+  const day = m ? `${+m[2]}/${+m[3]} ${'일월화수목금토'[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()]}` : '';
+  return [day, String(time ?? '').trim()].filter(Boolean).join(' ');
+}
+
 /** 룰렛 확률 합계(A 룰렛 editor 검증 공용). */
 export function sumProbabilities(segments: { probability?: number }[]): number {
   return segments.reduce((acc, s) => acc + (typeof s.probability === 'number' ? s.probability : 0), 0);

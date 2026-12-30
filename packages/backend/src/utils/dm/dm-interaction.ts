@@ -20,8 +20,11 @@ import {
   type ParsedWinner,
   planInstantPresets,
   instantWinModeOf,
-  instantTokenOnly,
+  recipientsOnly,
+  isSlotSurvey,
+  slotOpen,
 } from './dm-interaction-core';
+import { dmAnswerText } from './dm-tracking';
 import { UserFacingError } from '../http-error';
 
 type TxRun = (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
@@ -98,6 +101,10 @@ export async function submitEventResponse(input: SubmitInput): Promise<SubmitRes
     const missing = qs.some((q: any, qi: number) => q && q.required && !String(input.data?.[`q_${q.id || qi}`] ?? '').trim());
     if (missing) return { ok: false, error: '필수 질문에 답해주세요.', status: 400 };
   }
+  // ★ C220 §7 희망 시간 — 지난 시간 · 목록에 없는 시간은 저장하기 전에 거절(한 번뿐인 참여를 쓰지 않는다) · 일반 설문은 판정 0
+  if (isSlotSurvey(sectionType, props) && !slotOpen(props, input.data?.q_date, input.data?.q_time)) {
+    return { ok: false, status: 409, error: '지난 시간이에요. 다른 시간을 골라 주세요.' };
+  }
   if (sectionType === 'lucky_draw') {
     const fields = Array.isArray(props.form_fields) ? props.form_fields : [];
     const missing = fields.some((f: any) => f && f.required && f.name && !String(input.data?.[f.name] ?? '').trim());
@@ -133,9 +140,10 @@ export async function submitEventResponse(input: SubmitInput): Promise<SubmitRes
       // 토큰 테이블 미마이그레이션 등 = phone 폴백
     }
   }
+  // ★ C220 같은 판정을 설문 · 선착순의 entry 도 읽는다(recipientsOnly 한 곳 · entry 없음 = 지금 그대로)
   // ★ 1206 §26-4 C-3 참여 자격 — 즉석 놀이가 지정 방식이거나 「문자 · 메일로 받은 사람만」이면 토큰으로 확인된 참여만(참여 줄을 넣기 전 ·
   //   링크만 연 사람이 전화번호를 적어 그 고객의 1인 1회 몫을 먼저 차지하는 길 0) · entry · win_mode 없음 = 판정 0(지금 그대로)
-  if (sectionType === 'roulette' && instantTokenOnly(props) && !tokenVerified) {
+  if (recipientsOnly(section) && !tokenVerified) {
     return { ok: false, status: 409, error: '문자 · 메일로 받은 링크에서 참여할 수 있어요.' };
   }
   if (!customerId) customerId = await resolveCustomerIdByPhone(companyId, input.phone);
@@ -341,7 +349,11 @@ export async function getResponses(companyId: string, dmId: string, page = 1, li
     `SELECT COUNT(*)::int AS n FROM dm_event_responses WHERE company_id = $1 AND campaign_id = $2`,
     [companyId, dmId],
   );
-  return { rows: rows.rows, total: total.rows[0].n, page: Math.max(1, page), limit: safeLimit };
+  // ★ C220 설문 · 투표의 답(옛: 저장만 되고 목록 · 엑셀 어디에도 안 나왔다)
+  const dm = await query(`SELECT sections, pages FROM dm_pages WHERE id = $1 AND company_id = $2`, [dmId, companyId]);
+  const propsOf = new Map(extractFlatSectionsFromDm(dm.rows[0] || {}).map((s: any) => [String(s?.id), s?.props]));
+  const list = rows.rows.map((r: any) => ({ ...r, answer: dmAnswerText(r.section_type, r.response_data, propsOf.get(String(r.section_id))) }));
+  return { rows: list, total: total.rows[0].n, page: Math.max(1, page), limit: safeLimit };
 }
 
 export async function getWinners(companyId: string, dmId: string): Promise<any[]> {
@@ -410,6 +422,7 @@ export function buildResponseExportRows(responses: any[], winners: any[]): any[]
       참여시각: r.occurred_at,
       당첨여부: w || r.response_data?.spin_result?.won ? '당첨' : '',
       당첨등급: w?.rank ?? '',
+      답: r.answer || '',
     };
   });
 }

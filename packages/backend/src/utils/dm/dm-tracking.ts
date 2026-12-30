@@ -7,6 +7,7 @@
  *   - 비콘은 증가분(duration·섹션 카운트)만 보내고 서버가 합산 병합한다.
  *   - 공개 입력이라 키 수·카운터·시간 상한 clamp 필수.
  */
+import { isSlotSurvey, slotText } from './dm-interaction-core';
 
 export interface DmSectionCounter {
   views: number;
@@ -218,9 +219,26 @@ export function buildDmSectionLabel(type: string, props: any): string {
   return text ? `${base} · ${text}` : base;
 }
 
-/** 응답(dm_event_responses.response_data) 사람이 읽는 요약 — 타입별 best effort + 일반 폴백 */
-export function summarizeDmResponse(sectionType: string, data: any): string {
+/** ★ C220 설문 · 투표의 답(질문 · 고른 순서 · props = 지금 그 블록) — 그 밖의 블록 · 지운 블록 · 답 없음 = '' */
+export function dmAnswerText(sectionType: string, data: any, props: any): string {
   const d = data && typeof data === 'object' ? data : {};
+  if (isSlotSurvey(sectionType, props)) return slotText(d.q_date, d.q_time);
+  if (sectionType === 'survey' && Array.isArray(props?.questions)) {
+    const a = props.questions.map((q: any, i: number) => String(d[`q_${q?.id || i}`] ?? '').trim().replace(/\s+/g, ' '));
+    return a.some(Boolean) ? a.map((v: string) => v || '-').join(' / ') : '';
+  }
+  if (sectionType === 'poll' && Array.isArray(d.option_ids) && Array.isArray(props?.options)) {
+    const label = new Map(props.options.map((o: any, i: number) => [String(o?.id || i), String(o?.label || '')]));
+    return d.option_ids.map((id: unknown) => label.get(String(id))).filter(Boolean).join(', ');
+  }
+  return '';
+}
+
+/** 응답(dm_event_responses.response_data) 사람이 읽는 요약 — 타입별 best effort + 일반 폴백 · ★ C220 props(지금 그 블록)를 주면 설문 · 투표는 실제 답 */
+export function summarizeDmResponse(sectionType: string, data: any, props?: any): string {
+  const d = data && typeof data === 'object' ? data : {};
+  const answer = dmAnswerText(sectionType, d, props);
+  if (answer) return `${sectionType === 'poll' ? '투표 선택' : '설문 답변'}: ${answer.slice(0, 300)}`;
   try {
     switch (sectionType) {
       case 'poll': {

@@ -354,9 +354,10 @@ export default function DmDetailModal({ dm, onClose, onEdit, onClone, onStop, on
                     {resp.total === 0 ? <Empty text="아직 응답이 없어요." /> : (
                       <div className="space-y-1.5">
                         {resp.rows.map((r) => (
-                          <div key={r.id} className="flex items-center gap-3 h-10 px-3 rounded-lg bg-white text-[12px] text-slate-700">
+                          <div key={r.id} className={`flex items-center gap-x-3 px-3 rounded-lg bg-white text-[12px] text-slate-700 ${r.answer ? 'flex-wrap gap-y-1 py-2.5' : 'h-10'}`}>
                             <span className="w-[120px] shrink-0 text-slate-500">{new Date(r.occurred_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
                             <span className="truncate flex-1">{maskName(r.customer_name)}</span><span className="text-slate-400">{(SECTION_META as Record<string, { label: string } | undefined>)[r.section_type]?.label || '참여 블록'}</span>
+                            {r.answer && <span className="basis-full font-medium text-slate-900 break-words">{r.answer}</span>}
                           </div>
                         ))}
                         {resp.rows.length < resp.total && (
