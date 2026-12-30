@@ -9,7 +9,7 @@ import { randomUUID } from 'crypto';
 
 const ctl = vi.hoisted(() => ({
   sent: [] as Array<{ phone: string; cb: string; text: string; type: string; ref: string; subject: string }>, onSend: null as null | ((n: number) => Promise<void>), code: new Map<string, number>(), alerts: [] as string[],
-  asked: [] as Array<{ text: { subject: string; body: string }; spent?: ReadonlyArray<unknown>; past?: ReadonlyArray<{ subject: string; body: string; ok: boolean }> }>, write: null as null | ((n: number) => Promise<Array<{ subject: string; body: string }> | null>),
+  asked: [] as Array<{ text: { subject: string; body: string }; spent?: ReadonlyArray<unknown>; past?: ReadonlyArray<{ subject: string; body: string; ok: boolean }> }>, write: null as null | ((n: number) => Promise<Array<{ subject: string; body: string; short?: string }> | null>),
 }));
 vi.mock('../sms-queue', async (orig) => ({
   ...(await orig() as any),
@@ -341,6 +341,21 @@ describe('멈춤 = 그 뒤로 나가는 글 0', () => {
     await openFixRound(b);
     expect(ctl.sent).toHaveLength(1);
     expect((await readFixRun(b))!.endKind).toBe('stopped');
+  });
+  it('할 일을 정하는 사이에 앞 쓰기가 끝나면 또 쓰지 않는다 — 옛 상태로 같은 글을 한 번 더 저장하지 않는다(Codex 짧은 글 1R #4)', async () => {
+    let done: (v?: unknown) => void = () => {}; const gate = new Promise((r) => { done = r; }); const one = { subject: '새 제목', body: '새 글 하나\n무료수신거부 080-000-0000' };
+    ctl.write = async (n) => { if (n === 1) await gate; return [one]; };
+    const id = await begin({ callback: await callback() }); const real = pool.query.bind(pool) as any; const texts = async () => (await real(`SELECT jsonb_array_length(state->'texts') AS n FROM spam_fix_runs WHERE id = $1`, [id])).rows[0].n;
+    try {
+      await runSpamFixCycle(); await until(async () => ctl.asked.length === 1); let armed = true;
+      const spy = vi.spyOn(pool, 'query').mockImplementation((async (...a: any[]) => {
+        const reads = armed && String(a[1]?.[0]) === id && new Error().stack!.includes('stepRun'); const res = await real(...a);   // 할 일을 정하려고 읽은 그 상태만 늦게 돌려준다
+        if (reads) { armed = false; done(); await until(async () => (await texts()) === 1); await new Promise((r) => setTimeout(r, 50)); }
+        return res;
+      }) as any);
+      try { await runSpamFixCycle(); await new Promise((r) => setTimeout(r, 100)); } finally { spy.mockRestore(); }
+      expect([armed, ctl.asked.length, await texts()]).toEqual([false, 1, 1]);
+    } finally { done(); ctl.write = null; await stopFixRun(id); }
   });
   it('쓰는 중에 [그만하기] = 다 쓴 글을 버린다 · 줄에 싣지 못한 글은 보낸 수로 세지 않고 120초 뒤 답 없음', async () => {
     let done = () => {}; ctl.write = () => new Promise((r) => { done = () => r([{ subject: 'x', body: 'y' }]); });
@@ -713,6 +728,28 @@ describe('크레딧 — 찾았을 때만 3(★1228 Harold 「3크레딧으로 �
     expect(await view(id)).toMatchObject({ charged: 3, end: { kind: 'found', body: expect.stringContaining('새 글 11'), subject: '새 제목 11' } });
     expect([(await paid()).length, await left(), ctl.sent.length]).toEqual([1, 7, sent]);
     expect(await openFixRun(next)).toBe('gone');   // 보관한 결과가 아니다
+  });
+  it('짧게 줄인 글로 찾으면 걷지 않고 보관한다 — 글자 수와 빠진 내용만 보이고 글은 숨는다 · 열면 3 · 두 번 눌러도 한 번 · 무료 체험은 바로 보인다(★1231 §26)', async () => {
+    const TEXT = { subject: '짧은 제목', body: '짧은 새 글 안내\n무료수신거부 080-000-0000', short: '매장 안내' };
+    ctl.write = async () => [TEXT];
+    try {
+      const f = fresh(); const id = await begin({ ...mine, ...f, callback: await callback(PAY) }); await drive(id, ktWord);
+      const held = await view(id);
+      expect(held).toMatchObject({ status: 'done', charged: 0, due: 3, short: { from: f.body.length, to: TEXT.body.length, gone: '매장 안내' }, end: { kind: 'unpaid', body: null, subject: null, text: expect.stringContaining('짧게 줄인 글') } });
+      expect(JSON.stringify(held)).not.toContain('짧은 새 글'); expect([(await paid()).length, await left(), (await readFixRun(id))!.resultText]).toEqual([0, 10, null]);
+      const sent = ctl.sent.length;
+      expect(await Promise.all([openFixRun(id), openFixRun(id)])).toEqual(['ok', 'ok']);
+      expect(await view(id)).toMatchObject({ charged: 3, due: null, short: { gone: '매장 안내' }, end: { kind: 'found', body: expect.stringContaining('짧은 새 글'), subject: '짧은 제목' } });
+      expect([(await paid()).length, await left(), ctl.sent.length]).toEqual([1, 7, sent]);
+      // 무료 체험(값이 없는 일감)은 바로 보인다 · 크레딧제가 없는 회사는 알리고 0 으로 연다
+      const cb = await callback(PAY); const test = randomUUID(); const g = fresh();
+      await pool.query(`INSERT INTO spam_filter_tests (id, company_id, user_id, callback_number, message_content_lms, message_hash, status, source, completed_at) VALUES ($1, $2, $3, $4, $5, 'h-1231', 'completed', 'trial', NOW())`, [test, PAY, PUS, cb, g.body]);
+      const trial = await begin({ ...mine, ...g, callback: cb, owner: 'check', parentTestId: test, carriers: ['KT'], lms: true }); await drive(trial, ktWord);
+      expect(await view(trial)).toMatchObject({ charged: 0, short: { gone: '매장 안내' }, end: { kind: 'found', body: expect.stringContaining('짧은 새 글') } });
+      const free = await begin({ callback: await callback() }); await drive(free, ktWord);
+      expect(await view(free)).toMatchObject({ charged: 0, due: 0, end: { kind: 'unpaid', body: null } }); expect(await openFixRun(free)).toBe('ok');
+      expect(await view(free)).toMatchObject({ charged: 0, end: { kind: 'found', body: expect.stringContaining('짧은 새 글') } }); expect(await left()).toBe(7);
+    } finally { ctl.write = null; }
   });
   it('회사 행이 다른 일에 잡혀 있으면 2초만 기다리고 넘긴다 → 풀린 뒤 그 일감이 3', async () => {
     const id = await begin({ ...mine, ...fresh(), callback: await callback(PAY) });

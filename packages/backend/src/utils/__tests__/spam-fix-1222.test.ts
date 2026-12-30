@@ -69,7 +69,8 @@ function run(source: FixText, block: Blocks, o: Opt = {}, env: Partial<FixEnv> =
 }
 
 describe('순서 — 새로 쓴 글을 한 통씩 보내다가 도착하면 멈추고, 그 글을 나머지 통신사에 확인한다(★1227 Harold 「너무 많은 문자를 소모하지 않고 효율적으로」)', () => {
-  const KT1 = (): FixState => recordTexts(startFixState({ owner: 'card', all: ALL, carriers: ['KT'], source: SRC, env: { ad: true, lms: true, opt080: '', sample: null } }), [V(1), V(2), V(3), V(4)]);
+  const KT0 = (): FixState => startFixState({ owner: 'card', all: ALL, carriers: ['KT'], source: SRC, env: { ad: true, lms: true, opt080: '', sample: null } });
+  const KT1 = (): FixState => recordTexts(KT0(), [V(1), V(2), V(3), V(4)]);
   it('첫 글이 도착하면 새 글에 쓰는 문자는 세 통 — 원문 셋 + 하나 + 나머지 둘 · 원문을 기다리는 동안 새 글을 써 둔다', () => {
     expect(run(SRC, only('KT', has('혜택')))).toMatchObject({ end: { kind: 'found', text: 0 }, sent: 3 + 1 + 2, waits: 3, asked: 1, steps: ['check', 'send', 'check', 'end'] });
   });
@@ -99,6 +100,23 @@ describe('순서 — 새로 쓴 글을 한 통씩 보내다가 도착하면 멈�
     const b: Blocks = (t, c) => (c === 'KT' && t.includes('혜택')) || (c === 'LGU' && t.includes('새 글 11'));
     expect(run(SRC, b)).toMatchObject({ end: { kind: 'not_found', carriers: ['LGU'], tried: 1 }, sent: 6 });
     expect(run(SRC, b, { carriers: ['KT'] })).toMatchObject({ end: { kind: 'found', text: 1 }, sent: 6 });
+  });
+  it('짧게 줄인 글은 마지막 한 번에만 — 모양을 지킨 글 둘이 막힌 뒤 · 쓴 차례와 상관없다 · 먼저 도착하면 보내지 않는다(★1231 §26)', () => {
+    const cut = { ...V(9), short: '회사의 다짐' }; const w = () => [cut, V(1), V(2), V(3)]; const pass = (n: number): Blocks => (t, c) => c === 'KT' && !t.includes(`새 글 ${n}`);
+    expect(run(SRC, pass(9), { write: w })).toMatchObject({ end: { kind: 'found', text: 0 }, sent: 8 });
+    expect(run(SRC, pass(2), { write: w })).toMatchObject({ end: { kind: 'found', text: 2 }, sent: 7 });
+    expect(run(SRC, pass(3), { write: w })).toMatchObject({ end: { kind: 'not_found', tried: 3 }, sent: 6 });   // 셋째 모양을 지킨 글 대신 짧은 글
+  });
+  it('모양을 지킨 글이 하나뿐이면 답을 기다리는 동안 하나 더 쓴다 · 더 나오지 않으면 짧은 글을 보낸다 · 두 통신사가 막아 두 번만 보낼 수 있으면 둘째가 짧은 글', () => {
+    const cut = { ...V(9), short: '' }; let s = recordTexts(KT0(), [V(1), cut]); const mark = (x: Record<string, FixMark>) => nextFixStep(s, x);
+    expect(mark({}).step).toMatchObject({ do: 'send', at: [0] }); s = roundSent(s, { at: [0], to: ['KT'] });
+    expect(mark({ '0|KT': 'wait' })).toMatchObject({ step: { do: 'wait' }, write: true }); expect(mark({ '0|KT': 'blocked' }).step).toEqual({ do: 'write' });
+    s = recordTexts(s, []); expect(mark({ '0|KT': 'wait' }).write).toBeFalsy(); expect(mark({ '0|KT': 'blocked' }).step).toMatchObject({ do: 'send', at: [1] });
+    expect(run(SRC, (t, c) => c !== 'SKT' && !t.includes('새 글 9'), { write: () => [V(1), V(2), cut] })).toMatchObject({ end: { kind: 'found', text: 2 }, sent: 8 });
+    const only = recordTexts(KT0(), [cut]); expect(only.dry).toBe(true); expect(nextFixStep(only, {}).step).toMatchObject({ do: 'send', at: [0] });
+  });
+  it('짧은 글로 찾아 보관했으면 짧게 줄였다고 말한다 · 크레딧이 모자라 보관한 말과 다르다', () => {
+    const say = (short?: boolean) => fixEndText({ kind: 'unpaid', carriers: ALL, text: 0, short }); expect(say(true)).toContain('짧게 줄인 글'); expect(say(true)).not.toContain('크레딧'); expect(say()).toContain('크레딧이 모자라');
   });
   it('이미 막힌 통신사를 알면(오늘의 검사 · 체험 검사) 원문을 다시 보내지 않는다', () => {
     expect(run(SRC, only('KT', has('혜택')), { carriers: ['KT'] })).toMatchObject({ end: { kind: 'found' }, sent: 3, waits: 2, steps: ['write', 'send', 'check', 'end'] });

@@ -16,7 +16,7 @@ import { insertTestSmsQueue } from '../sms-queue';
 import { SUCCESS_CODES, PENDING_CODES, CARRIER_NETS, getCarrierLabel } from '../sms-result-map';
 import { sendSystemAlert } from '../system-alert';
 import { getCreditCost, kstDateTag } from '../ai-credit-calc';
-import { InsufficientCreditError, hasCreditForStrict, isChargedByKey, settleCreditInTx } from '../ai-credit';
+import { InsufficientCreditError, hasCreditForStrict, isChargedByKey, isCreditEnabledStrict, settleCreditInTx } from '../ai-credit';
 import { getOpt080Number } from '../messageUtils';
 import { smsRowOverLimit, eucKrByteLength, LMS_MAX_BYTES } from '../message-byte';
 import { smsTextPlaces } from '../message-sanitizer';
@@ -29,7 +29,7 @@ import { SPAM_TRIAL_SOURCE, spamCustomerTestSql } from '../spam-trial';
 import { computeMessageHash, decideUnconfirmed, enqueueSpamTest, fetchSpamQtmsgRows, registerSpamFixLane, resolveSpamReportTest, spamGatewayRejectionOf, spamReportHash, stripCarrierOriginTag, SPAM_ONE_PHONE_SQL } from '../spam-test-queue';
 import { createCustomShortLink, customShortLinkUrl } from '../dm/dm-custom-short-link';
 import {
-  FIX_MAX_SENT, FIX_NEXT_SECONDS, FIX_ROUND_WAIT_MS, FIX_SOURCE, FIX_STATE_V, assembleFix, bare, canShorten, fixEndText, fixPhase, fixTagOf, hasAdHead, judgeFixCheck, judgeProbe, linkTarget, markOfResult,
+  FIX_MAX_SENT, FIX_NEXT_SECONDS, FIX_ROUND_WAIT_MS, FIX_SOURCE, FIX_STATE_V, assembleFix, bare, canShorten, cutFrom, fixEndText, fixPhase, fixTagOf, hasAdHead, judgeFixCheck, judgeProbe, linkTarget, markOfResult,
   nextFixStep, recordAsk, recordCheck, recordTexts, roundSent, sameAsSent, startFixState, startText, textOf, wordsOf,
   type FixEnv, type FixMark, type FixMarks, type FixOwner, type FixProbeRow, type FixState, type FixStep, type FixText,
 } from './fix-plan';
@@ -121,11 +121,13 @@ const nextOf = async (r: FixRun, run: SqlRun = query) => nextFixStep(r.state, r.
 /**
  * 상태 저장 한 곳 — 내가 읽은 rev 일 때만 · 끝난 일감은 바꾸지 않는다. 다음 할 일이 「끝」이면 끝 칸까지 함께 적는다.
  *   ★ 1228 값이 붙은 일감(접수할 때 알린 값 = state.fee)이 찾았으면 크레딧을 걷는 것과 한 트랜잭션이다(둘 다 되거나 둘 다 없던 일) · 모자라면 글을 보관한 채 끝낸다(unpaid).
+ *   ★ 1231 짧게 줄인 글로 찾았으면 걷지 않고 보관한다 → 고객이 짧아진 것을 보고 열 때 걷는다(openFixRun = 이미 끝난 일감 · §26).
  *   closeRound = 묶음을 닫는다 · status = 물음 · 물음 풀기. 돌려줌 = 저장했는가(그 사이 멈춤 · 다른 손 = 거짓).
  */
 async function saveState(r: FixRun, next: FixState, opts: { closeRound?: boolean; status?: 'running' | 'asking' } = {}, run: SqlRun = query): Promise<boolean> {
   const { state } = await nextOf({ ...r, state: next }, run);
   if (state.end?.kind !== 'found' || !state.fee) return writeState(r, state, opts, run);
+  if (r.status !== 'done' && textOf(state, state.end.text!).short !== undefined) return writeState(r, { ...state, end: { ...state.end, kind: 'unpaid', short: true } }, opts, run);
   const settle = async (tx: SqlRun) => {
     if ((await tx(`SELECT 1 FROM spam_fix_runs WHERE id = $1::uuid AND rev = $2 AND ${OPEN_SQL} FOR UPDATE`, [r.id, r.rev])).rows.length === 0) return false;
     const charged = await chargeFound(r, tx);
@@ -133,7 +135,7 @@ async function saveState(r: FixRun, next: FixState, opts: { closeRound?: boolean
   };
   return run === query ? withTransaction(settle) : settle(run);
 }
-/** 아직 바꿀 수 있는 일감 — 도는 중 · 찾았지만 크레딧이 모자라 보관한 것 */
+/** 아직 바꿀 수 있는 일감 — 도는 중 · 찾았지만 값을 내지 않아 보관한 것 */
 const OPEN_SQL = `(status <> 'done' OR end_kind = 'unpaid')`;
 async function writeState(r: FixRun, state: FixState, opts: { closeRound?: boolean; status?: 'running' | 'asking' }, run: SqlRun): Promise<boolean> {
   const end = state.end;
@@ -172,7 +174,7 @@ async function chargeFound(r: FixRun, run: SqlRun): Promise<number | null> {
     return null;
   }
 }
-/** 보관한 결과 열기(충전한 뒤) — 같은 키로 걷고 연다 · 문자 0 · ok = 열렸다(이미 연 것도) · short = 아직 모자람 · gone = 보관한 결과가 아니다 */
+/** 보관한 결과 열기(충전한 뒤 · 짧아진 것을 본 뒤) — 같은 키로 걷고 연다 · 문자 0 · ok = 열렸다(이미 연 것도) · short = 아직 모자람 · gone = 보관한 결과가 아니다 */
 export async function openFixRun(id: string): Promise<'ok' | 'short' | 'gone'> {
   return withTransaction(async (run) => {
     const r = await readFixRun(id, run, true);
@@ -486,17 +488,22 @@ async function pastTexts(r: FixRun): Promise<PastText[]> {
 
 /** 새 글을 쓰는 중인 일감(이 프로세스 · 재시작 = 다시 부른다) — 원문 확인과 함께 돈다 → 다 쓰면 그때의 최신 상태에 넣는다 */
 const _writing = new Set<string>();
-function write(r: FixRun): void {
-  if (_writing.has(r.id)) return;
-  _writing.add(r.id);
-  void pastTexts(r).catch((e: any) => { console.error(`${LOG} 보내 본 글 읽기 실패(바탕 없이 쓴다) run=${r.id}:`, e?.message || e); return [] as PastText[]; })
+function write(id: string): void {
+  if (_writing.has(id)) return;
+  _writing.add(id);
+  void writeNow(id).catch((e: any) => console.error(`${LOG} 새로 쓴 글 저장 오류 run=${id}:`, e?.message || e)).finally(() => _writing.delete(id));
+}
+/** 자리를 잡은 뒤 다시 읽는다 — 부른 쪽이 읽고 나서 앞 쓰기가 글을 저장했으면 같은 글을 또 쓰지 않는다(Codex 짧은 글 1R #4) */
+async function writeNow(id: string): Promise<void> {
+  const r = await readFixRun(id);
+  if (!r || r.status !== 'running' || !(await nextOf(r)).write) return;
+  await pastTexts(r).catch((e: any) => { console.error(`${LOG} 보내 본 글 읽기 실패(바탕 없이 쓴다) run=${r.id}:`, e?.message || e); return [] as PastText[]; })
     .then((past) => fixWhole({ companyId: r.companyId, userId: r.userId }, { text: startText(r.state), source: r.state.source, env: r.state.env, spent: r.state.texts, past }))
     .catch((e: any) => { console.error(`${LOG} 새로 쓰기 실패 run=${r.id}:`, e?.message || e); return null; })   // 답 없음으로 센다(세 번이면 멈춘다)
     .then((got) => withTransaction(async (run) => {
       const now = await readFixRun(r.id, run, true);
       if (now?.status === 'running') await saveState(now, recordTexts(now.state, got && got.texts), {}, run);
-    }))
-    .catch((e: any) => console.error(`${LOG} 새로 쓴 글 저장 오류 run=${r.id}:`, e?.message || e)).finally(() => _writing.delete(r.id));
+    }));
 }
 
 /** 주소들을 한줄로 짧은 주소로(하나라도 못 만들면 null · http 없이 적은 주소는 그 꼴 그대로) — 부르는 쪽 트랜잭션 안에서 만든다(되돌리면 링크도 사라진다) */
@@ -548,11 +555,12 @@ async function stepCheck(r: FixRun, step: Extract<FixStep, { do: 'check' }>): Pr
   await saveState(r, recordCheck(state, step, reason ? { error: 'failed', reason } : j));
 }
 
-/** 묶음이 열려 있지 않은 일감의 다음 한 걸음(보내기는 줄이 차례를 준다) · 새 글은 원문 확인을 기다리는 동안에도 쓴다 */
+/** 묶음이 열려 있지 않은 일감의 다음 한 걸음(보내기는 줄이 차례를 준다) · 새 글은 원문 확인 · 보낸 글의 답을 기다리는 동안에도 쓴다 */
 async function stepRun(id: string): Promise<void> {
   let r = await readFixRun(id);
-  if (!r || r.status !== 'running' || r.openedAtMs !== null) return;
+  if (!r || r.status !== 'running') return;
   const { state, step, write: now } = await nextOf(r);
+  if (r.openedAtMs !== null) { if (now) write(id); return; }
   if (step.do === 'check' && !state.now) {   // 어느 글을 어느 통신사에 확인하는지 먼저 적는다
     if (!(await saveState(r, { ...state, now: { text: step.text, to: step.carriers } }))) return;
     r = await readFixRun(id);
@@ -560,7 +568,7 @@ async function stepRun(id: string): Promise<void> {
   }
   if (step.do === 'end') { await saveState(r, state); return; }
   if (step.do === 'check') await stepCheck(r, step);   // 쓰기보다 먼저 — 등록은 읽은 상태가 그대로일 때만 된다(쓰기가 먼저 끝나면 한 주기 늦는다)
-  if (now) write(r);
+  if (now) write(id);
   if (step.do !== 'ask') return;
   if (!step.auto) { await saveState(r, state, { status: 'asking' }); return; }
   await withTransaction(async (run) => { const x = await readFixRun(id, run, true); if (x?.status === 'running' && x.rev === r.rev) await settleUrls(x, state, step.urls, run); });
@@ -622,6 +630,8 @@ export function startSpamFixWorker(): void {
 export async function fixRunView(r: FixRun) {
   const done = r.status === 'done';
   const got = done ? {} : await marksOf(r, r.state); const { step, state: seen } = done ? { step: null, state: r.state } : nextFixStep(r.state, got);
+  const won = r.state.texts?.[r.state.end?.text ?? FIX_SOURCE];   // 옛 꼴(v 1)로 끝난 기록에는 texts 가 없다
+  const cut = won?.short === undefined ? null : cutFrom(r.state.source, won);
   const waiting = r.status === 'running' && r.openedAtMs === null && step?.do === 'send'
     ? Number((await query(`SELECT COUNT(*)::int AS n FROM spam_filter_tests WHERE status IN ('queued', 'active')`)).rows[0]?.n || 0) + ((await fixRoundOpen()) ? 1 : 0) : 0;
   // 이 글에 보낸 시험 문자 = 새 글(발송 줄에 실린 것) + 확인(줄에서 닫혀 나가지 않은 확인은 빼고)
@@ -631,10 +641,12 @@ export async function fixRunView(r: FixRun) {
               WHERE t.company_id = $2::uuid AND t.created_at >= $3::timestamptz AND t.batch_id = $1::uuid AND (t.status = 'active' OR x.result IS NOT NULL)) AS n`, [r.id, r.companyId, r.createdAt])).rows[0].n);
   return {
     id: r.id, status: r.status, owner: r.owner, phase: done ? null : fixPhase(r.state, got), waiting, sent, max: FIX_MAX_SENT, /** 걷은 크레딧 */ charged: r.state.charged ?? 0,
-    /** 보관한 결과를 여는 값(그 밖 = null) — 같은 날 같은 글을 다른 일감에서 이미 냈으면 0 */
-    due: r.endKind === 'unpaid' ? (await isChargedByKey(r.companyId, keyOf(r)) ? 0 : r.state.fee ?? 0) : null, callback: r.callback, isAd: r.state.env.ad, createdAt: r.createdAt,
+    /** 보관한 결과를 여는 값(그 밖 = null) — 같은 날 같은 글을 다른 일감에서 이미 냈거나 크레딧제가 없는 회사면 0(걷는 쪽과 같다) */
+    due: r.endKind === 'unpaid' ? (!(await isCreditEnabledStrict(r.companyId)) || await isChargedByKey(r.companyId, keyOf(r)) ? 0 : r.state.fee ?? 0) : null, callback: r.callback, isAd: r.state.env.ad, createdAt: r.createdAt,
     blocked: done ? [] : seen.carriers.map(getCarrierLabel),
     source: { subject: r.state.source.subject, body: r.state.source.body },
+    /** 찾은 글이 짧게 줄인 글이면 = 글자 수(넣은 글 → 찾은 글) · 빠진 내용. 보관한 글도 이것만은 보여 준다(보고 열지 정한다) */
+    short: cut && { ...cut, gone: won!.short! },
     ask: r.status === 'asking' && step?.do === 'ask' ? { urls: step.urls, expiresAt: r.askExpiresAt } : null,
     end: done ? { kind: r.endKind, text: r.endText, body: r.resultText, subject: r.resultSubject, carriers: r.state.all.map(getCarrierLabel), retry: trialFixLeft(r) } : null,
   };

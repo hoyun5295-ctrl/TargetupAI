@@ -18,6 +18,8 @@ export interface FixRunView {
   /** 원문을 막은 통신사 */
   blocked: string[];
   source: { subject: string; body: string };
+  /** 찾은 글이 짧게 줄인 글이면 = 글자 수(넣은 글 → 찾은 글) · 빠진 내용 — 보관한 결과에도 온다 */
+  short: { from: number; to: number; gone: string } | null;
   ask: { urls: string[] } | null;
   end: { kind: string; text: string; body: string | null; subject: string | null; carriers: string[]; retry: boolean } | null;
 }
@@ -90,16 +92,27 @@ function Sheet({ subject, body, quiet }: { subject: string | null; body: string;
   );
 }
 
+/** 짧게 줄인 글로 찾았다 — 무엇이 달라졌는지 먼저 알린다 */
+function Shorter({ short }: { short: NonNullable<FixRunView['short']> }) {
+  return (
+    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/60 px-3.5 py-3 text-[13px] text-stone-900 leading-relaxed">
+      <p>글자 수가 <b className="tabular-nums">{short.from.toLocaleString()}자</b>에서 <b className="tabular-nums">{short.to.toLocaleString()}자</b>로 줄었어요.</p>
+      {short.gone && <p className="mt-1 [overflow-wrap:anywhere]">빠진 내용: {short.gone}</p>}
+    </div>
+  );
+}
+
 function Result({ run, quietCopy, children }: { run: FixRunView; quietCopy?: boolean; children?: ReactNode }) {
   const copy = useCopy();
   const end = run.end!;
-  if (end.body === null) return <><p className="text-[14px] font-bold text-stone-900 leading-relaxed">{end.text}</p>{children && <div className="mt-3 flex flex-wrap gap-2">{children}</div>}</>;
+  if (end.body === null) return <><p className="text-[14px] font-bold text-stone-900 leading-relaxed">{end.text}</p>{run.short && <Shorter short={run.short} />}{children && <div className="mt-3 flex flex-wrap gap-2">{children}</div>}</>;
   // 넣은 글과 나란히 = 화면에서만(검사 창은 작성 칸에 넣은 글이 그대로 보인다)
   const both = end.kind === 'found' && !quietCopy;
   return (
     <>
       <p className="text-[15px] font-extrabold text-stone-900 leading-snug">{end.text}</p>
-      {end.kind === 'found' && <p className="mt-1 text-[12.5px] text-stone-600 leading-relaxed">{end.carriers.join(' · ')}에 모두 도착했어요. 같은 내용을 다르게 쓴 글이니 보내기 전에 한 번 읽어 봐 주세요.</p>}
+      {end.kind === 'found' && <p className="mt-1 text-[12.5px] text-stone-600 leading-relaxed">{end.carriers.join(' · ')}에 모두 도착했어요. {run.short ? '넣은 글보다 짧게 줄인' : '같은 내용을 다르게 쓴'} 글이니 보내기 전에 한 번 읽어 봐 주세요.</p>}
+      {run.short && <Shorter short={run.short} />}
       <div className={both ? 'mt-3 grid grid-cols-1 xl:grid-cols-2 gap-3 items-start' : 'mt-3'}>
         <div className="min-w-0">
           {both && <b className="block mb-1.5 text-[12.5px] text-stone-900">도착한 글</b>}
@@ -134,13 +147,13 @@ export default function SpamFixView({ run, again, actions, quietCopy }: { run: F
 
   if (run.end) {
     const held = run.end.kind === 'unpaid';
-    const paid = run.owner !== 'card' || held ? '' : run.charged ? `${run.charged}크레딧을 썼어요.` : '크레딧은 들지 않았어요.';
+    const paid = run.owner !== 'card' || held ? (run.short && run.due ? '열지 않으면 크레딧은 들지 않아요.' : '') : run.charged ? `${run.charged}크레딧을 썼어요.` : '크레딧은 들지 않았어요.';
     return (
       <div className="break-keep">
         <Result run={run} quietCopy={quietCopy}>
           {held && <>
             <button type="button" disabled={!!busy} onClick={() => void post('open', {}, 'open')} className={FIX_PRIMARY}>{spin('open')}{run.due ? `${run.due}크레딧으로 ` : ''}결과 보기</button>
-            {!!run.due && <a href="/pricing" target="_blank" rel="noreferrer" className={FIX_GHOST}>충전하러 가기</a>}
+            {!!run.due && !run.short && <a href="/pricing" target="_blank" rel="noreferrer" className={FIX_GHOST}>충전하러 가기</a>}
           </>}
           {actions}
         </Result>

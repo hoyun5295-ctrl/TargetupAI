@@ -75,11 +75,15 @@ export const shortLinksOf = (t: FixText, env: Pick<FixEnv, 'sample'>): string[] 
 }))];
 /** 시작한 자리 — card = AI 오퍼레이터의 카드(요금제) · check = 무료 체험 검사 창(막힌 체험 검사마다 한 번). 표에는 옛 agency(대행 · 1226 뺌)가 남아 있다 */
 export type FixOwner = 'card' | 'check';
-/** unpaid = 찾았지만 크레딧이 모자라 보관한 글(충전하면 연다 · end.text = 그 글) */
+/** unpaid = 찾았지만 아직 값을 내지 않아 보관한 글(크레딧이 모자랐다 · 짧게 줄인 글이라 먼저 알린다) — 열면 걷는다 · end.text = 그 글 */
 export type FixEndKind = 'as_is' | 'found' | 'unpaid' | 'not_found' | 'no_reply' | 'failed' | 'refused' | 'stopped';
 
-/** 글 한 벌(고객이 넣은 꼴 그대로) + 보낼 글을 만드는 데 드는 값 */
-export interface FixText { body: string; subject: string }
+/** 글 한 벌(고객이 넣은 꼴 그대로) — short = 원문보다 짧게 줄여 쓴 글 · 값 = 빠진 내용(없으면 빈 글자) · 모양을 지킨 글에는 없다 */
+export interface FixText { body: string; subject: string; short?: string }
+/** 고객이 넣은 글을 짧게 줄인 글인가(글자 수 80% 이하) — null = 아니다. 줄여 쓴 글을 고르는 쪽(fix-whole)과 「줄었어요」라고 알리는 화면(fixRunView)이 이 하나로 센다.
+ *   몇 글자만 줄고 항목이 문장으로 이어진 글은 짧은 글이 아니다(1231 미리 보기 = 폴라초이스 289자 → 287자) */
+const CUT = 0.8;
+export const cutFrom = (source: FixText, t: FixText): { from: number; to: number } | null => (t.body.length <= source.body.length * CUT ? { from: source.body.length, to: t.body.length } : null);
 /** sample = 발송 창이 그 글에 실제로 쓴 칸 이름(「%이름%」 글자 그대로) → 넣은 값 · null = 받는 사람이 없다(카드에 붙여 넣은 글) */
 export interface FixEnv { ad: boolean; lms: boolean; opt080: string; sample: Record<string, string> | null }
 /** 말 하나 = 제목(s) · 본문(b)의 한 줄 속 자리 */
@@ -96,7 +100,7 @@ export interface FixState {
   source: FixText; env: FixEnv;
   /** 남의 단축 URL 을 한줄로 짧은 주소로 — yes = 시작할 때 골랐다 · ask = 원문이 막힌 뒤 묻는다 · 한 번 쓰고 지운다 · linked = 바꾼 글(있으면 이 글에서 새로 쓴다) */
   linkFirst?: 'yes' | 'ask'; linked?: FixText;
-  /** 새로 쓴 글(쓴 차례) · dry = 써 봤지만 쓸 글이 나오지 않았다 · aiDown = AI 가 이어서 답하지 않은 수 */
+  /** 새로 쓴 글(쓴 차례) · dry = 써 봤지만 모양을 지킨 글이 나오지 않았다 · aiDown = AI 가 이어서 답하지 않은 수 */
   texts: FixText[]; dry?: boolean; aiDown?: number;
   /** 보낸 묶음 = 글 번호(하나씩) · 통신사 */
   rounds: Array<{ at: number[]; to: string[] }>;
@@ -104,7 +108,7 @@ export interface FixState {
   now?: { text: number; to: string[] };
   /** 끝난 확인(일반 검사 · 차례 = 이름표 번호) — error = 답을 다 받지 못했다 */
   checks: Array<{ text: number; to: string[]; error?: 'no_reply' | 'failed'; reason?: string }>;
-  end: { kind: FixEndKind; carriers: string[]; reason?: string; text?: number; tried?: number } | null;
+  end: { kind: FixEndKind; carriers: string[]; reason?: string; text?: number; tried?: number; /** 짧게 줄인 글이라 먼저 알리려고 보관했다(unpaid) */ short?: boolean } | null;
   /** 접수할 때 알린 값 — 찾으면 이만큼 걷는다 · 없음 = 걷지 않는다(무료 체험 · 값을 붙이기 전에 시작한 일감) */
   fee?: number;
   /** 이 일감이 걷은 크레딧(화면 표시용 · 진실 = 크레딧 원장) */
@@ -205,10 +209,10 @@ export function recordAsk(s: FixState, links: Record<string, string> | null, fit
   const { linkFirst: _used, ...n } = s; const linked = links ? putLinks(s.source, links, s.env) : null;
   return linked && fits(linked) ? { ...n, linked } : n;
 }
-/** 새로 쓴 글 — null = AI 가 답하지 않았다(써 본 것으로 치지 않는다) · 빈 목록 = 써 봤지만 쓸 글이 없다 */
+/** 새로 쓴 글 — null = AI 가 답하지 않았다(써 본 것으로 치지 않는다) · 모양을 지킨 글이 하나도 없으면 더 쓰지 않는다 */
 export function recordTexts(s: FixState, texts: readonly FixText[] | null): FixState {
   if (!texts) return { ...s, aiDown: (s.aiDown ?? 0) + 1 };
-  return { ...s, aiDown: 0, texts: [...s.texts, ...texts], ...(texts.length === 0 ? { dry: true } : {}) };
+  return { ...s, aiDown: 0, texts: [...s.texts, ...texts], ...(texts.some((t) => t.short === undefined) ? {} : { dry: true }) };
 }
 /** 묶음을 보냈다 */
 export const roundSent = (s: FixState, step: { at: number[]; to: string[] }): FixState => ({ ...s, rounds: [...s.rounds, { at: step.at, to: step.to }] });
@@ -224,8 +228,9 @@ export function recordCheck(s: FixState, step: { text: number; carriers: string[
 const sentOf = (s: FixState) => s.checks.reduce((n, c) => n + c.to.length, 0) + s.rounds.reduce((n, r) => n + r.at.length * r.to.length, 0);
 
 /**
- * 지금 상태와 답에서 다음 할 일 하나 · write = 그동안 AI 가 글을 쓰고 있어야 한다(원문 확인을 기다리는 동안 미리 쓴다).
+ * 지금 상태와 답에서 다음 할 일 하나 · write = 그동안 AI 가 글을 쓰고 있어야 한다(원문 확인 · 보낸 글의 답을 기다리는 동안 미리 쓴다).
  *   차례 = 주소 바꾸기 → 원문 확인(막은 통신사 가리기) → 새 글을 막힌 통신사에 한 통씩(도착할 확률이 높은 글부터 · 셋까지) → 도착하면 나머지 통신사 확인 → 끝. 써 둔 글이 모자라면 막힌 글을 보고 다시 쓴다.
+ *   ★1231 원문의 모양을 지킨 글이 먼저 · 마지막 한 번 = 짧게 줄인 글(§26 · 톤28 = 모양을 지킨 글 열셋이 막히고 줄인 글이 도착).
  */
 export function nextFixStep(s: FixState, got: FixMarks = {}): { state: FixState; step: FixStep; write: boolean } {
   const go = (step: FixStep, write = step.do === 'write') => ({ state: s, step, write });
@@ -259,13 +264,15 @@ export function nextFixStep(s: FixState, got: FixMarks = {}): { state: FixState;
     const to = s.all.filter((c) => mark(i, c) !== 'pass');
     if (errorsOf(i).length < 2 && used + to.length <= FIX_MAX_SENT) return check(i, to);
   }
-  if (sent.some((i) => s.carriers.some((c) => mark(i, c) === 'wait'))) return go({ do: 'wait' });
   // 더 보낼 수 있는가 — 나머지 통신사 확인의 몫을 남긴다
-  if (sent.length < FIX_MAX_TEXTS && used + s.all.length <= FIX_MAX_SENT) {
-    const next = s.texts.findIndex((_t, i) => !sent.includes(i));   // 쓴 차례 = 도착할 확률이 높은 차례(fix-whole)
-    if (next >= 0) return go({ do: 'send', at: [next], to: s.carriers });
-    if (!s.dry && !aiGone) return go({ do: 'write' });
-  }
+  const room = sent.length < FIX_MAX_TEXTS && used + s.all.length <= FIX_MAX_SENT; const canWrite = !s.dry && !aiGone;
+  const left = s.texts.map((_t, i) => i).filter((i) => !sent.includes(i));   // 쓴 차례 = 도착할 확률이 높은 차례(fix-whole)
+  const kept = left.find((i) => s.texts[i].short === undefined); const brief = left.find((i) => s.texts[i].short !== undefined);
+  const last = sent.length > 0 && (sent.length + 1 === FIX_MAX_TEXTS || used + s.carriers.length + s.all.length > FIX_MAX_SENT);   // 이번에 보내면 더 보낼 수 없다
+  const next = last ? brief ?? kept : kept ?? (canWrite ? undefined : brief);
+  if (sent.some((i) => s.carriers.some((c) => mark(i, c) === 'wait'))) return go({ do: 'wait' }, room && next === undefined && canWrite);
+  if (room && next !== undefined) return go({ do: 'send', at: [next], to: s.carriers });
+  if (room && canWrite) return go({ do: 'write' });
   if (sent.some((i) => s.carriers.some((c) => mark(i, c) === 'slow'))) return go({ do: 'wait' });   // 더 보낼 글이 없다 → 늦은 도착까지 본다
   // 끝 — 도착했다고 말할 글이 없다. 아직 뒤집힐 수 있는 답(확인 중 = 막힘인지 단말 고장 · 늦은 도착인지 모른다)이 있으면 확인 문자의 답까지 본다: 원문 · 막은 통신사가 따로 없는 새 글
   const source = (m: FixMark) => s.carriers.filter((c) => mark(FIX_SOURCE, c) === m);
@@ -329,6 +336,7 @@ export function fixEndText(end: NonNullable<FixState['end']>, formal = false): s
   const where = names(end.carriers) || '통신사';
   if (end.kind === 'as_is') return say('지금 다시 보내니 세 통신사에 모두 도착했어요. 고치지 않고 보내셔도 돼요.', '다시 보내니 세 통신사에 모두 도착했습니다.');
   if (end.kind === 'found') return say('도착하는 글을 찾았어요.', '도착하는 글을 찾았습니다.');
+  if (end.kind === 'unpaid' && end.short) return say('도착하는 글을 찾았어요. 넣은 글보다 짧게 줄인 글이에요.', '도착하는 글을 찾았고, 넣은 글보다 짧게 줄인 글입니다.');
   if (end.kind === 'unpaid') return say('도착하는 글을 찾았어요. 찾는 사이 크레딧이 모자라 보관해 두었어요.', '도착하는 글을 찾았고, 크레딧이 모자라 보관해 두었습니다.');
   if (end.kind === 'no_reply') return say(`이 번호로 보낸 확인 문자가 ${where}에 도착했는지 알 수 없어 멈췄어요. 발신번호가 막혔거나 검사 응답이 늦는 경우예요.`, `확인 문자가 ${where}에 도착했는지 알 수 없어 확인하지 못했습니다.`);
   if (end.kind === 'failed') return `${say('통신사가 확인 문자를 받아 주지 않아 멈췄어요.', '통신사가 확인 문자를 받아 주지 않았습니다.')}${end.reason ? ` ${end.reason}` : ''}`;

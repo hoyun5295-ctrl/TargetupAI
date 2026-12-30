@@ -6,7 +6,7 @@
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('../../config/database', () => ({ default: { connect: vi.fn(), query: vi.fn() }, query: vi.fn(async () => ({ rows: [] })), mysqlQuery: vi.fn(), withTransaction: vi.fn() }));
 import { fixWhole, openBody, wholeUnfit } from '../spam-fix/fix-whole';
-import type { FixEnv, FixText } from '../spam-fix/fix-plan';
+import { cutFrom, type FixEnv, type FixText } from '../spam-fix/fix-plan';
 import { eucKrByteLength } from '../message-byte';
 
 const U1 = 'https://hlj.kr/a1b2c3d4'; const U2 = 'https://hlj.kr/e5f6g7h8';
@@ -49,8 +49,30 @@ const t = (body: string, subject = ''): FixText => ({ body, subject }); const wr
 const n = (body: string, subject = '새 안내'): FixText => ({ body, subject });
 const why = (inner: string) => wholeUnfit(t(FROM), n(wrap(inner)), E);
 const WHO = { companyId: 'c', userId: 'u' };
-/** 가짜 AI — 차례대로 답한다 · 받은 물음을 모은다 */
-const ai = (...says: string[]) => { const asked: string[] = []; return { asked, who: { ...WHO, callModel: async (system: string, user: string) => { asked.push(`${system}\n${user}`); return { text: says.shift() ?? '모르겠습니다', inputTokens: 0, outputTokens: 0 }; } } }; };
+/**
+ * 가짜 AI — says = [쓴 판들, 읽은 답들, 다시 쓴 판들, 다시 읽은 답들]. 단문은 한 번에 묻는다 = 차례대로 답한다.
+ *   장문은 판마다 따로 동시에 쓰라고 묻는다(★1231) = k번째 모양을 쓰라면 그 차례의 k번 글을 **k번이라고 적어** 답한다(실제 AI 가 그랬다 · 1231 미리 보기) · 읽기는 함께 = 글마다 그 글에 적힌 답(도착했던 글 = 1번 답).
+ *   brief = 짧게 줄인 글에 하는 답(쓰기 · 읽기 차례대로) · asked = 모두 · wrote · read = 모양을 지킨 글 · short = 짧은 글
+ */
+const aiWith = (brief: string[], ...says: string[]) => {
+  const asked: string[] = []; const wrote: string[] = []; const read: string[] = []; const short: string[] = []; const turn: Record<string, number> = {}; const styles: string[] = []; const no = '모르겠습니다';
+  const J = (x?: string): any => { try { return JSON.parse(x ?? ''); } catch { return null; } };
+  const reply = (system: string, user: string): string => {
+    const q = `${system}\n${user}`; asked.push(q); const reads = system.includes('마지막으로 보는 사람');
+    if (/원문보다 짧은 글입니다|짧게 줄인 판들/.test(system)) { short.push(q); return brief.shift() ?? no; }
+    (reads ? read : wrote).push(q);
+    const style = user.split('== 이번에 쓸 판\n')[1];
+    if (style) { if (!styles.includes(style)) styles.push(style); const k = String(styles.indexOf(style) + 1); turn[k] = (turn[k] ?? 0) + 1; const v = J(says[(turn[k] - 1) * 2]); return v ? (v[k] ? JSON.stringify({ [k]: v[k] }) : '{}') : no; }
+    if (!reads || !system.includes('모양:')) return says.shift() ?? no;
+    const verdict = (piece: string): any => {
+      for (let i = 0; i < says.length; i += 2) for (const [n, x] of Object.entries<any>(J(says[i]) ?? {})) if (x?.body && piece.includes(x.body.trim())) return J(says[i + 1]) && (J(says[i + 1])[n] ?? null);
+      return J(says[1])?.['1'];
+    };
+    const got = user.split(/\n\n== \d+판\n/).slice(1).map(verdict); return got.every((x) => x === undefined || x === null) && !says.some((x, i) => i % 2 === 1 && J(x)) ? no : JSON.stringify(Object.fromEntries(got.flatMap((x, k) => (x ? [[k + 1, x]] : []))));
+  };
+  return { asked, wrote, read, short, who: { ...WHO, callModel: async (system: string, user: string) => ({ text: reply(system, user), inputTokens: 0, outputTokens: 0 }) } };
+};
+const ai = (...says: string[]) => aiWith([], ...says);
 const mask = (x: string) => x.replace(U1, '(주소1)').replace(U2, '(주소2)');
 const versions = (...b: string[]) => JSON.stringify(Object.fromEntries(b.map((body, k) => [k + 1, { title: '새 안내', body }])));
 
@@ -200,36 +222,40 @@ describe('분량과 모양을 지킨다(★1230 · 장문)', () => {
     const F: FixEnv = { ...E, opt080: null }; const from = t(`(광고) 다온가구 봄 행사\n-20% 할인합니다\n9.3(목) 문을 엽니다\n▶ ${U1}`);
     expect(wholeUnfit(from, n(`(광고) 다온가구 소식\n봄 상품을 -20% 할인해 드려요\n9.3(목)부터 문을 열어요\n${U1}`), F)).toBe('');
   });
-  it('도착한 적이 있는 짧은 글을 다시 첫 글로 내지 않는다 — 말투의 본으로만', async () => {
-    const past = { subject: '', body: `(광고)${TON_SHORT}\n\n무료수신거부 080-330-5758`, ok: true }; const { who, asked } = ai(versions(TON_KEPT.replace(U1, '(주소1)')), '{"1": "ok"}', '{}');
-    const got = (await fixWhole(who, { text: t(TON, '쿠폰'), env: TE, past: [past] }))!;
-    expect(got.texts.map((x) => x.body)).toEqual([openBody(TON).wrap(TON_KEPT)]); expect(asked[0]).toContain('== 이미 도착한 글\n톤28 VIP 마스터 쿠폰 기한을');
+  const seenShort = { subject: '', body: `(광고)${TON_SHORT}\n\n무료수신거부 080-330-5758`, ok: true };
+  it('도착한 적이 있는 짧은 글 = 첫 글이 아니라 마지막 글 · 빠진 내용을 함께 적는다 · 새로 줄여 쓰지 않는다 · 모양을 지킨 글에는 말투의 본으로(★1231 §26)', async () => {
+    const { who, wrote, short } = aiWith(['{"1": "ok: 회사의 다짐, 바로가기 안내"}'], versions(TON_KEPT.replace(U1, '(주소1)')), '{"1": "ok"}');
+    const got = (await fixWhole(who, { text: t(TON, '쿠폰'), env: TE, past: [seenShort] }))!;
+    expect(got.texts).toEqual([n(openBody(TON).wrap(TON_KEPT)), { subject: '쿠폰', body: openBody(TON).wrap(TON_SHORT), short: '회사의 다짐, 바로가기 안내' }]);
+    expect(wrote[0]).toContain('== 이미 도착한 글\n톤28 VIP 마스터 쿠폰 기한을'); expect(short).toHaveLength(1); expect(short[0]).toContain('마지막으로 보는 사람');
   });
   it('쓰기와 읽기에 같은 규칙을 준다 · 되는 것을 알린 말이 그것만 된다는 말로 좁아지면 버린다(「금강상품권 가능」 → 「금강상품권 결제」)', async () => {
     const long = ai(versions(mask(INNER)), '{"1": "ok"}', '{}'); await fixWhole(long.who, { text: t(FROM), env: E });
-    expect(long.asked[0]).toMatch(/원문의 모양을 지킵니다/); expect(long.asked[0]).not.toMatch(/가장 짧은 글|기호와 느낌표를 쓰지 않습니다|줄을 합치거나 나누고/); expect(long.asked[1]).toMatch(/모양:/); expect(long.asked[1]).not.toMatch(/줄을 합치거나/);
+    expect(long.wrote[0]).toMatch(/원문의 모양을 지킵니다/); expect(long.wrote[0]).not.toMatch(/가장 짧은 글|기호와 느낌표를 쓰지 않습니다|줄을 합치거나 나누고/); expect(long.read[0]).toMatch(/모양:/); expect(long.read[0]).not.toMatch(/줄을 합치거나/);
     const S: FixEnv = { ...E, lms: false, opt080: '' }; const sms = ai('{"1": {"body": "다온가구 소식\\n카드도 받습니다"}}', '{"1": "ok"}', '{}'); await fixWhole(sms.who, { text: t('다온가구 봄 행사\n카드 결제 가능'), env: S });
     expect(sms.asked[0]).not.toMatch(/원문의 모양을 지킵니다/); expect(sms.asked[1]).not.toMatch(/모양:/);
-    for (const q of [long.asked[0], sms.asked[0]]) expect(q).toMatch(/그것도 된다는 뜻/); for (const q of [long.asked[1], sms.asked[1]]) expect(q).toMatch(/좁아짐:/);
+    for (const q of [long.wrote[0], long.short[0], sms.asked[0]]) expect(q).toMatch(/그것도 된다는 뜻/); for (const q of [long.read[0], sms.asked[1]]) expect(q).toMatch(/좁아짐:/);
   });
 });
 
 describe('새로 쓰기', () => {
   it('주소는 AI 에 가지 않고 원래 주소로 돌아온다 · 읽기에서 떨어진 판은 쓰지 않는다', async () => {
     const B = mask(INNER).replace('안녕하세요, 폴라초이스입니다.\n', '');
-    const { who, asked } = ai(versions(mask(INNER), B, mask(INNER).replace('35%', '30%')), '{"1": "ok", "2": "어색: 셋째 줄"}', '{}');
+    const { who, asked, wrote } = ai(versions(mask(INNER), B, mask(INNER).replace('35%', '30%')), '{"1": "ok", "2": "어색: 셋째 줄"}');
     const got = (await fixWhole(who, { text: t(FROM), env: E }))!;
     expect(got.texts).toEqual([n(wrap(INNER))]);
     expect(got.dropped.map((d) => d.why)).toEqual(['원문과 다르게 적은 값이나 혜택(30%)', '어색: 셋째 줄']);
     for (const q of asked) { expect(q).not.toContain('hlj.kr'); expect(q).not.toContain('080-139-5626'); }
-    expect(asked[2]).toContain('버려진 판 (어색: 셋째 줄)');   // 모자라면 까닭을 알려 주고 한 번 더 쓴다
+    expect(wrote).toHaveLength(4);   // 쓸 글이 하나라도 있으면 더 쓰지 않는다(먼저 보낸다)
+    const none = ai(versions(B), '{"1": "어색: 셋째 줄"}', versions(mask(INNER)), '{"1": "ok"}');
+    expect((await fixWhole(none.who, { text: t(FROM), env: E }))!.texts).toEqual([n(wrap(INNER))]); expect(none.wrote[4]).toContain('버려진 판 (어색: 셋째 줄)');   // 하나도 없으면 까닭을 알려 주고 한 번 더
   });
-  it('셋이 모이면 다시 쓰지 않는다 · 막힌 글은 알려 주고 같은 글은 버린다', async () => {
+  it('판마다 따로 동시에 쓰고 함께 읽는다(★1231) — AI 가 몇 번이라고 적어 답하든 그 글을 읽는다 · 막힌 글은 알려 주고 같은 글은 버린다', async () => {
     const V = ['가', '나', '다'].map((x) => INNER.replace('블랙 프라이데이 안내', `블랙 프라이데이 소식 ${x}`));
     const S = `폴라초이스에서 블랙 프라이데이를 엽니다\n\n■ 나이아신아마이드는 20% 더블 기획으로 준비했어요.\n${U1}\n\n공식몰에 오시면 만나실 수 있어요.\n■ 최대 35% 할인과 본품 사이즈업이 있어요.\n■ 홀리데이 듀오에는 미니 4종을 함께 드려요.\n■ 15만원 이상 구매하시면 수량이 정해진 블랭킷과 펩타이드 미니 2종을 드려요\n${U2}\n\nSKINCARE THAT KEEPS ITS PROMISES\n폴라초이스`;
-    const { who, asked } = ai(versions(...V.map(mask), mask(S)), '{"1": "ok", "2": "ok", "3": "ok"}');
+    const { who, wrote, read } = ai(versions(...V.map(mask), mask(S)), '{"1": "ok", "2": "ok", "3": "ok"}');
     const got = (await fixWhole(who, { text: t(FROM), env: E, spent: [t(wrap(S))] }))!;
-    expect(got.texts).toEqual(V.map((x) => n(wrap(x)))); expect(asked).toHaveLength(2); expect(asked[0]).toContain('== 또 막힌 글'); expect(got.dropped[0].why).toBe('앞의 글과 같음');
+    expect(got.texts).toEqual(V.map((x) => n(wrap(x)))); expect([wrote.length, read.length]).toEqual([4, 1]); expect(new Set(wrote.map((q) => q.split('== 이번에 쓸 판')[1])).size).toBe(4); expect(wrote[0]).toContain('== 또 막힌 글'); expect(got.dropped[0].why).toBe('앞의 글과 같음');
   });
   it('한 번에 쓴 글끼리 본문이 같으면 하나만(제목 · 기호만 다른 글) — 폰의 보고는 본문으로 알아본다(Codex 구현 1R)', async () => {
     const same = JSON.stringify({ 1: { title: '첫 제목', body: mask(INNER) }, 2: { title: '다른 제목', body: mask(INNER) }, 3: { title: '첫 제목', body: mask(INNER).replace('안내', '안내!') } });
@@ -242,6 +268,10 @@ describe('새로 쓰기', () => {
     const got = (await fixWhole(who, { text: from, env: S }))!;
     expect(got.dropped[0].why).toBe('원문 줄이 그대로 남음(예약 (주소1))'); expect(got.texts.map((x) => x.body)).toEqual(['다온가구 안내\n신청 https://a.example/r?key=abc']);
     for (const q of asked) expect(q).not.toMatch(/a\.example|key=/);
+  });
+  it('쓰기가 허락한 것을 읽기가 흠으로 잡지 않게 같은 말을 준다 — 소제목 낱말 · 첫 줄에서 본문으로 옮긴 말 · 푼 말(★1231 미리 보기 = 폴라초이스 · 톤28 의 모양을 지킨 글 0개)', async () => {
+    const { who, wrote, read } = ai(versions(mask(INNER)), '{"1": "ok"}'); await fixWhole(who, { text: t(FROM), env: E });
+    expect(wrote[0]).toMatch(/첫 줄에 있던 혜택, 대상, 기한은 본문에 남깁니다/); expect(read[0]).toMatch(/흠이 아닌 것도 있습니다\. 소제목 괄호 안의 낱말을 바꾼 것/); expect(read[0]).toMatch(/본문의 다른 줄에 있는 것, 「추가 증정」을 「함께 드립니다」로/); expect(read[0]).toMatch(/누구나 쓰는 낱말은 아님/);
   });
   it('답이 없으면 null · 써 봤는데 쓸 판이 없으면 빈 목록', async () => {
     expect(await fixWhole(ai().who, { text: t(FROM), env: E })).toBeNull();
@@ -292,15 +322,15 @@ describe('새로 쓰기', () => {
   });
   it('그 회사가 지어 쓰는 말은 풀지 않고 그대로 쓰게 한다 — 쓰기 · 읽기 · 장문 · 단문(★1231 톤28 「바를거리」 → 「바르는 제품」 · 그 말이 든 글은 KT 도 지난다)', async () => {
     for (const env of [E, { ...E, lms: false }]) {
-      const { who, asked } = ai(JSON.stringify({ 1: { title: '블프 소식', body: env.lms ? mask(INNER) : '다온가구 소식\n의자가 새로 들어왔습니다' } }), '{"1": "ok"}');
+      const { who, wrote, read } = ai(JSON.stringify({ 1: { title: '블프 소식', body: env.lms ? mask(INNER) : '다온가구 소식\n의자가 새로 들어왔습니다' } }), '{"1": "ok"}');
       await fixWhole(who, { text: env.lms ? t(FROM, '블프') : t('다온가구 안내\n의자 새로 나왔어요'), env });
-      expect(asked[0]).toContain('그 회사가 지어 쓰는 말'); expect(asked[1]).toContain('그 회사가 지어 쓰는 말');
+      expect(wrote[0]).toContain('그 회사가 지어 쓰는 말'); expect(read[0]).toContain('그 회사가 지어 쓰는 말');
     }
   });
   it('제목의 (광고) 는 원문이 쓴 그대로 붙인다 — AI 가 붙였든 안 붙였든 한 번 · 읽기도 붙은 제목을 본다 · 원문 제목에 없으면 붙이지 않는다(★1230 미리 보기)', async () => {
     const say = JSON.stringify({ 1: { title: '블프 소식', body: mask(INNER) }, 2: { title: '(광고) 블프 알림', body: mask(INNER.replace('안내', '소식')) } });
-    const { who, asked } = ai(say, '{"1": "ok", "2": "ok"}'); const got = (await fixWhole(who, { text: t(FROM, '(광고) 블프 혜택'), env: E }))!;
-    expect(got.texts.map((x) => x.subject).sort()).toEqual(['(광고) 블프 소식', '(광고) 블프 알림']); expect(asked[1]).toContain('제목: (광고) 블프 소식');
+    const { who, read } = ai(say, '{"1": "ok", "2": "ok"}'); const got = (await fixWhole(who, { text: t(FROM, '(광고) 블프 혜택'), env: E }))!;
+    expect(got.texts.map((x) => x.subject).sort()).toEqual(['(광고) 블프 소식', '(광고) 블프 알림']); expect(read.some((q) => q.includes('제목: (광고) 블프 소식'))).toBe(true);
     expect((await fixWhole(ai(say, '{"1": "ok", "2": "ok"}').who, { text: t(FROM, '블프 혜택'), env: E }))!.texts.map((x) => x.subject).sort()).toEqual(['블프 소식', '블프 알림']);
     expect((await fixWhole(ai(JSON.stringify({ 1: { title: '(광고)', body: mask(INNER) } }), '{}').who, { text: t(FROM, '(광고) 블프 혜택'), env: E }))!.dropped[0].why).toBe('제목이 없음');
   });
@@ -315,6 +345,44 @@ describe('새로 쓰기', () => {
   });
 });
 
+describe('짧게 줄인 글 — 모양을 지킨 글이 모두 막혔을 때 보낼 하나(★1231 §26 · 톤28 = 모양을 지킨 새 글 열넷 중 하나 도착 · 짧게 쓴 글이 도착)', () => {
+  const KEEP = versions(TON_KEPT.replace(U1, '(주소1)')); const SHORT = versions(TON_SHORT.replace(U1, '(주소1)')); const run = (brief: string[], more: any = {}) => { const x = aiWith(brief, KEEP, '{"1": "ok"}'); return fixWhole(x.who, { text: t(TON, '쿠폰'), env: TE, ...more }).then((got) => ({ got: got!, ...x })); };
+  it('맨 뒤에 하나 · 빠진 내용을 적는다 · 약속은 똑같이 지키게 한다', async () => {
+    const { got, short, wrote } = await run([SHORT, '{"1": "ok: 회사의 다짐 (주소1), 바로가기 안내"}']);
+    expect(got.texts.map((x) => x.short)).toEqual([undefined, '회사의 다짐 주소, 바로가기 안내']); expect(got.texts[1].body).toBe(openBody(TON).wrap(TON_SHORT));
+    expect(short[0]).toMatch(/약속은 하나도 빠뜨리지 않습니다/); expect(short[0]).toMatch(/하나도 빠뜨리지 않고, 새로 만들지도 않습니다/); expect(short[0]).not.toMatch(/원문의 모양을 지킵니다|줄여 쓴 글은 버려집니다/); expect(wrote[0]).toMatch(/줄여 쓴 글은 버려집니다/);
+  });
+  it('약속이 빠진 짧은 글은 버리고 까닭을 알려 한 번 더 쓴다 · 그래도 없으면 모양을 지킨 글만', async () => {
+    const bad = versions(TON_SHORT.replace(U1, '(주소1)').replace('10%', '20%')); const again = await run([bad, SHORT, '{"1": "ok"}']);
+    expect(again.got.texts.map((x) => x.short)).toEqual([undefined, '']); expect(again.short[1]).toContain('== 버려진 판 (');
+    const none = await run([SHORT, '{"1": "빠짐: 오늘까지"}', SHORT, '{"1": "빠짐: 오늘까지"}']); expect(none.got.texts.map((x) => x.short)).toEqual([undefined]); expect(none.short).toHaveLength(3);   // 같은 글을 또 쓰면 읽지 않고 버린다
+  });
+  it('이미 짧은 글이 있으면 또 쓰지 않는다 · 그 글은 아직 보내지 않았으니 막힌 글로 알려 주지 않는다 · 단문은 줄이지 않는다', async () => {
+    const { got, short, wrote } = await run([], { spent: [{ ...n(openBody(TON).wrap(TON_SHORT)), short: '' }] });
+    expect([got.texts.map((x) => x.short), short.length]).toEqual([[undefined], 0]); expect(wrote[0]).not.toContain('또 막힌 글\n');
+    const S: FixEnv = { ...E, lms: false, opt080: '' }; const sms = ai('{"1": {"body": "다온가구 소식\\n카드도 받습니다"}}', '{"1": "ok"}'); await fixWhole(sms.who, { text: t('다온가구 봄 행사\n카드 결제 가능'), env: S }); expect(sms.short).toHaveLength(0);
+  });
+  it('모양을 지킨 글이 없어도 짧은 글은 돌려준다 · 써 둔 글을 AI 가 읽어 주지 않았으면 답 없음(null)이다', async () => {
+    const only = aiWith([SHORT, '{"1": "ok: 회사의 다짐"}'], '{}', '{}', '{}', '{}'); expect((await fixWhole(only.who, { text: t(TON, '쿠폰'), env: TE }))!.texts.map((x) => x.short)).toEqual(['회사의 다짐']);
+    const mute = aiWith([], KEEP); expect(await fixWhole(mute.who, { text: t(TON, '쿠폰'), env: TE })).toBeNull();
+  });
+  const two = (u = '') => `(광고) 다온가구 매장 안내\n강남점은 평일 저녁 8시까지 문을 엽니다\n분당점은 토요일과 일요일에도 빠짐없이 문을 엽니다\n다온가구는 언제나 정성껏 준비하고 기다리겠습니다${u && `\n${u}`}`;
+  const cutBody = '다온가구 매장 소식\n평일 저녁 8시까지 여는 강남점, 주말에도 여는 분당점에서 뵙겠습니다'; const F: FixEnv = { ...E, opt080: null };
+  it('줄여 쓴 글은 늘 짧은 글이다 — 모양을 지킨 글로 올리지 않는다(바로 걷히지 않게 · Codex 짧은 글 1R #1) · 원문의 80% 를 넘으면 버린다(289자 → 287자를 「줄었어요」라고 하지 않게 · 1231 미리 보기)', async () => {
+    const x = aiWith([versions(cutBody), '{"1": "ok"}'], '{}', '{}'); const got = (await fixWhole(x.who, { text: t(two(), '매장'), env: F }))!; expect(got.dropped).toEqual([]); expect(got.texts).toEqual([{ ...n(`(광고) ${cutBody}`), short: '' }]);
+    const long = versions(`${cutBody}\n다온가구는 늘 여러분을 먼저 생각하며 하나하나 준비합니다`); const y = aiWith([long, long], '{}', '{}'); const no = (await fixWhole(y.who, { text: t(two(), '매장'), env: F }))!; expect(no.texts).toEqual([]); expect(no.dropped[0].why).toMatch(/충분히 짧지 않음/); expect(y.short.length).toBe(1);   // 길어서 버려졌으면 다시 쓰지 않는다(첫 글을 늦추기만 한다)
+  });
+  it('짧아졌는가 = 고객이 넣은 글과 견준다 — 주소를 바꾼 글로 재면 짧은 글이어도 넣은 글로 재서 아니면 버린다(Codex 짧은 글 2R)', async () => {
+    const [a, b] = ['https://t.ly/Ab', 'https://hlj.kr/new00001']; const pad = ' 언제든지 편하게 들러 주시기 바랍니다'; const full = (x: string) => `(광고) ${x.replace('(주소1)', b)}`; const body = Array.from({ length: pad.length }, (_x, i) => `${cutBody}${pad.slice(0, i)}\n(주소1)`).find((x) => cutFrom(t(two(b)), t(full(x))) && !cutFrom(t(two(a)), t(full(x))))!; expect(body).toBeTruthy();
+    const x = aiWith([versions(body), versions(body)], '{}', '{}'); const got = (await fixWhole(x.who, { text: t(two(b), '매장'), source: t(two(a), '매장'), env: F }))!; expect(got.texts).toEqual([]); expect(got.dropped[0].why).toMatch(/짧지 않음/);
+  });
+  it('도착했던 짧은 글이 여럿이면 읽기를 지난 가장 최근 것 — 최근 하나가 떨어져도 다음 것을 본다(Codex 짧은 글 1R #3)', async () => {
+    const at = (top: string) => ({ subject: '', body: `(광고)${TON_SHORT.replace('기한을 알려드립니다', top)}\n\n무료수신거부 080-330-5758`, ok: true });
+    const { got, short } = await run(['{"1": "빠짐: L7 회원", "2": "ok: 회사의 다짐", "3": "ok"}'], { past: [at('소식입니다'), at('기한입니다'), at('안내입니다')] });
+    expect(got.texts.map((x) => [x.body.split('\n')[0], x.short])).toEqual([[got.texts[0].body.split('\n')[0], undefined], ['(광고)톤28 VIP 마스터 쿠폰 기한입니다', '회사의 다짐']]); expect(short).toHaveLength(1);
+  });
+});
+
 describe('이미 도착한 글을 바탕으로(★1227 Harold 「가장 높은 확률에 도전해」 — 200일 기록: 막힌 내용을 다시 쓸 때 도착한 글에 가까우면 KT 80%, 막힌 글에 가까우면 27%)', () => {
   const past = (inner: string, ok = true, subject = '') => ({ subject, body: `(광고)${inner}\n무료거부0801395626`, ok });
   const OTHER = `폴라초이스 가을 소식\n\n안녕하세요, 김하늘님.\n가을 신제품을 준비했습니다. 매장에서 만나보실 수 있습니다.\nhttps://shop.example/fall?c=1\n문의 02-0000-1234\n\n폴라초이스`;
@@ -322,10 +390,10 @@ describe('이미 도착한 글을 바탕으로(★1227 Harold 「가장 높은 �
   const NEAR = FROM.split('\n').slice(1, -1).join('\n').replace('폴라초이스 블랙 프라이데이가 시작됩니다.', '폴라초이스 블랙 프라이데이가 시작됩니다!').replace('■ 블프 한정', '■ 블프 한정 상품')
     .replace('■ 최대 35% 할인', '■ 최대 35% 할인 진행').replace('■ 본품 사이즈업 프로모션', '■ 본품 사이즈업 프로모션 진행').replace('추가 증정\n', '추가 증정 진행\n').replace(/^/, '폴라초이스 안내\n');
   it('같은 내용으로 도착한 글이 있으면 그 글이 첫 글이다 — 원문의 광고 표시 · 수신거부 줄로 · 제목이 저장돼 있지 않으면 원문 제목 · 읽기는 그 글도 본다', async () => {
-    const { who, asked } = ai(versions(...['가', '나'].map((x) => mask(INNER).replace('안내', `소식 ${x}`))), '{"1": "ok", "2": "ok", "3": "ok"}');
+    const { who, asked, read } = ai(versions(...['가', '나'].map((x) => mask(INNER).replace('안내', `소식 ${x}`))), '{"1": "ok", "2": "ok", "3": "ok"}');
     const got = (await fixWhole(who, { text: t(FROM, '블프 혜택'), env: E, past: [past(OTHER), past(INNER)] }))!;
     expect(got.texts[0]).toEqual({ subject: '블프 혜택', body: wrap(INNER) }); expect(got.texts).toHaveLength(3);
-    expect(asked[1]).toContain(`== 1판\n제목: 블프 혜택\n${mask(INNER)}`);
+    expect(read.some((q) => q.includes(`== 1판\n제목: 블프 혜택\n${mask(INNER)}`))).toBe(true);
     for (const q of asked) expect(q).not.toMatch(/hlj\.kr|shop\.example|0801395626/);
   });
   it('AI 가 새 글을 못 써도 도착한 글은 쓴다 · 저장된 제목은 광고 표시를 떼고 쓴다', async () => {
@@ -365,9 +433,9 @@ describe('이미 도착한 글을 바탕으로(★1227 Harold 「가장 높은 �
   });
   it('주소를 바꾼 글에서 쓸 때도 원래 주소로 도착한 글을 알아본다 — 도착한 그 글 그대로', async () => {
     const linked = FROM.replace(U1, 'https://hlj.kr/new00001').replace(U2, 'https://hlj.kr/new00002');
-    const { who, asked } = ai('모르겠습니다', '{"1": "ok"}', '모르겠습니다');
+    const { who, read } = ai('모르겠습니다', '{"1": "ok"}', '모르겠습니다');
     expect((await fixWhole(who, { text: t(linked, '블프'), source: t(FROM, '블프'), env: E, past: [past(INNER)] }))!.texts).toEqual([{ subject: '블프', body: wrap(INNER) }]);
-    expect(asked[1]).toContain(mask(INNER));   // 읽기에는 같은 번호의 가림으로
+    expect(read[0]).toContain(mask(INNER));   // 읽기에는 같은 번호의 가림으로
   });
   it('AI 에 도착한 글을 본으로 준다 — 원문에 없는 주소 · 전화번호 · 받는 사람 이름은 가린다 · 앞서 막힌 비슷한 글도 알려 준다 · 도착한 글이 없으면 그 말이 없다', async () => {
     const { who, asked } = ai(); await fixWhole(who, { text: t(FROM, '블프'), env: E, past: [past(OTHER), past(NEAR, false)] });
