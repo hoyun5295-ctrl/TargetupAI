@@ -1,7 +1,7 @@
 // replaces: none
 /**
  * ★ 2026-12-27 C202 스팸 문안 고치기 — 글 전체 새로 쓰기(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md §20)
- *   기준 글 = 1227 실제로 세 통신사에 도착한 폴라초이스 글(옛 엔진의 줄 단위 검사로는 버려졌다) · 막히는 쪽 = 그 글에서 약속 하나씩만 어긴 글.
+ *   기준 글 = 1227 실제로 세 통신사에 도착한 폴라초이스 글을 원문의 모양(■ 다섯)에 맞춘 것(★1230 §25) · 막히는 쪽 = 그 글에서 약속 하나씩만 어긴 글.
  */
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('../../config/database', () => ({ default: { connect: vi.fn(), query: vi.fn() }, query: vi.fn(async () => ({ rows: [] })), mysqlQuery: vi.fn(), withTransaction: vi.fn() }));
@@ -31,14 +31,14 @@ const INNER = `폴라초이스 블랙 프라이데이 안내
 안녕하세요, 폴라초이스입니다.
 기다리시던 블랙 프라이데이를 시작했습니다.
 
-나이아신아마이드 20% 더블 기획을 블랙 프라이데이 동안 만나보실 수 있습니다.
+■ 나이아신아마이드 20% 더블 기획을 블랙 프라이데이 동안 만나보실 수 있습니다.
 ${U1}
 
 공식몰에서 준비한 내용입니다.
-- 최대 35% 할인
-- 본품 사이즈업
-- 홀리데이 듀오를 구매하시면 미니 4종을 더 드립니다
-- 15만원 이상 구매하시면 수량이 정해진 블랭킷과 펩타이드 미니 2종을 드립니다
+■ 최대 35% 할인
+■ 본품 사이즈업
+■ 홀리데이 듀오를 구매하시면 미니 4종을 더 드립니다
+■ 15만원 이상 구매하시면 수량이 정해진 블랭킷과 펩타이드 미니 2종을 드립니다
 ${U2}
 
 SKINCARE THAT KEEPS ITS PROMISES
@@ -57,9 +57,9 @@ const versions = (...b: string[]) => JSON.stringify(Object.fromEntries(b.map((bo
 describe('글자 검사 — 실제로 도착한 글은 지나고, 약속 하나만 어겨도 버린다', () => {
   it('도착한 글', () => { expect(why(INNER)).toBe(''); });
   it.each([
-    ['할인율이 사라짐', INNER.replace('- 최대 35% 할인\n', ''), '숫자가 사라짐'],
+    ['할인율이 사라짐', INNER.replace('■ 최대 35% 할인\n', ''), '숫자가 사라짐'],
     ['금액이 바뀜', INNER.replace('15만원', '10만원'), '다르게 적은 값|달라짐'],
-    ['없던 혜택', INNER.replace('- 본품 사이즈업', '- 본품 사이즈업, 무료 배송'), '혜택'],
+    ['없던 혜택', INNER.replace('■ 본품 사이즈업', '■ 본품 사이즈업, 무료 배송'), '혜택'],
     ['금액이 할인으로 바뀜', INNER.replace('15만원 이상 구매하시면', '15만원 할인과 함께'), '혜택'],
     ['없던 날짜', INNER.replace('시작했습니다', '12/31까지 진행합니다'), '달라짐|생김'],
     ['주소 하나 빠짐', INNER.replace(U2, ''), '주소'],
@@ -70,11 +70,11 @@ describe('글자 검사 — 실제로 도착한 글은 지나고, 약속 하나�
   ])('%s', (_n, inner, part) => { expect(why(inner)).toMatch(new RegExp(part)); });
   it('여러 번 적은 숫자는 한 번으로 모아도 된다 · 하나도 안 남으면 버린다', () => {
     const from = t('(광고) 덴프스 2+2 혜택\n베스트셀러 2+2로 챙기세요\n■ 유산균 2+2\n■ 비타민 2+2\n무료거부 0805404256'); const E2 = { ...E, opt080: '0805404256' };
-    expect(wholeUnfit(from, n('(광고) 덴프스 행사 안내\n유산균과 비타민을 2+2로 드립니다\n무료거부 0805404256'), E2)).toBe('');
-    expect(wholeUnfit(from, n('(광고) 덴프스 행사 안내\n유산균과 비타민을 넉넉히 드립니다\n무료거부 0805404256'), E2)).toMatch(/숫자가 사라짐/);
+    expect(wholeUnfit(from, n('(광고) 덴프스 행사 안내\n베스트셀러를 2+2로 준비했습니다\n■ 유산균\n■ 비타민\n무료거부 0805404256'), E2)).toBe('');
+    expect(wholeUnfit(from, n('(광고) 덴프스 행사 안내\n베스트셀러를 넉넉히 준비했습니다\n■ 유산균\n■ 비타민\n무료거부 0805404256'), E2)).toMatch(/숫자가 사라짐/);
   });
   const kk = `(광고)[금강제화] 최대 60% 할인! 올해 마지막 SALE D-3!\n\n★11/22(일) 종료! 놓치면 끝!★\n올해 마지막 정기세일, 이제 단 3일♥\n◎ 정기세일: 11/13(금) ~ 11/22(일)\n★ 마지막 3일! 놓치면 아쉬운 혜택\n＊아울렛 60~30% BIG SALE!\n→ 양말 or 구두약 증정 (선착순)\n▶여성화 69,000원\n▶부츠 99,000~129,000원\n\n무료거부 0805404256`;
-  const kkNew = '금강제화 정기세일 안내\n\n정기세일을 11/13(금)부터 11/22(일)까지 진행합니다. 최대 60% 할인합니다.\n- 아울렛 60~30% 할인\n- 먼저 오신 분께 양말 또는 구두약을 드립니다\n- 여성화 69,000원\n- 부츠 99,000~129,000원';
+  const kkNew = '금강제화 정기세일 안내\n\n올해 마지막 정기세일로 최대 60% 할인합니다.\n◎ 11/13(금)부터 11/22(일)까지 진행합니다\n＊아울렛 60~30% 할인\n→ 먼저 오신 분께 양말 또는 구두약을 드립니다\n▶여성화 69,000원\n▶부츠 99,000~129,000원';
   const kkWhy = (inner: string) => wholeUnfit(t(kk), n(openBody(kk).wrap(inner)), { ...E, opt080: '0805404256' });
   it('끝나는 날짜가 있으면 남은 날을 세는 말은 빼도 되고, 범위는 같은 값의 다른 꼴로 적어도 된다', () => {
     expect(kkWhy(kkNew)).toBe('');
@@ -122,6 +122,98 @@ describe('글자 검사 — 실제로 도착한 글은 지나고, 약속 하나�
   });
 });
 
+/** ★1230 Harold 화면 셋(설계서 §25) — 1228 에 세 통신사에 도착했지만 고객에게 드릴 수 없던 글 */
+const TON = `(광고)[톤28] 진심배송1+1에 추가적용되는 VIP 마스터 쿠폰(L7) 오늘 소멸
+
+10년의 고마움을 담아 모든 분께 증정되었던 VIP 마스터 쿠폰(10%)이 오늘 소멸됩니다
+
+VIP쿠폰은 모든 혜택에
+추가적용되는 마스터 쿠폰입니다
+예) 진심배송 1+1, 오픈런 특가등에 모두 추가적용 가능
+
+VIP 전용 쿠폰 바로가기
+▶ ${U1}
+
+*
+VIP쿠폰은 L7에게만 드리는 모든 혜택에 추가적용되는 마스터 쿠폰이며 10주년 기념으로 7일간만 모든 회원에게 오픈하여 전달되었습니다
+보다 많은 좋은 성분의
+바를거리를 경험해보시길 바랍니다
+
+톤28의 모든 크루분들은 VIP입니다
+
+SUPERNATURAL
+톤28 드림
+
+무료수신거부 080-330-5758`;
+const TON_SHORT = `톤28 VIP 마스터 쿠폰 기한을 알려드립니다
+
+10주년 기념으로 7일간 모든 회원께 전달한 VIP 마스터 쿠폰(10%)은 오늘까지 쓰실 수 있습니다. 원래 L7 회원께만 드리는 쿠폰이며, 진심배송 1+1, 오픈런 특가 등 모든 혜택에 추가로 적용됩니다.
+
+${U1}
+
+SUPERNATURAL
+톤28 드림`;
+const TON_KEPT = `톤28 VIP 마스터 쿠폰을 안내해 드립니다
+
+10년 동안 보내 주신 마음에 감사드리며 모든 분께 드린 VIP 마스터 쿠폰(10%)은 오늘까지 쓰실 수 있습니다
+
+VIP쿠폰은 다른 행사와
+함께 쓰실 수 있는 마스터 쿠폰입니다
+예) 진심배송 1+1, 오픈런 특가 등에도 더해서 적용됩니다
+
+VIP 쿠폰은 여기에서 보실 수 있습니다
+▶ ${U1}
+
+*
+원래 L7 회원께 드리는 쿠폰이며 10주년 기념으로 7일간 모든 회원께 전해 드렸습니다
+좋은 성분을 더 많이 담은
+바를거리를 만나보시기 바랍니다
+
+톤28 크루는 모두 VIP입니다
+
+SUPERNATURAL
+톤28 드림`;
+const TE: FixEnv = { ...E, opt080: '080-330-5758' }; const tonWhy = (x: string, arrived = false) => wholeUnfit(t(TON), n(openBody(TON).wrap(x)), TE, arrived);
+describe('분량과 모양을 지킨다(★1230 · 장문)', () => {
+  it('내용이 빠져 짧아진 글은 버린다 — 이미 도착한 글이어도', () => {
+    expect(tonWhy(TON_SHORT)).toMatch(/짧아짐/); expect(tonWhy(TON_SHORT, true)).toMatch(/짧아짐/); expect(tonWhy(TON_KEPT)).toBe('');
+  });
+  it('항목을 문장으로 이어 쓴 글 · 원문과 다른 기호로 바꾼 글은 버린다', () => {
+    const joined = `폴라초이스에서 블랙 프라이데이 행사를 알려 드립니다.\n\n이번 행사에서는 나이아신아마이드 20% 더블 기획을 블프 기간에만 만나보실 수 있습니다.\n${U1}\n\n공식몰에서는 최대 35% 할인과 본품 사이즈업 프로모션을 진행합니다. 홀리데이 듀오를 구매하시면 미니 4종을 함께 드리고, 15만원 이상 구매하시면 수량이 정해진 블랭킷과 펩타이드 미니 2종을 함께 드립니다.\n${U2}\n\nSKINCARE THAT KEEPS ITS PROMISES\n폴라초이스`;
+    expect(why(joined)).toMatch(/항목/); expect(why(INNER.replace(/■/g, '-'))).toMatch(/항목.*■/); expect(why(INNER)).toBe('');
+  });
+  it('재촉만 하는 항목 하나를 뺀 것은 지난다 · 빈 줄이 사라져 한 덩어리가 된 글과 한 줄로 길게 이은 글은 버린다', () => {
+    expect(why(INNER.replace('■ 본품 사이즈업\n', ''))).toBe('');   // 빠진 약속은 읽기가 본다
+    expect(why(INNER.replace(/\n\n/g, '\n'))).toMatch(/빈 줄/);
+    expect(why(INNER.replace('폴라초이스입니다.\n기다리시던', '폴라초이스입니다. 고객 여러분께 감사드리며 올해도 정성껏 준비했으니 천천히 둘러보시기 바랍니다. 기다리시던'))).toMatch(/줄이 너무 긺/);
+  });
+  it('항목도 빈 줄도 없는 글은 모양을 보지 않는다 · 원래 줄이 긴 글은 그만큼 길어도 된다 · 단문은 90바이트라 보지 않는다', () => {
+    const long = '가을 신상품을 매장에서 만나보시고 마음에 드는 색을 골라 보시기 바랍니다 직원이 옆에서 도와 드리겠습니다'; const from = t(`(광고) 다온가구 가을 소식\n${long}`); const F: FixEnv = { ...E, opt080: null };
+    expect(wholeUnfit(from, n('(광고) 다온가구에서 전해 드립니다\n새로 나온 가을 상품을 매장에서 보시고 좋아하는 색을 천천히 골라 보세요 궁금한 점은 직원에게 편하게 물어보세요'), F)).toBe('');
+    const S: FixEnv = { ...E, lms: false, opt080: '' };
+    expect(wholeUnfit(t('다온가구 봄 행사\n■ 소파 할인\n■ 식탁 할인'), t('다온가구 소식\n소파와 식탁을 할인합니다'), S)).toBe('');
+  });
+  it.each([['1) 소파 30% 할인\n2) 식탁 20% 할인', '1) 소파를 30% 할인합니다\n2) 식탁을 20% 할인합니다', '소파를 30% 할인합니다\n식탁을 20% 할인합니다'], ['- 소파 30% 할인\n- 식탁 20% 할인', '- 소파를 30% 할인합니다\n- 식탁을 20% 할인합니다', '소파를 30% 할인합니다\n식탁을 20% 할인합니다'], ['①소파 30% 할인\n②식탁 20% 할인', '①소파를 30% 할인합니다\n②식탁을 20% 할인합니다', '소파를 30% 할인합니다\n식탁을 20% 할인합니다']])('번호와 줄표도 항목이다 — %s', (from, ok, bad) => {
+    const F: FixEnv = { ...E, opt080: null }; const w = (x: string) => wholeUnfit(t(`(광고) 다온가구 봄 행사\n${from}`), n(`(광고) 다온가구 소식\n${x}`), F); expect(w(ok)).toBe(''); expect(w(bad)).toMatch(/항목/);
+  });
+  it('기호 뒤가 주소뿐인 줄 · 앞에 붙은 뺄셈 · 날짜는 항목이 아니다', () => {
+    const F: FixEnv = { ...E, opt080: null }; const from = t(`(광고) 다온가구 봄 행사\n-20% 할인합니다\n9.3(목) 문을 엽니다\n▶ ${U1}`);
+    expect(wholeUnfit(from, n(`(광고) 다온가구 소식\n봄 상품을 -20% 할인해 드려요\n9.3(목)부터 문을 열어요\n${U1}`), F)).toBe('');
+  });
+  it('도착한 적이 있는 짧은 글을 다시 첫 글로 내지 않는다 — 말투의 본으로만', async () => {
+    const past = { subject: '', body: `(광고)${TON_SHORT}\n\n무료수신거부 080-330-5758`, ok: true }; const { who, asked } = ai(versions(TON_KEPT.replace(U1, '(주소1)')), '{"1": "ok"}', '{}');
+    const got = (await fixWhole(who, { text: t(TON, '쿠폰'), env: TE, past: [past] }))!;
+    expect(got.texts.map((x) => x.body)).toEqual([openBody(TON).wrap(TON_KEPT)]); expect(asked[0]).toContain('== 이미 도착한 글\n톤28 VIP 마스터 쿠폰 기한을');
+  });
+  it('쓰기와 읽기에 같은 규칙을 준다 · 되는 것을 알린 말이 그것만 된다는 말로 좁아지면 버린다(「금강상품권 가능」 → 「금강상품권 결제」)', async () => {
+    const long = ai(versions(mask(INNER)), '{"1": "ok"}', '{}'); await fixWhole(long.who, { text: t(FROM), env: E });
+    expect(long.asked[0]).toMatch(/원문의 모양을 지킵니다/); expect(long.asked[0]).not.toMatch(/가장 짧은 글|기호와 느낌표를 쓰지 않습니다|줄을 합치거나 나누고/); expect(long.asked[1]).toMatch(/모양:/); expect(long.asked[1]).not.toMatch(/줄을 합치거나/);
+    const S: FixEnv = { ...E, lms: false, opt080: '' }; const sms = ai('{"1": {"body": "다온가구 소식\\n카드도 받습니다"}}', '{"1": "ok"}', '{}'); await fixWhole(sms.who, { text: t('다온가구 봄 행사\n카드 결제 가능'), env: S });
+    expect(sms.asked[0]).not.toMatch(/원문의 모양을 지킵니다/); expect(sms.asked[1]).not.toMatch(/모양:/);
+    for (const q of [long.asked[0], sms.asked[0]]) expect(q).toMatch(/그것도 된다는 뜻/); for (const q of [long.asked[1], sms.asked[1]]) expect(q).toMatch(/좁아짐:/);
+  });
+});
+
 describe('새로 쓰기', () => {
   it('주소는 AI 에 가지 않고 원래 주소로 돌아온다 · 읽기에서 떨어진 판은 쓰지 않는다', async () => {
     const B = mask(INNER).replace('안녕하세요, 폴라초이스입니다.\n', '');
@@ -134,7 +226,7 @@ describe('새로 쓰기', () => {
   });
   it('셋이 모이면 다시 쓰지 않는다 · 막힌 글은 알려 주고 같은 글은 버린다', async () => {
     const V = ['가', '나', '다'].map((x) => INNER.replace('블랙 프라이데이 안내', `블랙 프라이데이 소식 ${x}`));
-    const S = `폴라초이스에서 블랙 프라이데이를 엽니다\n나이아신아마이드는 20% 더블 기획으로 준비했어요.\n${U1}\n공식몰에 오시면 최대 35% 할인과 본품 사이즈업이 있어요.\n홀리데이 듀오에는 미니 4종을 함께 드려요.\n- 15만원 이상 구매하시면 수량이 정해진 블랭킷과 펩타이드 미니 2종을 드려요\n${U2}\nSKINCARE THAT KEEPS ITS PROMISES\n폴라초이스`;
+    const S = `폴라초이스에서 블랙 프라이데이를 엽니다\n\n■ 나이아신아마이드는 20% 더블 기획으로 준비했어요.\n${U1}\n\n공식몰에 오시면 만나실 수 있어요.\n■ 최대 35% 할인과 본품 사이즈업이 있어요.\n■ 홀리데이 듀오에는 미니 4종을 함께 드려요.\n■ 15만원 이상 구매하시면 수량이 정해진 블랭킷과 펩타이드 미니 2종을 드려요\n${U2}\n\nSKINCARE THAT KEEPS ITS PROMISES\n폴라초이스`;
     const { who, asked } = ai(versions(...V.map(mask), mask(S)), '{"1": "ok", "2": "ok", "3": "ok"}');
     const got = (await fixWhole(who, { text: t(FROM), env: E, spent: [t(wrap(S))] }))!;
     expect(got.texts).toEqual(V.map((x) => n(wrap(x)))); expect(asked).toHaveLength(2); expect(asked[0]).toContain('== 또 막힌 글'); expect(got.dropped[0].why).toBe('앞의 글과 같음');
@@ -168,6 +260,50 @@ describe('새로 쓰기', () => {
     const long = ai(versions(mask(INNER)), '{"1": "ok"}', '{}'); await fixWhole(long.who, { text: t(FROM), env: E });
     for (const q of long.asked) expect(q).not.toMatch(/많게는|억지로 바꾼 말|상호와 지점/);
   });
+  it('낱말을 꾸민 기호(★★3배★★ · ★ 특가 ★)는 항목이 아니다 — 쓰기 규칙대로 빼도 버리지 않는다 · 진짜 항목은 그대로 센다', () => {
+    const lms = (a: string, b: string) => wholeUnfit(t(`(광고) 다온가구 소식\n\n${a}\n무료수신거부 080-139-5626`, '다온'), n(`(광고) 다온가구에서 알려 드립니다\n\n${b}\n무료수신거부 080-139-5626`, '다온 안내'), E);
+    expect(lms('★★3배 적립★★\n★ 가을 행사 ★\n의자를 새로 들였습니다', '3배로 적립해 드립니다\n가을 행사를 엽니다\n새 의자가 들어왔습니다')).toBe('');
+    expect(lms('★ 3배 적립\n★ 가을 행사\n의자를 새로 들였습니다', '3배로 적립해 드립니다\n가을 행사를 엽니다\n새 의자가 들어왔습니다')).toContain('항목이 한 줄에 하나씩 남지 않음');
+  });
+  it('항목은 글 전체를 보고 센다 — 둘 이상 늘어선 줄만 목록 · 띄어 쓴 날짜와 낱말을 감싼 기호는 목록이 아니다 · 붙여 쓴 번호도 목록이다(Codex 모양 1R #2 · #3)', () => {
+    const lms = (a: string, b: string) => wholeUnfit(t(`(광고) 다온가구 소식\n\n${a}\n무료수신거부 080-139-5626`, '다온'), n(`(광고) 다온가구에서 알려 드립니다\n\n${b}\n무료수신거부 080-139-5626`, '다온 안내'), E);
+    for (const [a, b] of [
+      ['9. 3.(목) 문을 엽니다\n의자를 새로 들였습니다', '개점일은 9. 3.(목)입니다\n새 의자가 들어왔습니다'],
+      ['1. 2.(금) 문을 엽니다\n1. 3.(토) 행사를 엽니다', '개점일은 1. 2.(금)입니다\n행사일은 1. 3.(토)입니다'],
+      ['★신상품★ 입고 안내\n★오늘 종료★!\n의자를 새로 들였습니다', '신상품 입고를 안내합니다\n오늘까지 진행합니다\n새 의자가 들어왔습니다'],
+      ['◎ 의자를 새로 들였습니다\n매장에서 앉아 보세요', '새 의자가 들어왔습니다\n매장에서 앉아 보실 수 있습니다'],
+      // 2R — 새 글의 항목이 날짜 · 금액 · 같은 기호로 시작해도 항목은 항목이다
+      ['1) 서울점은 1. 2.(금)부터 엽니다\n2) 부산점은 정상 영업합니다', '1) 1. 2.(금)부터 서울점 문을 엽니다\n2) 부산점은 평소처럼 엽니다'],
+      ['1. 서울점은 1. 2.(금)부터 엽니다\n2. 부산점은 정상 영업합니다', '1. 1. 2.(금)부터 서울점 문을 엽니다\n2. 부산점은 평소처럼 엽니다'],
+      ['1)3만원 이상 구매 시 컵 증정\n2)의자를 새로 들였습니다', '1)3만원 이상 구매하시면 컵을 드립니다\n2)새 의자가 들어왔습니다'],
+      ['■ 의자 신상품\n■ 식탁 신상품', '■ 신상품 의자가 왔습니다 ■\n■ 신상품 식탁이 왔습니다 ■'],
+      // 3R — 줄표에 숫자를 붙여 쓴 항목
+      ['- 서울점은 1월 2일에 문을 엽니다\n- 부산점은 1월 3일에 문을 엽니다', '-1월 2일에 서울점이 문을 엽니다\n-1월 3일에 부산점이 문을 엽니다'],
+      ['-20% 의자\n-30% 식탁', '의자 -20%\n식탁 -30%'],
+    ]) expect(lms(a, b), a).toBe('');
+    for (const a of ['1.소파\n2.식탁\n3.의자', '1) 소파\n2) 식탁\n3) 의자', '① 소파\n② 식탁\n③ 의자', '- 소파\n- 식탁 A-1\n- 의자', '· 소파·쿠션\n· 식탁\n· 의자']) {
+      expect(lms(`${a}\n모두 새로 들였습니다`, '소파와 쿠션, 식탁과 의자 A-1까지\n모두 새로 들어왔습니다'), a).toContain('항목이 한 줄에 하나씩 남지 않음');
+      expect(lms(`${a}\n모두 새로 들였습니다`, `${a.replace(/$/gm, '도 있습니다')}\n모두 새로 들어왔습니다`), a).toBe('');
+    }
+  });
+  it('금액 조건의 꼴은 장문에만 정해 준다 — 단문은 90바이트라 원문의 짧은 말을 쓴다(Codex 모양 1R #1)', async () => {
+    const long = ai(); await fixWhole(long.who, { text: t(FROM, '블프'), env: E }); expect(long.asked[0]).toContain('15만원 이상 구매하시면');
+    const short = ai(); await fixWhole(short.who, { text: t('(광고) 다온가구\n3만원 이상 10% 할인\n무료거부0806449247'), env: { ...E, lms: false, opt080: '0806449247' } }); expect(short.asked[0]).not.toContain('이상 구매하시면');
+  });
+  it('그 회사가 지어 쓰는 말은 풀지 않고 그대로 쓰게 한다 — 쓰기 · 읽기 · 장문 · 단문(★1231 톤28 「바를거리」 → 「바르는 제품」 · 그 말이 든 글은 KT 도 지난다)', async () => {
+    for (const env of [E, { ...E, lms: false }]) {
+      const { who, asked } = ai(JSON.stringify({ 1: { title: '블프 소식', body: env.lms ? mask(INNER) : '다온가구 소식\n의자가 새로 들어왔습니다' } }), '{"1": "ok"}');
+      await fixWhole(who, { text: env.lms ? t(FROM, '블프') : t('다온가구 안내\n의자 새로 나왔어요'), env });
+      expect(asked[0]).toContain('그 회사가 지어 쓰는 말'); expect(asked[1]).toContain('그 회사가 지어 쓰는 말');
+    }
+  });
+  it('제목의 (광고) 는 원문이 쓴 그대로 붙인다 — AI 가 붙였든 안 붙였든 한 번 · 읽기도 붙은 제목을 본다 · 원문 제목에 없으면 붙이지 않는다(★1230 미리 보기)', async () => {
+    const say = JSON.stringify({ 1: { title: '블프 소식', body: mask(INNER) }, 2: { title: '(광고) 블프 알림', body: mask(INNER.replace('안내', '소식')) } });
+    const { who, asked } = ai(say, '{"1": "ok", "2": "ok"}'); const got = (await fixWhole(who, { text: t(FROM, '(광고) 블프 혜택'), env: E }))!;
+    expect(got.texts.map((x) => x.subject).sort()).toEqual(['(광고) 블프 소식', '(광고) 블프 알림']); expect(asked[1]).toContain('제목: (광고) 블프 소식');
+    expect((await fixWhole(ai(say, '{"1": "ok", "2": "ok"}').who, { text: t(FROM, '블프 혜택'), env: E }))!.texts.map((x) => x.subject).sort()).toEqual(['블프 소식', '블프 알림']);
+    expect((await fixWhole(ai(JSON.stringify({ 1: { title: '(광고)', body: mask(INNER) } }), '{}').who, { text: t(FROM, '(광고) 블프 혜택'), env: E }))!.dropped[0].why).toBe('제목이 없음');
+  });
   it('장문은 원문에 제목이 없어도 새로 쓴다(없으면 보내지 못한다) · 긴 제목은 버린다 · 단문은 제목이 없다', async () => {
     for (const subject of ['', '가장 특별한 혜택']) {
       const { who, asked } = ai(JSON.stringify({ 1: { title: '블랙 프라이데이 안내', body: mask(INNER) }, 2: { body: mask(INNER) }, 3: { title: '가'.repeat(41), body: mask(INNER) } }), '{"1": "ok"}');
@@ -183,8 +319,8 @@ describe('이미 도착한 글을 바탕으로(★1227 Harold 「가장 높은 �
   const past = (inner: string, ok = true, subject = '') => ({ subject, body: `(광고)${inner}\n무료거부0801395626`, ok });
   const OTHER = `폴라초이스 가을 소식\n\n안녕하세요, 김하늘님.\n가을 신제품을 준비했습니다. 매장에서 만나보실 수 있습니다.\nhttps://shop.example/fall?c=1\n문의 02-0000-1234\n\n폴라초이스`;
   /** 원문 문장을 많이 남긴 글(약속은 모두 지켰다) */
-  const NEAR = FROM.split('\n').slice(1, -1).join('\n').replace('폴라초이스 블랙 프라이데이가 시작됩니다.', '폴라초이스 블랙 프라이데이가 시작됩니다!').replace('■ 블프 한정', '블프 한정 상품')
-    .replace('■ 최대 35% 할인', '최대 35% 할인 진행').replace('■ 본품 사이즈업 프로모션', '본품 사이즈업 프로모션 진행').replace('추가 증정\n■', '추가 증정 진행\n').replace(/^/, '폴라초이스 안내\n');
+  const NEAR = FROM.split('\n').slice(1, -1).join('\n').replace('폴라초이스 블랙 프라이데이가 시작됩니다.', '폴라초이스 블랙 프라이데이가 시작됩니다!').replace('■ 블프 한정', '■ 블프 한정 상품')
+    .replace('■ 최대 35% 할인', '■ 최대 35% 할인 진행').replace('■ 본품 사이즈업 프로모션', '■ 본품 사이즈업 프로모션 진행').replace('추가 증정\n', '추가 증정 진행\n').replace(/^/, '폴라초이스 안내\n');
   it('같은 내용으로 도착한 글이 있으면 그 글이 첫 글이다 — 원문의 광고 표시 · 수신거부 줄로 · 제목이 저장돼 있지 않으면 원문 제목 · 읽기는 그 글도 본다', async () => {
     const { who, asked } = ai(versions(...['가', '나'].map((x) => mask(INNER).replace('안내', `소식 ${x}`))), '{"1": "ok", "2": "ok", "3": "ok"}');
     const got = (await fixWhole(who, { text: t(FROM, '블프 혜택'), env: E, past: [past(OTHER), past(INNER)] }))!;
