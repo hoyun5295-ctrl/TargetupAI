@@ -5,9 +5,11 @@
  * app.ts 에서 helmet 앞에 마운트한다(페이지가 인라인 스크립트를 쓴다).
  */
 import crypto from 'crypto';
-import { Router, Request, Response } from 'express';
+import express, { Router, Request, Response, NextFunction } from 'express';
 import rateLimit from 'express-rate-limit';
-import { PITCH_RATE, PITCH_RESPONSE_HEADERS, handlePitchOpen, readPitchPage } from '../utils/watch-alert';
+import {
+  PITCH_RATE, PITCH_REPLY_RATE, PITCH_RESPONSE_HEADERS, handlePitchOpen, handlePitchReply, parsePitchReply, pitchPageState, readPitchPage,
+} from '../utils/watch-alert';
 import { withPitchRecorder } from '../utils/pitch-recorder';
 import { pitchVisitPage } from '../utils/public-visits';
 
@@ -29,5 +31,26 @@ async function servePitchPage(req: Request, res: Response) {
 }
 
 router.get('/:token', rateLimit({ ...PITCH_RATE, standardHeaders: true, legacyHeaders: false }), servePitchPage);
+
+/**
+ * ★1230 C223 만나기 요청 — 저장 · 문자 = utils/watch-alert.ts handlePitchReply. 닫힌 주소 = 404(공개 읽기처럼 까닭을 가르지 않는다).
+ * 이 라우터는 전역 express.json 보다 앞에 있어 본문 해석기를 직접 건다(app.ts · LESSONS_BACKEND 라우팅 절).
+ */
+const refuse = (res: Response, status: number, error: string) => res.status(status).json({ success: false, error });
+router.post(
+  '/:token/reply',
+  rateLimit({ ...PITCH_REPLY_RATE, standardHeaders: true, legacyHeaders: false, message: { success: false, error: '요청이 너무 잦습니다.' } }),
+  express.json({ limit: '4kb' }),
+  async (req: Request, res: Response) => {
+    res.set('Cache-Control', 'no-store');
+    if (await pitchPageState(req.params.token) !== 'open') return refuse(res, 404, '열 수 없는 주소입니다.');
+    const reply = parsePitchReply(req.body);
+    if (!reply) return refuse(res, 400, '보낸 값이 맞지 않습니다.');
+    if (!await handlePitchReply({ token: req.params.token, reply, ip: req.ip || '', req })) return refuse(res, 502, '전달하지 못했습니다. 다시 눌러 주세요.');
+    return res.json({ success: true });
+  },
+);
+/** 깨진 본문 · 상한을 넘는 본문 — 전역 오류 처리(500 · 서버 에러 로그)로 넘기지 않는다 */
+router.use((err: any, _req: Request, res: Response, next: NextFunction) => (err?.type?.startsWith?.('entity.') ? refuse(res, 400, '보낸 값이 맞지 않습니다.') : next(err)));
 
 export default router;

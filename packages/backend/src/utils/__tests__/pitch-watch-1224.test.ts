@@ -56,8 +56,8 @@ describe('① 끼우는 자리', () => {
 });
 
 /** 가짜 화면 하나 — 쪽마다 제목 · 위치(쌓인 화면 = 높이 800 씩) */
-function open(opts: { tries?: boolean; deck?: boolean; titles?: string[]; token?: string } = {}) {
-  const { tries = true, deck: isDeck = true, titles = ['표지', '가격 안내', '', '연락처'], token } = opts;
+function open(opts: { tries?: boolean; deck?: boolean; titles?: string[]; token?: string; href?: string } = {}) {
+  const { tries = true, deck: isDeck = true, titles = ['표지', '가격 안내', '', '연락처'], token, href } = opts;
   let now = 1_000_000;
   let scrollY = 0;
   const on: Record<string, Array<(e?: any) => void>> = {};
@@ -75,17 +75,18 @@ function open(opts: { tries?: boolean; deck?: boolean; titles?: string[]; token?
     documentElement: { scrollHeight: titles.length * 800 }, querySelector: () => (isDeck ? deck : null), querySelectorAll: () => secs,
   };
   const ctx: any = {
-    document, URL, location: { host: 'hanjul.ai' }, innerHeight: 800, get scrollY() { return scrollY; }, Date: { now: () => now },
+    document, URL, location: { host: 'hanjul.ai', href }, innerHeight: 800, get scrollY() { return scrollY; }, Date: { now: () => now },
     localStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } },
     addEventListener: listen, setInterval: (f: () => void, ms: number) => { every.push({ f, ms, next: now + ms }); },
     setTimeout: (f: () => void, ms: number) => { once.push({ f, at: now + ms, id: ++ids }); return ids; }, clearTimeout: (id: number) => { once = once.filter((x) => x.id !== id); },
     fetch: (url: string, o: any) => { sent.push({ url, headers: o.headers, ...JSON.parse(o.body) }); return Promise.resolve(); },
   };
+  ctx.window = ctx;
   const html = withPitchRecorder('<head></head>', { page: isDeck ? PITCH : TEAM_PITCH_VISIT_PAGE, id: ID, tries });
   vm.runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(html)![1], ctx);
   const beats = () => sent.filter((x) => x.url.endsWith('/beat'));
   return {
-    sent, store, fire, last: () => beats().at(-1), count: () => beats().length,
+    ctx, secs, sent, store, fire, last: () => beats().at(-1), count: () => beats().length,
     ready: () => fire('DOMContentLoaded'),
     /** 시계를 100ms 씩 — 반복 · 예약을 제 때 부른다 */
     wait: (ms: number) => { for (const end = now + ms; now < end;) { now += 100; for (const e of every) if (now >= e.next) { e.next += e.ms; e.f(); } const due = once.filter((x) => x.at <= now); once = once.filter((x) => x.at > now); due.forEach((x) => x.f()); } },
@@ -201,6 +202,157 @@ describe('② 스크립트가 보내는 값', () => {
   });
 });
 
+/** 스크롤 칸 하나 — 세로 · 가로 크기와 지금 자리(브라우저가 주는 이름 그대로) */
+const pane = (o: any = {}) => ({ scrollTop: 0, scrollLeft: 0, clientHeight: 700, clientWidth: 360, scrollHeight: 700, scrollWidth: 360, parentElement: null, children: [], ...o });
+/** 페이지 안에 든 틀(DM · 메일 예시) */
+function frame(o: { title?: string; docTitle?: string; root?: any; closest?: () => any } = {}) {
+  const on: Record<string, Array<(e?: any) => void>> = {};
+  const root = o.root ?? pane();
+  const contentDocument: any = { title: o.docTitle ?? '', scrollingElement: root, addEventListener: (t: string, f: (e?: any) => void) => { (on[t] ??= []).push(f); } };
+  const el = { tagName: 'IFRAME', title: o.title ?? '', contentDocument, contentWindow: { innerHeight: 700, innerWidth: 360 }, ...(o.closest ? { closest: o.closest } : {}) };
+  return { el, root, fire: (t: string, e?: any) => (on[t] ?? []).forEach((f) => f(e)), scroll: (to: any, target: any = contentDocument) => { Object.assign(target === contentDocument ? root : target, to); (on.scroll ?? []).forEach((f) => f({ target })); } };
+}
+const video = (o: { label?: string; title?: string; caption?: string; plain?: string; slide?: () => any } = {}) => {
+  // 브라우저의 querySelector 는 글 순서대로 찾는다 = 'figcaption b,figcaption' 은 바깥(설명까지 든 전체)이 먼저 나온다
+  const whole = { innerText: o.plain ?? `${o.caption}\n가상 브랜드 오후담` };
+  const figure = o.caption || o.plain ? { querySelector: (q: string) => (q === 'figcaption b' ? (o.caption ? { innerText: o.caption } : null) : q.includes('figcaption') ? whole : null) } : null;
+  const v: any = { tagName: 'VIDEO', title: o.title ?? '', currentTime: 0, paused: false, getAttribute: (k: string) => (k === 'aria-label' ? o.label ?? null : null), closest: (q: string) => (q === '.slide' ? o.slide?.() ?? null : q === 'figure' ? figure : null) };
+  /** from 초부터 to 초까지 재생(브라우저처럼 0.25초마다 알림) */
+  v.run = (fire: (t: string, e: any) => void, from: number, to: number) => { for (let t = from; t <= to + 1e-9; t += 0.25) { v.currentTime = t; fire('timeupdate', { target: v }); } };
+  return v;
+};
+const lines = (s: any, ...kinds: string[]) => s.events.filter((e: any) => kinds.includes(e.k)).map((e: any) => [e.k, e.i, e.l, e.d]);
+
+describe('②-2 틀 안 · 영상 · 들어온 링크(★1230 C223 「상세 활동 기록을 전부 체크 할 수 있도록」)', () => {
+  it('틀을 내려 본 만큼 = 틀마다 한 줄 · 가장 멀리 본 % 만 커진다(되올려도 줄지 않는다) · 이름 = 틀 제목 → 안에 든 글의 제목', () => {
+    const p = open();
+    const dm = frame({ title: '폴라초이스 DM', root: pane({ scrollHeight: 2800 }) }), mail = frame({ docTitle: '메일 예시', root: pane({ scrollHeight: 1400 }) });
+    p.fire('load', { target: dm.el }); p.fire('load', { target: mail.el });
+    p.ready(); p.go(1); p.wait(3_000);
+    dm.scroll({ scrollTop: 0 });                                  // 처음 자리 = 아직 내려 보지 않았다
+    dm.scroll({ scrollTop: 700 }); p.wait(200); dm.scroll({ scrollTop: 1540 }); p.wait(200); dm.scroll({ scrollTop: 100 });
+    mail.scroll({ scrollTop: 700 });
+    p.leave();
+    expect(lines(p.last(), 'f')).toEqual([['f', 1, '폴라초이스 DM', 80], ['f', 1, '메일 예시', 100]]);
+    expect(parseVisitBeat(p.last())?.events).toEqual(p.last().events);
+  });
+  it('옆으로 넘기는 DM = 넘긴 쪽까지 합쳐 센다 · 그 안의 작은 상품 띠를 민 것은 진도로 치지 않는다', () => {
+    const p = open(), dm = frame({ title: 'DM' });
+    const viewer = pane({ scrollWidth: 1440, parentElement: dm.root }), pages = [0, 1, 2, 3].map(() => pane({ scrollHeight: 1400, parentElement: viewer }));
+    viewer.children = pages;
+    const shelf = pane({ clientHeight: 180, scrollHeight: 180, scrollWidth: 1200, parentElement: pages[1] });
+    p.fire('load', { target: dm.el }); p.ready(); p.go(0); p.wait(1_500);
+    dm.scroll({ scrollLeft: 360 }, viewer);                        // 넷 가운데 둘째 쪽의 위 절반
+    dm.scroll({ scrollLeft: 840 }, shelf);
+    p.leave();
+    expect(lines(p.last(), 'f')).toEqual([['f', 0, 'DM', 38]]);
+    dm.scroll({ scrollTop: 700 }, pages[1]); p.leave();            // 둘째 쪽을 끝까지
+    expect(lines(p.last(), 'f')).toEqual([['f', 0, 'DM', 50]]);
+    const q = open(), one = frame({ title: 'x' });
+    q.fire('load', { target: one.el }); q.ready(); q.go(0); q.wait(1_500);
+    one.scroll({ scrollLeft: 840 }, pane({ clientHeight: 180, scrollHeight: 180, scrollWidth: 1200, parentElement: one.root })); q.wait(1_000); q.leave();
+    expect(lines(q.last(), 'f')).toEqual([]);
+  });
+  it('틀 안에서 누른 것 = 글자까지 따로 남고 1초 뒤 보낸다 · 틀 안의 저장 · 복사 시도도 같은 시도로 · Team(tries 꺼짐)은 시도를 안 남긴다', () => {
+    const p = open(), dm = frame({ title: 'DM' });
+    p.fire('load', { target: dm.el }); p.ready(); p.go(2); p.wait(500);
+    dm.fire('click', { target: { closest: () => button('셀룰러유스 롱제비티 세럼') } }); dm.fire('click', { target: { closest: () => null } });
+    dm.fire('contextmenu'); dm.fire('keydown', { ctrlKey: true, code: 'KeyS', key: 's' });
+    p.wait(1_100);
+    expect(p.last().events.filter((e: any) => e.k !== 's').map((e: any) => [e.k, e.i, e.l])).toEqual([['d', 2, '셀룰러유스 롱제비티 세럼'], ['t', 2, 'contextmenu'], ['t', 2, 'save']]);
+    const t = open({ tries: false, deck: false }), f = frame();
+    t.fire('load', { target: f.el }); t.ready(); f.fire('contextmenu'); t.wait(1_100); t.leave();
+    expect(t.last().events.filter((e: any) => e.k === 't')).toEqual([]);
+  });
+  it('영상 = 실제로 본 초(건너뛴 곳 빼고 · 되감아 다시 본 것 한 번 · 멈춘 채 끌어 본 것 0) · 영상마다 한 줄 · 틀 안의 영상도', () => {
+    const p = open(), dm = frame({ title: 'DM' }), cf = video({ label: '15초 영상' }), inner = video({ title: 'DM 영상' });
+    p.fire('load', { target: dm.el }); p.ready(); p.go(3); p.wait(1_500);
+    cf.run(p.fire, 0, 7.25); cf.run(p.fire, 12, 14.75); cf.run(p.fire, 2, 5); p.fire('timeupdate', { target: { tagName: 'AUDIO' } });
+    cf.paused = true; cf.run(p.fire, 8, 11);
+    inner.run(dm.fire, 0, 4);
+    p.leave();
+    expect(lines(p.last(), 'v')).toEqual([['v', 3, '15초 영상', 10], ['v', 3, 'DM 영상', 4]]);
+  });
+  it('되풀이해 도는 15초 영상 = 몇 바퀴를 돌아도 15초', () => {
+    const p = open(), v = video({ label: 'CF' });
+    p.ready(); p.go(3); p.wait(1_500);
+    for (let i = 0; i < 3; i++) v.run(p.fire, 0.05, 14.9);
+    p.leave();
+    expect(lines(p.last(), 'v')).toEqual([['v', 3, 'CF', 15]]);
+  });
+  it('영상 이름 = 영상 자체 → 바로 아래 설명글의 제목(굵은 글자 · 설명은 안 붙음) → 설명글 전체 → 없으면 빈칸', () => {
+    const p = open();
+    p.ready(); p.go(3); p.wait(1_500);
+    [video({ caption: '카페 새 메뉴' }), video({ plain: '생활용품' }), video({ label: '화장품 영상', caption: '화장품' }), video()].forEach((v, i) => v.run(p.fire, 0, 2 + i));
+    p.leave();
+    expect(lines(p.last(), 'v')).toEqual([['v', 3, '카페 새 메뉴', 2], ['v', 3, '생활용품', 3], ['v', 3, '화장품 영상', 4], ['v', 3, '', 5]]);
+  });
+  it('화면을 가린 동안 · 다른 쪽에 있는 동안 돌아간 몫은 안 센다 · 그 구간을 돌아와서 보면 그때 센다', () => {
+    const p = open(), v = video({ label: 'CF', slide: () => p.secs[1] });
+    const seconds = () => { p.leave(); return lines(p.last(), 'v'); };
+    p.ready(); p.go(0); p.wait(1_500); v.run(p.fire, 0, 5);          // 아직 앞 쪽
+    p.go(1); p.wait(600); v.run(p.fire, 5.25, 8);
+    expect(seconds()).toEqual([['v', 1, 'CF', 3]]);
+    p.show(false); v.run(p.fire, 8.25, 14.75); v.run(p.fire, 0, 0.5); p.show(true);
+    v.run(p.fire, 0.75, 1);
+    expect(seconds()).toEqual([['v', 1, 'CF', 3]]);
+    v.run(p.fire, 0, 15);                                             // 돌아와 처음부터 끝까지
+    expect(seconds()).toEqual([['v', 1, 'CF', 15]]);
+  });
+  it('다른 쪽에 있는 틀 · 영상이 혼자 도는 것 · 화면이 가려진 동안은 남기지 않는다', () => {
+    const p = open(), away = frame({ title: 'x', root: pane({ scrollHeight: 1400 }), closest: () => p.secs[2] }), here = frame({ title: 'y', root: pane({ scrollHeight: 1400 }), closest: () => p.secs[0] });
+    for (const f of [away, here]) p.fire('load', { target: f.el });
+    p.ready(); p.go(0); p.wait(1_500);
+    away.scroll({ scrollTop: 700 }); video().run(away.fire, 0, 9);
+    p.show(false); here.scroll({ scrollTop: 300 }); p.show(true);
+    here.scroll({ scrollTop: 350 }); p.leave();
+    expect(lines(p.last(), 'f', 'v')).toEqual([['f', 0, 'y', 75]]);
+  });
+  it('머문 초가 그대로여도 본 %가 커졌으면 떠날 때 보낸다 · 상한에 찬 뒤에도 이미 있는 줄의 값은 커지고 새 줄은 안 생긴다', () => {
+    const p = open(), dm = frame({ title: 'DM', root: pane({ scrollHeight: 2800 }) }), late = frame({ title: '늦은 틀', root: pane({ scrollHeight: 1400 }) });
+    p.fire('load', { target: dm.el }); p.fire('load', { target: late.el }); p.ready(); p.go(0); p.wait(2_000);
+    dm.scroll({ scrollTop: 700 }); p.leave();
+    const n = p.count();
+    dm.scroll({ scrollTop: 1400 }); p.leave();
+    expect(p.count()).toBe(n + 1);
+    for (let i = 0; i < PITCH_EVENTS_MAX + 5; i++) p.click(button(`단추 ${i}`));
+    dm.scroll({ scrollTop: 2100 }); late.scroll({ scrollTop: 700 }); p.leave();
+    expect(p.last().events).toHaveLength(PITCH_EVENTS_MAX);
+    expect(lines(p.last(), 'f')).toEqual([['f', 0, 'DM', 100]]);
+  });
+  it('들여다볼 수 없는 틀(바깥 사이트) = 조용히 넘어가고 나머지 기록은 그대로', () => {
+    const p = open();
+    p.fire('load', { target: { tagName: 'IFRAME', title: '바깥', get contentDocument() { throw new Error('cross-origin'); } } });
+    p.fire('load', { target: { tagName: 'IFRAME', title: '바깥', contentDocument: null } }); p.fire('load', { target: { tagName: 'IMG' } });
+    p.ready(); p.go(0); p.wait(2_000); p.leave();
+    expect(p.last().events).toHaveLength(1);
+  });
+  it('쪽 구분이 없는 페이지(DM 한 장 주소) = 문서 전체를 내려 본 % · 쪽이 있는 페이지는 바깥 스크롤을 따로 남기지 않는다', () => {
+    const root = pane({ scrollHeight: 1400 });
+    const run = (titles?: string[]) => { const p = open({ deck: false, titles }); Object.assign(p.ctx.document, { title: '폴라초이스 고객 안내', scrollingElement: root }); p.ready(); p.wait(1_500); root.scrollTop = 420; p.fire('scroll', { target: p.ctx.document }); p.wait(1_000); p.leave(); return lines(p.last(), 'f'); };
+    expect(run([])).toEqual([['f', 0, '폴라초이스 고객 안내', 80]]);
+    expect(run()).toEqual([]);
+  });
+  it('들어온 링크(?p=one) = 여는 신호에 싣는다 · 없으면 빈칸 · 방문 번호 = 페이지의 단추가 쓸 수 있게 내준다(만나기 요청)', () => {
+    expect(open({ href: 'https://hanjul.ai/api/pitch/x?p=one' }).sent[0]).toMatchObject({ src: 'one', referrerHost: 'mail.example.com' });
+    expect(open({ href: 'https://hanjul.ai/api/pitch/x' }).sent[0].src).toBeNull();
+    const p = open();
+    expect(p.sent[0].src).toBeNull();
+    expect(p.ctx.hjlVisit).toBe(ID);
+  });
+  it('페이지가 통신 함수를 막아도(예시 DM) 기록은 나간다', () => {
+    const p = open();
+    p.ctx.fetch = () => { throw new Error('막음'); };
+    p.ready(); p.go(0); p.wait(2_000); p.leave();
+    expect(p.count()).toBe(1);
+  });
+  it('가장 긴 한 일로 상한까지 채워도 떠날 때 보내는 한도(64KB) 안', () => {
+    const events = Array(PITCH_EVENTS_MAX).fill({ a: 86_400, k: 'c', i: 63, l: '🎁'.repeat(40) });
+    expect(PITCH_EVENTS_MAX).toBe(240);
+    expect(Buffer.byteLength(JSON.stringify({ id: ID, page: PITCH, browserKey: BK, seconds: 60, maxSlide: 63, slides: Array(64).fill(21_600), events }))).toBeLessThan(60_000);
+  });
+});
+
 describe('③ 서버가 받는 꼴', () => {
   const beat = (events: unknown, page = PITCH, slides: unknown = [3]) => parseVisitBeat({ id: ID, browserKey: BK, page, seconds: 3, maxSlide: 1, slides, events });
   it('제안 페이지만 · 틀린 것이 하나라도 있으면 한 일만 통째로 버리고 머문 시간 · 쪽별 초는 받는다 · 모르는 칸은 떨어진다', () => {
@@ -210,6 +362,12 @@ describe('③ 서버가 받는 꼴', () => {
     expect(beat(ok, TEAM_PITCH_VISIT_PAGE)).toMatchObject({ slides: [3], events: null });   // Team 의 시도 = 서명된 신호만(Codex 1R #2)
     expect(beat([{ a: 1, k: 't', i: 0, l: 'hacked' }])?.events).toBeNull();                  // 정한 종류만
     expect(beat(ok, 'jbn')?.events).toBeNull();
+    // ★1230 C223 틀을 본 % · 틀 안 누름 · 영상 본 초 — 두 페이지 모두 · JBN 은 그대로 안 받는다
+    const more = [{ a: 1, k: 'f', i: 0, l: 'DM', d: 80 }, { a: 2, k: 'd', i: 0, l: '세럼' }, { a: 3, k: 'v', i: 0, l: '', d: 12 }];
+    expect(beat(more)?.events).toEqual(more);
+    expect(beat(more, TEAM_PITCH_VISIT_PAGE)?.events).toEqual(more);
+    expect(beat(more, 'jbn')?.events).toBeNull();
+    for (const bad of [{ a: 1, k: 'f', i: 0, l: 'DM', d: 101 }, { a: 1, k: 'f', i: 0, l: 'DM' }, { a: 1, k: 'v', i: 0, l: '', d: -1 }, { a: 1, k: 'v', i: 0, l: '', d: 1.5 }]) expect(beat([bad])?.events, JSON.stringify(bad)).toBeNull();
     for (const bad of ['x', {}, [null], [{ a: -1, k: 'c', i: 0, l: '' }], [{ a: 1, k: 'z', i: 0, l: '' }], [{ a: 1, k: 'c', i: 64, l: '' }], [{ a: 1, k: 'c', i: 0 }], [{ a: 1, k: 's', i: 0, l: '' }], [{ a: 1, k: 't', i: 0, l: '<b>' }], Array(PITCH_EVENTS_MAX + 1).fill({ a: 1, k: 'c', i: 0, l: '' })]) {
       expect(beat(bad), JSON.stringify(bad).slice(0, 60)).toMatchObject({ seconds: 3, slides: [3], events: null });
     }

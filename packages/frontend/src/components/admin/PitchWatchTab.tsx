@@ -14,25 +14,25 @@ import {
   ADMIN_NUM, ADMIN_TABLE, ADMIN_TBODY, ADMIN_TD, ADMIN_TD_FIRST, ADMIN_TH, ADMIN_TH_FIRST, ADMIN_THEAD, ADMIN_TR_OPEN,
 } from './ui/admin-ui';
 
-interface Step { at: string; kind: 'see' | 'click' | 'try'; label: string; slide: number | null; seconds?: number; otherIp?: string }
+interface Step { at: string; kind: 'see' | 'click' | 'try' | 'view' | 'reply'; label: string; slide: number | null; seconds?: number; otherIp?: string }
 interface Visit {
   seconds: number; far: number | null; total: number | null; slides: number[] | null; steps: Step[]; clicks: number;
-  detailed: boolean; full: boolean; again: number; referrerHost: string | null; autoSuspect: boolean;
+  detailed: boolean; full: boolean; again: number; referrerHost: string | null; src: string | null; autoSuspect: boolean;
 }
 interface Row {
-  key: string; at: string; type: 'open' | 'blocked' | 'signal'; what: string; page: string; pageName: string; company: string; loginId: string;
+  key: string; at: string; type: 'open' | 'blocked' | 'signal' | 'reply'; what: string; page: string; pageName: string; company: string; loginId: string;
   places: number | null; ip: string; issuedIp: string; owner: string; device: string;
   office: boolean; restricted: boolean; externalAllow: boolean; offHours: boolean; alerted: boolean; robot: boolean;
-  visit: Visit | null; openMissing: boolean;
+  visit: Visit | null; reply: Step | null; openMissing: boolean;
 }
 interface HistoryRow { at: string; loginId: string; what: string; target: string }
 interface WatchData { days: number; rows: Row[]; truncated: boolean; history?: HistoryRow[] }
 
 const DAY_OPTIONS = [{ key: '1', label: '오늘' }, { key: '7', label: '7일' }, { key: '30', label: '30일' }, { key: '90', label: '90일' }] as const;
 type Days = typeof DAY_OPTIONS[number]['key'];
-const WHAT_TONE = { open: 'green', blocked: 'rose', signal: 'amber' } as const;
-const STEP_TONE = { see: 'gray', click: 'blue', try: 'amber' } as const;
-const STEP_TEXT = { see: '봄', click: '누름', try: '시도' } as const;
+const WHAT_TONE = { open: 'green', blocked: 'rose', signal: 'amber', reply: 'violet' } as const;
+const STEP_TONE = { see: 'gray', click: 'blue', try: 'amber', view: 'gray', reply: 'violet' } as const;
+const STEP_TEXT = { see: '봄', click: '누름', try: '시도', view: '봄', reply: '만나기 요청' } as const;
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const unitOf = (page: string) => (page === 'team' ? '칸' : '쪽');
 
@@ -83,7 +83,9 @@ function SlideTimes({ slides, total, unit }: { slides: number[]; total: number |
 function RowDetail({ row }: { row: Row }) {
   const v = row.visit;
   const unit = unitOf(row.page);
+  const steps = v?.steps ?? (row.reply ? [row.reply] : []);
   const facts = [
+    v?.src === 'one' && '「윗분께 드리는 한 장」 링크로 열었습니다',
     row.restricted && '사무실 밖에서는 막히는 계정입니다',
     row.alerted && '대표 번호로 알리는 대상입니다(같은 일은 30분에 한 번)',
     row.issuedIp && row.issuedIp !== row.ip && `주소를 받은 IP ${row.issuedIp}`,
@@ -92,7 +94,8 @@ function RowDetail({ row }: { row: Row }) {
     row.openMissing && '연 기록 없이 화면 신호만 남은 방문입니다',
   ].filter(Boolean) as string[];
   const note = !v
-    ? row.type === 'open' ? '화면 기록이 없습니다. 주소를 미리 읽는 로봇이거나, 페이지가 뜨기 전에 닫은 것입니다.' : '페이지가 열리지 않은 시도라 본 내용이 없습니다.'
+    ? row.type === 'reply' ? '고른 기간보다 먼저 열어 둔 화면에서 누른 요청입니다. 기간을 늘리면 본 내용과 함께 보입니다.'
+      : row.type === 'open' ? '화면 기록이 없습니다. 주소를 미리 읽는 로봇이거나, 페이지가 뜨기 전에 닫은 것입니다.' : '페이지가 열리지 않은 시도라 본 내용이 없습니다.'
     : !v.detailed ? '누른 것을 남기기 전의 방문입니다. 머문 시간과 본 곳만 있습니다.'
       : v.steps.length === 0 ? '연 뒤 1초 안에 닫았거나 화면이 가려져 있었습니다.' : '';
   return (
@@ -105,7 +108,7 @@ function RowDetail({ row }: { row: Row }) {
             <AdminPill tone={WHAT_TONE[row.type]}>{row.what}</AdminPill>
             <span className="min-w-0 text-gray-700 break-words">{[row.ip, row.owner, row.device].filter(Boolean).join(' · ')}</span>
           </li>
-          {v?.steps.map((s, i) => (
+          {steps.map((s, i) => (
             <li key={i} className="flex items-baseline gap-2.5">
               <time className="w-16 shrink-0 tabular-nums text-gray-500">{clock(s.at)}</time>
               <AdminPill tone={STEP_TONE[s.kind]}>{STEP_TEXT[s.kind]}</AdminPill>
@@ -151,7 +154,7 @@ function WatchTable({ watch, single }: { watch: ReturnType<typeof usePitchWatch>
       <AdminStatGrid>
         <AdminStat label="열람" value={shown ? opens.length.toLocaleString() : '-'} unit="번" />
         <AdminStat label="연 IP" value={shown ? new Set(opens.map((r) => r.ip).filter(Boolean)).size.toLocaleString() : '-'} unit="곳" />
-        <AdminStat label="막힘 · 따로 남은 시도" value={shown ? (rows.length - opens.length).toLocaleString() : '-'} unit="번" />
+        <AdminStat label="막힘 · 따로 남은 시도" value={shown ? rows.filter((r) => r.type === 'blocked' || r.type === 'signal').length.toLocaleString() : '-'} unit="번" />
         <AdminStat label="여러 곳에서 열린 주소" value={shown ? spread.size.toLocaleString() : '-'} unit="개" tone={spread.size > 0 ? 'rose' : 'gray'} />
       </AdminStatGrid>
       {shown?.truncated && <p className="px-5 py-2 text-xs text-amber-700 bg-amber-50 border-t border-amber-100">기록이 많아 가장 최근 것부터 일부만 보입니다. 기간을 줄이면 빠짐없이 볼 수 있습니다.</p>}
@@ -177,6 +180,8 @@ function WatchTable({ watch, single }: { watch: ReturnType<typeof usePitchWatch>
                     </td>
                     <td className={ADMIN_TD}>
                       <AdminPill tone={WHAT_TONE[r.type]}>{r.what}</AdminPill>
+                      {r.reply && r.type !== 'reply' && <span className="ml-1.5"><AdminPill tone="violet">만나기 요청</AdminPill></span>}
+                      {v?.src === 'one' && <span className="ml-1.5"><AdminPill>윗분용 링크</AdminPill></span>}
                     </td>
                     {!single && <td className={`${ADMIN_TD} text-gray-900`}><AdminLongText text={r.pageName} max={190} rowOpens /></td>}
                     <td className={ADMIN_TD}>

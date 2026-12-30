@@ -66,8 +66,11 @@ const cleanHost = (v: unknown): string | null => {
 export interface VisitStartInput { id: string; page: PublicVisitPage; browserKey: string; src: string | null; referrerHost: string | null }
 /**
  * ★1224 C209 한 방문에서 한 일(제안 페이지만 · 만드는 쪽 = utils/pitch-recorder.ts) — a 연 뒤 초 · k s 본 쪽 / c 누름 / t 시도 · i 쪽(0부터) · l 글자 · d 머문 초(s 만)
+ * ★1230 C223 k f 틀을 본 %(d) / d 틀 안에서 누름 / v 영상이 돌아간 초(d)
  */
-export interface VisitEvent { a: number; k: 's' | 'c' | 't'; i: number; l: string; d?: number }
+export interface VisitEvent { a: number; k: 's' | 'c' | 't' | 'f' | 'd' | 'v'; i: number; l: string; d?: number }
+/** 값(d)을 함께 받는 종류와 그 상한 */
+const EVENT_VALUE_MAX = { s: PUBLIC_VISIT_MAX_SECONDS, f: 100, v: PUBLIC_VISIT_MAX_SECONDS } as const;
 /**
  * maxSlide = 가장 멀리 간 쪽(0부터) · slides = 쪽마다 머문 초(0쪽부터 · 그 방문의 지금까지 합) · events = 한 일(지금까지 전부)
  *   셋 다 제안 페이지만 · 그 밖 페이지 = null(값을 보내도 버린다)
@@ -108,8 +111,8 @@ function parseVisitEvents(v: unknown, tries: boolean): VisitEvent[] | null {
   for (const x of v) {
     const l = cleanLabel(x?.l);
     if (l === null || !intIn(x.a, 86400) || !intIn(x.i, PUBLIC_VISIT_MAX_SLIDES - 1)) return null;
-    if (x.k === 's' && intIn(x.d, PUBLIC_VISIT_MAX_SECONDS)) out.push({ a: x.a, k: 's', i: x.i, l, d: x.d });
-    else if (x.k === 'c') out.push({ a: x.a, k: 'c', i: x.i, l });
+    if ((x.k === 's' || x.k === 'f' || x.k === 'v') && intIn(x.d, EVENT_VALUE_MAX[x.k as 's' | 'f' | 'v'])) out.push({ a: x.a, k: x.k, i: x.i, l, d: x.d });
+    else if (x.k === 'c' || x.k === 'd') out.push({ a: x.a, k: x.k, i: x.i, l });
     else if (x.k === 't' && tries && (PITCH_TRY_KINDS as readonly string[]).includes(l)) out.push({ a: x.a, k: 't', i: x.i, l });
     else return null;
   }

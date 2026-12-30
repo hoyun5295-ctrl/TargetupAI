@@ -177,6 +177,42 @@ describe('2. 한 화면 읽기', () => {
     expect(rows.map((r) => [r.page, r.openMissing, r.visit?.detailed ?? null, r.robot])).toEqual([['12345678', true, false, false], ['12345678', false, null, true]]);
     expect(rows[0].key).toBe(lone.id);
   });
+  it('★1230 C223 틀을 본 % · 틀 안 누름 · 영상 본 초 · 윗분용 링크 · 만나기 요청이 그 열람 줄에 시간순으로', async () => {
+    const page = pitchVisitPage('c2230001'), ip = '203.0.113.201';
+    const v = await start(page, { ago: 90, ip });
+    await query(`UPDATE public_page_visits SET src = 'one' WHERE id = $1`, [v.id]);
+    await audit('pitch_open', { page: 'c2230001', ip, visit: v.id }, 90);
+    await beat(v, page, [20, 30], [{ a: 5, k: 'f', i: 0, l: '폴라초이스 DM', d: 80 }, { a: 8, k: 'd', i: 0, l: '롱제비티 세럼' }, { a: 9, k: 'f', i: 0, l: '', d: 30 }, { a: 25, k: 'v', i: 1, l: '', d: 12 }, { a: 26, k: 'v', i: 1, l: '카페 새 메뉴', d: 4 }, click(40, '이 시안으로 만나기', 1)], 50);
+    await audit('pitch_reply', { page: 'c2230001', ip, visit: v.id, fix: ['text', 'color'], when: 'next_am' }, 45);
+    const { rows } = await loadPitchWatch(7, 'c2230001');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].visit).toMatchObject({ src: 'one', clicks: 2 });
+    expect(rows[0].visit!.steps.map((s) => [s.kind, s.label, s.slide])).toEqual([
+      ['view', '폴라초이스 DM 80%까지 봄', 1], ['click', '화면 안 · 롱제비티 세럼', 1], ['view', '예시 화면 30%까지 봄', 1], ['view', '영상 12초 봄', 2], ['view', '영상 · 카페 새 메뉴 4초 봄', 2],
+      ['click', '이 시안으로 만나기', 2], ['reply', '고칠 곳 글, 색 · 다음 주 오전', null],
+    ]);
+    expect(rows[0].reply).toEqual(rows[0].visit!.steps.at(-1));
+    expect((await loadPitchWatch(7)).rows.find((r) => r.page === 'c2230001')!.reply).toBeTruthy();   // 전체 표에도
+  });
+  it('★1230 C223 만나기 요청은 이을 열람이 없어도 숨지 않는다 · 본 기록이 없으면 연 줄에 · 번호만 같은 다른 주소에는 안 붙는다', async () => {
+    const ip = '203.0.113.202', day = 86_400;
+    const only = randomUUID();
+    await audit('pitch_open', { page: 'c2230002', ip, visit: only }, 60);
+    await audit('pitch_reply', { page: 'c2230002', ip, visit: only, fix: [], when: null }, 30);
+    expect((await loadPitchWatch(7, 'c2230002')).rows.map((r) => [r.type, r.visit, r.reply?.label])).toEqual([['open', null, '고른 것 없음']]);
+    // 어제 열어 둔 화면에서 오늘 누름 = 오늘 줄로 따로
+    const old = await start(pitchVisitPage('c2230003'), { ago: 2 * day, ip });
+    await audit('pitch_open', { page: 'c2230003', ip, visit: old.id }, 2 * day);
+    await audit('pitch_reply', { page: 'c2230003', ip, visit: old.id, fix: ['photo'], when: 'later' }, 0);
+    expect((await loadPitchWatch(1, 'c2230003')).rows.map((r) => [r.type, r.what, r.ip, r.reply?.label])).toEqual([['reply', '만나기 요청', ip, '고칠 곳 사진 · 그다음 주']]);
+    expect((await loadPitchWatch(7, 'c2230003')).rows.map((r) => r.type)).toEqual(['open']);
+    await audit('pitch_open', { page: 'c2230005', ip, visit: only }, 20);
+    expect((await loadPitchWatch(7, 'c2230005')).rows.map((r) => [r.type, r.reply])).toEqual([['open', null]]);
+    // 연 기록이 없는 방문의 요청
+    const lone = await start(pitchVisitPage('c2230004'), { ago: 40, ip });
+    await audit('pitch_reply', { page: 'c2230004', ip, visit: lone.id, fix: [], when: 'next_pm' }, 10);
+    expect((await loadPitchWatch(7, 'c2230004')).rows.map((r) => [r.type, r.openMissing, r.reply?.label])).toEqual([['open', true, '다음 주 오후']]);
+  });
   it('켜고 끈 이력 = 누가 · 언제 · 무엇을 · 최근부터', async () => {
     const co = randomUUID(), sa = randomUUID();
     await insertMinimalRow(pool, 'companies', { id: co, company_name: '결온 시험' });

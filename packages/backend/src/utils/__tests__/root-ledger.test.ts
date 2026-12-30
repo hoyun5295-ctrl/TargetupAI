@@ -3430,6 +3430,7 @@ describe('R25 넓힘(1028 Codex R1) 회사 null = 이유 있는 목록 — 회�
     'utils/spam-probe.ts `spam-verdict-after-decided:${w.day}`': '스팸 판정 하루 측정 = 여러 회사 검사 집계(회사 무관 · ★C150 날짜 키 = 창의 날짜)',
     'utils/watch-alert.ts concurrent ? `watch:${e.loginId}:${e.kind}:${ip}:${otherIp}` : `watch:${e.loginId}:login:${ip}:${day}`': '보안 감시(동시 · 새 위치 로그인) = 늘 보낸다',
     'utils/watch-alert.ts `watch:pitch:${page}:${ip}`': '보안 감시(임시 공개 페이지 열람 · ★1202) = 무인증 열람이라 회사 없음 · 늘 보낸다',
+    'utils/watch-alert.ts key': '제안 페이지 만나기 요청(★1230 C223) = 한줄로 회사가 아닌 제안 받는 곳이 누른 것이라 회사 없음 · 늘 보낸다',
     'utils/team-pitch.ts `watch:team-pitch:${kind}:${d.loginId}:${d.ip}`': '보안 감시(Team 제안 페이지 제한 계정 · 사무실 밖 열람 · 다른 IP 주소 사용 · 사무실 밖 시도 · 저장 복사 시도 되풀이 · ★1216) = 대표 번호로만 · 사내 회사 거름을 타면 안 된다',
     "utils/journey-pretest-notifier.ts 'journey-pretest-snapshot-ddl'": '검사 기록 판 칸(DDL-3) 없음 = 스키마 · 회사 무관(★1102 엔진 재설계)',
     "utils/journey-pause-notice.ts 'journey-pause-notice-ddl'": '여정 멈춤 안내 원장 칸(DDL-1) 없음 = 스키마 · 회사 무관(★1102 핵심 처방 3-5)',

@@ -45,6 +45,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   pitch_close: '맞춤 제안 주소 닫기',
   pitch_reopen: '맞춤 제안 주소 다시 열기',
   pitch_open: '제안 페이지 열람',
+  pitch_reply: '제안 페이지 만나기 요청',   // ★1230 C223 utils/watch-alert.ts handlePitchReply
   // ★ 2026-12-16 Team 한줄로 제안 페이지(utils/team-pitch.ts · 열람 = recordTeamPitchOpen · 설정 = 업체 켜기 · 외부 IP 허용)
   team_pitch_open: 'Team 제안 페이지 열람',
   team_pitch_setting: 'Team 제안 페이지 설정',

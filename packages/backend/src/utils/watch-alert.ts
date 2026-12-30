@@ -21,8 +21,8 @@ import os from 'os';
 import path from 'path';
 import { promises as fsp } from 'fs';
 import { query } from '../config/database';
-import { sendSystemAlert } from './system-alert';
-import { recordAuditLog } from './audit-log';
+import { sendSystemAlert, wasSystemAlertSent } from './system-alert';
+import { recordAuditLog, recordAuditLogStrict } from './audit-log';
 import { isIntroBot } from './intro-leads'; // ★ 1202 로봇 판정 낱말 한 곳(소개 방문 CT)
 
 export const WATCH_ALERT_ACTION = 'watch_alert';
@@ -399,10 +399,11 @@ export async function handlePitchOpen(e: PitchOpenInput): Promise<void> {
     const owner = await describeIpOwner(ip);
     const device = describeDevice(e.userAgent);
     const page = String(e.token).slice(0, 8);
+    const company = await pitchCompanyOf(e.token);
     const sent = await sendSystemAlert({
       companyId: null,
       dedupKey: `watch:pitch:${page}:${ip}`,
-      title: `${offHours ? '[시간 외] ' : ''}임시 공개 페이지가 열렸습니다.`,
+      title: `${offHours ? '[시간 외] ' : ''}${company ? `${company} 제안` : '임시 공개'} 페이지가 열렸습니다.`,
       details: [`시각: ${kstText(at)}`, `IP: ${ip || '-'}${office ? ' (사무실)' : ''}`, `주인: ${owner}`, `기기: ${device}`],
       action: '낯선 곳이면 서버 폴더에서 그 페이지 파일을 지우면 바로 닫힙니다.',
       cooldownMs: PITCH_ALERT_COOLDOWN_MS,
@@ -417,6 +418,71 @@ export async function handlePitchOpen(e: PitchOpenInput): Promise<void> {
   } catch (err: any) {
     console.error('[watch-alert] 페이지 열람 처리 실패(응답 영향 없음):', err?.message || err);
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ★ 2026-12-30 C223 만나기 요청(설계서 docs/2026-12-30-c223-dedicated-pitch-page-design.md §3)
+//   전용 제안 페이지 마지막 쪽의 단추 하나 — 고칠 곳 · 만날 때만 고르고 누른다. 이름 · 번호 · 글자는 받지 않는다(정한 값만).
+//   성공 = 저장(감사 기록)과 문자 접수가 둘 다 된 때만. 받는 곳 = 대표 + 약속을 잡을 영업 담당(PITCH_REPLY_PHONES · 없으면 대표만).
+//   ⛔ 이 문자에는 IP · 기기 · 회선 주인을 싣지 않는다(열람 감시는 대표만 본다).
+// ─────────────────────────────────────────────────────────────────────────────
+export const PITCH_REPLY_ACTION = 'pitch_reply';
+export const PITCH_REPLY_RATE = { windowMs: 10 * 60 * 1000, max: 10 } as const;
+export const PITCH_FIX_LABEL = { text: '글', photo: '사진', color: '색', button: '단추' } as const;
+export const PITCH_WHEN_LABEL = { next_am: '다음 주 오전', next_pm: '다음 주 오후', later: '그다음 주' } as const;
+type PitchFix = keyof typeof PITCH_FIX_LABEL;
+type PitchWhen = keyof typeof PITCH_WHEN_LABEL;
+export interface PitchReply { visit: string; fix: PitchFix[]; when: PitchWhen | null }
+
+const VISIT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const own = (o: object, k: unknown): boolean => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+
+/** 단추가 보낸 값 — 정한 값만(그 밖 · 겹친 값 = null) */
+export function parsePitchReply(body: any): PitchReply | null {
+  const { visit, fix, when = null } = body ?? {};
+  if (typeof visit !== 'string' || !VISIT_ID_RE.test(visit)) return null;
+  if (!Array.isArray(fix) || new Set(fix).size !== fix.length || !fix.every((k) => own(PITCH_FIX_LABEL, k))) return null;
+  if (when !== null && !own(PITCH_WHEN_LABEL, when)) return null;
+  return { visit, fix, when };
+}
+
+/** 고른 것 → 글(문자 · 제안 감시 공용 · 기록에 모르는 값이 있으면 건너뛴다) */
+export function describePitchReply(r: { fix?: unknown; when?: unknown }): { fix: string; when: string } {
+  const fix = (Array.isArray(r.fix) ? r.fix : []).filter((k) => own(PITCH_FIX_LABEL, k)).map((k) => PITCH_FIX_LABEL[k as PitchFix]).join(', ');
+  return { fix, when: own(PITCH_WHEN_LABEL, r.when) ? PITCH_WHEN_LABEL[r.when as PitchWhen] : '' };
+}
+
+// 같은 요청이 겹쳐 오면(두 번 누름) 앞의 처리를 함께 기다린다 — ponytail: 프로세스 하나(pm2 fork 1)라 메모리로 충분하다. 여럿으로 늘리면 표의 잠금으로 바꾼다.
+const replying = new Map<string, Promise<boolean>>();
+
+/** 저장 → 문자 · 돌려주는 값 = 둘 다 됐는가. 이미 문자까지 나간 방문의 요청은 다시 보내지 않고 성공(답만 끊긴 뒤 다시 누름) */
+export function handlePitchReply(e: { token: string; reply: PitchReply; ip: string; req?: any }): Promise<boolean> {
+  const page = e.token.slice(0, 8);
+  const key = `pitch-reply:${page}:${e.reply.visit}`;
+  const run = async (): Promise<boolean> => {
+    try {
+      if (await wasSystemAlertSent(key)) return true;
+      const at = new Date();
+      const { fix, when } = describePitchReply(e.reply);
+      await recordAuditLogStrict({ action: PITCH_REPLY_ACTION, targetType: PITCH_TARGET, details: { page, ip: normalizeIp(e.ip), ...e.reply }, req: e.req });
+      const sent = await sendSystemAlert({
+        companyId: null,
+        dedupKey: key,
+        title: `${await pitchCompanyOf(e.token) || `제안 페이지(${page})`}에서 만나기를 요청했습니다.`,
+        details: [`고칠 곳: ${fix || '고르지 않음'}`, `만날 때: ${when || '고르지 않음'}`, `누른 때: ${kstText(at)}`],
+        action: '담당자에게 메일로 시간을 정해 주세요.',
+        phones: [...watchAlertPhones(), ...String(process.env.PITCH_REPLY_PHONES ?? '').split(',').map((s) => s.replace(/\D/g, '')).filter(Boolean)],
+        adminHint: false,
+      });
+      return sent > 0;
+    } catch (err: any) {
+      console.error('[watch-alert] 만나기 요청 처리 실패:', err?.message || err);
+      return false;
+    }
+  };
+  const running = replying.get(key) ?? run().finally(() => replying.delete(key));
+  replying.set(key, running);
+  return running;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -449,6 +515,16 @@ export interface PitchPageMeta {
   slideCount?: number;
 }
 export type PitchPageState = 'open' | 'expired' | 'closed' | 'missing';
+
+/** 곁 파일의 회사 이름(문자 제목) — 없음 · 빈칸 · 깨짐 = 빈 글자 */
+async function pitchCompanyOf(token: string): Promise<string> {
+  if (!PITCH_TOKEN_RE.test(token)) return '';
+  try {
+    return String(JSON.parse(await fsp.readFile(path.join(pitchDir(), `${token}.meta.json`), 'utf8'))?.company ?? '').trim();
+  } catch {
+    return '';
+  }
+}
 
 /** 임시 파일 → 이름 바꾸기(그 호출만의 임시 이름 · 실패 = 임시 파일 지움) · ★1216 Team 제안 페이지 설정 파일도 이것으로 쓴다 */
 export async function writeFileAtomic(dir: string, name: string, token: string, data: string | Buffer): Promise<void> {

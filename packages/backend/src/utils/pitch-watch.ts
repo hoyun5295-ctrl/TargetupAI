@@ -10,7 +10,9 @@
 import { query } from '../config/database';
 import { PUBLIC_VISIT_READ_LIMIT, TEAM_PITCH_VISIT_PAGE, VISIT_PERIOD_START_SQL, type VisitEvent } from './public-visits';
 import { PITCH_EVENTS_MAX } from './pitch-recorder';
-import { PITCH_OPEN_ACTION, describeDevice, fillIpOwners, isOfficeIp, isOffHours, listPitchPages, normalizeIp } from './watch-alert';
+import {
+  PITCH_OPEN_ACTION, PITCH_REPLY_ACTION, describeDevice, describePitchReply, fillIpOwners, isOfficeIp, isOffHours, listPitchPages, normalizeIp,
+} from './watch-alert';
 import {
   TEAM_PITCH_BLOCKED_ACTION, TEAM_PITCH_OPEN_ACTION, TEAM_PITCH_SECTION_COUNT, TEAM_PITCH_SETTING_ACTION, TEAM_PITCH_SIGNAL_ACTION,
   TEAM_PITCH_SIGNAL_LABEL, isTeamPitchReopen, isTeamPitchRestricted, teamPitchWhat, type TeamPitchSignalKind,
@@ -18,8 +20,9 @@ import {
 import { pitchSlideCountOf } from './pitch-template';
 
 export interface PitchWatchStep {
-  at: string; kind: 'see' | 'click' | 'try';
-  /** 본 쪽 = 그 쪽 제목 · 누름 = 단추 글자 · 시도 = 우클릭 · 저장 … */
+  /** view = 틀을 본 % · 영상을 본 초(★1230 C223) · reply = 만나기 요청 */
+  at: string; kind: 'see' | 'click' | 'try' | 'view' | 'reply';
+  /** 본 쪽 = 그 쪽 제목 · 누름 = 단추 글자 · 시도 = 우클릭 · 저장 … · 그 밖 = 다 쓴 글 */
   label: string;
   /** 그때 보고 있던 쪽(1부터 · 서명된 시도 신호 = 모름) */
   slide: number | null;
@@ -40,12 +43,14 @@ export interface PitchWatchVisit {
   /** 같은 브라우저로 연 횟수(보관 90일 안 · 이번 포함) */
   again: number;
   referrerHost: string | null;
+  /** 들어온 링크(주소의 ?p= · 'one' = 윗분용 한 장) */
+  src: string | null;
   /** 연 지 2분이 지나도 화면이 보인 시간 0초 · 로그인 흔적 없음(미리보기 로봇 · 링크 검사로 보임) */
   autoSuspect: boolean;
 }
 export interface PitchWatchRow {
   key: string; at: string;
-  type: 'open' | 'blocked' | 'signal'; what: string;
+  type: 'open' | 'blocked' | 'signal' | 'reply'; what: string;
   /** team = Team 제안 페이지 · 그 밖 = 맞춤 제안 주소 앞 8자 */
   page: string; pageName: string;
   company: string; loginId: string;
@@ -54,6 +59,8 @@ export interface PitchWatchRow {
   ip: string; issuedIp: string; owner: string; device: string;
   office: boolean; restricted: boolean; externalAllow: boolean; offHours: boolean; alerted: boolean; robot: boolean;
   visit: PitchWatchVisit | null;
+  /** 만나기 요청(여러 번이면 마지막 것 · 본 기록이 있으면 한 일에도 들어 있다) */
+  reply: PitchWatchStep | null;
   /** 연 기록이 없는 방문(감사 기록 실패 · 보관 밖) */
   openMissing: boolean;
 }
@@ -68,11 +75,11 @@ const REOPEN_MS = 15 * 1000;
 interface AuditRow { action: string; created_at: Date | string; details: any }
 interface VisitRow {
   id: string; page: string; started_at: Date | string; visible_seconds: number; max_slide: number | null; slide_seconds: number[] | null;
-  events: VisitEvent[] | null; user_agent: string | null; login_id: string | null; user_type: string | null; referrer_host: string | null; ip: string | null; again: number;
+  events: VisitEvent[] | null; src: string | null; user_agent: string | null; login_id: string | null; user_type: string | null; referrer_host: string | null; ip: string | null; again: number;
 }
 const ms = (v: Date | string) => new Date(v).getTime();
 const iso = (n: number) => new Date(n).toISOString();
-const visitPageOf = (a: AuditRow) => (a.action === PITCH_OPEN_ACTION ? `pitch-${a.details?.page ?? ''}` : TEAM_PITCH_VISIT_PAGE);
+const visitPageOf = (a: AuditRow) => (a.action === PITCH_OPEN_ACTION || a.action === PITCH_REPLY_ACTION ? `pitch-${a.details?.page ?? ''}` : TEAM_PITCH_VISIT_PAGE);
 const isOpen = (a: AuditRow) => a.action === PITCH_OPEN_ACTION || a.action === TEAM_PITCH_OPEN_ACTION;
 
 /**
@@ -94,16 +101,30 @@ export function linkPitchVisits(opens: AuditRow[], visits: VisitRow[]): Map<Audi
 
 const clickLabel = (l: string) => (l === '#video' ? '영상' : l || '이름 없는 단추');
 
-function visitView(v: VisitRow, signals: AuditRow[], ip: string, metaTotal: number | null): PitchWatchVisit {
+/** 한 일 한 줄 → 화면 글(종류마다 한 자리) */
+function eventView(e: VisitEvent): Pick<PitchWatchStep, 'kind' | 'label' | 'seconds'> {
+  switch (e.k) {
+    case 's': return { kind: 'see', label: e.l, seconds: e.d ?? 0 };
+    case 'c': return { kind: 'click', label: clickLabel(e.l) };
+    case 'd': return { kind: 'click', label: `화면 안 · ${clickLabel(e.l)}` };
+    case 'f': return { kind: 'view', label: `${e.l || '예시 화면'} ${e.d ?? 0}%까지 봄` };
+    case 'v': return { kind: 'view', label: `영상${e.l ? ` · ${e.l}` : ''} ${e.d ?? 0}초 봄` };
+    default: return { kind: 'try', label: TEAM_PITCH_SIGNAL_LABEL[e.l as TeamPitchSignalKind] ?? e.l };
+  }
+}
+function replyStep(a: AuditRow): PitchWatchStep {
+  const r = describePitchReply(a.details ?? {});
+  return { at: iso(ms(a.created_at)), kind: 'reply', slide: null, label: [r.fix && `고칠 곳 ${r.fix}`, r.when].filter(Boolean).join(' · ') || '고른 것 없음' };
+}
+/** 상한 100 이던 때(1230 배포 전)에 가득 찬 방문 — ponytail: 새 방문이 꼭 100개에서 끝나도 「앞의 100개까지만」이 붙는다. 방문 보관이 90일이라 2027-04 에 지운다. */
+const OLD_EVENTS_MAX = 100;
+
+function visitView(v: VisitRow, signals: AuditRow[], replies: PitchWatchStep[], ip: string, metaTotal: number | null): PitchWatchVisit {
   const start = ms(v.started_at);
   const events = Array.isArray(v.events) ? v.events : [];
   const steps: PitchWatchStep[] = [
-    ...events.map((e): PitchWatchStep => ({
-      at: iso(start + e.a * 1000), slide: e.i + 1,
-      ...(e.k === 's' ? { kind: 'see' as const, label: e.l, seconds: e.d ?? 0 }
-        : e.k === 'c' ? { kind: 'click' as const, label: clickLabel(e.l) }
-          : { kind: 'try' as const, label: TEAM_PITCH_SIGNAL_LABEL[e.l as TeamPitchSignalKind] ?? e.l }),
-    })),
+    ...events.map((e): PitchWatchStep => ({ at: iso(start + e.a * 1000), slide: e.i + 1, ...eventView(e) })),
+    ...replies,
     ...signals.map((s): PitchWatchStep => ({
       at: iso(ms(s.created_at)), kind: 'try', slide: null, label: TEAM_PITCH_SIGNAL_LABEL[s.details?.kind as TeamPitchSignalKind] ?? String(s.details?.kind ?? ''),
       ...(normalizeIp(s.details?.ip) !== ip ? { otherIp: normalizeIp(s.details?.ip) } : {}),
@@ -112,11 +133,11 @@ function visitView(v: VisitRow, signals: AuditRow[], ip: string, metaTotal: numb
   const slides = Array.isArray(v.slide_seconds) ? v.slide_seconds.map(Number) : null;
   const seconds = Number(v.visible_seconds || 0);
   return {
-    seconds, slides, steps, clicks: events.filter((e) => e.k === 'c').length,
+    seconds, slides, steps, clicks: events.filter((e) => e.k === 'c' || e.k === 'd').length,
     far: v.max_slide === null || v.max_slide === undefined ? null : Number(v.max_slide) + 1,
     total: v.events ? slides?.length ?? metaTotal : metaTotal,   // 새 기록 = 페이지가 센 쪽 수 그대로(손으로 만든 페이지도 맞다)
-    detailed: Array.isArray(v.events), full: events.length >= PITCH_EVENTS_MAX,
-    again: Number(v.again || 1), referrerHost: v.referrer_host ?? null,
+    detailed: Array.isArray(v.events), full: events.length >= PITCH_EVENTS_MAX || events.length === OLD_EVENTS_MAX,
+    again: Number(v.again || 1), referrerHost: v.referrer_host ?? null, src: v.src ?? null,
     autoSuspect: seconds === 0 && !v.login_id && Date.now() - start > 2 * 60 * 1000,
   };
 }
@@ -154,7 +175,7 @@ export async function loadPitchWatch(days: number, page: string | null = null): 
     `SELECT action, created_at, details FROM audit_logs
       WHERE action = ANY($1::text[]) AND created_at >= ${VISIT_PERIOD_START_SQL} AND ($4::text IS NULL OR details->>'page' = $4)
       ORDER BY created_at DESC LIMIT $3`,
-    [page ? [PITCH_OPEN_ACTION] : [PITCH_OPEN_ACTION, TEAM_PITCH_OPEN_ACTION, TEAM_PITCH_BLOCKED_ACTION, TEAM_PITCH_SIGNAL_ACTION], days, PUBLIC_VISIT_READ_LIMIT + 1, page],
+    [page ? [PITCH_OPEN_ACTION, PITCH_REPLY_ACTION] : [PITCH_OPEN_ACTION, PITCH_REPLY_ACTION, TEAM_PITCH_OPEN_ACTION, TEAM_PITCH_BLOCKED_ACTION, TEAM_PITCH_SIGNAL_ACTION], days, PUBLIC_VISIT_READ_LIMIT + 1, page],
   )).rows;
   const truncated = audits.length > PUBLIC_VISIT_READ_LIMIT;
   if (truncated) audits.length = PUBLIC_VISIT_READ_LIMIT;
@@ -162,7 +183,7 @@ export async function loadPitchWatch(days: number, page: string | null = null): 
   // 번호로 가져오는 것 = 이 기간에 연 것만(어제 연 페이지에서 오늘 온 시도가 어제 열람을 오늘 줄로 끌어오지 않게)
   const ids = opens.map((a) => String(a.details?.visit ?? '')).filter((v) => UUID_RE.test(v));
   const visits: VisitRow[] = (await query(
-    `SELECT v.id, v.page, v.started_at, v.visible_seconds, v.max_slide, v.slide_seconds, v.events, v.user_agent, v.login_id, v.user_type, v.referrer_host,
+    `SELECT v.id, v.page, v.started_at, v.visible_seconds, v.max_slide, v.slide_seconds, v.events, v.src, v.user_agent, v.login_id, v.user_type, v.referrer_host,
             host(v.ip_address) AS ip, (SELECT COUNT(*)::int FROM public_page_visits b WHERE b.page = v.page AND b.browser_key = v.browser_key) AS again
        FROM public_page_visits v
       WHERE (v.id = ANY($1::uuid[]) OR v.started_at >= ${VISIT_PERIOD_START_SQL})
@@ -177,6 +198,11 @@ export async function loadPitchWatch(days: number, page: string | null = null): 
   // 연 기록이 없는 방문 — 상한에서 잘렸으면 잘린 시각보다 앞의 것은 「없음」이 아니라 「안 불러옴」이라 뺀다
   const from = truncated ? ms(audits[audits.length - 1].created_at) : 0;
   const lone = visits.filter((v) => !used.has(v.id) && ms(v.started_at) >= from);
+  // 만나기 요청 = 같은 주소의 같은 방문 번호에만 잇는다(번호는 공개 입력) · 이을 줄이 없으면(어제 열어 둔 화면에서 오늘 누름) 따로 한 줄 — 숨기지 않는다
+  const replyKey = (visitPage: string, id: unknown) => `${visitPage}|${String(id ?? '')}`;
+  const replies = audits.filter((a) => a.action === PITCH_REPLY_ACTION);
+  const repliesOf = (visitPage: string, id: unknown) => replies.filter((a) => replyKey(visitPageOf(a), a.details?.visit) === replyKey(visitPage, id));
+  const joined = new Set([...opens.map((a) => replyKey(visitPageOf(a), a.details?.visit)), ...lone.map((v) => replyKey(v.page, v.id))]);
 
   const issued = new Map((await listPitchPages()).map((p) => [p.token.slice(0, 8), p.meta]));
   const keyOf = (visitPage: string) => (visitPage === TEAM_PITCH_VISIT_PAGE ? 'team' : visitPage.slice('pitch-'.length));
@@ -184,13 +210,14 @@ export async function loadPitchWatch(days: number, page: string | null = null): 
 
   const known = new Map<string, string>();
   for (const x of [...audits.map((a) => ({ ip: normalizeIp(a.details?.ip), owner: a.details?.owner })), ...seenAt]) if (x.ip && x.owner && !known.has(x.ip)) known.set(x.ip, String(x.owner));
-  const owners = await fillIpOwners(known, [...known.keys(), ...lone.map((v) => normalizeIp(v.ip)), ...seenAt.map((x) => x.ip)]);
+  const owners = await fillIpOwners(known, [...known.keys(), ...lone.map((v) => normalizeIp(v.ip)), ...replies.map((a) => normalizeIp(a.details?.ip)), ...seenAt.map((x) => x.ip)]);
   const places = countPlaces(seenAt, owners);
 
-  const row = (x: { at: number; visitPage: string; ip: string; d: any; visit: VisitRow | null; signals: AuditRow[] } & Pick<PitchWatchRow, 'key' | 'type' | 'what' | 'openMissing'>): PitchWatchRow => {
+  const row = (x: { at: number; visitPage: string; ip: string; d: any; visit: VisitRow | null; signals: AuditRow[]; replies: AuditRow[] } & Pick<PitchWatchRow, 'key' | 'type' | 'what' | 'openMissing'>): PitchWatchRow => {
     const key = keyOf(x.visitPage), meta = issued.get(key), team = key === 'team';
     const device = String(x.d.device ?? '') || describeDevice(x.visit?.user_agent);
     const loginId = String(x.d.loginId ?? x.visit?.login_id ?? '');
+    const replySteps = x.replies.map(replyStep);   // audits 와 같은 차례(최근부터)
     return {
       key: x.key, at: iso(x.at), type: x.type, what: x.what, openMissing: x.openMissing,
       page: key, pageName: team ? 'Team 제안 페이지' : meta ? `${meta.company} 맞춤 제안` : `맞춤 제안 ${key}`,
@@ -198,7 +225,8 @@ export async function loadPitchWatch(days: number, page: string | null = null): 
       ip: x.ip, issuedIp: String(x.d.issuedIp ?? ''), owner: owners.get(x.ip) ?? String(x.d.owner ?? ''), device,
       office: isOfficeIp(x.ip), restricted: team && isTeamPitchRestricted(loginId), externalAllow: x.d.externalAllow === true,
       offHours: isOffHours(new Date(x.at)), alerted: x.d.alerted === true || x.signals.some((s) => s.details?.alerted === true), robot: device.startsWith('로봇'),
-      visit: x.visit ? visitView(x.visit, x.signals, x.ip, team ? TEAM_PITCH_SECTION_COUNT : meta ? pitchSlideCountOf(meta) : null) : null,
+      reply: replySteps[0] ?? null,
+      visit: x.visit ? visitView(x.visit, x.signals, replySteps, x.ip, team ? TEAM_PITCH_SECTION_COUNT : meta ? pitchSlideCountOf(meta) : null) : null,
     };
   };
 
@@ -220,15 +248,22 @@ export async function loadPitchWatch(days: number, page: string | null = null): 
     if (reopened.has(a)) return;
     // 시도는 본 기록이 이어진 열람 줄의 한 일에 들어간다 · 그런 줄이 없으면(방문 등록 실패 · 기간 밖에 연 페이지) 따로 한 줄
     if (a.action === TEAM_PITCH_SIGNAL_ACTION && used.has(d.visit)) return;
+    if (a.action === PITCH_REPLY_ACTION) {
+      if (!joined.has(replyKey(visitPageOf(a), d.visit))) {
+        rows.push(row({ key: `a${i}`, at: ms(a.created_at), type: 'reply', what: '만나기 요청', openMissing: false, visitPage: visitPageOf(a), ip: normalizeIp(d.ip), d, visit: null, signals: [], replies: [a] }));
+      }
+      return;
+    }
     const visit = linked.get(a) ?? null;
     const type = isOpen(a) ? 'open' : a.action === TEAM_PITCH_BLOCKED_ACTION ? 'blocked' : 'signal';
     rows.push(row({
       key: `a${i}`, at: visit ? ms(visit.started_at) : ms(a.created_at), type, what: teamPitchWhat(type, String(d.kind ?? '')), openMissing: false,
       visitPage: visitPageOf(a), ip: normalizeIp(d.ip), d, visit, signals: visit ? signalsOf(d.visit) : [],
+      replies: isOpen(a) && d.visit ? repliesOf(visitPageOf(a), d.visit) : [],
     }));
   });
   for (const v of lone) {
-    rows.push(row({ key: v.id, at: ms(v.started_at), type: 'open', what: teamPitchWhat('open', ''), openMissing: true, visitPage: v.page, ip: normalizeIp(v.ip), d: {}, visit: v, signals: [] }));
+    rows.push(row({ key: v.id, at: ms(v.started_at), type: 'open', what: teamPitchWhat('open', ''), openMissing: true, visitPage: v.page, ip: normalizeIp(v.ip), d: {}, visit: v, signals: [], replies: repliesOf(v.page, v.id) }));
   }
   rows.sort((a, b) => b.at.localeCompare(a.at));
   return { rows, truncated };

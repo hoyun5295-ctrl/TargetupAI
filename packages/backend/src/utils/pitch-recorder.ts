@@ -8,33 +8,40 @@
  * 보내는 것(저장 · 상한 = utils/public-visits.ts · 길 = /api/public/visits/start · beat):
  *   start = 열자마자 · beat = 머문 초 + 가장 멀리 본 쪽 + 쪽마다 머문 초(합) + 한 일(지금까지 전부 · 하나가 빠져도 다음 신호가 메운다)
  *   한 일 = { a: 연 뒤 초, k: 's' 본 쪽 | 'c' 누름 | 't' 시도, i: 쪽(0부터), l: 글자, d: 머문 초(s 만) }
+ *   ★1230 C223 더한 것 = 'f' 페이지 안의 틀(DM · 메일 예시)을 본 %(d) · 'd' 틀 안에서 누름 · 'v' 영상이 돌아간 초(d) · 여는 신호의 src = 들어온 링크(?p=).
+ *     f · v = 틀 · 영상마다 한 줄이고 값만 커진다. 틀은 srcdoc(같은 출처)이라 밖에서 바로 듣는다(틀 파일은 고치지 않는다 · 바깥 사이트 틀은 못 듣고 넘어간다).
  *   30초마다 · 누른 1초 뒤 · 화면을 가릴 때 · 떠날 때. 실패는 전부 삼킨다(페이지에 영향 0).
  * 시도(t · 우클릭 · 저장 · 복사 …) = 맞춤 제안 주소만(tries) · Team 제안 페이지는 보호 스크립트가 서명된 신호로 따로 남긴다(utils/team-pitch.ts).
  * ⛔ 이 파일은 다른 utils 를 부르지 않는다(team-pitch · watch-alert · public-visits 가 부른다).
  */
 
-/** 한 방문에 남기는 「한 일」 상한(저장 · 스크립트 공용) — 넘으면 뒤의 것은 남기지 않는다(쪽별 초 · 머문 시간은 계속 쌓인다) */
-export const PITCH_EVENTS_MAX = 100;
+/** 한 방문에 남기는 「한 일」 상한(저장 · 스크립트 공용) — 넘으면 뒤의 것은 남기지 않는다(쪽별 초 · 머문 시간은 계속 쌓인다) · 떠날 때 보내는 한도(64KB) 안 */
+export const PITCH_EVENTS_MAX = 240;
 /** 시도 종류(맞춤 제안 = 이 스크립트 · Team = 보호 스크립트의 서명된 신호) — 받는 쪽이 이 목록만 받는다 */
 export const PITCH_TRY_KINDS = ['contextmenu', 'save', 'print', 'source', 'copy', 'drag', 'devtools', 'capture'] as const;
 /** 글자 상한(쪽 제목 · 누른 단추) */
 export const PITCH_EVENT_LABEL_MAX = 40;
 
+// 영상을 본 초 = 화면이 보이고 그 쪽에 있을 때 지나간 0.25초 칸의 수(video.played 는 가린 동안 돌아간 구간까지 섞여 있어 쓰지 않는다)
+// F = 맨 처음의 fetch — 예시 DM 은 진짜 통신을 막으려고 fetch 를 바꿔 친다(그 글을 한 장 주소로 내줘도 기록은 나간다)
 // ⛔ 이 글 안에 한글을 쓰지 않는다 — 페이지 글자 집합과 무관하게 돌게(이름 없는 단추 · 영상의 글자는 화면이 붙인다)
 const RECORDER = String.raw`(function(){
-  var C=__CONFIG__,t0=Date.now(),MAX=__MAX__,key=C.id;
+  var C=__CONFIG__,t0=Date.now(),MAX=__MAX__,key=C.id,F=fetch;
   try{var v=localStorage.getItem('hanjul.visitor');if(v&&/^[0-9a-f-]{36}$/i.test(v))key=v;else localStorage.setItem('hanjul.visitor',C.id)}catch(e){}
   function send(path,body,withToken){
     try{
       var h={'Content-Type':'application/json'};
       if(withToken){var t=localStorage.getItem('token');if(t)h.Authorization='Bearer '+t}
-      fetch('/api/public/visits/'+path,{method:'POST',headers:h,body:JSON.stringify(Object.assign({id:C.id,page:C.page,browserKey:key},body)),keepalive:true}).catch(function(){});
+      F('/api/public/visits/'+path,{method:'POST',headers:h,body:JSON.stringify(Object.assign({id:C.id,page:C.page,browserKey:key},body)),keepalive:true}).catch(function(){});
     }catch(e){}
   }
   var ref=null;
   try{var r=document.referrer?new URL(document.referrer):null;ref=r&&r.host!==location.host?r.hostname:null}catch(e){}
-  send('start',{src:null,referrerHost:ref},true);
-  var deck=null,secs=[],cur=0,far=0,since=null,pending=0,spent=[],log=[],stay=0,stayAt=0,sent='',soon=0,last={};
+  var from=null;
+  try{from=new URL(location.href).searchParams.get('p')}catch(e){}
+  send('start',{src:from,referrerHost:ref},true);
+  window.hjlVisit=C.id;
+  var deck=null,secs=[],cur=0,far=0,since=null,pending=0,spent=[],log=[],stay=0,stayAt=0,sent='',soon=0,last={},grown=new WeakMap(),ran=new WeakMap(),rev=0;
   function at(){return Math.max(0,Math.round((Date.now()-t0)/1000))}
   function clip(s){return Array.from(String(s||'').replace(/\s+/g,' ').trim()).slice(0,__LABEL__).join('')}
   function text(el){return el?clip(el.innerText||el.textContent):''}
@@ -60,7 +67,7 @@ const RECORDER = String.raw`(function(){
     var s=Math.min(60,Math.floor(pending/1000)),slides=[],ev=all();
     pending-=s*1000;
     for(var i=0;i<Math.max(1,Math.min(64,secs.length));i++)slides.push(Math.floor((spent[i]||0)/1000));
-    var state=far+':'+slides.join()+':'+ev.length;
+    var state=far+':'+slides.join()+':'+ev.length+':'+rev;
     if(s>0||state!==sent){sent=state;send('beat',{seconds:s,maxSlide:far,slides:slides,events:ev})}
   }
   function did(k,l){
@@ -68,18 +75,63 @@ const RECORDER = String.raw`(function(){
     if(all().length<MAX)log.push({a:at(),k:k,i:cur,l:l});
     clearTimeout(soon);soon=setTimeout(flush,1000);
   }
-  addEventListener('click',function(e){
+  function clicked(k){return function(e){
     var el=e.target&&e.target.closest&&e.target.closest('a,button,[role="button"],summary,select,input,video');
-    if(el)did('c',clip(el.getAttribute('aria-label'))||text(el.querySelector('b')||el)||(el.tagName==='VIDEO'?'#video':''));
+    if(el)did(k,clip(el.getAttribute('aria-label'))||text(el.querySelector('b')||el)||(el.tagName==='VIDEO'?'#video':''));
+  }}
+  addEventListener('click',clicked('c'),true);
+  function onView(host){
+    if(since===null)return false;
+    tick();
+    var s=deck&&host.closest&&host.closest('.slide');
+    return !s||s===secs[cur];
+  }
+  function grow(key,k,l,d){
+    var r=grown.get(key);
+    if(d<1)return;
+    if(!r){if(all().length>=MAX)return;r={a:at(),k:k,i:cur,l:clip(l),d:0};grown.set(key,r);log.push(r)}
+    if(d>r.d){r.d=d;rev++}
+  }
+  function down(x){return x&&x.scrollHeight>0?Math.min(1,(x.scrollTop+x.clientHeight)/x.scrollHeight):1}
+  function scrolls(d,w,host,name){
+    d.addEventListener('scroll',function(e){
+      var el=e.target===d?d.scrollingElement||d.documentElement:e.target,big=w.innerHeight*.8,h=null,x;
+      if(!(el.scrollTop>0||el.scrollLeft>0))return;
+      for(x=el;x;x=x.parentElement)if(x.clientHeight>=big&&x.scrollWidth>x.clientWidth*1.5)h=x;
+      var p=h?(h.scrollLeft+h.clientWidth*down(h.children[Math.round(h.scrollLeft/h.clientWidth)]))/h.scrollWidth:el.clientHeight>=big?down(el):0;
+      if(onView(host))grow(host,'f',name(),Math.round(Math.min(1,p)*100));
+    },{capture:true,passive:true});
+  }
+  function videos(d,host){
+    d.addEventListener('timeupdate',function(e){
+      var v=e.target;
+      if(!v||v.tagName!=='VIDEO')return;
+      var m=ran.get(v)||{at:-9,n:0,s:[]},t=v.currentTime,f=v.closest('figure');
+      if(onView(host||v)&&!v.paused)for(var i=Math.floor((t>=m.at&&t-m.at<2?m.at:t)*4);i<t*4;i++)if(!m.s[i]){m.s[i]=1;m.n++}
+      m.at=t;ran.set(v,m);
+      grow(v,'v',v.getAttribute('aria-label')||v.title||text(f&&(f.querySelector('figcaption b')||f.querySelector('figcaption'))),Math.floor(m.n/4));
+    },true);
+  }
+  videos(document);
+  document.addEventListener('load',function(e){
+    var f=e.target;
+    if(!f||f.tagName!=='IFRAME')return;
+    try{
+      var d=f.contentDocument;
+      if(!d)return;
+      d.addEventListener('click',clicked('d'),true);
+      scrolls(d,f.contentWindow,f,function(){return f.title||d.title});
+      videos(d,f);
+      if(C.tries)guard(d);
+    }catch(x){}
   },true);
   function tried(k){var n=Date.now();if(last[k]&&n-last[k]<3000)return;last[k]=n;did('t',k)}
-  if(C.tries){
-    addEventListener('contextmenu',function(){tried('contextmenu')},true);
-    addEventListener('copy',function(){tried('copy')},true);
-    addEventListener('dragstart',function(){tried('drag')},true);
-    addEventListener('beforeprint',function(){tried('print')});
-    addEventListener('keyup',function(e){if(e.key==='PrintScreen')tried('capture')},true);
-    addEventListener('keydown',function(e){
+  function guard(w){
+    w.addEventListener('contextmenu',function(){tried('contextmenu')},true);
+    w.addEventListener('copy',function(){tried('copy')},true);
+    w.addEventListener('dragstart',function(){tried('drag')},true);
+    w.addEventListener('keyup',function(e){if(e.key==='PrintScreen')tried('capture')},true);
+    w.addEventListener('keydown',function(e){
       var c=e.code||'',m=e.ctrlKey||e.metaKey;
       if(e.key==='F12'||(m&&(e.shiftKey||e.altKey)&&(c==='KeyI'||c==='KeyJ'||c==='KeyC')))tried('devtools');
       else if(m&&e.shiftKey&&(c==='Digit3'||c==='Digit4'||c==='Digit5'))tried('capture');
@@ -88,9 +140,11 @@ const RECORDER = String.raw`(function(){
       else if(m&&c==='KeyU')tried('source');
     },true);
   }
+  if(C.tries){guard(window);addEventListener('beforeprint',function(){tried('print')})}
   document.addEventListener('DOMContentLoaded',function(){
     deck=document.querySelector('.deck');
     secs=Array.from(document.querySelectorAll(deck?'.deck .slide':'header[id],section[id],section.end'));
+    if(!secs.length)scrolls(document,window,document,function(){return document.title});
     stayAt=at();
     since=document.visibilityState==='visible'?Date.now():null;
     setInterval(tick,500);setInterval(flush,30000);

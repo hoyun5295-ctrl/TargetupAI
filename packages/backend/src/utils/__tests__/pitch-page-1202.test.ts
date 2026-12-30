@@ -10,9 +10,15 @@ import path from 'path';
 import type { AddressInfo } from 'net';
 import http, { type Server } from 'http';
 
-const h = vi.hoisted(() => ({ sent: [] as any[], audits: [] as any[], alertFails: false }));
-vi.mock('../system-alert', () => ({ sendSystemAlert: vi.fn(async (p: any) => { if (h.alertFails) throw new Error('문자 길 고장'); h.sent.push(p); return 1; }) }));
-vi.mock('../audit-log', () => ({ recordAuditLog: vi.fn(async (a: any) => { h.audits.push(a); }) }));
+const h = vi.hoisted(() => ({ sent: [] as any[], audits: [] as any[], alertFails: false, alertCount: 1, strictFails: false, already: new Set<string>() }));
+vi.mock('../system-alert', () => ({
+  sendSystemAlert: vi.fn(async (p: any) => { if (h.alertFails) throw new Error('문자 길 고장'); h.sent.push(p); if (h.alertCount > 0) h.already.add(p.dedupKey); return h.alertCount; }),
+  wasSystemAlertSent: vi.fn(async (key: string) => h.already.has(key)),
+}));
+vi.mock('../audit-log', () => ({
+  recordAuditLog: vi.fn(async (a: any) => { h.audits.push(a); }),
+  recordAuditLogStrict: vi.fn(async (a: any) => { if (h.strictFails) throw new Error('저장 고장'); h.audits.push(a); }),
+}));
 vi.mock('../../config/database', () => ({ query: vi.fn(async () => ({ rows: [] })) }));
 
 import express from 'express';
@@ -28,8 +34,9 @@ let dir = '';
 beforeAll(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pitch-test-')); });
 afterAll(() => { fs.rmSync(dir, { recursive: true, force: true }); delete process.env.PITCH_DIR; });
 beforeEach(() => {
-  h.sent = []; h.audits = []; h.alertFails = false;
+  h.sent = []; h.audits = []; h.alertFails = false; h.alertCount = 1; h.strictFails = false; h.already.clear();
   delete process.env.WATCH_ALERT_PHONES;
+  delete process.env.PITCH_REPLY_PHONES;
   process.env.PITCH_DIR = dir;
   for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
   fs.writeFileSync(path.join(dir, `${TOKEN}.html`), PAGE);
@@ -76,6 +83,17 @@ describe('열렸을 때 = 대표 번호로만 문자 + 기록', () => {
     expect(body).toContain('임시 공개 페이지가 열렸습니다');
     expect(body).toContain(`IP: ${IP6}`);
     expect(body).toContain('기기: 윈도우 PC');
+  });
+  it('★1230 C223 어느 회사 페이지인지 = 곁 파일의 회사 이름으로 시작한다 · 이름이 없으면 옛 글 그대로', async () => {
+    const meta = path.join(dir, `${TOKEN}.meta.json`);
+    fs.writeFileSync(meta, JSON.stringify({ company: ' 폴라초이스 ' }));
+    await handlePitchOpen({ token: TOKEN, ip: IP6 });
+    expect(h.sent[0].title).toMatch(/^(\[시간 외\] )?폴라초이스 제안 페이지가 열렸습니다\.$/);
+    for (const bad of [JSON.stringify({ company: '' }), JSON.stringify({}), '{깨짐']) {
+      fs.writeFileSync(meta, bad);
+      await handlePitchOpen({ token: TOKEN, ip: IP6 });
+      expect(h.sent.at(-1).title).toMatch(/^(\[시간 외\] )?임시 공개 페이지가 열렸습니다\.$/);
+    }
   });
   it('번호를 비워 두면 아무에게도 안 간다(공용으로 새지 않는다)', async () => {
     process.env.WATCH_ALERT_PHONES = '';
@@ -144,6 +162,7 @@ describe('주소 하나 — 열기 · 닫기 · 응답 정책', () => {
     expect(h.audits[0].req?.ip).toBe(IP6);
     expect(h.audits[0].details.visit).toBe(config.id);
     expect(JSON.parse(RECORDER_RE.exec(await (await open(TOKEN)).text())![1]).id).not.toBe(config.id);
+    await vi.waitFor(() => expect(h.audits).toHaveLength(2));   // 둘째 열람의 처리까지 끝내고 넘어간다
   });
   it('응답 정책 = 저장 안 함 · 검색 로봇 금지 · 주소가 다른 사이트로 새지 않음 · 다른 사이트에 끼워 넣지 못함 · 통신은 같은 주소(열람 기록)만', async () => {
     const r = await open(TOKEN);
@@ -160,6 +179,7 @@ describe('주소 하나 — 열기 · 닫기 · 응답 정책', () => {
     expect(csp).not.toMatch(/media-src[^;]*(https?:|\*|'self')/); // 바깥 주소 영상 0
     expect(csp).toContain("connect-src 'self'");         // ★1203 열람 기록 신호(/api/public/visits) · 다른 곳 0
     expect(csp).not.toMatch(/connect-src[^;]*(https?:|\*)/);
+    await vi.waitFor(() => expect(h.audits).toHaveLength(1));   // 열람 처리는 응답 뒤에 끝난다 — 다음 시험으로 넘어가지 않게
   });
   it('없는 주소 · 꼴이 다른 주소 = 404 · 문자도 기록도 없음', async () => {
     for (const t of [OTHER, 'abc', `${TOKEN}.html`]) expect((await open(t)).status).toBe(404);
@@ -198,6 +218,87 @@ describe('주소 하나 — 열기 · 닫기 · 응답 정책', () => {
     const r = await open(TOKEN);
     expect(r.status).toBe(404);
     expect(await r.text()).not.toContain('시험 자료');
+  });
+});
+
+describe('★1230 C223 만나기 요청 — POST /:token/reply', () => {
+  let server: Server;
+  let base = '';
+  const VISIT = '6f1c2a3b-4d5e-4f60-8a71-b2c3d4e5f607';
+  beforeAll(async () => {
+    const app = express();
+    app.set('trust proxy', 'loopback');
+    app.use('/api/pitch', pitchPublicRouter);
+    server = await new Promise<Server>((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)); });
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/pitch`;
+  });
+  afterAll(() => new Promise<void>((done) => { server.close(() => done()); }));
+  let from = 0;
+  /** 호출 상한이 IP 마다라 시험마다 다른 곳에서 보낸다 */
+  const reply = async (body: unknown, o: { token?: string; ip?: string; raw?: string } = {}) => {
+    const r = await fetch(`${base}/${o.token ?? TOKEN}/reply`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': o.ip ?? `198.51.100.${++from}`, 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }, body: o.raw ?? JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => null) as any };
+  };
+  const ok = { visit: VISIT, fix: ['text', 'color'], when: 'next_am' };
+
+  it('저장 + 문자 = 성공 · 받는 곳 = 대표 + 영업 담당(설정) · 글 = 회사 · 고칠 곳 · 만날 때 · 누른 때 · IP 와 기기는 싣지 않는다', async () => {
+    process.env.PITCH_REPLY_PHONES = '010-0000-0001, 010-0000-0002';
+    fs.writeFileSync(path.join(dir, `${TOKEN}.meta.json`), JSON.stringify({ company: '폴라초이스' }));
+    expect(await reply(ok, { ip: '203.0.113.7' })).toEqual({ status: 200, body: { success: true } });
+    expect(h.audits).toHaveLength(1);
+    expect(h.audits[0]).toMatchObject({ action: 'pitch_reply', targetType: 'pitch_page', details: { page: '01234567', visit: VISIT, fix: ['text', 'color'], when: 'next_am', ip: '203.0.113.7' } });
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toMatchObject({ companyId: null, title: '폴라초이스에서 만나기를 요청했습니다.', phones: ['01052958517', '01000000001', '01000000002'], adminHint: false });
+    expect(h.sent[0].details).toEqual(['고칠 곳: 글, 색', '만날 때: 다음 주 오전', expect.stringMatching(/^누른 때: \d\d-\d\d \d\d:\d\d$/)]);
+    const text = JSON.stringify([h.sent[0].title, h.sent[0].details, h.sent[0].action]);
+    expect(text).not.toMatch(/203\.0\.113|기기|맥|IP/);
+    expect(JSON.stringify([h.sent, h.audits.map((a) => a.details)])).not.toContain(TOKEN);
+  });
+  it('아무것도 안 골라도 받는다 · 영업 번호를 안 적었으면 대표에게만 · 회사 이름이 없으면 주소 앞 8자', async () => {
+    expect((await reply({ visit: VISIT, fix: [] })).status).toBe(200);
+    expect(h.sent[0].phones).toEqual(['01052958517']);
+    expect(h.sent[0].title).toBe('제안 페이지(01234567)에서 만나기를 요청했습니다.');
+    expect(h.sent[0].details.slice(0, 2)).toEqual(['고칠 곳: 고르지 않음', '만날 때: 고르지 않음']);
+  });
+  it('저장이 안 됐거나 문자가 한 통도 안 나갔으면 성공이라 하지 않는다 · 다시 누르면 다시 보낸다', async () => {
+    h.strictFails = true;
+    expect(await reply(ok)).toMatchObject({ status: 502, body: { success: false } });
+    expect(h.sent).toHaveLength(0);                                            // 저장 전에는 문자도 안 간다
+    h.strictFails = false; h.alertCount = 0;
+    expect((await reply(ok)).status).toBe(502);
+    h.alertFails = true;
+    expect((await reply(ok)).status).toBe(502);
+    h.alertFails = false; h.alertCount = 1;
+    expect((await reply(ok)).status).toBe(200);
+  });
+  it('이미 나간 요청을 다시 보내거나(끊긴 답) 두 번 겹쳐 눌러도 문자는 한 통 · 답은 성공', async () => {
+    expect((await Promise.all([reply(ok), reply(ok)])).map((r) => r.status)).toEqual([200, 200]);
+    expect((await reply({ ...ok, when: 'later' })).status).toBe(200);
+    expect(h.sent).toHaveLength(1);
+    expect(h.audits).toHaveLength(1);
+    expect((await reply({ ...ok, visit: '7f1c2a3b-4d5e-4f60-8a71-b2c3d4e5f607' })).status).toBe(200);   // 새로 연 화면 = 새 요청
+    expect(h.sent).toHaveLength(2);
+  });
+  it('정한 값만 받는다 · 틀린 값 · 글자 · 깨진 본문 · 큰 본문 = 400 · 저장 0 · 문자 0', async () => {
+    for (const bad of [{}, { ...ok, visit: 'x' }, { ...ok, fix: 'text' }, { ...ok, fix: ['text', '직접 쓴 글'] }, { ...ok, fix: ['text', 'text'] }, { ...ok, when: '내일' }, { ...ok, when: 3 }, null, []]) expect((await reply(bad)).status, JSON.stringify(bad)).toBe(400);
+    expect((await reply(null, { raw: '{깨짐' })).status).toBe(400);
+    expect((await reply({ ...ok, memo: 'x'.repeat(5000) })).status).toBe(400);
+    expect(h.audits).toHaveLength(0);
+    expect(h.sent).toHaveLength(0);
+  });
+  it('닫힌 주소 · 없는 주소 = 404(까닭을 가르지 않는다) · 저장 0 · 문자 0', async () => {
+    expect((await reply(ok, { token: OTHER })).status).toBe(404);
+    expect((await reply(ok, { token: 'abc' })).status).toBe(404);
+    const old = new Date(Date.now() - PITCH_TTL_MS - 1000);
+    fs.utimesSync(path.join(dir, `${TOKEN}.html`), old, old);
+    expect((await reply(ok)).status).toBe(404);
+    expect(h.audits).toHaveLength(0);
+    expect(h.sent).toHaveLength(0);
+  });
+  it('한 곳에서 10분에 10번까지', async () => {
+    const got: number[] = [];
+    for (let i = 0; i < 11; i++) got.push((await reply({}, { ip: '203.0.113.99' })).status);
+    expect(got).toEqual([...Array(10).fill(400), 429]);
   });
 });
 

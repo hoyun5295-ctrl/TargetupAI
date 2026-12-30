@@ -22,7 +22,7 @@ vi.mock('../../config/database', () => {
 const sms = vi.hoisted(() => ({ insert: vi.fn(async () => 1) }));
 vi.mock('../sms-queue', () => ({ getAuthSmsTable: vi.fn(async () => 'SMSQ_AUTH'), bulkInsertSmsQueue: sms.insert }));
 
-import { sendSystemAlert } from '../system-alert';
+import { sendSystemAlert, wasSystemAlertSent } from '../system-alert';
 import { isInternalCompany, internalTestCompanyIds, soleCompanyId } from '../internal-company';
 
 const TEST_CO = 'a0990249-3550-4baa-92ca-32e45b185e83';
@@ -57,6 +57,21 @@ describe('B-1028-3 사내 회사 경보 거름', () => {
   it('목록이 비면 시연 회사만(지금 동작)', async () => {
     process.env.INTERNAL_TEST_COMPANY_IDS = '';
     expect(await send(TEST_CO, 'mall-action:x6:token_rejected')).toBe(1);
+  });
+  it('★1230 C223 끝 문장 「슈퍼관리자에서 확인해주세요.」 = 늘 붙고 · 슈퍼관리자에 못 들어가는 사람도 받는 문자(adminHint false)만 뺀다', async () => {
+    await send(null, 'tail-default-x7');
+    await sendSystemAlert({ companyId: null, dedupKey: 'tail-off-x8', title: '시험 경보입니다.', details: ['고칠 곳: 글'], phones: ['01000000000'], adminHint: false });
+    const [kept, dropped] = sms.insert.mock.calls.map((c) => JSON.stringify(c));
+    expect(kept).toContain('[한줄로 시스템 알림]\\n\\n시험 경보입니다.\\n\\n슈퍼관리자에서 확인해주세요.');
+    expect(dropped).toContain('고칠 곳: 글');
+    expect(dropped).not.toContain('슈퍼관리자');
+  });
+  it('★1230 C223 문자는 나갔는데 표에 적는 것만 실패했어도 「나갔다」로 안다(다시 눌러도 두 통이 되지 않게) · 안 나간 키는 아니다', async () => {
+    sms.insert.mockResolvedValueOnce(0);
+    expect(await send(null, 'sent-check-x9')).toBe(0);
+    expect(await wasSystemAlertSent('sent-check-x9')).toBe(false);
+    expect(await send(null, 'sent-check-x9')).toBe(1);                 // 이 시험의 표는 늘 빈 답 = 적은 것이 남지 않은 상태
+    expect(await wasSystemAlertSent('sent-check-x9')).toBe(true);
   });
   it('soleCompanyId = 회사가 하나뿐일 때만 그 회사 · 여럿 · 하나라도 모름 · 빈 목록 = null', () => {
     expect(soleCompanyId([TEST_CO, TEST_CO.toUpperCase(), ` ${TEST_CO}`])).toBe(TEST_CO);

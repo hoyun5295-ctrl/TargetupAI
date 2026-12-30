@@ -51,6 +51,14 @@ async function readLastSentAt(dedupKey: string): Promise<{ lastSentAtMs: number 
   }
 }
 
+/**
+ * ★ 2026-12-30 C223 이 키의 문자가 나간 적이 있는가 — sendSystemAlert 의 0 은 「쿨다운」과 「실패」를 가르지 않는다.
+ * 메모리(나간 뒤에만 적음)까지 본다 = 문자는 나갔는데 표에 적는 것만 실패한 때. 둘 다 모르면 false(다시 보낸다).
+ */
+export async function wasSystemAlertSent(dedupKey: string): Promise<boolean> {
+  return cooldownMap.has(dedupKey) || (await readLastSentAt(dedupKey)).lastSentAtMs !== null;
+}
+
 async function markSentNow(dedupKey: string): Promise<void> {
   try {
     await query(
@@ -112,6 +120,8 @@ export interface SystemAlertParams {
    *   주면 SYSTEM_ALERT_PHONES 대신 이 번호로만 보낸다 · 비면 보내지 않는다(다른 운영자에게 새지 않게).
    */
   phones?: string[];
+  /** ★ 2026-12-30 C223 끝 문장 「슈퍼관리자에서 확인해주세요.」 — 슈퍼관리자에 못 들어가는 사람도 받는 문자만 false(기본 = 붙인다) */
+  adminHint?: boolean;
 }
 
 /**
@@ -464,8 +474,7 @@ export async function sendSystemAlert(params: SystemAlertParams): Promise<number
       '[한줄로 시스템 알림]',
       '',
       stripInternalIds(sanitizeSmsText(buildSystemAlertBody(params))),
-      '',
-      '슈퍼관리자에서 확인해주세요.',
+      ...(params.adminHint === false ? [] : ['', '슈퍼관리자에서 확인해주세요.']),
     ].join('\n');
 
     if (viaOps) {

@@ -143,6 +143,7 @@
 | created_at | timestamptz |
 > ★2026-10-06 action 값 추가 = `plan_feature_open` · `plan_feature_pricing`(target_type `plan_feature` · details `{ featureId, companyId }`) — 기능 안내 창 열람 · 「요금제 보기」(기록 = `utils/feature-interest.ts` · 열람 = 슈퍼관리자 「기능 관심 업체」 ceo 전용). 이 표를 action 으로 읽는 곳(로그인 차단 · 요금 방식 이력)은 영향 없음.
 > ★2026-10-07 action 값 추가 = `watch_alert`(지정 계정 감시 알림 · details `{ kind: login|takeover|conflict, loginId, ip, otherIp, owner, otherOwner, seenCount, offHours, smsSent }` · `utils/watch-alert.ts`) · 기존 `login_takeover` details 에 `takenOverIp`(밀려난 쪽 IP) · `login_session_conflict` details 에 `liveIp`(쓰고 있던 쪽 IP) 추가(1007 배포부터 · 그전 행엔 없음).
+> ★2026-12-30 C223 action 값 추가 = `pitch_reply`(제안 페이지 만나기 요청 · target_type `pitch_page` · user_id NULL · details `{ page 앞 8자, ip, visit, fix[], when }` · `utils/watch-alert.ts` handlePitchReply).
 > ★2026-10-07 action 값 추가 = `intro_view`(공개 소개 /intro 방문 · user_id NULL · details `{ from }` 들어온 호스트) · `intro_demo_request`(시연 요청 · user_id NULL · details `{ companyName, contactName, phone, method, memo }`) · target_type `intro`(기록 · 조회 = `utils/intro-leads.ts` · 열람 = 슈퍼관리자 「소개 방문 · 시연 요청」 ceo · suran). 같은 IP 대조는 `login_success` 의 ip_address · details->>'loginId' 를 읽기만 한다.
 
 ### login_blocks (로그인 차단 — D145 P0, 2026-05-07)
@@ -801,7 +802,13 @@ id company_id caller_phone customer_id(NULL 가능) transcript ai_response durat
 - 칸 = `id uuid PK · company_id(회사 지우면 같이) · user_id NULL(Team 다리) · stage(draft 시안 · final 완성) · parent_id(완성의 시안) · attempt_key UNIQUE · state(queued · submitting · submitted · checking · finishing · saved · failed) · brief jsonb · plan jsonb · prompt_sha256 · engine_request_id UNIQUE · engine_corr_key UNIQUE · submit_check jsonb(시안 때 고정한 엔진 갈래) · checks jsonb · file_path · file_sha256 · bytes · seconds · credits · charge_key · error_code · error_text · holder · lease_until · swept_at · created_at · updated_at · ended_at`
 - 제약 = 회사마다 진행 중 일 하나(`company_live_uq`) · 시안 하나에 완성 하나(`final_parent_uq` · failed 제외) · `(stage = 'draft') = (parent_id IS NULL)`
 - `brief.cast`(C197) = 사람 · 상품 · 짝(여러 명 또는 상품 둘 이상) · `plan.outfits`(C210 · DDL 0) = 사람마다 `{ text, on }`(on = 그 옷을 정할 때 입는 상품의 종류 · 없으면 null) · `outfits` 가 없는 옛 줄 · Team 줄 = 무채색 고정 옷
+- ★ C214(DDL 0) `brief.format`(product = 사람 없는 상품 CF · 없음 = 사람 CF) · `brief.sound`(목소리 · 음악 · now · first · changedAt) · `brief.marks`(로고 자리 · 서버만 씀) · `checks.marks`(나란히 볼 로고 조각) · `checks.sound`(나레이션 자리)
 - 읽고 쓰는 곳 = `utils/video-cf-jobs.ts` 하나 · 기능 = docs/FEATURE-VIDEO-STUDIO.md
+
+### ai_audio_jobs (음원 스튜디오 일 하나 한 줄 · ★ 1228 C214 · 서버 실행 확인 1228 17:25 · 18칸 · 색인 4 · DDL = DEPLOY-LEDGER C214-DDL-1)
+- 칸 = `id uuid PK · company_id(회사 지우면 같이) · user_id NULL · kind(bgm · song · voice) · attempt_key UNIQUE · state(making · saved · failed) · title · brief jsonb · takes jsonb(곡마다 n · file · cut · bytes · seconds · peaks) · credits int · error_code · error_text · tries · holder · lease_until · created_at · updated_at · ended_at`
+- 제약 = 회사마다 만드는 중 하나(`ai_audio_jobs_company_live_uq`) · 파일 = `uploads/audio-studio/<회사>/<일>` · 영상에 넣은 곡은 영상 폴더에 사본
+- 읽고 쓰는 곳 = `utils/audio-studio.ts` 하나
 
 ### spam_fix_runs · spam_fix_probes · spam_fix_facts (스팸 문안 고치기 · ★ 2026-12-23 실행 끝 · 29 · 18 · 13칸 · 색인 6 · 3 · 3 · DDL = DEPLOY-LEDGER C202-DDL-1)
 > 소유 = `utils/spam-fix/fix-run.ts`. 일반 검사 표(`spam_filter_tests`)와 섞지 않는다(짝짓기 · 판정 · 청구가 다르다). 칸 원문 = 원장 DDL 블록 한 곳.
@@ -1616,13 +1623,13 @@ companies 5칸: `plan_term_expires_on date`(만료일 KST · NULL = 관리 대�
 | ip_address | inet · 90일 |
 | user_agent | text(앞 400자) |
 | referrer_host | varchar(200) · 호스트만 |
-| src | varchar(60) · 주소 `?src=` |
+| src | varchar(60) · 주소 `?src=` · ★1230 C223 제안 페이지 = `?p=`(`one` = 윗분용 한 장) |
 | login_id · user_type | varchar(100) · varchar(20) · 그 브라우저의 로그인 흔적(서명만 확인) |
 | application_id | uuid · 이 방문에서 낸 JBN 신청(`jbn_applications.id` · FK 없음) |
 | visible_seconds | integer NOT NULL DEFAULT 0 · CHECK 0 ~ 21600 · 화면이 보이던 시간 합(서버가 흐른 시간으로 자름) |
 | started_at · last_seen_at | timestamptz NOT NULL DEFAULT now() |
 | slide_seconds | integer[] · ★1223 C205-DDL-1(운영 실행 끝 1223) · 제안 페이지의 쪽마다 머문 초(0쪽부터 · 그 방문의 합) · Team 제안 페이지는 ★C209 부터 · JBN = 언제나 NULL |
-| events | jsonb · ★1224 C209-DDL-1(운영 실행 끝 1225) · 제안 페이지에서 한 일 `[{ a 연 뒤 초, k s 본 쪽 / c 누름 / t 시도, i 쪽(0부터), l 글자 40자, d 머문 초(s 만) }]` · 100개까지 · JBN = NULL · NULL = 배포 전 방문 · 쓰는 곳 = `utils/public-visits.ts` · 읽는 곳 = `utils/pitch-watch.ts` |
+| events | jsonb · ★1224 C209-DDL-1(운영 실행 끝 1225) · 제안 페이지에서 한 일 `[{ a 연 뒤 초, k s 본 쪽 / c 누름 / t 시도, i 쪽(0부터), l 글자 40자, d 머문 초(s 만) }]` · ★1230 C223 k 더함 = f 틀을 본 %(d 0~100) / d 틀 안 누름 / v 영상이 돌아간 초(d) · 240개까지(C223 전 100) · JBN = NULL · NULL = 배포 전 방문 · 쓰는 곳 = `utils/public-visits.ts` · 읽는 곳 = `utils/pitch-watch.ts` |
 | max_slide | smallint · ★1203 추가(원장 C174-DDL-1 · 1203 밤 운영 실행 · information_schema 확인) · 맞춤 제안 주소의 가장 멀리 간 쪽(0부터 · GREATEST 로만 올라감) · 제안 페이지 신호만 씀 · JBN 행 = NULL(설계서 docs/2026-12-03-pitch-template-design.md §10) |
 > 색인 = `idx_public_page_visits_page_started (page, started_at DESC)` · `idx_public_page_visits_page_browser (page, browser_key)` · 행 정체 = (id, browser_key, page) 셋(모든 쓰기의 ON CONFLICT WHERE · beat WHERE) · 보관 = 90일 지난 행 삭제(워커 `startPublicVisitRetentionWorker` · 파기 기록 audit_logs `privacy_purge` kind `public_page_visits`)
 
