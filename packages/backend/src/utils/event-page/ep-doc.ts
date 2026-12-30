@@ -10,7 +10,7 @@
  */
 import { randomBytes } from 'crypto';
 import {
-  EP_BLOCKS, EP_BLOCK_TYPES, EP_MOODS, EP_SLOTS, EP_PLAIN_TEXTS, EP_FAKE_BRANDS, EP_EXAMPLE_IMAGES, EP_EXAMPLE_VIDEOS,
+  EP_BLOCKS, EP_BLOCK_TYPES, EP_MOODS, EP_SLOTS, EP_PLAIN_TEXTS, EP_FAKE_BRANDS, EP_CHANGED_TEXTS, EP_EXAMPLE_IMAGES, EP_EXAMPLE_VIDEOS,
   epFrameOf, epTemplateOf, epExampleProductOf,
   type EpBlockType, type EpSlot, type EpFrameId,
 } from './ep-catalog';
@@ -408,8 +408,8 @@ export function renderedBlocks(doc: EpDoc): EpBlock[] {
 
 export interface EpPending { uid: string; t: EpBlockType; name: string; cells: Array<{ path: string; value: string }>; product: boolean; video: boolean; brand: boolean; image: boolean }
 
-/** 그 블록 원본(템플릿 · 원장 기본값)의 글 */
-const originTextsOf = (from: EpFrom): Set<string> => new Set(epTextCells(originDOf(from) || {}).map((c) => c.value));
+/** 그 블록 원본(템플릿 · 원장 기본값)의 글 + ★ C224 예시 브랜드를 바꾸며 달라진 글(앞 초안 · 새 초안이 어느 판에서도 확인 전으로 읽히게) */
+const originTextsOf = (from: EpFrom): Set<string> => new Set([...epTextCells(originDOf(from) || {}).map((c) => c.value), ...EP_CHANGED_TEXTS]);
 
 /**
  * 그 블록의 확인 전 템플릿 글 = 지금 꼴에서 그려지는 글 칸 중 원본 블록 어느 칸의 글과 같은 값(자리 대조 아님 · 빼기 · 순서 바꾸기 무관)

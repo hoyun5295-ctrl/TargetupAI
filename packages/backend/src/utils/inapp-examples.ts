@@ -158,15 +158,24 @@ export function inAppExampleAssetDir(): string {
   return path.resolve(__dirname, '../../assets/inapp-examples');
 }
 
-export function findInAppExample(id: string): InAppExample | null {
-  return INAPP_EXAMPLES.find((e) => e.id === id) ?? null;
-}
+/**
+ * 예시 그림 주소가 열리는 id → 장 수(★ 1230 C224 — 갤러리에서 빠진 예시도 저장된 초안이 그림 주소를 들고 있어 계속 연다 · 줄을 지우지 않는다).
+ *   그림에 글이 구워진 예시는 글이 바뀌면 새 id 로 넣는다(이름이 곧 내용). 갤러리 표(INAPP_EXAMPLES)의 줄은 모두 여기에 있어야 한다(시험).
+ */
+export const INAPP_EXAMPLE_IMAGE_SLIDES: Readonly<Record<string, number>> = {
+  // 1105 판(결온 · 소요웨어 · 오후담이 그림에 구워짐)
+  'kyeolon-baked-sheet': 1, 'kyeolon-baked-card-coupon': 1, 'soyo-baked-card': 2, 'soyo-baked-sheet-countdown': 1, 'ohudam-baked-card': 1, 'ohudam-baked-sheet-countdown': 1,
+  // 1230 판(한줄 브랜드)
+  'hj-beauty-sheet': 1, 'hj-beauty-card-coupon': 1, 'hj-wear-card': 2, 'hj-wear-sheet-countdown': 1, 'hj-cafe-card': 1, 'hj-cafe-sheet-countdown': 1,
+  // 그림에 글이 없는 예시(두 판이 같은 그림)
+  'kyeolon-live-sheet': 3, 'soyo-event-card': 2, 'ohudam-live-sheet': 2,
+};
 
 const EX_EXTS = ['jpg', 'png', 'webp'] as const;
 /** 예시 그림 파일(없으면 null) · v = 수정 시각(주소 꼬리 · 긴 캐시) */
 export function findInAppExampleImage(id: string, slide: number): { absPath: string; mime: string; v: number } | null {
-  const ex = findInAppExample(id);
-  if (!ex || !Number.isInteger(slide) || slide < 0 || slide >= ex.slides.length) return null;
+  const slides = Object.prototype.hasOwnProperty.call(INAPP_EXAMPLE_IMAGE_SLIDES, id) ? INAPP_EXAMPLE_IMAGE_SLIDES[id] : 0;
+  if (!Number.isInteger(slide) || slide < 0 || slide >= slides) return null;
   for (const ext of EX_EXTS) {
     const p = path.join(inAppExampleDir(), `${id}-${slide}.${ext}`);
     try {

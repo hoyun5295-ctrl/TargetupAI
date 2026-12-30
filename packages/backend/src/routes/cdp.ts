@@ -117,7 +117,7 @@ import { getCreditCost } from '../utils/ai-credit-calc';
 import { getServePath, parseFitOption } from '../utils/image-serve';
 import { trustedImageHosts } from '../utils/brand-image-resolver';   // ★ C116-B D6 편집기 거울 = 서버 목록
 // ★ 2026-11-05 인앱 포스터 재구성 §3-9 예시 갤러리 · §3-2 서빙 관문
-import { findInAppExample, findInAppExampleImage, listInAppExamplesForGallery } from '../utils/inapp-examples';
+import { findInAppExampleImage, listInAppExamplesForGallery } from '../utils/inapp-examples';
 import { parseInAppClientCaps } from '../utils/inapp-message';
 import { buildInAppWebviewPage } from '../utils/inapp-webview-page';
 import { randomUUID } from 'crypto';
@@ -641,11 +641,7 @@ router.get('/inapp/image/:companyId/:filename', async (req: any, res: any) => {
 // ★ 2026-11-05 §3-9 GET /api/cdp/inapp/example-image/:id/:slide — 예시 갤러리 그림 공개 서빙(인증 앞 · <img> 직접 GET).
 //   id · 장 번호는 예시 표로만 검증(경로 조작 0) · 1400px 서빙본 · 주소 꼬리 ?v=수정 시각이라 긴 캐시.
 router.get('/inapp/example-image/:id/:slide', async (req: any, res: any) => {
-  const id = String(req.params.id || '');
-  const slide = Number(req.params.slide);
-  const ex = findInAppExample(id);
-  if (!ex || !Number.isInteger(slide)) return res.status(404).json({ success: false, error: '예시 그림을 찾을 수 없습니다.' });
-  const file = findInAppExampleImage(ex.id, slide);
+  const file = findInAppExampleImage(String(req.params.id || ''), Number(req.params.slide));
   if (!file) return res.status(404).json({ success: false, error: '예시 그림을 찾을 수 없습니다.' });
   res.setHeader('Content-Type', file.mime);
   res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');

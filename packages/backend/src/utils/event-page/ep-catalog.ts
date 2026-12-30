@@ -84,8 +84,26 @@ export const EP_PLAIN_TEXTS: ReadonlySet<string> = new Set([
   '쿠폰 받기', '상품 보기', '컬렉션 보기', '컬렉션 전체 보기', '혜택 받기', '참여하기', '알림 받기',
 ]);
 
-/** 가상 브랜드 이름 — 받는 페이지에 남으면 막는다(§3-2) */
-export const EP_FAKE_BRANDS: readonly string[] = ['결온', '소요웨어'];
+/** 가상 브랜드 이름 — 받는 페이지에 남으면 막는다(§3-2) · ★ C224 앞 이름 둘 = 저장된 초안에 남아 있을 수 있어 계속 막음 */
+export const EP_FAKE_BRANDS: readonly string[] = ['결온', '소요웨어', '한줄뷰티', '한줄웨어'];
+/**
+ * ★ 1230 C224 예시 브랜드를 바꾸며 달라진 템플릿 글 = 앞 글과 새 글 모두(두 판의 템플릿에서 기계로 뽑음 · 시험이 다시 뽑아 견줌).
+ * 「확인 전」 판정은 지금 템플릿 글과 같은 문장만 보므로, 이 표가 없으면 앞 초안의 「이번 주까지 신상 10% 할인해요.」가 확인 없이 나간다(ep-doc originTextsOf 한 곳이 읽음).
+ */
+export const EP_CHANGED_TEXTS: readonly string[] = [
+  '결온 겨울 빅세일', '결온 1+1 위크', '결온 멤버스 홀리데이',
+  '결온 신상 · 말하는 행사 페이지', '찬 바람 부는 요즘, 결온 세럼이에요.', '금빛 뚜껑을 열어 한 방울 덜고, 볼에 톡톡 두드려 주세요.',
+  '깊어지는 계절의 보습, 결온 세럼과 함께해요.', '결온 세럼 보러 가기', '출시 기념 할인은 결온 세럼 단품에만 적용됩니다.',
+  '결온 세럼 신상 공개', '소요웨어 겨울 컬렉션', '소요웨어 시즌 오프',
+  '소요웨어 이번 주 인기', '소요웨어 멤버스 데이', '첫 추위엔 울 니트, 소요웨어 신상이에요.',
+  '굵게 꼬인 짜임이라 한 벌로도 따뜻해요.', '이번 주까지 신상 10% 할인해요.',
+  '한줄뷰티 겨울 빅세일', '한줄뷰티 1+1 위크', '한줄뷰티 멤버스 홀리데이',
+  '한줄뷰티 신상 · 말하는 행사 페이지', '요즘 아침엔, 한줄뷰티 세럼이에요.', '세안 뒤에 한 방울, 볼에 톡톡 두드려 주세요.',
+  '깊어지는 계절의 보습, 한줄뷰티와 함께해요.', '한줄뷰티 세럼 보러 가기', '출시 기념 할인은 한줄뷰티 앰버 세럼 단품에만 적용됩니다.',
+  '한줄뷰티 세럼 신상 공개', '한줄웨어 겨울 컬렉션', '한줄웨어 시즌 오프',
+  '한줄웨어 이번 주 인기', '한줄웨어 멤버스 데이', '올겨울엔, 색 하나면 충분해요.',
+  '한줄웨어 케이블 니트예요. 도톰해서 따뜻해요.', '입는 순간, 기분부터 달라져요.',
+];
 
 export interface EpExampleProduct { id: string; img: string; name: string; price: number; sale: number }
 export const EP_EXAMPLE_PRODUCTS: readonly EpExampleProduct[] = [
@@ -108,11 +126,13 @@ export const EP_EXAMPLE_PRODUCTS: readonly EpExampleProduct[] = [
 export const epExampleProductOf = (id: unknown) => EP_EXAMPLE_PRODUCTS.find((p) => p.id === id) || null;
 
 /** 예시 자산(이름 → 파일 · 형식) — 공개 자산 길은 이 목록 이름만 연다 */
+// ★ C224 이름이 곧 내용 = 바꾼 그림 · 영상은 새 이름(hj-) · 앞 이름은 저장된 초안이 들고 있어 지우지 않고 계속 연다(내용도 앞 그대로)
 export const EP_EXAMPLE_IMAGES: readonly string[] = [
-  ...EP_EXAMPLE_PRODUCTS.map((p) => p.img),
-  'hero-1plus1', 'hero-luxe', 'hero-editorial', 'edit-coat', 'edit-dress', 'luxe-wrap', 'luxe-sample', 'rank-pin', 'member-pin',
+  'hj-serum', 'hj-cream', 'hj-cushion', 'hj-lotion', 'hj-foam', 'hj-sun', 'hj-hand', 'hj-mist', 'hj-lip', 'hj-gifts', 'hj-plus', 'hj-luxe', 'hj-wrap', 'hj-sample',
+  'soyo-p1', 'soyo-p2', 'soyo-p3', 'soyo-p4', 'soyo-p5', 'hero-editorial', 'edit-coat', 'edit-dress', 'rank-pin', 'member-pin',
+  'kyeolon-serum', 'kyeolon-cream', 'kyeolon-toner', 'kyeolon-ampoule', 'kyeolon-foam', 'kyeolon-sun', 'kyeolon-eye', 'kyeolon-mist', 'kyeolon-lip', 'kyeolon-set', 'hero-1plus1', 'hero-luxe', 'luxe-wrap', 'luxe-sample',
 ];
-export const EP_EXAMPLE_VIDEOS: readonly string[] = ['beauty-kyeolon', 'fashion-soyo'];
+export const EP_EXAMPLE_VIDEOS: readonly string[] = ['hj-beauty-jian', 'hj-wear-ms', 'beauty-kyeolon', 'fashion-soyo'];
 export function epExampleAssetOf(name: unknown): { file: string; mime: string } | null {
   const n = String(name || '');
   if (EP_EXAMPLE_IMAGES.includes(n)) return { file: `${n}.webp`, mime: 'image/webp' };
