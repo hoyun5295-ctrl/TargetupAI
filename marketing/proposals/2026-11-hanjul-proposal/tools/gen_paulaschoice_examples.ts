@@ -124,7 +124,7 @@ async function wideShelf(cuts: Buffer[]): Promise<Buffer> {
   const mail: any[] = [];
   const mtpl = (block: string, fields: Record<string, unknown>) => mail.push(createSection('tpl', `tpl-${mail.length + 1}`, mail.length, { block, age: 'base', palette: PLAIN, fields }));
   mtpl('head', { brand_name: BRAND, website: MALL });
-  mtpl('hero_photo', { image: '/__ex__/img/mail-hero.jpg', title: '새해 루틴, 하나씩 골라 보세요', subtitle: '여섯 가지를 한자리에 모았습니다', cta_label: '행사 보러 가기', cta_url: MALL });
+  mtpl('hero_photo', { image: '/__ex__/img/mail-hero.jpg', title: '새해 루틴, 하나씩 골라 보세요', subtitle: '여섯 가지를 한자리에 모았습니다', cta_label: '공식몰 보러 가기', cta_url: MALL });
   mtpl('products', { layout: 'grid', title: '새해 루틴 여섯 가지', items: GOODS.map((g) => ({ name: g.name, image: `/__ex__/img/${g.id}.jpg`, url: urlOf(g) })) });
   mail.push(createSection('text_card', 'text_card-1', mail.length, { headline: '혜택과 기간이 들어갈 자리', body: '담당자님이 정해 주신 내용을 그대로 넣습니다.', align: 'left' }));
   mtpl('frame', { brand_name: BRAND, cs_phone: '1661-6656', website: MALL });

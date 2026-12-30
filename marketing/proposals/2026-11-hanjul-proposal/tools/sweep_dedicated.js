@@ -27,11 +27,12 @@ const file = 'file:///' + path.resolve(__dirname, '..', process.argv[2]).replace
   }
   console.log(`넓은 화면 ${n}가지 · 가림 ${bad.length}`, bad.slice(0, 12));
   const over = [];
-  for (const w of [320, 344, 360, 375, 390, 412, 430, 480, 540, 600, 700]) {
-    await g.setViewport({ width: w, height: 1000, isMobile: true, hasTouch: true }); await settle();
+  for (const [w, h] of [[320], [344], [360], [375], [390], [412], [430], [480], [540], [600], [700], [667, 375], [740, 360], [844, 390], [932, 430]]) { // 뒤의 넷 = 가로로 눕힌 휴대폰
+    await g.setViewport({ width: w, height: h || 1000, isMobile: true, hasTouch: true }); await settle();
+    if (!(await g.evaluate(() => getComputedStyle(document.querySelector('.top')).display === 'flex'))) over.push(`${w} 휴대폰 모양이 아님`);
     const o = await g.evaluate(() => [...document.querySelectorAll('.slide *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => (e.closest('.slide').id + ' ' + (e.className || e.tagName))));
     if (o.length) over.push(`${w} ${[...new Set(o)].slice(0, 5).join(' / ')}`);
   }
-  console.log('휴대폰 폭 11가지 · 넘침', over.length, over);
+  console.log('휴대폰 15가지(가로 4) · 넘침', over.length, over);
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

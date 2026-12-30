@@ -100,7 +100,7 @@
   .ask button:disabled, .pad button:disabled { cursor: default; } .ask .send:disabled { opacity: .55; }
   .told { white-space: pre-line; min-height: 72px; margin-top: 12px; font-size: 14.5px; font-weight: 600; line-height: 1.55; color: var(--ink2); }
   .end .meet { visibility: hidden; } /* 11쪽에는 같은 이름의 보내는 단추가 있다 */
-  .mob, .onphone { display: none; }
+  .top, .mob, .onphone { display: none; }
   .meet { position: fixed; --m: min(1, var(--k)); right: calc(28px * var(--m)); top: calc(24px * var(--m)); transform: scale(var(--m)); transform-origin: 100% 0; z-index: 30; padding: 12px 20px; border: 0; border-radius: 999px; background: var(--ac); color: #1A1A1A; font: inherit; font-size: 15.5px; font-weight: 800; letter-spacing: -0.02em; cursor: pointer; box-shadow: 0 10px 24px rgba(20,30,50,.18); }
   .low .meet { right: auto; left: calc(50vw - 568px * var(--k)); top: 14px; transform: none; } /* 많이 줄면 누르기 어려워 제 크기로 왼쪽 위 빈자리에 */
   .meet:focus-visible, .open:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
@@ -117,7 +117,8 @@
     .hud-dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: rgba(26,26,26,.24); cursor: pointer; transition: background .2s, transform .2s; }
     .hud-dots button.on { background: var(--ink); transform: scale(1.5); }
   }
-  @media screen and (orientation: portrait) and (max-width: 700px) {
+  /* 휴대폰 = 세로로 들었을 때와 가로로 눕혔을 때 모두(손가락으로 쓰는 낮은 화면) · 스크립트의 tall 과 같은 조건 */
+  @media screen and (orientation: portrait) and (max-width: 700px), screen and (max-height: 500px) and (pointer: coarse) {
     .deck { scroll-snap-type: none; padding-top: 58px; }
     .sec { height: auto; overflow: visible; background: #fff; }
     .sec > .slide { position: static; width: auto; height: auto; margin: 0; transform: none; }
@@ -148,7 +149,11 @@
     .top { position: fixed; left: 0; right: 0; top: 0; z-index: 25; height: 58px; padding: 0 22px; display: flex; align-items: center; background: #fff; border-bottom: 1px solid var(--line); font-size: 14.5px; font-weight: 700; color: var(--ink2); }
     :root .meet { left: auto; right: 14px; top: 9px; transform: none; padding: 10px 14px; font-size: 14.5px; box-shadow: none; }
   }
-  @media not all and (orientation: portrait) and (max-width: 700px) { .top { display: none; } }
+  /* 가로로 눕힌 휴대폰 = 영상 키를 화면 키에 맞추고 단추를 옆에 둔다 · 100 = 위 띠 58 + 위아래 숨 */
+  @media screen and (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+    .film { display: grid; grid-template-columns: auto auto; grid-template-rows: 1fr auto auto 1fr; justify-content: center; column-gap: 26px; max-width: none; } .film video { grid-row: 1 / 5; width: auto; height: calc(100vh - 100px); height: calc(100svh - 100px); border-width: 6px; border-radius: 26px; }
+    .flow .show .film .band { grid-area: 2 / 2; margin: 0 0 14px; } .film .snd { grid-area: 3 / 2; margin: 0; } .film figcaption { grid-area: 4 / 2; margin-top: 10px; }
+  }
   @media print {
     .sec { display: contents; }
     .slide { overflow: hidden; background: linear-gradient(90deg, #fff calc(640px - var(--off, 40px)), var(--tint) 0); break-after: page; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -373,7 +378,7 @@
   const deck = document.querySelector('.deck');
   const slides = [...document.querySelectorAll('.slide')];
   const secs = slides.map((s) => { const sec = document.createElement('div'); sec.className = 'sec'; sec.style.cssText = s.style.cssText; s.before(sec); sec.append(s); return sec; });
-  const tall = matchMedia('(orientation: portrait) and (max-width: 700px)');
+  const tall = matchMedia('(orientation: portrait) and (max-width: 700px), (max-height: 500px) and (pointer: coarse)');
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // 쪽이 줄어드는 만큼 만나기 단추도 줄어든다(시안 띠와 겹치지 않음)
   const fit = () => { const k = Math.min(innerWidth / 1280, innerHeight / 720), r = document.documentElement; r.style.setProperty('--k', k); r.classList.toggle('low', k < 0.7); };
@@ -412,7 +417,7 @@
   const hush = (v) => { film.muted = v; snd.textContent = v ? '소리 켜고 보기' : '소리 끄기'; };
   snd.addEventListener('click', () => { const on = film.muted; hush(!on); if (on) film.currentTime = 0; film.play().catch(() => {}); });
   // 영상 묶음이 화면에 있나 하나로 정한다 = 도는 것 · 소리 · 단추가 눌리는 것(없으면 단추도 꺼져 손가락 · 키보드 어느 길로도 안 눌린다)
-  new IntersectionObserver((es) => { const seen = es[es.length - 1].isIntersecting; snd.disabled = !seen; if (!seen) { film.pause(); hush(true); } else if (!calm) film.play().catch(() => {}); }).observe(film.closest('.film'));
+  new IntersectionObserver((es) => { const seen = es[es.length - 1].isIntersecting; snd.disabled = !seen; if (!seen) { film.pause(); hush(true); } else if (!calm) film.play().catch(() => {}); }, { rootMargin: '-58px 0px 0px' }).observe(film.closest('.film')); // 58 = 휴대폰 위 띠(그 뒤에 남은 것은 안 보이는 것)
   // 지금 쪽 = 화면 가운데에 있는 쪽 · 가장 멀리 본 쪽과 함께 열람 기록이 읽는다
   let still;
   const see = () => {
@@ -421,6 +426,8 @@
       deck.dataset.cur = i; deck.dataset.max = Math.max(i, +deck.dataset.max || 0);
       slides.forEach((s, j) => s.querySelectorAll('iframe').forEach((f) => { f.tabIndex = i === j ? 0 : -1; }));
       [...dots.children].forEach((b, j) => b.classList.toggle('on', j === i));
+      const held = document.activeElement, home = held && held.closest('.slide'); // 앞쪽에 남은 키보드 자리를 거둔다(안 보이는 휴대폰 틀이 화살표를 받거나 단추가 눌리지 않게)
+      if (home && home !== slides[i]) { held.blur(); focus(); }
       document.documentElement.classList.toggle('end', slides[i].id === 'p11');
     }
     clearTimeout(still); still = setTimeout(() => { aim = i; }, 150);

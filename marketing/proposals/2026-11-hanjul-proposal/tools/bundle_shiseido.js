@@ -20,7 +20,7 @@ const DRAFT = args.includes('--draft');
 // 초안은 게시본과 다른 이름(게시 자리에 초안이 남지 않게)
 const OUT = path.resolve(args.find((a) => !a.startsWith('--')) || path.join(ROOT, `../../../scratch/shiseido-pitch/shiseido-pitch${DRAFT ? '.draft' : ''}.html`));
 const FFMPEG = process.env.FFMPEG || 'C:/Users/ceo/AppData/Roaming/Python/Python314/site-packages/imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v7.1.exe';
-const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.mp4': 'video/mp4' };
+const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.m4a': 'audio/mp4' };
 
 const die = (m) => { console.error(`실패: ${m}`); process.exit(1); };
 const b64 = (buf, ext) => `data:${MIME[ext]};base64,${buf.toString('base64')}`;
@@ -40,7 +40,7 @@ function videoData(abs) {
   return d;
 }
 
-// 상대 경로 파일 하나 → data 주소(그림 · 글꼴 · 영상만)
+// 상대 경로 파일 하나 → data 주소(그림 · 글꼴 · 영상 · 음원만)
 function dataOf(ref, baseDir) {
   const abs = path.resolve(baseDir, ref);
   const ext = path.extname(abs).toLowerCase();
@@ -54,7 +54,7 @@ const CHILD_FONT = '<script>(function(){try{var w=parent,b=w.__hjlFont;if(!b){va
   + 'var m=/font\\/woff2;base64,([A-Za-z0-9+\\/=]+)/.exec(s);if(!m)return;var r=atob(m[1]),u=new Uint8Array(r.length);for(var i=0;i<r.length;i++)u[i]=r.charCodeAt(i);b=w.__hjlFont=u.buffer;}'
   + '[\'Pretendard Variable\',\'Pretendard\'].forEach(function(n){document.fonts.add(new FontFace(n,b,{weight:\'100 900\'}))});}catch(e){}})();</script>';
 
-const REF = /(["'(])((?:\.\.\/)*(?:[\w-]+\/)*[\w.-]+\.(?:jpe?g|png|webp|woff2|mp4))(?=["')])/g;
+const REF = /(["'(])((?:\.\.\/)*(?:[\w-]+\/)*[\w.-]+\.(?:jpe?g|png|webp|woff2|mp4|m4a))(?=["')])/g;
 
 function bundleHtml(html, baseDir, child) {
   const keep = [];
@@ -104,7 +104,7 @@ const left = [];
 for (const m of decoded.matchAll(/\b(?:src|poster|srcset)\s*=\s*["']([^"']*)["']/gi)) if (!/^data:/.test(m[1])) left.push(m[0]);
 // CSS url( 만(스크립트의 new URL( · toUrl( 은 아니다) · %23 = SVG 안 「#이름」 참조
 for (const m of decoded.matchAll(/(?<![\w.$])url\(\s*["']?([^"')]*)/g)) if (!/^(data:|#|%23)/.test(m[1])) left.push(m[0]);
-for (const m of decoded.matchAll(/(["'(])((?:\.\.\/)*(?:[\w-]+\/)+[\w.-]+\.(?:jpe?g|png|webp|woff2|mp4|html|js|css))(?=["')])/gi)) left.push(m[2]);
+for (const m of decoded.matchAll(/(["'(])((?:\.\.\/)*(?:[\w-]+\/)+[\w.-]+\.(?:jpe?g|png|webp|woff2|mp4|m4a|html|js|css))(?=["')])/gi)) left.push(m[2]);
 if (left.length) die(`묶지 못한 참조 ${[...new Set(left)].slice(0, 8).join(' · ')}`);
 const MARKS = ['★', 'Codex', 'Harold', '설계서', 'assets/', 'tools/', 'scratch/', 'data-todo', 'TODO', 'approve', 'docs/', 'packages/', 'sourceMappingURL', 'Opus', 'Sonnet', 'Haiku', 'Claude', 'Anthropic', 'GPT', 'Gemini', 'Higgsfield', '힉스필드', '해피완'];
 const hit = MARKS.filter((w) => decoded.includes(w) && !(DRAFT && w === 'data-todo'));

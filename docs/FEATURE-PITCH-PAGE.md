@@ -219,10 +219,11 @@
 | 2 | 상품만 남긴 그림 | `assets/<업체>/cut/*.png`(원본 라벨과 나란히 대조) |
 | 3 | 예시 만들기 | `tools/gen_paulaschoice_examples.ts` 를 복사해 `GOODS`(이름 · 주소 · 점 자리 `cap` · 칸 색) · `BRAND` · `MALL` · 고객센터 · 제목 · 둘째 DM 을 바꾼다 → `ex/*.html` 넷 + `proposal-<업체>-dm.html` |
 | 4 | 휴대폰 그림과 메일 그림 | `tools/shot_paulaschoice.js` 복사(자르는 높이만) → 나온 그림 크기를 본문 `width/height` 에 적는다(없으면 늦게 뜰 때 본 쪽 기록이 틀린다) |
-| 4-1 | 문자 그림과 포스터(유료 · 금액 승인 먼저) | `tools/poster_prompts.ts` 에 제품 이름 · 장면 · 글을 넣어 이미지 스튜디오 요청문을 뽑는다(무료) → 한 장 0.75크레딧 → 원본 병과 확대해 나란히 대조. 반투명 뚜껑 안쪽을 지어내면 `tools/keep_cap.js` 로 실제 사진의 뚜껑을 얹는다(무료 · 다시 만들어도 같은 결과였다) |
-| 4-2 | 15초 영상(유료 · 금액 승인 먼저) | 네 장면 요청문(본 = `tools/film_prompt_serum.txt`) → 480p 15크레딧으로 라벨과 색 확인 → 720p 30크레딧(페이지에서는 휴대폰 크기라 1080p 60 은 필요 없다) → `tools/compose_product_cf.ts` 의 네 줄을 바꿔 자막 · 음악 · 브랜드 화면 · AI 생성 표시를 얹는다(무료). 반투명한 부분을 가까이 잡는 장면은 넣지 않는다(없는 부품을 지어낸다) |
+| 4-1 | 문자 그림과 포스터(유료 · 금액 승인 먼저) | `tools/poster_prompts.ts <글 json>` 으로 이미지 스튜디오 요청문을 뽑는다(틀 이름 · 글 세 줄 · 무료) → 한 장 0.75크레딧 → 원본 병과 확대해 나란히 대조. 반투명 뚜껑 안쪽을 지어내면 `tools/keep_cap.js` 로 실제 사진의 뚜껑을 얹는다(무료 · 다시 만들어도 같은 결과였다) |
+| 4-2 | 15초 영상(유료 · 금액 승인 먼저) | 네 장면 요청문(본 = `tools/film_prompt_serum.txt`) → 480p 15크레딧으로 라벨과 색 확인 → 720p 30크레딧(페이지에서는 휴대폰 크기라 1080p 60 은 필요 없다) → `tools/compose_product_cf.ts` 의 네 줄을 바꿔 자막 · 음악 · 브랜드 화면 · AI 생성 표시를 얹는다(무료). 반투명한 부분을 가까이 잡는 장면은 넣지 않는다(없는 부품을 지어낸다). ★1230 톤28 에서 더 나은 길 = **상품이 나오는 첫 장면은 실제 누끼로 첫 화면을 만들어**(`tools/film_first_frame.js`) start_image 로 넣는다(라벨이 그대로 산다 · 초당 2크레딧) · 장면을 나눠 만들어 이어도 된다 · 멈춘 장면의 라벨 작은 글자가 흐리면 `tools/keep_label.py` 로 실제 라벨을 얹는다(무료) · 쓴 요청문과 차례 = `tools/film_prompt_toun28.txt` |
+| 4-3 | 음악과 나레이션(유료 · 약 7크레딧) | 음악 = 음원 스튜디오와 같은 꼴의 요청문으로 45초 한 곡(6.54) · 나레이션 = 줄마다 한 번(0.08 ~ 0.16) → 받아쓰기로 글자까지 맞는지 확인 → `tools/compose_product_cf.ts` 의 다섯째 인자 = 설정 json(`lines` · `brand` · `product` · `music` · `voices`) → 섞은 영상 + 따로 듣는 `music.m4a` · `voice.m4a`. 목소리가 15초 안에 안 들어가면 음악만. 길이를 재는 ffprobe 가 필요하다(`VIDEO_CF_FFPROBE`) |
 | 5 | 본문 | `proposal-paulaschoice.html` 복사 → 회사 이름 · 쪽 바탕색 · 3쪽 그림 셋 · 4쪽 영상 · 6쪽 문안 셋 · 11쪽 단추 자리(글자와 제품을 안 가리게) |
-| 6 | 재기 | `node tools/measure_slides.js <파일> none` · `node tools/sweep_dedicated.js <파일>`(창 크기 441 · 휴대폰 폭 11 · 가림과 넘침 0) |
+| 6 | 재기 | `node tools/measure_slides.js <파일> none` · `node tools/sweep_dedicated.js <파일>`(창 크기 441 · 휴대폰 15가지(가로 4) · 가림과 넘침 0) · **눌러 보기 = `node tools/finish_dedicated.js <업체> <회사 이름> scratch/<업체>-pitch/try` → `node tools/click_dedicated.js scratch/<업체>-pitch/try`**(만나기 · 소리 · 탭 · 윗분 링크 · 인쇄 · 휴대폰 · DM 한 장을 진짜로 누른다 · 「전부 통과」) |
 | 7 | 독립 검토 지적 0 | 요청문 본 = `scratch/c223/codex-c223-paula5-r5.txt` · 첫 판 본 = `scratch/c223/codex-c223-paula5-r3.txt` |
 | 8 | 마지막 조립 | `node tools/finish_dedicated.js <업체> <회사 이름>` → `scratch/<업체>-pitch/final/` 에 본 페이지와 DM 한 장(곁 파일 포함) · QR 과 「바로 열기」를 채운다 · 다시 돌려도 주소는 그대로 · 보기용 초안만 묶을 때 = `node tools/bundle_shiseido.js --draft --src=proposal-<업체>.html <scratch 경로>`(⛔ 파일 이름을 `--src=` 없이 적으면 그 파일이 출력 자리가 되어 원본이 덮인다 · 1230 실제로 덮어써서 되살림) |
 | 9 | 서버에 놓기 → 사무실에서 단추를 눌러 문자 확인 → **아이폰으로 4쪽 영상 눌러 보기**(영상이 파일 안에 든 방식이라 옛 iOS 에서 안 나온 기록이 있음 · 안 나와도 첫 장면 그림은 보임) → 메일 | 아래 규칙 |
@@ -245,3 +246,4 @@
 | 기업은행 | `proposal-ibk.html` | 17 | `scratch/ibk-pitch/ibk-pitch.html`(c4b16776fd29) |
 | 롯데월드 | `proposal-lotteworld.html` | 19 | `scratch/lotteworld-pitch/lotteworld-pitch.html`(699b7410655f) |
 | 폴라초이스 | `proposal-paulaschoice.html` | 11 | 아직 안 올림 · 올릴 때 `finish_dedicated.js` 로 조립 · 보기용 초안 = `scratch/paulaschoice-pitch/paulaschoice.draft.html`(게시 금지) |
+| 톤28 | `proposal-toun28.html` | 11 | 아직 안 올림(1월에 크루 레벨 기준을 공식몰과 다시 맞춘 뒤) · 음원까지 넣은 첫 판 · 8쪽 = 제작 지원 + 직접발송 · 보기용 초안 = `scratch/toun28-pitch/toun28.draft.html`(게시 금지) |
