@@ -39,7 +39,7 @@ import { INDIVIDUAL_CALLBACK_SELECT_EXPR } from '../utils/campaign-callback-list
 // ★ 메시징 컨트롤타워 import
 import {
   toKoreaTimeStr,
-  getCompanySmsTables, hasCompanyLineGroup, getTestSmsTables, getTestSendTable, getAuthSmsTable,
+  getCompanySmsTables, hasCompanyLineGroup, LINE_GROUP_NOT_SET, getTestSmsTables, getTestSendTable, getAuthSmsTable,
   invalidateLineGroupCache, getNextSmsTable,
   smsCountAll, smsAggAll, smsSelectAll, smsSelectPagedAll, withFriendYnField, smsMinAll, smsExecAll,
   getCompanySmsTablesWithLogs, getCampaignQueueTables,
@@ -757,8 +757,8 @@ router.post('/:id/send', async (req: Request, res: Response) => {
     if (!(await hasCompanyLineGroup(companyId))) {
       console.warn(`[라인방어] 캠페인 발송 차단 — companyId: ${companyId}, campaignId: ${id}, 라인그룹 미설정`);
       return res.status(400).json({
-        error: '발송 라인그룹이 설정되지 않았습니다. 관리자에게 문의해주세요.',
-        code: 'LINE_GROUP_NOT_SET'
+        error: LINE_GROUP_NOT_SET.message,
+        code: LINE_GROUP_NOT_SET.code
       });
     }
 
@@ -2031,7 +2031,7 @@ router.post('/direct-send/commit', singleFlight('direct-send-commit', async (req
     if (!companyId) return res.status(401).json({ success: false, error: '인증 필요' });
 
     if (!(await hasCompanyLineGroup(companyId))) {
-      return res.status(400).json({ success: false, error: '발송 라인그룹이 설정되지 않았습니다. 관리자에게 문의해주세요.', code: 'LINE_GROUP_NOT_SET' });
+      return res.status(400).json({ success: false, error: LINE_GROUP_NOT_SET.message, code: LINE_GROUP_NOT_SET.code });
     }
 
     const {
@@ -2370,8 +2370,8 @@ router.post('/direct-send', singleFlight('direct-send', async (req: Request, res
       console.warn(`[라인방어] 직접발송 차단 — companyId: ${companyId}, 라인그룹 미설정`);
       return res.status(400).json({
         success: false,
-        error: '발송 라인그룹이 설정되지 않았습니다. 관리자에게 문의해주세요.',
-        code: 'LINE_GROUP_NOT_SET'
+        error: LINE_GROUP_NOT_SET.message,
+        code: LINE_GROUP_NOT_SET.code
       });
     }
 

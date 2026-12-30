@@ -8,38 +8,12 @@ import { ADMIN_TABLE_ONELINE, AdminLongText } from '../ui/admin-ui'; // ★ 2026
 export interface LineGroupsTabProps {
   lineGroups: any[];
   lineGroupsLoading: boolean;
-  loadLineGroups: () => Promise<void>;
   setEditingLineGroup: Dispatch<any>;
-  showAlert: (title: string, message: string, variant?: 'success' | 'error' | 'warning' | 'info') => void;
-  showConfirm: (title: string, message: string, onConfirm: () => void) => void;
 }
 
 export default function LineGroupsTab(props: LineGroupsTabProps) {
-  const { lineGroups, lineGroupsLoading, loadLineGroups, setEditingLineGroup, showAlert, showConfirm } = props;
+  const { lineGroups, lineGroupsLoading, setEditingLineGroup } = props;
 
-const deleteLineGroup = async (id: string) => {
-  const token = localStorage.getItem('token');
-  const res = await fetch(`/api/admin/line-groups/${id}`, {
-    method: 'DELETE', headers: { Authorization: `Bearer ${token}` }
-  });
-  if (!res.ok) { const err = await res.json(); throw new Error(err.error); }
-  await loadLineGroups();
-};
-
-const handleDeleteLineGroup = (lg: any) => {
-  showConfirm(
-    '라인그룹 삭제',
-    `"${lg.group_name}" 라인그룹을 삭제하시겠습니까?\n이 라인으로 발송한 과거 캠페인의 집계·정산 조회 범위가 바뀔 수 있습니다.`,
-    async () => {
-      try {
-        await deleteLineGroup(lg.id);
-        showAlert('삭제 완료', `${lg.group_name} 라인그룹이 삭제되었습니다.`, 'success');
-      } catch (e: any) {
-        showAlert('삭제 실패', e?.message || '라인그룹 삭제에 실패했습니다.', 'error');
-      }
-    }
-  );
-};
   return (
     <>
     {(
@@ -107,12 +81,6 @@ const handleDeleteLineGroup = (lg: any) => {
                           >
                             수정
                           </button>
-                          <button
-                            onClick={() => handleDeleteLineGroup(lg)}
-                            className="whitespace-nowrap ml-1.5 px-2.5 py-1 text-xs border border-red-200 rounded-lg text-red-600 hover:bg-red-50"
-                          >
-                            삭제
-                          </button>
                         </td>
                       </tr>
                     );
@@ -123,6 +91,7 @@ const handleDeleteLineGroup = (lg: any) => {
           </div>
 
           <div className="px-6 py-3 border-t text-xs text-gray-400">
+            안 쓰는 라인은 [수정]에서 활성을 꺼 주세요. 지난 발송 결과는 그대로 남습니다.<br />
             고객사·사용자 배정은 [고객 관리 → 고객사 관리 → 수정 → 발송 라인] 및 [사용자 관리 → 수정 → 발송 라인그룹]에서 합니다.
           </div>
         </div>

@@ -16,6 +16,7 @@ import { resolveRefundAxes, isBrandOnlyChannel } from './billing-types';
 import { buildRefundPending } from './refund-pending';
 import { sendSystemAlert } from './system-alert';
 import { triggerDirectSendWorker } from './direct-send-worker';
+import { hasCompanyLineGroup, LINE_GROUP_NOT_SET } from './sms-queue';
 import { CAMPAIGN_INSERT_SQL, adTextOn, buildDirectSendCampaignParams, withCampaignId, DirectSendError, type DirectSendSpec } from './direct-send-spec';
 import { logCampaignTraining, type TrainingAuthorship } from './training-logger';
 import { findSendCopyIssue, knownSendVarNames } from './send-placeholder-gate';
@@ -287,6 +288,8 @@ export async function createDirectSendCampaign(
      * 비우면 종전 문장 그대로다(다른 호출부 무변경).
      */
     activationGuard?: { sql: string; params: any[] };
+    /** ★ 2026-12-31 C225 — 캠페인 INSERT 바로 앞에서 한 번 부른다. 불리기 전에 던졌으면 만든 캠페인도 걷은 돈도 없다(까닭과 상관없이 접수 안 됨이 확실). */
+    onInsert?: () => void;
   },
   training?: { finalSource?: 'manual' | 'selected_as_is' | 'edited'; userPrompt?: string; aiMessages?: string[]; authorship?: TrainingAuthorship },
   gate?: GateHold | null,
@@ -294,6 +297,9 @@ export async function createDirectSendCampaign(
   if (gate === undefined && spec.adGateBatchId) return createDirectSendCampaignGated(spec, ctx, training);   // ★ C113 관문 길(원장 묶음을 넘긴 입구만)
   // ★ 2026-10-09 시연 회사 = 발송 0 — 사람 직접 발송 · DM 대상 발송 · 플래너 · 대행의 공통 길목(자동마케팅은 이보다 앞에서 끊는다)
   await assertNotDemoCompany(ctx.companyId);
+  // ★ 2026-12-31 C225(R143) — 라인이 없으면 어느 길로 와도 접수하지 않는다(캠페인 INSERT · 차감 앞). 이보다 먼저 크레딧을 걷는 호출부
+  //   (DM 첫 발행 · 자동마케팅 회차)는 걷기 전에 같은 함수를 부른다 · 플래너 문안비는 onInsert 경계로 그 자리에서 되돌린다.
+  if (!(await hasCompanyLineGroup(ctx.companyId, ctx.userId))) throw new DirectSendError(LINE_GROUP_NOT_SET.code, LINE_GROUP_NOT_SET.message);
   // ★ 2026-07-02 링크 placeholder 발송 가드 — [링크를 입력해주세요]/{{LINK: 잔존 시 실발송 차단.
   //   직접발송 commit + 자율발송 + DM 공통 길목 (혜택 placeholder 차단과 동일 철학 — 미완성 문안 고객 발송 0).
   // ★ 2026-09-30 AI 혜택 자리까지 · 제목도(발송 길목 CT send-placeholder-gate · 링크 문구 · 코드는 종전 그대로).
@@ -361,6 +367,7 @@ export async function createDirectSendCampaign(
   }
 
   // ★ C113 8R — 관문 길 = 미리 만든 id 로 넣는다(잠금이 행 공개보다 먼저) · 옛 길 = HEAD 문장 그대로
+  ctx.onInsert?.();
   const campaignResult = gate
     ? await queryCampaignInsert(CAMPAIGN_INSERT_SQL, buildDirectSendCampaignParams(spec, ctx), gate.presetId)
     : await query(CAMPAIGN_INSERT_SQL, buildDirectSendCampaignParams(spec, ctx));

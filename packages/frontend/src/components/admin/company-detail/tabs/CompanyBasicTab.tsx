@@ -696,12 +696,12 @@ export default function CompanyBasicTab(props: CompanyBasicTabProps) {
                     <select value={editCompany.lineGroupId}
                       onChange={(e) => setEditCompany({ ...editCompany, lineGroupId: e.target.value })}
                       className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-[13px] focus:ring-2 focus:ring-emerald-500/30 outline-none">
-                      <option value="">미할당 (전체 라인 사용)</option>
+                      <option value="" disabled>미할당 (발송 안 됨)</option>
                       {lineGroups.filter((lg: any) => (lg.group_type === 'bulk' || lg.group_type === 'bito') && lg.is_active).map((lg: any) => (
                         <option key={lg.id} value={lg.id}>{lg.group_name} ({(lg.sms_tables || []).join(', ')})</option>
                       ))}
                     </select>
-                    <p className="text-xs text-gray-400 mt-1">대량발송 시 사용할 전용 라인그룹 (미할당 시 전체 라인 라운드로빈)</p>
+                    <p className="text-xs text-gray-400 mt-1">이 고객사의 문자와 카카오가 나가는 라인입니다. 정하지 않으면 발송되지 않습니다.</p>
                   </div>
                   {/* ★ 2026-08-18 발신번호 회선 정책 — 전송자격인증 2.1 */}
                   <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/60">

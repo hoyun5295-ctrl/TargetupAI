@@ -45,7 +45,7 @@ console.log(`[QTmsg] ALL_SMS_TABLES: ${ALL_SMS_TABLES.join(', ')} (${ALL_SMS_TAB
 console.log(`[QTmsg] BULK_ONLY_TABLES: ${BULK_ONLY_TABLES.join(', ')} (테스트/인증/비토 제외 ${BULK_ONLY_TABLES.length}개)`);
 
 // ===== 라인그룹 캐시 =====
-const lineGroupCache = new Map<string, { tables: string[], hasDedicatedGroup: boolean, expires: number }>();
+const lineGroupCache = new Map<string, { tables: string[], expires: number }>();
 const LINE_GROUP_CACHE_TTL = CACHE_TTL.lineGroup * 1000;
 
 // ===== 한국시간 변환 헬퍼 =====
@@ -65,7 +65,22 @@ export { toQtmsgType };
 
 // ===== 라인그룹 테이블 조회 =====
 
-/** 회사/사용자별 발송 테이블 조회 (캐시) — userId가 있으면 사용자 개별 라인그룹 우선 */
+/** 라인그룹에 적힌 테이블 중 이름이 바른 것만(잘못된 이름은 기록하고 뺀다) */
+function validLineTables(raw: string[] | null | undefined, owner: string): string[] {
+  return (raw || []).filter((t) => {
+    if (isValidSmsTable(t)) return true;
+    console.error(`[QTmsg] ⚠️ ${owner} 라인그룹에 잘못된 테이블명: "${t}" — 스킵 처리`);
+    return false;
+  });
+}
+
+/**
+ * 회사/사용자별 발송 테이블 조회 (캐시) — userId가 있으면 사용자 개별 라인그룹 우선
+ *
+ * ★ 2026-12-31 C225(R143) — 라인이 없으면(미배정 · 꺼진 그룹) **빈 목록**이다. 옛: 환경변수의 QT 표 1 ~ 9 를 대신 돌려줘,
+ *   에이전트가 꺼진 표에 적재하고 차감까지 했다(막는 곳은 직접발송뿐 · DM · 대행 · 자동마케팅 · 플래너 · 브랜드는 그대로 접수).
+ *   지난 결과를 찾는 넓은 목록은 따로다(getCompanyAllLiveSmsTables).
+ */
 export async function getCompanySmsTables(companyId: string, userId?: string): Promise<string[]> {
   // 1) 사용자 개별 라인그룹 확인 (userId가 전달된 경우)
   if (userId) {
@@ -80,19 +95,10 @@ export async function getCompanySmsTables(companyId: string, userId?: string): P
       WHERE u.id = $1 AND lg.is_active = true AND lg.group_type IN ('bulk', 'bito')
     `, [userId]);
 
-    if (userResult.rows.length > 0 && userResult.rows[0].sms_tables?.length > 0) {
-      let userTables = userResult.rows[0].sms_tables;
-      const validUserTables = userTables.filter((t: string) => {
-        if (!isValidSmsTable(t)) {
-          console.error(`[QTmsg] ⚠️ user ${userId} 라인그룹에 잘못된 테이블명: "${t}" — 스킵 처리`);
-          return false;
-        }
-        return true;
-      });
-      if (validUserTables.length > 0) {
-        lineGroupCache.set(userCacheKey, { tables: validUserTables, hasDedicatedGroup: true, expires: Date.now() + LINE_GROUP_CACHE_TTL });
-        return validUserTables;
-      }
+    const userTables = validLineTables(userResult.rows[0]?.sms_tables, `user ${userId}`);
+    if (userTables.length > 0) {
+      lineGroupCache.set(userCacheKey, { tables: userTables, expires: Date.now() + LINE_GROUP_CACHE_TTL });
+      return userTables;
     }
     // 사용자 개별 라인그룹 없으면 → 회사 라인그룹 fallback (아래 진행)
   }
@@ -109,35 +115,20 @@ export async function getCompanySmsTables(companyId: string, userId?: string): P
     WHERE c.id = $1 AND lg.is_active = true AND lg.group_type IN ('bulk', 'bito')
   `, [companyId]);
 
-  const hasDedicatedGroup = result.rows.length > 0 && result.rows[0].sms_tables?.length > 0;
-  let tables = hasDedicatedGroup
-    ? result.rows[0].sms_tables
-    : BULK_ONLY_TABLES;
-
-  if (hasDedicatedGroup) {
-    const validTables = tables.filter((t: string) => {
-      if (!isValidSmsTable(t)) {
-        console.error(`[QTmsg] ⚠️ company ${companyId} 라인그룹에 잘못된 테이블명: "${t}" — 스킵 처리`);
-        return false;
-      }
-      return true;
-    });
-    tables = validTables.length > 0 ? validTables : BULK_ONLY_TABLES;
-  }
-
-  lineGroupCache.set(cacheKey, { tables, hasDedicatedGroup, expires: Date.now() + LINE_GROUP_CACHE_TTL });
+  const tables = validLineTables(result.rows[0]?.sms_tables, `company ${companyId}`);
+  lineGroupCache.set(cacheKey, { tables, expires: Date.now() + LINE_GROUP_CACHE_TTL });
   return tables;
 }
 
-/** 회사 전용 라인그룹 할당 여부 확인 (발송 차단용) */
-export async function hasCompanyLineGroup(companyId: string): Promise<boolean> {
-  const cacheKey = `company:${companyId}`;
-  const cached = lineGroupCache.get(cacheKey);
-  if (cached && cached.expires > Date.now()) return cached.hasDedicatedGroup;
+/** 라인이 없어 접수하지 않을 때의 코드 · 문장(모든 접수 길이 같은 값을 쓴다) */
+export const LINE_GROUP_NOT_SET = {
+  code: 'LINE_GROUP_NOT_SET',
+  message: '발송 라인그룹이 설정되지 않았습니다. 관리자에게 문의해주세요.',
+} as const;
 
-  await getCompanySmsTables(companyId);
-  const refreshed = lineGroupCache.get(cacheKey);
-  return refreshed?.hasDedicatedGroup ?? false;
+/** 보낼 라인이 있는가 = 발송 테이블 목록이 비지 않음. 돈(차감 · 크레딧)을 걷기 전에 부른다 */
+export async function hasCompanyLineGroup(companyId: string, userId?: string): Promise<boolean> {
+  return (await getCompanySmsTables(companyId, userId)).length > 0;
 }
 
 /** 테스트 발송 테이블 조회 (캐시) */
@@ -150,7 +141,7 @@ export async function getTestSmsTables(): Promise<string[]> {
     ? result.rows[0].sms_tables
     : ['SMSQ_SEND_10'];
 
-  lineGroupCache.set('test', { tables, hasDedicatedGroup: true, expires: Date.now() + LINE_GROUP_CACHE_TTL });
+  lineGroupCache.set('test', { tables, expires: Date.now() + LINE_GROUP_CACHE_TTL });
   return tables;
 }
 
@@ -232,7 +223,7 @@ export async function getAuthSmsTable(): Promise<string> {
     ? result.rows[0].sms_tables
     : ['SMSQ_SEND_11'];
 
-  lineGroupCache.set('auth', { tables, hasDedicatedGroup: true, expires: Date.now() + LINE_GROUP_CACHE_TTL });
+  lineGroupCache.set('auth', { tables, expires: Date.now() + LINE_GROUP_CACHE_TTL });
   return tables[0];
 }
 
@@ -1011,7 +1002,7 @@ async function getAllCompanyUserLineTables(companyId: string): Promise<string[]>
       }
     }
   }
-  lineGroupCache.set(cacheKey, { tables, hasDedicatedGroup: tables.length > 0, expires: Date.now() + LINE_GROUP_CACHE_TTL });
+  lineGroupCache.set(cacheKey, { tables, expires: Date.now() + LINE_GROUP_CACHE_TTL });
   return tables;
 }
 
@@ -1041,7 +1032,7 @@ export async function getAllBulkSmsTables(): Promise<string[]> {
     }
   }
   const tables = merged.length > 0 ? merged : BULK_ONLY_TABLES;
-  lineGroupCache.set('all-bulk', { tables, hasDedicatedGroup: tables.length > 0, expires: Date.now() + LINE_GROUP_CACHE_TTL });
+  lineGroupCache.set('all-bulk', { tables, expires: Date.now() + LINE_GROUP_CACHE_TTL });
   return tables;
 }
 
@@ -1070,7 +1061,7 @@ export async function getBitoSmsTables(): Promise<string[]> {
       }
     }
   }
-  lineGroupCache.set('all-bito', { tables: merged, hasDedicatedGroup: merged.length > 0, expires: Date.now() + LINE_GROUP_CACHE_TTL });
+  lineGroupCache.set('all-bito', { tables: merged, expires: Date.now() + LINE_GROUP_CACHE_TTL });
   return merged;
 }
 
@@ -1097,7 +1088,7 @@ export async function getInactiveLineGroupTables(): Promise<string[]> {
     const { live } = await loadSmsTableSets();
     tables = candidates.filter((t) => live.has(t));
   }
-  lineGroupCache.set('inactive-lines', { tables, hasDedicatedGroup: tables.length > 0, expires: Date.now() + LINE_GROUP_CACHE_TTL });
+  lineGroupCache.set('inactive-lines', { tables, expires: Date.now() + LINE_GROUP_CACHE_TTL });
   return tables;
 }
 

@@ -662,7 +662,9 @@ describe('소스 계약 — 초안은 발행하지 않고, 검사 문안 = 발�
     expect(exec).toContain('touchClaim(tp.companyId, claimIds)');
     // 확정 실패(잔액 부족 등)는 표식을 걷고, 그 밖은 표식을 유지한 채 잠근다
     expect(exec).toContain("DEFINITE_NO_COMMIT = new Set(['INSUFFICIENT_BALANCE'");
-    expect(exec).toContain('await clearSendAttempt(tp, link.dm, String(e.code))');
+    // ★ 2026-12-31 C225 — 캠페인을 만들기 전의 실패는 까닭과 상관없이 확정 실패다(접수 함수가 onInsert 로 경계를 알린다)
+    expect(exec).toContain('if (beforeInsert || DEFINITE_NO_COMMIT.has(code)) {');
+    expect(exec).toContain('await clearSendAttempt(tp, link.dm, code)');
     // 실행 대상 = 승인 각인 있는 ready만
     expect(exec).toContain("if (!fresh || fresh.status !== 'ready' || !fresh.execMeta?.approved) return 'not_due';");
     expect(exec).toContain("requireApproved: true");

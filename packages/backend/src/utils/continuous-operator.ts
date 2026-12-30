@@ -67,7 +67,7 @@ import { markCalendarRegistrationWith, isMissingTable as isMissingTableError } f
 import { getCreditCost, resultSettled } from './ai-credit-calc';
 import { runInCreditBundle } from './ai-credit-context';
 // ★ 2026-08-04 변화 축 settle — 캠페인 종결 후 실수신 번호를 발송 큐에서 되읽는다(보호 영역은 읽기만).
-import { getCampaignSmsTables, smsSelectAll } from './sms-queue';
+import { getCampaignSmsTables, hasCompanyLineGroup, LINE_GROUP_NOT_SET, smsSelectAll } from './sms-queue';
 import { sendPlatformNotice } from './sms-notice';   // ★ 2026-12-04 C176 한줄로 문자 CT(발신 = 대표번호 · 본문 · 제목 정리 · 인증 라인)
 // ★ 2026-08-04 리마인드 코호트 — 성공 코드 판정은 결과값 CT 하나만 소유한다.
 import { SUCCESS_CODES } from './sms-result-map';
@@ -4030,6 +4030,8 @@ async function dispatchProposalSendBody(
   //   리마인드 예약 호출 시점(마커·크레딧·통지 뒤, 수 초 후)에 캡처하면 그 사이 클릭이 "미반응"으로 남는다.
   let primarySentAt: Date | null = null;
   try {
+    // ★ 2026-12-31 C225(R143) — 보낼 라인이 없으면 회차 크레딧을 걷기 전에 멈춘다(아래 catch = 검토로 · 사유 그대로)
+    if (!(await hasCompanyLineGroup(companyId, userId))) throw new DirectSendError(LINE_GROUP_NOT_SET.code, LINE_GROUP_NOT_SET.message);
     // ★ 2026-09-26 한줄로 V2 m104 — 캠페인을 만들기 **전에** 이 시도의 적재 묶음 id를 제안에 적는다.
     //   캠페인 행은 생성과 함께 staging_id를 갖는다(원자). 생성 커밋 뒤 아래 campaign_id 표식 전에 멈춰도
     //   회복 패스(reconcileStuckSending)가 이 id로 캠페인을 찾아 표식을 채운다 — 검토로 내려 재승인 때 두 번 나가지 않는다.
@@ -4086,7 +4088,7 @@ async function dispatchProposalSendBody(
       return { action: 'skipped', reason: '잔액 부족' };
     }
     // ★ 2026-11-22 C160 S2 — 없는 변수로 막힌 것은 그 문장을 사유로(카드가 뒤에 「. 문안을 확인하고 …」를 붙이므로 끝 마침표만 뺀다) · 그 밖 = 종전 그대로
-    const reviewReason = e instanceof DirectSendError && e.code === 'UNKNOWN_VARIABLE' ? String(e.message || '').replace(/[.\s]+$/, '') : '발송 오류. 담당자 검토';
+    const reviewReason = e instanceof DirectSendError && (e.code === 'UNKNOWN_VARIABLE' || e.code === LINE_GROUP_NOT_SET.code) ? String(e.message || '').replace(/[.\s]+$/, '') : '발송 오류. 담당자 검토';
     await query(`UPDATE operator_proposals SET status = 'admin_review', scheduled_send_at = NULL, auto_execute_reason = $2 WHERE id = $1::uuid`, [proposalId, reviewReason]).catch(() => {});
     throw e;
   }

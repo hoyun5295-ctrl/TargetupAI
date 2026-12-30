@@ -314,7 +314,7 @@ describe('W2 · W3 여정 · L8 예약 문안 수정 · 워커 종결(소스 계
     const w = read('utils/direct-send-worker.ts');
     expect(w).toContain("const loadedTotal = sent + (String(cfg.sendChannel || '').trim() === 'both' ? brandSent : 0);");
     expect(w).toContain("const finalStatus = loadedTotal === 0 ? 'failed' : cfg.scheduled ? 'scheduled' : 'completed';");
-    expect(w).not.toMatch(/fixedCallbackBlock && sent === 0/);
+    expect(w).not.toMatch(/loadBlock && sent === 0/);
     expect(w).toContain('smsTooLong = Number(lp.smsTooLong) || 0;');
     expect(w).toMatch(/const progressJson = \(\) => JSON\.stringify\(\{[^}]*smsTooLong/);
     expect(w.slice(w.indexOf('const finalStatus'), w.indexOf('const finalStatus') + 120)).not.toContain('smsTooLong');

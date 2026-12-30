@@ -724,8 +724,10 @@ async function processCampaign(campaignId: string, mode: 'normal' | 'recover' | 
   const useNow = !cfg.scheduled && !split;
   // ★ 2026-10-19 B-1005-5④ — 고정 회신번호를 적재 직전에 다시 본다(접수 때 검사한 번호 · 예약 · 대기 사이 등록이 지워졌으면 적재 0).
   //   통과 못 하면 적재 루프 첫 줄에서 멈추고 종결 블록이 전량 미적재 환불한다(야간 광고 멈춤과 같은 길).
-  const fixedCallbackBlock = !skipLoad && !cfg.useIndividualCallback && cfg.callback
-    ? await fixedCallbackRejectReason(companyId, String(cfg.callback))
+  // ★ 2026-12-31 C225(R143) — 접수 뒤 라인이 꺼졌거나 빠졌으면(적재할 표 0개) 같은 길로 멈춘다.
+  const loadBlock = skipLoad ? null
+    : companyTables.length === 0 ? '발송 라인이 정해지지 않았습니다'
+    : !cfg.useIndividualCallback && cfg.callback ? await fixedCallbackRejectReason(companyId, String(cfg.callback))
     : null;
 
   // ★2026-09-02(2) 브랜드 이미지 preflight — **청크 루프 밖에서 캠페인당 한 번**이다.
@@ -870,11 +872,11 @@ async function processCampaign(campaignId: string, mode: 'normal' | 'recover' | 
   while (processed < total) {
     // ★ 2026-09-25 C-10·C-11: 끊긴 적재 정리 · 적재 전 취소는 적재하지 않고 곧장 종결 블록으로 간다
     if (skipLoad) break;
-    if (fixedCallbackBlock) {
+    if (loadBlock) {
       // ★ §16 G6 Codex 구현 1R #1 — 이어 넣기(processed > 0)면 앞 몫은 이미 적재됐다 = 남은 몫만 멈추고 환불
       failureReason = processed > 0
-        ? `${fixedCallbackBlock} · 남은 ${total - processed}건은 적재하지 않고 환불합니다`
-        : `${fixedCallbackBlock} · 적재하지 않고 전량 환불합니다`;
+        ? `${loadBlock} · 남은 ${total - processed}건은 적재하지 않고 환불합니다`
+        : `${loadBlock} · 적재하지 않고 전량 환불합니다`;
       break;
     }
     // ★ 2026-06-11: 적재 중 취소 감지 — 취소되면 적재를 멈춘다 (취소-적재 경합 차단).

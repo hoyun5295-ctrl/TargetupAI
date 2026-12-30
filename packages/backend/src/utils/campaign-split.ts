@@ -19,7 +19,7 @@ import { v3Live, v3LiveState } from './v3-stage';
 import { getStoreScope } from './store-scope';
 import { resolveSendConsent, resolveAdminSendConsent, buildSendConsent } from './mall-consent';
 import { buildFilterQueryCompat } from './customer-filter';
-import { hasCompanyLineGroup, toKoreaTimeStr } from './sms-queue';
+import { hasCompanyLineGroup, LINE_GROUP_NOT_SET, toKoreaTimeStr } from './sms-queue';
 import { checkCallbackSpec } from './callback-spec';
 import { isCallbackRegistered } from './callback-filter';
 import { normalizePhone, findLinkDefectInText, OPT080_REQUIRED_TEXT } from './normalize';
@@ -223,7 +223,7 @@ export async function planSplit(ctx: SplitCtx, input: SplitStartInput, now: Date
   const night = nightAdRestrictionMessage(isAd, !!scheduledAt, scheduledAt, SEND_HOURS.start, SEND_HOURS.end, now);
   if (night) throw reject('NIGHT_AD_RESTRICTED', night);
   if (!(await hasCompanyLineGroup(ctx.companyId))) {
-    throw reject('LINE_GROUP_NOT_SET', '발송 라인그룹이 설정되지 않았습니다. 관리자에게 문의해주세요.');
+    throw reject(LINE_GROUP_NOT_SET.code, LINE_GROUP_NOT_SET.message);
   }
   const scope = await resolveSplitScope(ctx);
   const filterQuery = buildFilterQueryCompat(input.targetFilter, ctx.companyId, { storeConsent: false });

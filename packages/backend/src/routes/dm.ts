@@ -101,7 +101,7 @@ import { handleDbMigrationError } from '../utils/db-migration-error';
 import { buildEventTemplateHintBlock } from '../utils/design-core/event-package';
 // ★ 2026-07-16 자가 호스팅 웹폰트 @font-face 생성 (궁서 폴백 정정)
 import { renderSelfHostFontFaceCss } from '../utils/design-core/fonts';
-import { insertTestSmsQueue } from '../utils/sms-queue';
+import { insertTestSmsQueue, hasCompanyLineGroup, LINE_GROUP_NOT_SET } from '../utils/sms-queue';
 import { getUserTestContacts } from '../utils/test-contact-helper';
 import { sanitizeSmsText } from '../utils/auto-notify-message';
 import { convertLegacyToSections } from '../utils/dm/dm-legacy-converter';
@@ -1306,6 +1306,11 @@ dmRouter.post('/:id/send-to-target', requireDmAccess, demoBlock, singleFlight('d
         error: '중지된 DM입니다. 발송하려면 먼저 [재개]를 눌러주세요.',
         code: 'DM_STOPPED',
       });
+    }
+
+    // ★ 2026-12-31 C225(R143) — 보낼 라인이 없으면 발행 확인 창 · 발행 · 발행 크레딧보다 먼저 멈춘다(공용 접수의 같은 검사는 그 뒤라 크레딧이 남았다)
+    if (!(await hasCompanyLineGroup(companyId, userId))) {
+      return res.status(400).json({ error: LINE_GROUP_NOT_SET.message, code: LINE_GROUP_NOT_SET.code });
     }
 
     // ★ 2026-09-27 만들기 개편 S8 — 미발행 DM 은 이 경로 안에서 첫 발행된다(아래 publishDm) → `/publish` 와 같은 잠금을

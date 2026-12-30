@@ -9,6 +9,7 @@
  * ⛔ 줄표 0 · 이모지 0 · 내부 용어 0(상태명·테이블명·코드값을 쓰지 않는다).
  * ⛔ 담당자 문자도 회사 비용으로 나간다(설계서 불변 5). 길어지면 그만큼 요금이 붙으니 짧게 쓴다.
  */
+import { INVITO_INFO } from '../config/defaults';
 import { sanitizeSmsText } from './auto-notify-message';
 
 export interface AgencyNotifyContext {
@@ -71,6 +72,7 @@ const DISPATCH_CONTENT_REASON: Record<string, string> = {
   BENEFIT_PLACEHOLDER_UNEDITED: '문안에 채우지 않은 자리가 있어 예약하지 못했습니다. 로그인하여 문안을 고쳐 주세요.',
   UNKNOWN_VARIABLE: '문안에 명단에 없는 항목이 있어 예약하지 못했습니다. 로그인하여 문안을 고쳐 주세요.',
   NIGHT_AD_RESTRICTED: '광고 문자를 보낼 수 없는 시각이라 예약하지 못했습니다. 로그인하여 보낼 시각을 다시 정해 주세요.',
+  LINE_GROUP_NOT_SET: `발송 라인이 정해지지 않아 예약하지 못했습니다. ${INVITO_INFO.phone}로 연락해 주세요.`,
 };
 
 /**

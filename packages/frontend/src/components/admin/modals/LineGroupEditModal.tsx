@@ -30,7 +30,7 @@ const saveLineGroup = async (id: string | null, data: any) => {
   return await res.json();
 };
 
-// ★ 2026-07-17 발송 라인 설정 탭 — 저장/삭제 핸들러.
+// ★ 2026-07-17 발송 라인 설정 탭 — 저장 핸들러(지우기 없음 · C225 · 안 쓰는 라인 = 활성 끄기).
 //   sms_tables는 화면에서 콤마 구분 문자열로 다루고, 저장 직전 배열로 되돌린다.
 //   테이블명 유효성(SMSQ_SEND[_n][_yyyymm])은 백엔드 validateSmsTables가 최종 판정 — 프론트는 형식만 다듬는다.
 const handleSaveLineGroup = async () => {

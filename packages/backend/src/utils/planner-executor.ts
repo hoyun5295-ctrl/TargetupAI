@@ -101,7 +101,7 @@ interface CarryLink {
  * 그 밖의 실패는 커밋 여부가 미확정이므로 표식을 유지한다(§3-9-1).
  */
 // ★ 2026-11-22 C160 S2 UNKNOWN_VARIABLE = 공용 발송 길 맨 앞(캠페인 INSERT · 차감 앞)의 없는 변수 판정 — 확실히 안 나감(정리 · 문안비 되돌림 · 사유)
-export const DEFINITE_NO_COMMIT = new Set(['INSUFFICIENT_BALANCE', 'LINK_PLACEHOLDER_UNEDITED', 'BENEFIT_PLACEHOLDER_UNEDITED', 'NIGHT_AD_RESTRICTED', SPAM_BLOCKED_CODE, 'UNKNOWN_VARIABLE']);
+export const DEFINITE_NO_COMMIT = new Set(['INSUFFICIENT_BALANCE', 'LINK_PLACEHOLDER_UNEDITED', 'BENEFIT_PLACEHOLDER_UNEDITED', 'NIGHT_AD_RESTRICTED', SPAM_BLOCKED_CODE, 'UNKNOWN_VARIABLE', 'LINE_GROUP_NOT_SET']);
 
 // ── 공통 도우미 ──────────────────────────────────────────────────────
 async function skip(tp: PlannerTouchpointRow, reason: string, notice: string, fromStatuses?: string[], claimToken?: string): Promise<ExecOutcome> {
@@ -503,6 +503,7 @@ async function executeMessagingCore(
   let campaignId: string;
   const chargeKey = plannerSendKey(tp.id, stagingId);
   let chargedNow = false;
+  let beforeInsert = false;   // ★ 2026-12-31 C225 — 공용 접수에 넘겼고 아직 캠페인을 만들지 않았다 = 여기서 던지면 까닭과 상관없이 접수 안 됨
   try {
     if (!(await stampSendAttempt(tp, claim, { staging_id: stagingId }, link.dm))) {
       // 이 실행이 더는 주인이 아니다(회수·다시 시작) — 보내지 않고 손대지 않는다(새 주인이 판정한다)
@@ -535,6 +536,7 @@ async function executeMessagingCore(
       chargedNow = out === 'deducted';
     }
     adHold.pass();   // ★ C113 D10 — 넘김(공용 입구가 활성화 문장 직전까지 쥐고 그 전 실패면 스스로 해제)
+    beforeInsert = true;
     const res = await createDirectSendCampaign(
       {
         stagingId,
@@ -550,26 +552,27 @@ async function executeMessagingCore(
         dedupEnabled: true,
         unsubFilterEnabled: true,
       },
-      { companyId: tp.companyId, userId: tp.createdBy || tp.companyId },
+      { companyId: tp.companyId, userId: tp.createdBy || tp.companyId, onInsert: () => { beforeInsert = false; } },
       { finalSource: 'selected_as_is', aiMessages: [finalBody], authorship: 'path_ai' },
     );
     campaignId = res.campaignId;
   } catch (e: any) {
     await cleanupPlannerStaging(stagingId);
-    if (e instanceof DirectSendError && DEFINITE_NO_COMMIT.has(String(e.code))) {
+    const code = e instanceof DirectSendError ? String(e.code) : 'NOT_ACCEPTED';
+    if (beforeInsert || DEFINITE_NO_COMMIT.has(code)) {
       // 커밋이 확정적으로 안 됐다 — 표식을 걷어 무발송 달의 환불이 막히지 않게 한다.
-      await clearSendAttempt(tp, link.dm, String(e.code));
+      await clearSendAttempt(tp, link.dm, code);
       hooks.onAbort();
       // ★ 2026-10-24 R4 — 이번 시도에 잡은 문안비를 돌려준다(확실히 안 나갔다 · 실패하면 대조 워커가 30분 뒤 다시)
       if (chargedNow) {
         await releaseOneSendCharge({ companyId: tp.companyId, key: chargeKey, amount: cost, source: PLANNER_SEND_SOURCE, reason: '마케팅 플래너 발송이 접수되지 않아 문안비를 돌려드림', pass: 'planner-send' })
           .catch((err: any) => console.error(`[planner-executor][REFUND-MISS] 문안비 되돌림 실패 key=${chargeKey}(대조 워커가 다시):`, err?.message || err));
       }
-      console.warn(`[planner-executor] 발송 접수 거부 tp=${tp.id} code=${e.code}: ${String(e.message || '').slice(0, 200)}`);
-      if (e.code === 'INSUFFICIENT_BALANCE') {
+      console.warn(`[planner-executor] 발송 접수 거부 tp=${tp.id} code=${code}: ${String(e.message || '').slice(0, 200)}`);
+      if (code === 'INSUFFICIENT_BALANCE') {
         return end('held', PLANNER_REASON.creditShort, `'${tp.title}' ${label} 발송 잔액이 부족해 보류했습니다. 충전 후 [다시 시작]을 눌러 주세요.`);
       }
-      const why = sendRejectReason(String(e.code), String(e.message || ''));
+      const why = sendRejectReason(code, String(e.message || ''));
       return end('locked', why, `'${tp.title}' ${label} 발송을 보류했습니다. ${why}`);
     }
     // ⛔ 표식을 남긴 뒤의 실패는 **다시 시도하지 않는다** — 커밋 여부를 확정할 수 없어 자동 재시도가 곧 이중 발송이 된다. 사람이 판정한다.

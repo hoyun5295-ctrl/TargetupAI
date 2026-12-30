@@ -111,7 +111,10 @@ describe('C207 실 PG', () => {
   });
 
   it('Q2 [보내기] 첫 발행 = 같은 잠금(발행 · 주소 0)', async () => {
-    const co = await newCompany();
+    // ★ 2026-12-31 C225 — 발송 라인이 없으면 이 잠금보다 먼저 멈춘다 → 실제 회사처럼 라인을 준다
+    const line = randomUUID();
+    await insertMinimalRow(pool, 'sms_line_groups', { id: line, group_name: `c207-${line.slice(0, 8)}`, group_type: 'bito', sms_tables: ['SMSQ_SEND_13'], is_active: true });
+    const co = await newCompany({ line_group_id: line });
     const dm = await newDm(co);
     const r = await call(dmRouter, 'post', '/:id/send-to-target', { params: { id: dm }, user: { companyId: co, userId: randomUUID(), userType: 'company_admin' }, body: { allCustomers: true, messageText: '시험 문자' } });
     expect([r.status, r.body.code]).toEqual([400, 'TEMPLATE_FRAME_MISSING']);

@@ -7,6 +7,7 @@
  *
  * ⛔ 내부 코드명·테이블명·영문 예외 문구·모델명·줄표 금지(사용자 노출 문구). 순수 모듈(DB·AI import 0).
  */
+import { INVITO_INFO } from '../config/defaults';
 import { PLANNER_APPROVAL_DEADLINE_HOUR } from './planner-deadline';
 import { nightRangeKo } from './send-time-util';
 import { findAiFillPlaceholder } from './copy-benefit-detector';
@@ -37,6 +38,8 @@ const SEND_REJECT_REASON: Record<string, string> = {
   LINK_PLACEHOLDER_UNEDITED: '문안에 채워지지 않은 링크 자리가 있습니다.',
   BENEFIT_PLACEHOLDER_UNEDITED: '문안에 채워지지 않은 혜택 자리가 있습니다.',
   SPAM_BLOCKED: '문안에 발송이 제한된 표현이 있어 접수되지 않았습니다.',
+  NOT_ACCEPTED: '일시적인 문제로 발송이 접수되지 않았습니다. 잠시 뒤 [다시 시작]을 눌러 주세요.',   // 캠페인을 만들기 전의 DB 오류 등(C225)
+  LINE_GROUP_NOT_SET: `발송 라인이 정해지지 않아 보낼 수 없습니다. ${INVITO_INFO.phone}로 연락해 주세요.`,
 };
 
 export function sendRejectReason(code: string | null | undefined, message?: string | null): string {

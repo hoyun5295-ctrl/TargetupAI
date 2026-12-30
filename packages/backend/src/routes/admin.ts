@@ -6263,6 +6263,27 @@ router.put('/line-groups/:id', authenticate, requireSuperAdmin, async (req: Requ
     // ★ 2026-06-11: 변경 전 값 조회 — 감사 로그 before 기록
     const lgBeforeRes = await query('SELECT group_name, group_type, sms_tables, sort_order, is_active FROM sms_line_groups WHERE id = $1', [id]);
 
+    // ★ 2026-12-31 C225 — 쓰는 라인은 끄지 못한다(그 고객사들의 발송이 모두 막힌다 · 고객사에 배정할 수 없는 타입으로 바꾸는 것도 같다).
+    //   테스트 · 인증 라인을 끄거나 타입을 바꾸면 로그인 인증 문자가 꺼진 QT 표로 간다(getAuthSmsTable 의 대신 값).
+    const lgBefore = lgBeforeRes.rows[0];
+    if (lgBefore?.is_active) {
+      const customerLine = (t: string) => t === 'bulk' || t === 'bito';
+      const turningOff = isActive === false;
+      if (!customerLine(lgBefore.group_type) && (turningOff || (groupType && groupType !== lgBefore.group_type))) {
+        return res.status(400).json({ error: '로그인 인증과 안내 문자가 나가는 라인이라 끄거나 타입을 바꿀 수 없습니다.' });
+      }
+      if (customerLine(lgBefore.group_type) && (turningOff || !customerLine(groupType || lgBefore.group_type))) {
+        const used = (await query(
+          `SELECT (SELECT COUNT(*)::int FROM companies WHERE line_group_id = $1) AS companies,
+                  (SELECT COUNT(*)::int FROM users WHERE line_group_id = $1) AS users`,
+          [id],
+        )).rows[0];
+        if (used.companies > 0 || used.users > 0) {
+          return res.status(400).json({ error: `이 라인을 쓰는 고객사 ${used.companies}곳, 사용자 ${used.users}명이 있어 끌 수 없습니다. 먼저 다른 라인으로 바꿔 주세요.` });
+        }
+      }
+    }
+
     const result = await query(`
       UPDATE sms_line_groups
       SET group_name = COALESCE($1, group_name),
@@ -6301,40 +6322,7 @@ router.put('/line-groups/:id', authenticate, requireSuperAdmin, async (req: Requ
   }
 });
 
-// DELETE /api/admin/line-groups/:id - 라인그룹 삭제
-router.delete('/line-groups/:id', authenticate, requireSuperAdmin, async (req: Request, res: Response) => {
-  try {
-    // ★ 2026-07-17: 라인 설정 쓰기 = LINE_GROUP_ADMIN_USERS(기본 ceo,admin)만 (Harold 명시)
-    if (!(await isLineGroupAdmin(req.user?.userId))) {
-      return res.status(403).json({ error: '발송 라인 설정 권한이 없습니다.' });
-    }
-    const { id } = req.params;
-    // 할당된 회사 있는지 확인
-    const assigned = await query('SELECT COUNT(*) FROM companies WHERE line_group_id = $1', [id]);
-    if (parseInt(assigned.rows[0].count) > 0) {
-      return res.status(400).json({ error: '할당된 고객사가 있어 삭제할 수 없습니다. 먼저 고객사 라인그룹을 변경해주세요.' });
-    }
-    // ★ 2026-06-11: 삭제 전 값 확보 — 감사 로그 기록용
-    const lgDelBefore = await query('SELECT group_name, group_type, sms_tables FROM sms_line_groups WHERE id = $1', [id]);
-    await query('DELETE FROM sms_line_groups WHERE id = $1', [id]);
-    invalidateLineGroupCache();
-    // ★ 2026-06-11 감사 로그 — 라인그룹 삭제 추적
-    if (lgDelBefore.rows.length > 0) {
-      await recordAuditLog({
-        actorUserId: req.user?.userId,
-        action: 'line_group_delete',
-        targetType: 'line_group',
-        targetId: id,
-        details: lgDelBefore.rows[0],
-        req,
-      });
-    }
-    res.json({ message: '삭제되었습니다.' });
-  } catch (error) {
-    console.error('라인그룹 삭제 실패:', error);
-    res.status(500).json({ error: '삭제 실패' });
-  }
-});
+// ★ 2026-12-31 C225 — 라인그룹 지우기는 없다. 지우면 그 테이블이 집계 목록에서 빠져 지난 발송 결과가 0 으로 보일 수 있다 → 「활성」을 끈다.
 
 // ===== SyncAgent API Key 관리 =====
 

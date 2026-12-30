@@ -4951,7 +4951,7 @@ const loadStatsDetail = async (date: string, companyId: string, companyName: str
       {activeTab === 'mallMonitor' && <MallIntegrationMonitorTab />}
 
       {/* ★ 2026-07-17 발송 라인 설정 탭 — LINE_GROUP_ADMIN_USERS(기본 ceo,admin) 전용 */}
-      {activeTab === 'lineGroups' && lineGroupCanManage && <LineGroupsTab {...{ lineGroups, lineGroupsLoading, loadLineGroups, setEditingLineGroup, showAlert, showConfirm }} />}
+      {activeTab === 'lineGroups' && lineGroupCanManage && <LineGroupsTab {...{ lineGroups, lineGroupsLoading, setEditingLineGroup }} />}
 
       {/* ★ 2026-07-17 라인그룹 생성/수정 모달 */}
       {editingLineGroup && <LineGroupEditModal {...{ editingLineGroup, lineGroupSaving, loadLineGroups, setEditingLineGroup, setLineGroupSaving, showAlert }} />}
