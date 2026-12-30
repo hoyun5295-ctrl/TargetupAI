@@ -98,7 +98,7 @@ describe('소스 계약 — 소개 글 · 그림은 프론트 저장소에 없�
     expect(existsSync(join(FRONT, 'public', 'v3'))).toBe(false);
     expect(existsSync(join(FRONT, 'public', 'about-v3.html'))).toBe(false);
     // 서버 보관 글에서 뽑은 구절(창마다 · 문자 문안 · 알림톡)이 프론트 어디에도 없다
-    const needles = ['담아 두고 안 산', '결온의 가족이 되어 주셔서', '제품 사진만 올리세요.', '같은 업종 평균', 'hanjul.ai/s/kyeolon', '밤사이 채우는 윤기', 'poster-serum', 'cut-knit', 'gated:poster'];
+    const needles = ['담아 두고 안 산', '한줄뷰티의 가족이 되어 주셔서', '제품 사진만 올리세요.', '같은 업종 평균', 'hanjul.ai/s/hjbeauty', '밤사이 채우는 윤기', 'poster-serum', 'cut-knit', 'gated:poster'];
     const all = V3_POPUP_CSS + V3_SCENES_HTML + V3_TRIAL_HTML + V3_MORPH_SETS.map((x) => x.text).join('\n');
     for (const n of needles.slice(0, 8)) expect(all, n).toContain(n);   // 구절이 실제로 서버 글에 있는 것인지부터(헛 구절로 통과하지 않게)
     const files = [...walk(join(FRONT, 'src')), ...walk(join(FRONT, 'public'))].filter((p) => /\.(ts|tsx|html|css|json|js|svg|md|txt)$/.test(p));

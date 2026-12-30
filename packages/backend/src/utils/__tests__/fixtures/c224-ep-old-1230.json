@@ -1,0 +1,2060 @@
+{
+ "docs": {
+  "bigsale": {
+   "v": 1,
+   "tpl": "bigsale",
+   "frame": "tabs",
+   "mood": "strong",
+   "discount": null,
+   "periodOk": true,
+   "period": {
+    "from": null,
+    "to": null,
+    "toTime": "23:59"
+   },
+   "slots": {
+    "head": [
+     {
+      "uid": "7ba0d49d0d",
+      "t": "notice",
+      "look": "bar",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "bigsale",
+       "slot": "head",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "text": "겨울 빅세일 기간 전 상품 무료 배송"
+      }
+     },
+     {
+      "uid": "05eab7e325",
+      "t": "hero",
+      "look": "bignum",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "bigsale",
+       "slot": "head",
+       "i": 1
+      },
+      "opt": {
+       "full": true
+      },
+      "d": {
+       "kicker": "결온 겨울 빅세일",
+       "big": "최대 {discount}%",
+       "sub": "{period}",
+       "btn": "쿠폰 먼저 받기",
+       "link": null,
+       "img": null,
+       "video": null,
+       "lines": [],
+       "tone": "dark",
+       "pos": "left",
+       "focus": "50% 50%"
+      }
+     }
+    ],
+    "pin": [],
+    "body": [
+     {
+      "uid": "6a1b95aa35",
+      "t": "countdown",
+      "look": "date",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "bigsale",
+       "slot": "body",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "title": "남은 시간"
+      }
+     },
+     {
+      "uid": "b87a685015",
+      "t": "coupon",
+      "look": "multi",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "bigsale",
+       "slot": "body",
+       "i": 1
+      },
+      "opt": {
+       "all": true
+      },
+      "d": {
+       "title": "쿠폰",
+       "link": null,
+       "items": [
+        {
+         "amt": "10%",
+         "cond": "3만 원 이상 구매 시"
+        },
+        {
+         "amt": "5,000원",
+         "cond": "5만 원 이상 구매 시"
+        },
+        {
+         "amt": "무료 배송",
+         "cond": "전 상품"
+        }
+       ]
+      }
+     },
+     {
+      "uid": "1c7642cd79",
+      "t": "products",
+      "look": "grid",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "bigsale",
+       "slot": "body",
+       "i": 2
+      },
+      "opt": {
+       "cols": 5,
+       "badge": true
+      },
+      "d": {
+       "title": "베스트 보습",
+       "badge": "",
+       "items": [
+        {
+         "src": "example",
+         "id": "b1"
+        },
+        {
+         "src": "example",
+         "id": "b2"
+        },
+        {
+         "src": "example",
+         "id": "b4"
+        },
+        {
+         "src": "example",
+         "id": "b7"
+        },
+        {
+         "src": "example",
+         "id": "b10"
+        }
+       ]
+      }
+     },
+     {
+      "uid": "c98c580c5c",
+      "t": "products",
+      "look": "grid",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "bigsale",
+       "slot": "body",
+       "i": 3
+      },
+      "opt": {
+       "cols": 5,
+       "badge": true
+      },
+      "d": {
+       "title": "데일리 케어",
+       "badge": "",
+       "items": [
+        {
+         "src": "example",
+         "id": "b3"
+        },
+        {
+         "src": "example",
+         "id": "b5"
+        },
+        {
+         "src": "example",
+         "id": "b6"
+        },
+        {
+         "src": "example",
+         "id": "b8"
+        },
+        {
+         "src": "example",
+         "id": "b9"
+        }
+       ]
+      }
+     }
+    ],
+    "foot": [
+     {
+      "uid": "e2195d48d6",
+      "t": "other",
+      "look": "cards",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "bigsale",
+       "slot": "foot",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "title": "함께 보면 좋은 행사",
+       "items": [
+        {
+         "t": "결온 1+1 위크",
+         "s": "하나 사면 하나 더",
+         "link": null
+        },
+        {
+         "t": "결온 멤버스 홀리데이",
+         "s": "구매 고객 세 가지 혜택",
+         "link": null
+        }
+       ]
+      }
+     },
+     {
+      "uid": "76e8e0013f",
+      "t": "notes",
+      "look": "fold",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "bigsale",
+       "slot": "foot",
+       "i": 1
+      },
+      "opt": {},
+      "d": {
+       "items": [
+        "쿠폰은 한 아이디당 한 번 쓸 수 있습니다.",
+        "할인 쿠폰은 다른 쿠폰과 함께 쓸 수 없습니다.",
+        "세트 상품은 구성품을 나눠 교환할 수 없습니다."
+       ]
+      }
+     }
+    ]
+   },
+   "aiMark": true,
+   "out": {
+    "mall": null,
+    "mallUrl": null,
+    "prefix": null
+   },
+   "sid": null
+  },
+  "launch": {
+   "v": 1,
+   "tpl": "launch",
+   "frame": "single",
+   "mood": "minimal",
+   "discount": null,
+   "periodOk": true,
+   "period": {
+    "from": null,
+    "to": null,
+    "toTime": "23:59"
+   },
+   "slots": {
+    "head": [
+     {
+      "uid": "7e0e006d6e",
+      "t": "hero",
+      "look": "video",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "launch",
+       "slot": "head",
+       "i": 0
+      },
+      "opt": {
+       "full": true
+      },
+      "d": {
+       "kicker": "결온 신상 · 말하는 행사 페이지",
+       "big": "",
+       "sub": "",
+       "btn": "결온 세럼 보러 가기",
+       "link": null,
+       "img": null,
+       "video": {
+        "src": "example",
+        "name": "beauty-kyeolon"
+       },
+       "lines": [
+        "찬 바람 부는 요즘, 결온 세럼이에요.",
+        "금빛 뚜껑을 열어 한 방울 덜고, 볼에 톡톡 두드려 주세요.",
+        "깊어지는 계절의 보습, 결온 세럼과 함께해요."
+       ],
+       "tone": "dark",
+       "pos": "left",
+       "focus": "50% 50%"
+      }
+     }
+    ],
+    "pin": [],
+    "body": [
+     {
+      "uid": "af7fc4dae1",
+      "t": "benefit",
+      "look": "three",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "launch",
+       "slot": "body",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "title": "출시 혜택",
+       "items": [
+        {
+         "img": null,
+         "big": "{discount}%",
+         "t": "출시 기념 할인",
+         "s": "{to}까지"
+        },
+        {
+         "img": null,
+         "big": "미니 앰플",
+         "t": "구매 고객 증정",
+         "s": "선착순 500명"
+        },
+        {
+         "img": null,
+         "big": "무료",
+         "t": "선물 포장",
+         "s": "주문할 때 요청"
+        }
+       ]
+      }
+     },
+     {
+      "uid": "75b8f5eee8",
+      "t": "products",
+      "look": "grid",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "launch",
+       "slot": "body",
+       "i": 1
+      },
+      "opt": {
+       "cols": 3,
+       "badge": true
+      },
+      "d": {
+       "title": "이번 신상",
+       "badge": "",
+       "items": [
+        {
+         "src": "example",
+         "id": "b1"
+        },
+        {
+         "src": "example",
+         "id": "b4"
+        },
+        {
+         "src": "example",
+         "id": "b10"
+        }
+       ]
+      }
+     }
+    ],
+    "foot": [
+     {
+      "uid": "8738d6d476",
+      "t": "consent",
+      "look": "band",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "launch",
+       "slot": "foot",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "text": "알림을 받으면 다음 신상 소식을 먼저 알려 드려요.",
+       "btn": "알림 받기",
+       "link": null
+      }
+     },
+     {
+      "uid": "51a582a593",
+      "t": "notes",
+      "look": "fold",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "launch",
+       "slot": "foot",
+       "i": 1
+      },
+      "opt": {},
+      "d": {
+       "items": [
+        "미니 앰플은 선착순 500명에게 드리며 소진되면 끝납니다.",
+        "출시 기념 할인은 결온 세럼 단품에만 적용됩니다."
+       ]
+      }
+     }
+    ]
+   },
+   "aiMark": true,
+   "out": {
+    "mall": null,
+    "mallUrl": null,
+    "prefix": null
+   },
+   "sid": null
+  },
+  "oneplus": {
+   "v": 1,
+   "tpl": "oneplus",
+   "frame": "single",
+   "mood": "playful",
+   "discount": null,
+   "periodOk": true,
+   "period": {
+    "from": null,
+    "to": null,
+    "toTime": "23:59"
+   },
+   "slots": {
+    "head": [
+     {
+      "uid": "a51ed03b86",
+      "t": "notice",
+      "look": "bar",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "oneplus",
+       "slot": "head",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "text": "단 7일 · 하나 사면 하나 더"
+      }
+     },
+     {
+      "uid": "7681280060",
+      "t": "hero",
+      "look": "split",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "oneplus",
+       "slot": "head",
+       "i": 1
+      },
+      "opt": {
+       "full": true
+      },
+      "d": {
+       "kicker": "결온 1+1 위크",
+       "big": "하나 사면 하나 더",
+       "sub": "{period}",
+       "btn": "1+1 상품 보기",
+       "link": null,
+       "img": {
+        "src": "example",
+        "name": "hero-1plus1"
+       },
+       "video": null,
+       "lines": [],
+       "tone": "dark",
+       "pos": "left",
+       "focus": "50% 50%"
+      }
+     }
+    ],
+    "pin": [],
+    "body": [
+     {
+      "uid": "2ed816a745",
+      "t": "products",
+      "look": "grid",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "oneplus",
+       "slot": "body",
+       "i": 0
+      },
+      "opt": {
+       "cols": 4,
+       "badge": false
+      },
+      "d": {
+       "title": "1+1 상품",
+       "badge": "1+1",
+       "items": [
+        {
+         "src": "example",
+         "id": "b1"
+        },
+        {
+         "src": "example",
+         "id": "b2"
+        },
+        {
+         "src": "example",
+         "id": "b3"
+        },
+        {
+         "src": "example",
+         "id": "b8"
+        }
+       ]
+      }
+     }
+    ],
+    "foot": [
+     {
+      "uid": "5e65427d88",
+      "t": "other",
+      "look": "cards",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "oneplus",
+       "slot": "foot",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "title": "함께 보면 좋은 행사",
+       "items": [
+        {
+         "t": "결온 겨울 빅세일",
+         "s": "최대 50%",
+         "link": null
+        },
+        {
+         "t": "결온 세럼 신상 공개",
+         "s": "출시 기념 20%",
+         "link": null
+        }
+       ]
+      }
+     },
+     {
+      "uid": "432b30be5d",
+      "t": "notes",
+      "look": "fold",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "oneplus",
+       "slot": "foot",
+       "i": 1
+      },
+      "opt": {},
+      "d": {
+       "items": [
+        "1+1은 같은 상품 두 개가 함께 배송됩니다.",
+        "1+1 상품은 하나만 따로 반품할 수 없습니다."
+       ]
+      }
+     }
+    ]
+   },
+   "aiMark": true,
+   "out": {
+    "mall": null,
+    "mallUrl": null,
+    "prefix": null
+   },
+   "sid": null
+  },
+  "luxe": {
+   "v": 1,
+   "tpl": "luxe",
+   "frame": "narrow",
+   "mood": "luxe",
+   "discount": null,
+   "periodOk": true,
+   "period": {
+    "from": null,
+    "to": null,
+    "toTime": "23:59"
+   },
+   "slots": {
+    "head": [
+     {
+      "uid": "dfd5a9602a",
+      "t": "hero",
+      "look": "overlay",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "luxe",
+       "slot": "head",
+       "i": 0
+      },
+      "opt": {
+       "full": true
+      },
+      "d": {
+       "kicker": "결온 멤버스 홀리데이",
+       "big": "올해의 마지막 선물",
+       "sub": "구매 고객께 드리는 세 가지 혜택",
+       "btn": "혜택 받기",
+       "link": null,
+       "img": {
+        "src": "example",
+        "name": "hero-luxe"
+       },
+       "video": null,
+       "lines": [],
+       "tone": "light",
+       "pos": "left",
+       "focus": "70% 50%"
+      }
+     }
+    ],
+    "pin": [],
+    "body": [
+     {
+      "uid": "8c9f5b8cd5",
+      "t": "benefit",
+      "look": "alt",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "luxe",
+       "slot": "body",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "title": "세 가지 혜택",
+       "items": [
+        {
+         "img": {
+          "src": "example",
+          "name": "luxe-wrap"
+         },
+         "big": "",
+         "t": "홀리데이 선물 포장",
+         "s": "모든 주문에 금빛 리본 포장을 해 드려요. 받는 분께 바로 보내도 됩니다."
+        },
+        {
+         "img": {
+          "src": "example",
+          "name": "luxe-sample"
+         },
+         "big": "",
+         "t": "미니 다섯 종 증정",
+         "s": "7만 원 이상 구매하시면 세럼부터 크림까지 미니 다섯 종을 함께 보내 드려요."
+        }
+       ]
+      }
+     },
+     {
+      "uid": "333a3522ac",
+      "t": "coupon",
+      "look": "one",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "luxe",
+       "slot": "body",
+       "i": 1
+      },
+      "opt": {
+       "all": false
+      },
+      "d": {
+       "title": "홀리데이 쿠폰",
+       "link": null,
+       "items": [
+        {
+         "amt": "{discount}%",
+         "cond": "홀리데이 세트 전용 · 한 번"
+        }
+       ]
+      }
+     },
+     {
+      "uid": "0ad9906fc7",
+      "t": "products",
+      "look": "grid",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "luxe",
+       "slot": "body",
+       "i": 2
+      },
+      "opt": {
+       "cols": 3,
+       "badge": false
+      },
+      "d": {
+       "title": "홀리데이 추천",
+       "badge": "",
+       "items": [
+        {
+         "src": "example",
+         "id": "b10"
+        },
+        {
+         "src": "example",
+         "id": "b1"
+        },
+        {
+         "src": "example",
+         "id": "b2"
+        }
+       ]
+      }
+     }
+    ],
+    "foot": [
+     {
+      "uid": "90261e2276",
+      "t": "consent",
+      "look": "band",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "luxe",
+       "slot": "foot",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "text": "알림을 받으면 멤버스 전용 혜택을 먼저 알려 드려요.",
+       "btn": "알림 받기",
+       "link": null
+      }
+     },
+     {
+      "uid": "dbc2ca5862",
+      "t": "notes",
+      "look": "fold",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "luxe",
+       "slot": "foot",
+       "i": 1
+      },
+      "opt": {},
+      "d": {
+       "items": [
+        "미니 다섯 종은 7만 원 이상 결제 금액 기준입니다.",
+        "선물 포장은 주문 메모에 요청하시면 됩니다."
+       ]
+      }
+     }
+    ]
+   },
+   "aiMark": true,
+   "out": {
+    "mall": null,
+    "mallUrl": null,
+    "prefix": null
+   },
+   "sid": null
+  },
+  "editorial": {
+   "v": 1,
+   "tpl": "editorial",
+   "frame": "narrow",
+   "mood": "editorial",
+   "discount": null,
+   "periodOk": true,
+   "period": {
+    "from": null,
+    "to": null,
+    "toTime": "23:59"
+   },
+   "slots": {
+    "head": [
+     {
+      "uid": "7efbea13d1",
+      "t": "hero",
+      "look": "overlay",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "editorial",
+       "slot": "head",
+       "i": 0
+      },
+      "opt": {
+       "full": true
+      },
+      "d": {
+       "kicker": "소요웨어 겨울 컬렉션",
+       "big": "조용한 온기",
+       "sub": "부드러운 울과 낙타색으로 채운 겨울",
+       "btn": "컬렉션 보기",
+       "link": null,
+       "img": {
+        "src": "example",
+        "name": "hero-editorial"
+       },
+       "video": null,
+       "lines": [],
+       "tone": "dark",
+       "pos": "left",
+       "focus": "82% 40%"
+      }
+     }
+    ],
+    "pin": [],
+    "body": [
+     {
+      "uid": "0904479fca",
+      "t": "editorial",
+      "look": "zigzag",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "editorial",
+       "slot": "body",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "title": "이번 겨울의 두 장면",
+       "items": [
+        {
+         "img": {
+          "src": "example",
+          "name": "edit-coat"
+         },
+         "t": "캐멀 울 코트",
+         "s": "긴 기장의 울 코트 하나로 겨울 아침이 단정해집니다."
+        },
+        {
+         "img": {
+          "src": "example",
+          "name": "edit-dress"
+         },
+         "t": "플리츠 원피스와 카디건",
+         "s": "잔잔한 주름 원피스에 크림 카디건을 걸쳐 실내에서도 따뜻하게."
+        }
+       ]
+      }
+     },
+     {
+      "uid": "c9101c1939",
+      "t": "products",
+      "look": "grid",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "editorial",
+       "slot": "body",
+       "i": 1
+      },
+      "opt": {
+       "cols": 3,
+       "badge": false
+      },
+      "d": {
+       "title": "컬렉션 상품",
+       "badge": "",
+       "items": [
+        {
+         "src": "example",
+         "id": "f1"
+        },
+        {
+         "src": "example",
+         "id": "f2"
+        },
+        {
+         "src": "example",
+         "id": "f3"
+        },
+        {
+         "src": "example",
+         "id": "f4"
+        },
+        {
+         "src": "example",
+         "id": "f5"
+        }
+       ]
+      }
+     }
+    ],
+    "foot": [
+     {
+      "uid": "27d4fca349",
+      "t": "cta",
+      "look": "wide",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "editorial",
+       "slot": "foot",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "btn": "컬렉션 전체 보기",
+       "link": null
+      }
+     },
+     {
+      "uid": "8de18f75d9",
+      "t": "notes",
+      "look": "fold",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "editorial",
+       "slot": "foot",
+       "i": 1
+      },
+      "opt": {},
+      "d": {
+       "items": [
+        "모델 착용 사진은 실제 색과 조금 다를 수 있습니다."
+       ]
+      }
+     }
+    ]
+   },
+   "aiMark": true,
+   "out": {
+    "mall": null,
+    "mallUrl": null,
+    "prefix": null
+   },
+   "sid": null
+  },
+  "seasonoff": {
+   "v": 1,
+   "tpl": "seasonoff",
+   "frame": "single",
+   "mood": "minimal",
+   "discount": null,
+   "periodOk": true,
+   "period": {
+    "from": null,
+    "to": null,
+    "toTime": "23:59"
+   },
+   "slots": {
+    "head": [
+     {
+      "uid": "e1f447c1c8",
+      "t": "notice",
+      "look": "bar",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "seasonoff",
+       "slot": "head",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "text": "시즌 오프 · 두 벌 이상 10% 추가"
+      }
+     },
+     {
+      "uid": "91bf4e95fb",
+      "t": "hero",
+      "look": "bignum",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "seasonoff",
+       "slot": "head",
+       "i": 1
+      },
+      "opt": {
+       "full": true
+      },
+      "d": {
+       "kicker": "소요웨어 시즌 오프",
+       "big": "최대 {discount}%",
+       "sub": "{period}",
+       "btn": "상품 보기",
+       "link": null,
+       "img": null,
+       "video": null,
+       "lines": [],
+       "tone": "dark",
+       "pos": "left",
+       "focus": "50% 50%"
+      }
+     }
+    ],
+    "pin": [],
+    "body": [
+     {
+      "uid": "50a21f86e2",
+      "t": "countdown",
+      "look": "date",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "seasonoff",
+       "slot": "body",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "title": "남은 시간"
+      }
+     },
+     {
+      "uid": "a03f142045",
+      "t": "coupon",
+      "look": "one",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "seasonoff",
+       "slot": "body",
+       "i": 1
+      },
+      "opt": {
+       "all": false
+      },
+      "d": {
+       "title": "추가 쿠폰",
+       "link": null,
+       "items": [
+        {
+         "amt": "10%",
+         "cond": "두 벌 이상 구매 시"
+        }
+       ]
+      }
+     },
+     {
+      "uid": "47921072bf",
+      "t": "products",
+      "look": "grid",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "seasonoff",
+       "slot": "body",
+       "i": 2
+      },
+      "opt": {
+       "cols": 5,
+       "badge": true
+      },
+      "d": {
+       "title": "시즌 오프 상품",
+       "badge": "",
+       "items": [
+        {
+         "src": "example",
+         "id": "f1"
+        },
+        {
+         "src": "example",
+         "id": "f2"
+        },
+        {
+         "src": "example",
+         "id": "f3"
+        },
+        {
+         "src": "example",
+         "id": "f4"
+        },
+        {
+         "src": "example",
+         "id": "f5"
+        }
+       ]
+      }
+     }
+    ],
+    "foot": [
+     {
+      "uid": "de4f10ca48",
+      "t": "notes",
+      "look": "fold",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "seasonoff",
+       "slot": "foot",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "items": [
+        "시즌 오프 상품은 교환만 되고 반품은 되지 않습니다.",
+        "추가 쿠폰은 두 벌 이상 담았을 때 적용됩니다."
+       ]
+      }
+     }
+    ]
+   },
+   "aiMark": true,
+   "out": {
+    "mall": null,
+    "mallUrl": null,
+    "prefix": null
+   },
+   "sid": null
+  },
+  "ranking": {
+   "v": 1,
+   "tpl": "ranking",
+   "frame": "split",
+   "mood": "strong",
+   "discount": null,
+   "periodOk": true,
+   "period": {
+    "from": null,
+    "to": null,
+    "toTime": "23:59"
+   },
+   "slots": {
+    "head": [
+     {
+      "uid": "9e668a9e03",
+      "t": "notice",
+      "look": "bar",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "ranking",
+       "slot": "head",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "text": "이번 주 순위 상품 최대 40%"
+      }
+     },
+     {
+      "uid": "3259362f15",
+      "t": "hero",
+      "look": "bignum",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "ranking",
+       "slot": "head",
+       "i": 1
+      },
+      "opt": {
+       "full": true
+      },
+      "d": {
+       "kicker": "소요웨어 이번 주 인기",
+       "big": "1위 ~ 5위",
+       "sub": "가장 많이 담긴 다섯 벌",
+       "btn": "1위 상품 보기",
+       "link": null,
+       "img": null,
+       "video": null,
+       "lines": [],
+       "tone": "dark",
+       "pos": "left",
+       "focus": "50% 50%"
+      }
+     }
+    ],
+    "pin": [
+     {
+      "uid": "60f120ede1",
+      "t": "photo",
+      "look": "tall",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "ranking",
+       "slot": "pin",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "img": {
+        "src": "example",
+        "name": "rank-pin"
+       },
+       "cap": "이번 주 1위 · 울 크루넥 니트"
+      }
+     }
+    ],
+    "body": [
+     {
+      "uid": "709d06e492",
+      "t": "rank",
+      "look": "top2",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "ranking",
+       "slot": "body",
+       "i": 0
+      },
+      "opt": {
+       "count": 5
+      },
+      "d": {
+       "title": "이번 주 순위",
+       "items": [
+        {
+         "src": "example",
+         "id": "f1"
+        },
+        {
+         "src": "example",
+         "id": "f3"
+        },
+        {
+         "src": "example",
+         "id": "f2"
+        },
+        {
+         "src": "example",
+         "id": "f4"
+        },
+        {
+         "src": "example",
+         "id": "f5"
+        }
+       ]
+      }
+     },
+     {
+      "uid": "47b91e7999",
+      "t": "coupon",
+      "look": "multi",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "ranking",
+       "slot": "body",
+       "i": 1
+      },
+      "opt": {
+       "all": false
+      },
+      "d": {
+       "title": "순위 상품 쿠폰",
+       "link": null,
+       "items": [
+        {
+         "amt": "10%",
+         "cond": "순위 상품 전용"
+        },
+        {
+         "amt": "무료 배송",
+         "cond": "두 벌 이상"
+        }
+       ]
+      }
+     }
+    ],
+    "foot": [
+     {
+      "uid": "3e5d1648d5",
+      "t": "notes",
+      "look": "fold",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "ranking",
+       "slot": "foot",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "items": [
+        "순위는 지난 7일 동안 장바구니에 담긴 수로 정했습니다.",
+        "쿠폰은 순위 상품에만 쓸 수 있습니다."
+       ]
+      }
+     }
+    ]
+   },
+   "aiMark": true,
+   "out": {
+    "mall": null,
+    "mallUrl": null,
+    "prefix": null
+   },
+   "sid": null
+  },
+  "member": {
+   "v": 1,
+   "tpl": "member",
+   "frame": "split",
+   "mood": "natural",
+   "discount": null,
+   "periodOk": true,
+   "period": {
+    "from": null,
+    "to": null,
+    "toTime": "23:59"
+   },
+   "slots": {
+    "head": [
+     {
+      "uid": "f8054994ba",
+      "t": "hero",
+      "look": "overlay",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "member",
+       "slot": "head",
+       "i": 0
+      },
+      "opt": {
+       "full": true
+      },
+      "d": {
+       "kicker": "소요웨어 멤버스 데이",
+       "big": "회원만 누리는 사흘",
+       "sub": "{period}",
+       "btn": "회원 혜택 받기",
+       "link": null,
+       "img": {
+        "src": "example",
+        "name": "member-pin"
+       },
+       "video": null,
+       "lines": [],
+       "tone": "dark",
+       "pos": "top",
+       "focus": "50% 58%"
+      }
+     }
+    ],
+    "pin": [
+     {
+      "uid": "ba5677c842",
+      "t": "video",
+      "look": "solo",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "member",
+       "slot": "pin",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "video": {
+        "src": "example",
+        "name": "fashion-soyo"
+       },
+       "lines": [
+        "첫 추위엔 울 니트, 소요웨어 신상이에요.",
+        "굵게 꼬인 짜임이라 한 벌로도 따뜻해요.",
+        "이번 주까지 신상 10% 할인해요."
+       ]
+      }
+     }
+    ],
+    "body": [
+     {
+      "uid": "dfa3f10eac",
+      "t": "benefit",
+      "look": "three",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "member",
+       "slot": "body",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "title": "회원 혜택",
+       "items": [
+        {
+         "img": null,
+         "big": "{discount}%",
+         "t": "회원 전용 할인",
+         "s": "사흘 동안 전 상품"
+        },
+        {
+         "img": null,
+         "big": "무료",
+         "t": "교환 · 반품 배송",
+         "s": "회원이면 언제나"
+        },
+        {
+         "img": null,
+         "big": "두 배",
+         "t": "적립금",
+         "s": "이번 사흘 결제분"
+        }
+       ]
+      }
+     },
+     {
+      "uid": "c9775070b3",
+      "t": "coupon",
+      "look": "multi",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "member",
+       "slot": "body",
+       "i": 1
+      },
+      "opt": {
+       "all": false
+      },
+      "d": {
+       "title": "회원 쿠폰",
+       "link": null,
+       "items": [
+        {
+         "amt": "10%",
+         "cond": "회원 전용"
+        },
+        {
+         "amt": "5,000원",
+         "cond": "10만 원 이상"
+        }
+       ]
+      }
+     },
+     {
+      "uid": "1b7d8ae5b9",
+      "t": "products",
+      "look": "grid",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "member",
+       "slot": "body",
+       "i": 2
+      },
+      "opt": {
+       "cols": 3,
+       "badge": false
+      },
+      "d": {
+       "title": "회원 추천",
+       "badge": "",
+       "items": [
+        {
+         "src": "example",
+         "id": "f1"
+        },
+        {
+         "src": "example",
+         "id": "f3"
+        },
+        {
+         "src": "example",
+         "id": "f5"
+        }
+       ]
+      }
+     }
+    ],
+    "foot": [
+     {
+      "uid": "2b81d4be25",
+      "t": "join",
+      "look": "card",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "member",
+       "slot": "foot",
+       "i": 0
+      },
+      "opt": {},
+      "d": {
+       "t": "겨울 룰렛 이벤트",
+       "s": "회원이면 하루 한 번 돌릴 수 있어요",
+       "btn": "참여하기",
+       "link": null
+      }
+     },
+     {
+      "uid": "7f7bc8296a",
+      "t": "consent",
+      "look": "band",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "member",
+       "slot": "foot",
+       "i": 1
+      },
+      "opt": {},
+      "d": {
+       "text": "알림을 받으면 다음 멤버스 데이를 먼저 알려 드려요.",
+       "btn": "알림 받기",
+       "link": null
+      }
+     },
+     {
+      "uid": "dfcd465a6b",
+      "t": "notes",
+      "look": "fold",
+      "on": true,
+      "okTexts": [],
+      "from": {
+       "tpl": "member",
+       "slot": "foot",
+       "i": 2
+      },
+      "opt": {},
+      "d": {
+       "items": [
+        "회원 혜택은 로그인한 회원에게만 적용됩니다.",
+        "적립금 두 배는 사흘 동안 결제한 금액에 적용됩니다."
+       ]
+      }
+     }
+    ]
+   },
+   "aiMark": true,
+   "out": {
+    "mall": null,
+    "mallUrl": null,
+    "prefix": null
+   },
+   "sid": null
+  }
+ },
+ "left": {
+  "bigsale": [
+   {
+    "t": "notice",
+    "cells": 1,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "hero",
+    "cells": 2,
+    "product": false,
+    "video": false,
+    "brand": true,
+    "image": false
+   },
+   {
+    "t": "coupon",
+    "cells": 6,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "products",
+    "cells": 1,
+    "product": true,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "products",
+    "cells": 1,
+    "product": true,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "other",
+    "cells": 4,
+    "product": false,
+    "video": false,
+    "brand": true,
+    "image": false
+   },
+   {
+    "t": "notes",
+    "cells": 3,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   }
+  ],
+  "launch": [
+   {
+    "t": "hero",
+    "cells": 5,
+    "product": false,
+    "video": true,
+    "brand": true,
+    "image": false
+   },
+   {
+    "t": "benefit",
+    "cells": 8,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "products",
+    "cells": 1,
+    "product": true,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "consent",
+    "cells": 1,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "notes",
+    "cells": 2,
+    "product": false,
+    "video": false,
+    "brand": true,
+    "image": false
+   }
+  ],
+  "oneplus": [
+   {
+    "t": "notice",
+    "cells": 1,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "hero",
+    "cells": 3,
+    "product": false,
+    "video": false,
+    "brand": true,
+    "image": true
+   },
+   {
+    "t": "products",
+    "cells": 2,
+    "product": true,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "other",
+    "cells": 4,
+    "product": false,
+    "video": false,
+    "brand": true,
+    "image": false
+   },
+   {
+    "t": "notes",
+    "cells": 2,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   }
+  ],
+  "luxe": [
+   {
+    "t": "hero",
+    "cells": 3,
+    "product": false,
+    "video": false,
+    "brand": true,
+    "image": true
+   },
+   {
+    "t": "benefit",
+    "cells": 5,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": true
+   },
+   {
+    "t": "coupon",
+    "cells": 2,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "products",
+    "cells": 1,
+    "product": true,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "consent",
+    "cells": 1,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "notes",
+    "cells": 2,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   }
+  ],
+  "editorial": [
+   {
+    "t": "hero",
+    "cells": 3,
+    "product": false,
+    "video": false,
+    "brand": true,
+    "image": true
+   },
+   {
+    "t": "editorial",
+    "cells": 5,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": true
+   },
+   {
+    "t": "products",
+    "cells": 1,
+    "product": true,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "notes",
+    "cells": 1,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   }
+  ],
+  "seasonoff": [
+   {
+    "t": "notice",
+    "cells": 1,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "hero",
+    "cells": 1,
+    "product": false,
+    "video": false,
+    "brand": true,
+    "image": false
+   },
+   {
+    "t": "coupon",
+    "cells": 3,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "products",
+    "cells": 1,
+    "product": true,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "notes",
+    "cells": 2,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   }
+  ],
+  "ranking": [
+   {
+    "t": "notice",
+    "cells": 1,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "hero",
+    "cells": 4,
+    "product": false,
+    "video": false,
+    "brand": true,
+    "image": false
+   },
+   {
+    "t": "photo",
+    "cells": 1,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": true
+   },
+   {
+    "t": "rank",
+    "cells": 1,
+    "product": true,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "coupon",
+    "cells": 5,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "notes",
+    "cells": 2,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   }
+  ],
+  "member": [
+   {
+    "t": "hero",
+    "cells": 3,
+    "product": false,
+    "video": false,
+    "brand": true,
+    "image": true
+   },
+   {
+    "t": "video",
+    "cells": 3,
+    "product": false,
+    "video": true,
+    "brand": true,
+    "image": false
+   },
+   {
+    "t": "benefit",
+    "cells": 9,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "coupon",
+    "cells": 5,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "products",
+    "cells": 1,
+    "product": true,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "join",
+    "cells": 2,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "consent",
+    "cells": 1,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   },
+   {
+    "t": "notes",
+    "cells": 2,
+    "product": false,
+    "video": false,
+    "brand": false,
+    "image": false
+   }
+  ]
+ },
+ "texts": [
+  "겨울 빅세일 기간 전 상품 무료 배송",
+  "결온 겨울 빅세일",
+  "최대 {discount}%",
+  "{period}",
+  "쿠폰 먼저 받기",
+  "남은 시간",
+  "쿠폰",
+  "10%",
+  "3만 원 이상 구매 시",
+  "5,000원",
+  "5만 원 이상 구매 시",
+  "무료 배송",
+  "전 상품",
+  "베스트 보습",
+  "데일리 케어",
+  "함께 보면 좋은 행사",
+  "결온 1+1 위크",
+  "하나 사면 하나 더",
+  "결온 멤버스 홀리데이",
+  "구매 고객 세 가지 혜택",
+  "쿠폰은 한 아이디당 한 번 쓸 수 있습니다.",
+  "할인 쿠폰은 다른 쿠폰과 함께 쓸 수 없습니다.",
+  "세트 상품은 구성품을 나눠 교환할 수 없습니다.",
+  "결온 신상 · 말하는 행사 페이지",
+  "찬 바람 부는 요즘, 결온 세럼이에요.",
+  "금빛 뚜껑을 열어 한 방울 덜고, 볼에 톡톡 두드려 주세요.",
+  "깊어지는 계절의 보습, 결온 세럼과 함께해요.",
+  "결온 세럼 보러 가기",
+  "출시 혜택",
+  "{discount}%",
+  "출시 기념 할인",
+  "{to}까지",
+  "미니 앰플",
+  "구매 고객 증정",
+  "선착순 500명",
+  "무료",
+  "선물 포장",
+  "주문할 때 요청",
+  "이번 신상",
+  "알림을 받으면 다음 신상 소식을 먼저 알려 드려요.",
+  "알림 받기",
+  "미니 앰플은 선착순 500명에게 드리며 소진되면 끝납니다.",
+  "출시 기념 할인은 결온 세럼 단품에만 적용됩니다.",
+  "단 7일 · 하나 사면 하나 더",
+  "1+1 상품 보기",
+  "1+1 상품",
+  "1+1",
+  "최대 50%",
+  "결온 세럼 신상 공개",
+  "출시 기념 20%",
+  "1+1은 같은 상품 두 개가 함께 배송됩니다.",
+  "1+1 상품은 하나만 따로 반품할 수 없습니다.",
+  "올해의 마지막 선물",
+  "구매 고객께 드리는 세 가지 혜택",
+  "혜택 받기",
+  "세 가지 혜택",
+  "홀리데이 선물 포장",
+  "모든 주문에 금빛 리본 포장을 해 드려요. 받는 분께 바로 보내도 됩니다.",
+  "미니 다섯 종 증정",
+  "7만 원 이상 구매하시면 세럼부터 크림까지 미니 다섯 종을 함께 보내 드려요.",
+  "홀리데이 쿠폰",
+  "홀리데이 세트 전용 · 한 번",
+  "홀리데이 추천",
+  "알림을 받으면 멤버스 전용 혜택을 먼저 알려 드려요.",
+  "미니 다섯 종은 7만 원 이상 결제 금액 기준입니다.",
+  "선물 포장은 주문 메모에 요청하시면 됩니다.",
+  "소요웨어 겨울 컬렉션",
+  "조용한 온기",
+  "부드러운 울과 낙타색으로 채운 겨울",
+  "컬렉션 보기",
+  "이번 겨울의 두 장면",
+  "캐멀 울 코트",
+  "긴 기장의 울 코트 하나로 겨울 아침이 단정해집니다.",
+  "플리츠 원피스와 카디건",
+  "잔잔한 주름 원피스에 크림 카디건을 걸쳐 실내에서도 따뜻하게.",
+  "컬렉션 상품",
+  "컬렉션 전체 보기",
+  "모델 착용 사진은 실제 색과 조금 다를 수 있습니다.",
+  "시즌 오프 · 두 벌 이상 10% 추가",
+  "소요웨어 시즌 오프",
+  "상품 보기",
+  "추가 쿠폰",
+  "두 벌 이상 구매 시",
+  "시즌 오프 상품",
+  "시즌 오프 상품은 교환만 되고 반품은 되지 않습니다.",
+  "추가 쿠폰은 두 벌 이상 담았을 때 적용됩니다.",
+  "이번 주 순위 상품 최대 40%",
+  "소요웨어 이번 주 인기",
+  "1위 ~ 5위",
+  "가장 많이 담긴 다섯 벌",
+  "1위 상품 보기",
+  "이번 주 1위 · 울 크루넥 니트",
+  "이번 주 순위",
+  "순위 상품 쿠폰",
+  "순위 상품 전용",
+  "두 벌 이상",
+  "순위는 지난 7일 동안 장바구니에 담긴 수로 정했습니다.",
+  "쿠폰은 순위 상품에만 쓸 수 있습니다.",
+  "소요웨어 멤버스 데이",
+  "회원만 누리는 사흘",
+  "회원 혜택 받기",
+  "첫 추위엔 울 니트, 소요웨어 신상이에요.",
+  "굵게 꼬인 짜임이라 한 벌로도 따뜻해요.",
+  "이번 주까지 신상 10% 할인해요.",
+  "회원 혜택",
+  "회원 전용 할인",
+  "사흘 동안 전 상품",
+  "교환 · 반품 배송",
+  "회원이면 언제나",
+  "두 배",
+  "적립금",
+  "이번 사흘 결제분",
+  "회원 쿠폰",
+  "회원 전용",
+  "10만 원 이상",
+  "회원 추천",
+  "겨울 룰렛 이벤트",
+  "회원이면 하루 한 번 돌릴 수 있어요",
+  "참여하기",
+  "알림을 받으면 다음 멤버스 데이를 먼저 알려 드려요.",
+  "회원 혜택은 로그인한 회원에게만 적용됩니다.",
+  "적립금 두 배는 사흘 동안 결제한 금액에 적용됩니다."
+ ]
+}

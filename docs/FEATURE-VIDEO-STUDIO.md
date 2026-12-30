@@ -15,7 +15,8 @@
 - 엔진 = 해피완(1220 결정 · 1080p 로 한 번 만들고 시안은 그 원본을 줄여 보여 줌 · 완성 때 엔진을 다시 부르지 않음) · 영상 ENV 는 1223 배포 때 서버에 넣음 · 서비스 안에서 저장까지 간 시안은 아직 0건(1223 두 건 = 엔진 실패 1 · 우리 검사의 로고 탈락 1 → C212 · §6).
 - 모델 = 17명 가운데 고름(C195 · 기본 Ms.한줄 · 세라는 숨김) · 여러 모델 × 여러 상품 = 숏츠 CF · Team 한빛(C197).
 - ★ C210(배포 끝 1226 · 94cc4ff2) = 영상 스튜디오도 모델 4명까지(2명 이상 = 예시 없이 바로 만들기) · 모델마다 상품 칸 하나 · 상품 말고 함께 입을 옷은 AI 가 사람마다 정하고 서버가 선을 잡는다.
-- ★ C214(구현 끝 1228 · 배포 전) = 입구를 「모델이 말하는 CF」 · 「상품만 나오는 CF」 두 묶음 + 내 영상 띠로 · 사람 없는 상품 CF(나레이션 · 음악 · 자막 · 브랜드 화면은 우리가 얹음) · 음원 스튜디오 `/audio-studio`(쓰임새별 예시 열둘을 듣고 고름 → 빈칸 → AI 가 쓴 가사 · 읽을 글 확인 → 듣고 고르기 · 배경음악 · 브랜드 노래 · 나레이션) · 저장된 초안의 음악만 바꾸기(크레딧 0) · 로고 자리 · 방향 지키기와 완성 원본 대조(관문 C-6) · 쇼핑몰 캡처에서 상품만 남기기. 설계 = [C214 설계서](2026-12-28-c214-video-studio-2-audio-studio-design.md).
+- ★ C214(배포 끝 1230 · 75ec66ff) = 입구를 「모델이 말하는 CF」 · 「상품만 나오는 CF」 두 묶음 + 내 영상 띠로 · 사람 없는 상품 CF(나레이션 · 음악 · 자막 · 브랜드 화면은 우리가 얹음) · 음원 스튜디오 `/audio-studio`(쓰임새별 예시 열둘을 듣고 고름 → 빈칸 → AI 가 쓴 가사 · 읽을 글 확인 → 듣고 고르기 · 배경음악 · 브랜드 노래 · 나레이션) · 저장된 초안의 음악만 바꾸기(크레딧 0) · 로고 자리 · 방향 지키기와 완성 원본 대조(관문 C-6) · 쇼핑몰 캡처에서 상품만 남기기. 설계 = [C214 설계서](2026-12-28-c214-video-studio-2-audio-studio-design.md).
+- ★ C224(구현 끝 1230 · 배포 전) = 예시를 한줄 브랜드 새 영상으로(업종 다섯 + 세 명 하나 + 상품 CF 여섯) · 예시의 모델이 골라진 채 열림 · 상품 CF 연출 둘(「재료가 움직이는 CF」가 처음 값 · 「차분한 CF」) · 이름 글씨 색은 마지막 장면 밝기로 · 옛 가상 브랜드 정리. 설계 = [C224 설계서](2026-12-30-c224-example-video-renewal-design.md).
 
 ---
 
@@ -54,6 +55,10 @@
 22. **음원 차감 = 원하는 수가 모두 저장됐을 때 한 번**(`audio-studio.ts:stepAudioJob`). 덜 나오면 나온 곡은 주고 0 크레딧. 회사마다 살아 있는 일 하나.
 23. **음원 예시 = 표 하나**(`content/audio-examples.ts` · C214 §14). 고른 예시의 악기 글이 고객 곡 세 곡에 그대로 들어간다(`musicPromptOf` · 느낌을 바꾸면 느낌 표로). 길이 · 파형은 실제 소리에서 잰 `audio-example-sounds.json` · 소리가 없는 예시는 내려 주지 않는다. 파일 = `public/hub/audio/`(화면 주소 `/audio-studio` 와 같은 이름의 폴더를 만들지 않는다). 예시 소리를 바꾸는 길 = `scripts/import-audio-examples.ts` 하나.
 24. **소리 내는 글의 판정 = `audioTextFlaws` 하나**(C214 §14-3). 말로 쓴 값을 숫자로 옮긴 뒤(`cfWritten`) 공용 판정 셋 + 원칙 셋(근거에 없는 혜택 낱말 금지 · 혜택 값은 무슨 혜택인지와 같은 줄에 · 한 줄에 혜택이 둘이면 저마다 제 값). 낱말 목록이나 줄 잇기를 더하지 않는다(설계 3R ~ 9R 에서 되풀이된 까닭).
+25. **움직이는 재료 = 상품 종류 표 하나**(`video-cf-product.ts:cfMoversFor` · C224). 사진 읽기가 낸 종류(kind)로 고를 수 있는 재료를 먼저 추리고 대본 AI 에게도 그것만 보인다(없는 리본 · 방울을 지어내지 않음). 고객 글의 낱말로 재료를 짐작하지 않는다.
+26. **컷 세기(C-4) = `video-cf.ts:pickSceneCuts` 하나**(C224). 뚜렷한 바뀜(0.25)은 어디든 · 약한 바뀜(0.12)은 대본이 컷을 둔 시각 앞뒤 0.4초 안에서만. 값을 바꿀 때는 가진 영상 전부로 다시 잰다(깨끗한 열여섯 편 · 컷 48곳 · 컷이 아닌 움직임 최댓값 0.134).
+27. **사람 낱말 판정(`showsPeople`)에 예외를 더하지 않는다**(C224). 빼는 말은 둘뿐(물건의 면 · 상품 낱말 두 개가 이어진 말). 막힌 까닭은 서버 기록 `[VideoCF] 지시문 버림 ·` 에 남는다.
+28. **상품이 사진 그대로인가 = 컷마다 따로 견준다**(`video-cf-mark.ts:judgeProductShape` · C224 §4-8 · 상품 CF 두 연출). 서른 장을 한꺼번에 보이고 「걸린 장만」 묻지 않는다(못 본 것과 이상 없음이 같은 빈 답이 된다). 장마다 네 칸에 모두 답 · 한 컷의 두 장이 다 걸릴 때만 탈락 · 색감은 보지 않음. 물음을 바꾸면 정답을 먼저 적은 열세 편(`scratch` 밖 · 노트북 `Downloads/c224-judge` · `c224-shape`)으로 다시 잰다.
 
 ---
 
@@ -68,8 +73,9 @@
 | `backend/src/utils/video-cf-photo.ts` | 상품 사진 읽기 · 접수 전 사진 문 · ★ C210 의뢰에 읽기 답 붙이기 `cfCastReads`(요청에 `productTempIds` 가 있을 때만 = 옷을 정하는 길) |
 | `backend/src/utils/video-cf-tools.ts` | 엔진 꼴 표 `CF_ENGINE_PROFILES`(해피완 = `once` · 표에 없는 모델 = `finalize`) · `cfEngineProfile` · `cfSubmitPath(model, stage)` · 엔진 제출 · 정규화 인자 `cfNormalizeArgs` · 화면 판정 `judgeFramesAI` · ENV 읽기 |
 | `backend/src/utils/video-cf-jobs.ts` | 일 원장(`ai_video_jobs`) · 문 `videoCfGate` · 준비 `isVideoCfReady` · 갈래 · 기한 · 원본 · 완성 안내(`cfFinalNote`) · 접수 입구 `admitCfDraft`(같은 시도 = 한 번만) → `admitVideoJob` · 다시 만들기 되살리기 `reuseVideoJob` · 일꾼 `stepVideoJob` · 검사 `runCfGates` · 쓸기 `sweepVideoCf` · 글 `VIDEO_MSG` |
-| `backend/src/utils/video-cf-mark.ts` | ★ C214 로고 CT(상품 자리 · 로고 읽기 `readCfPlace` · 엔진 글 `markSentences` · 관문 C-6 `judgeMarks` · 받은 로고 사진의 문 `givenLogo` · 상품만 남기기 `prepareCfPhoto`) |
-| `backend/src/utils/video-cf-product.ts` | ★ C214 상품 CF 의 컷 틀 `CF_PRODUCT_CUTS` · 화면 판정 표 · 음악 칸 읽기 |
+| `backend/src/utils/video-cf-mark.ts` | ★ C214 로고 CT(상품 자리 · 로고 읽기 `readCfPlace` · 엔진 글 `markSentences` · 관문 C-6 `judgeMarks` · 받은 로고 사진의 문 `givenLogo` · 상품만 남기기 `prepareCfPhoto`) · ★ C224 상품이 사진 그대로인가 `judgeProductShape`(C-5) |
+| `backend/src/utils/video-cf-product.ts` | ★ C214 상품 CF 의 컷 틀 `CF_PRODUCT_CUTS` · 화면 판정 표 · 음악 칸 읽기 · ★ C224 움직이는 재료 `CF_MOVERS` · 고를 수 있는 재료 `cfMoversFor` |
+| `backend/src/utils/video-cf-shows.ts` | ★ C224 보여 주기 예시 `CF_SHOWS`(세 명 하나 · 상품 CF 여섯 · 파일 sha256 과 시험이 대조) |
 | `backend/src/utils/video-cf-dress.ts` · `cf-sound.ts` · `cf-overlay.ts` | ★ C214 저장 직전에 얹기 `dressCf`(나레이션 · 음악 · 자막 · 브랜드 화면 `brand.png`) · 소리 셈과 섞기 · 글자 그림(서버 크롬) |
 | `backend/src/utils/audio-studio.ts` · `audio-engine.ts` · `routes/audio-studio.ts` | ★ C214 음원 스튜디오 일(`ai_audio_jobs`) · 음악 · 목소리 엔진 꼴 · `/api/audio-studio`(quote · write = 가사와 읽을 글 · jobs · take) · 예시 표 = `content/audio-examples.ts` · 예시 소리 넣기 = `scripts/import-audio-examples.ts`(노트북) |
 | `frontend/src/pages/AudioStudioPage.tsx` · `lib/audio-studio.ts` · `components/make/hub/CfProductParts.tsx` | ★ C214 음원 스튜디오 화면 · 재생기 하나 · 상품 CF 의 목소리 · 음악 고르기와 로고 나란히 보기 |
@@ -81,7 +87,7 @@
 | `frontend/src/components/make/hub/CfModelGrid.tsx` · `CfCastBoard.tsx` | 모델 고르는 판 · 출연 판(★ C210 사람 카드마다 상품 칸 하나 · 서는 순서 줄 `CfLineup` · 사진 상태 `useCfPhotos` · 짝과 보내는 값 `useCfCast`) |
 | `frontend/src/constants/ai-operator-modules.ts` | 허브 카드 `video-studio` · 제작 도구 줄(이미지 스튜디오 · 영상 스튜디오 · SNS 채널) · `zoneModuleIdForPath`(`/image-studio/shorts-cf → video-studio`) |
 | `frontend/src/components/make/hub/HubCards.tsx` · `HubModal.tsx` · `styles/make-hub.css` | 입구 카드 · 큰 창 틀(C180 공용) · `.mh-video` · `.mh-vc` · `.mh-vc.ex` |
-| `frontend/public/hub/video/*.mp4` | 예시 영상 다섯(480p · 소리 · 레시피 sha256 과 시험이 대조) |
+| `frontend/public/hub/video/hj-*.mp4` | 예시 영상 열둘(480p · 소리 · 레시피 · 보여 주기 표의 sha256 과 시험이 대조) · 옛 다섯은 다음 배포에서 지움(C224 설계서 §10 ⑥) |
 | `backend/src/content/feature-catalog.ts` | 안내 목록 `video-studio` · `shorts-cf` 입구 글 |
 
 ENV(이름만 · 값은 서버) = `VIDEO_CF_ENGINE_MODEL` · `VIDEO_CF_ENGINE_KEY_ID` · `VIDEO_CF_ENGINE_KEY_SECRET` · `VIDEO_CF_ENGINE_FILE_HOSTS` · `VIDEO_CF_STT_MODELS` · `VIDEO_CF_FFMPEG` · `VIDEO_CF_FFPROBE`. 준비 조건 = `isVideoCfReady`(엔진 설정 · 받아쓰기 모델 · 단가 둘 > 0 · 시트 · 표식 그림 · 도구).
@@ -98,12 +104,13 @@ ENV(이름만 · 값은 서버) = `VIDEO_CF_ENGINE_MODEL` · `VIDEO_CF_ENGINE_KE
 
 | id | 업종 | 무슨 CF(kind) | 가상 브랜드 · 예시 상품 | 사진 |
 |---|---|---|---|---|
-| `beauty-kyeolon` | 뷰티 | 신상 세럼 소개 | 결온 · 겨울 보습 | 선택 |
-| `clinic-thermage` | 피부과 | 시술 얼리버드 예약 | 한줄피부의원 · 써마지 FLX | 선택 |
-| `fashion-soyo` | 의류 | 신상 니트 할인 | 소요웨어 · 울 케이블 니트 | **필수**(입는 상품 · 다섯 컷 모두 worn) |
-| `food-ohudam` | 요식업 | 카페 평일 할인 | 오후담 · 메이플 크림 | 선택 |
-| `commerce-haru` | 커머스 | 생활용품 무료 배송 | 하루곁 · 호텔 수건 4장 | 선택 |
+| `beauty-kyeolon` | 뷰티 | 신상 세럼 소개 | 한줄뷰티 · 앰버 세럼(지안) | 선택 |
+| `clinic-thermage` | 피부과 | 피부 상담 예약 | 한줄의원 · 피부 상담(Ms.한줄) | 선택 |
+| `fashion-soyo` | 의류 | 신상 니트 소개 | 한줄웨어 · 케이블 니트(Ms.한줄) | **필수**(입는 상품) |
+| `food-ohudam` | 요식업 | 시즌 메뉴 소개 | 한줄카페 · 딸기 라떼(도윤) | 선택 |
+| `commerce-haru` | 커머스 | 새해 선물 세트 | 한줄뷰티 · 선물 세트(Ms.한줄) | 선택 |
 
+- ★ C224 id 는 그대로 두고 내용만 한줄 브랜드로 바꿨다(저장된 일 · 맞춤 제안이 이어짐). 세 명 예시와 상품 CF 예시 여섯 = 레시피가 아니라 `video-cf-shows.ts`.
 - 레시피 하나 = 1208 Harold 귀 확인을 통과한 그 영상을 만든 값 전부(컷 틀 · 옷 · 장소 · 콘셉트 · 영어 화면 문장 · 소리 공간). 원천 파일 위치 = 설계서 §3-2.
 - 새 예시 = 레시피 한 줄 + 예시 mp4 + sha256 · 엔진 검열 · 귀 확인 실측 뒤에만 넣는다.
 - **뺀 것** = 비키니(윤슬) 예시(Harold 1208 「계절감에 너무 안 어울리고 수영복 업체에만 별도로」) · 보관 = `docs/mockups/video-studio-start/reserve-swimwear/`(결과 + 프롬프트).
@@ -160,7 +167,8 @@ ENV(이름만 · 값은 서버) = `VIDEO_CF_ENGINE_MODEL` · `VIDEO_CF_ENGINE_KE
 | 1220 ~ 1223 | **C197 여러 모델 × 여러 상품** — 출연 CT · 사진 읽기 · 짝 · 사람 수별 컷 틀 · 미성년 안전장치 · 사진 노출 칸(1221) · 69ee3548 배포(Team 68fae77) | [C197 설계서](2026-12-20-c197-video-multi-cast-design.md) |
 | 1226 | **C210 여러 모델 입구 + 모델마다 상품 칸 + 옷은 AI** — 모델 창 언제나 4명까지 · 2명 이상 = 예시 없이 바로 만들기 · 사람마다 옷(`plan.outfits`) · 옷 뜻 판정 · Codex 설계 4R · 구현 2R approve · 배포 끝(94cc4ff2) | [C210 설계서](2026-12-26-c210-video-cast-outfit-design.md) |
 | 1228 | **C211 ~ C213** 사진 읽기 · 고객 상품 로고 그대로 · 원본 받기 200MB 와 기한 — 배포 끝(5f06da0b · 3696bfd3 · 6b114f77) | STATUS-FEED C211 ~ C213 |
-| 1228 | **C214 영상 스튜디오 2 + 음원 스튜디오** — 입구 두 묶음 · 상품만 나오는 CF · 로고 읽기 → 글 → 대조(C-6) · 음악 바꾸기 · 음원 스튜디오 · Codex 설계 6R · 구현 백엔드 5R · 화면 3R approve · 배포 전 | [C214 설계서](2026-12-28-c214-video-studio-2-audio-studio-design.md) |
+| 1228 | **C214 영상 스튜디오 2 + 음원 스튜디오** — 입구 두 묶음 · 상품만 나오는 CF · 로고 읽기 → 글 → 대조(C-6) · 음악 바꾸기 · 음원 스튜디오 · Codex 설계 6R · 구현 백엔드 5R · 화면 3R approve · 배포 끝 1230(75ec66ff) | [C214 설계서](2026-12-28-c214-video-studio-2-audio-studio-design.md) |
+| 1230 | **C224 예시 교체 + 움직이는 상품 CF** — 새 예시 열둘 · 연출 둘 · 이름 글씨 색 · 옛 가상 브랜드 정리 · 지시문을 버리던 것 · 컷을 못 세던 것 · 상품 모양 흠을 놓치던 것 고침 · Codex 설계 4R · 구현 approve · 배포 전 | [C224 설계서](2026-12-30-c224-example-video-renewal-design.md) |
 
 ---
 

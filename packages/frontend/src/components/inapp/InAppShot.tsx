@@ -10,22 +10,24 @@ import type { InAppChannel, InAppTypeKey } from './inappTypes';
 const SW = 430, SH = 932;
 const IMG = (f: string) => `/hub/inapp/${f}.jpg`;
 const bg = (u: string) => ({ backgroundImage: `url(${JSON.stringify(u)})` });
-const EX_PHOTOS = [IMG('ex-ohudam'), IMG('o1'), IMG('o3'), IMG('o2'), IMG('ex-ohudam-poster')];
-const EX_POSTERS = [IMG('type-event'), IMG('type-poster'), IMG('type-product'), IMG('ex-ohudam-poster'), IMG('o1')];
+/** 한줄카페 상품 사진 = 템플릿 창이 쓰는 그림 그대로 */
+const CAFE = (f: string) => `/templates/looks/p-${f}.webp`;
+const EX_PHOTOS = [CAFE('latte'), CAFE('cake'), CAFE('ade'), CAFE('americano'), CAFE('matcha')];
+const EX_POSTERS = [IMG('hj-event'), IMG('hj-price'), IMG('hj-product'), IMG('hj-latte'), IMG('hj-knit')];
 const EX_EVENTS = [
-  { ey: 'NEW', t: '메이플 크림 라떼', b: '겨울 한정 · 12.31까지' },
+  { ey: 'NEW', t: '딸기 라떼', b: '겨울 한정 · 12.31까지' },
   { ey: 'EVENT', t: '연말 케이크 예약', b: '12.24까지 미리 예약하면 10%' },
   { ey: 'DAY', t: '겨울 멤버십 데이', b: '12.20 토요일 하루 · 음료 1+1' },
   { ey: 'SUB', t: '원두 구독 첫 달 반값', b: '매달 새 원두를 집으로' },
   { ey: 'ECO', t: '텀블러 오면 500원', b: '매일 · 모든 음료' },
 ];
 const EX_PRODS = [
-  { name: '메이플 크림 라떼', price: '5,800원', image: IMG('o1') },
-  { name: '바닐라 빈 라떼', price: '5,500원', image: IMG('ex-ohudam') },
-  { name: '겨울 디저트 세트', price: '9,900원', image: IMG('o3') },
-  { name: '하우스 블렌드 200g', price: '14,000원', image: IMG('o2') },
+  { name: '딸기 라떼', price: '5,800원', image: CAFE('latte') },
+  { name: '메이플 라떼', price: '5,500원', image: CAFE('maple') },
+  { name: '딸기 케이크', price: '9,900원', image: CAFE('cake') },
+  { name: '아메리카노', price: '4,000원', image: CAFE('americano') },
 ];
-const SHOP_GRID = [IMG('ex-ohudam'), IMG('o3'), IMG('o2'), IMG('ex-ohudam-poster'), IMG('o1'), IMG('ex-ohudam')];
+const SHOP_GRID = [CAFE('latte'), CAFE('ade'), CAFE('matcha'), CAFE('maple'), CAFE('berry'), CAFE('americano')];
 const DIMMED: Partial<Record<InAppTypeKey, true>> = { event: true, picks: true, welcome: true, posters: true };
 /** 예시 혜택 · 글(미리보기에만 · 저장되지 않음) */
 const EX = { benefit: '첫 주문 3,000원 쿠폰', cartBenefit: '지금 주문하면 무료배송', line: '오늘 주문은 무료배송이에요', lineSub: '3만 원 이상 주문하면 배송비가 없어요', fab: '쿠폰', btn: '지금 보기' };
@@ -242,8 +244,8 @@ export default function InAppShot({ k, n = 3, ch = 'web', fill, delay = 250, sli
               <svg width="28" height="13" viewBox="0 0 28 13"><rect x=".6" y=".6" width="23.8" height="11.8" rx="3.6" fill="none" stroke="currentColor" strokeOpacity=".38" /><rect x="2.3" y="2.3" width="18.4" height="8.4" rx="2.2" fill="currentColor" /><path d="M26 4.6v3.8c.8-.3 1.3-1 1.3-1.9s-.5-1.6-1.3-1.9Z" fill="currentColor" fillOpacity=".45" /></svg>
             </span>
           </div>
-          <div className="mh-nav"><b>오후담</b><i /><i /></div>
-          <div className="mh-hero" style={bg(IMG('o1'))}><span>겨울엔 따뜻한 한 잔</span></div>
+          <div className="mh-nav"><b>한줄카페</b><i /><i /></div>
+          <div className="mh-hero" style={bg(CAFE('cake'))}><span>딸기가 돌아왔어요</span></div>
           <div className="mh-sec"><i /></div>
           <div className="mh-pgrid">{SHOP_GRID.map((u, i) => <i key={i} style={bg(u)} />)}</div>
           <div className="mh-dim" />

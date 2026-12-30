@@ -39,7 +39,7 @@ import { cfModelOf } from './video-cf-models';
 import { CF_OUTFIT_WHY, cfCastHasMinor, cfCastModels, cfOutfitFlags, judgeCfCastFrames, withCfReads, type CfCast } from './video-cf-cast';
 import { cfAiPhoto, cfPhotoGate } from './video-cf-photo';
 // ★ C214 상품 로고(읽기 · 엔진 글 · 관문) · 상품 CF · 소리와 글자 얹기 · 내 음원
-import { castMarkText, givenLogo, isWearKind, judgeMarks, markCrop, markSentences, readCfPlace, type MarkShot } from './video-cf-mark';
+import { castMarkText, givenLogo, isWearKind, judgeMarks, judgeProductShape, markCrop, markSentences, readCfPlace, type MarkShot } from './video-cf-mark';
 import { CF_PRODUCT_CUTS, CF_PRODUCT_FRAME_HITS } from './video-cf-product';
 import { FIRST_MUSIC, NARRATION_LONG, dressCf, makeCfMusic, makeCfNarration, placeCfNarration, type CfSoundPlace } from './video-cf-dress';
 import { audioEngineConfig } from './audio-engine';
@@ -746,7 +746,7 @@ export async function runCfGates(job: VideoJobRow, file: string, dir: string, pl
   const lineCheck: CfCheck = { gate: 'C-1', ok: true, notes: [] };   // 대본 대조 = 제출 전 cfLineCheck(writeCfPrompt) · 엔진이 프롬프트를 돌려주지 않음
   // C-2 탈락(소리 줄 없음 · 꼴 밖 · 안 풀림) = 바로 끝(뒤 검사의 소리 뽑기 · 받아쓰기가 던져 checking 에 머물며 자리를 쥐지 않게)
   if (!fileCheck.ok) return { pass: false, checks: { gates: [lineCheck, fileCheck], lastCutSec: null, ear: [] } };
-  const scenes = await cfSceneTimes(file);
+  const scenes = await cfSceneTimes(file, plan.cuts.slice(1).map((c) => c.t0));
   const cuts = judgeCfCuts(scenes, plan.cuts.length, probe.durationSec);
   const srcId = job.stage === 'final' && job.parent_id ? job.parent_id : job.id;   // 사진 · 로고 = 완성도 부모 시안 폴더
   const productFiles = productFilesOf(job.company_id, srcId);
@@ -768,9 +768,11 @@ export async function runCfGates(job: VideoJobRow, file: string, dir: string, pl
     const voice: CfCheck = { gate: 'C-3', ok: !cuts.ok || !!place, notes: cuts.ok && !place ? [NARRATION_LONG.split('.')[0]] : [] };
     const frames = await cfFrames(file, dir);
     const seen = await cfAiPhoto(await fsp.readFile(productFiles[0].abs), productFiles[0].mime);
-    const look = judgeCfFrames(await judgeProductFramesAI(frames, job.company_id, seen), frames.length, 0.5, CF_PRODUCT_FRAME_HITS, ['product_broken']);
+    const gates: CfCheck[] = [lineCheck, fileCheck, voice, { gate: 'C-4', ok: cuts.ok, notes: cuts.notes, at: cuts.at }, judgeCfFrames(await judgeProductFramesAI(frames, job.company_id, seen), frames.length, 0.5, CF_PRODUCT_FRAME_HITS)];
+    // ★ C224 상품이 사진 그대로인가 = 앞 관문을 다 지난 영상만 · 컷마다 따로 견줌(서른 장을 한꺼번에 묻던 것은 흠을 놓침)
+    if (gates.every((g) => g.ok)) gates[4] = (await judgeProductShape({ file, dir, scenes, durationSec: probe.durationSec, companyId: job.company_id, photo: seen.buf })).check;
     const ear = brief.sound?.voice ? judgeCfSpeech({ script: plan.script.map((x) => x.line), transcripts: [[], []], silences: [], lastCutStart: null, names: [brief.brand, brief.product.name] }).ear : [];
-    return withLogo([lineCheck, fileCheck, voice, { gate: 'C-4', ok: cuts.ok, notes: cuts.notes, at: cuts.at }, look], ear, place ?? undefined);
+    return withLogo(gates, ear, place ?? undefined);
   }
   const silences = await cfSilences(file, probe.durationSec);
   const wav = path.join(dir, 'speech.wav');

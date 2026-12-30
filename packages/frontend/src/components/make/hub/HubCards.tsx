@@ -449,7 +449,7 @@ export function HubVideoExampleCard({ samples, industries, onOpen }: { samples: 
   const still = reducedMotion();
   const tick = useTick(5000, n > 3);
   const [cols, setCols] = useState<VCol[]>([]);
-  useEffect(() => { setCols((n >= 3 ? [0, n - 1, 2] : Array.from({ length: n }, (_, i) => i)).map((cur) => ({ cur, prev: null, turn: 0 }))); }, [n]);
+  useEffect(() => { setCols((n >= 3 ? [0, n - 1, n > 4 ? 3 : 2] : Array.from({ length: n }, (_, i) => i)).map((cur) => ({ cur, prev: null, turn: 0 }))); }, [n]);
   useEffect(() => {
     if (tick === 0 || n <= 3) return;
     setCols((cs) => {
@@ -493,16 +493,17 @@ export function HubVideoExampleCard({ samples, industries, onOpen }: { samples: 
   );
 }
 
-/** ★ C214 상품만 나오는 CF 입구 = 이미지 스튜디오 결과물 위에 자막 띠 · 나레이션 · 음악이 얹히는 모습(가상 브랜드 한줄뷰티) */
-export function HubProductCfCard({ onOpen }: { onOpen: () => void }) {
+/** ★ C214 상품만 나오는 CF 입구 · ★ C224 = 예시 여섯이 소리 없이 5초마다 돌아감(처음 = 상품이 보이는 넷째 초부터 · 움직임 줄이기 · 예시 없음 = 멈춘 그림) */
+export function HubProductCfCard({ shows, onOpen }: { shows: Array<{ id: string; url: string; poster: string }>; onOpen: () => void }) {
+  const tick = useTick(5000, shows.length > 1);
+  const s = shows[tick % (shows.length || 1)];
   return (
     <button type="button" className="mh-big mh-gds" aria-haspopup="dialog" onClick={onOpen}>
       <div className="mh-stage">
         <div className="mh-lbl"><span className="mh-chip acc">NEW</span><span className="mh-chip light">사람 없이 · 15초</span></div>
         <div className="mh-gshow" aria-hidden="true">
           <div className="mh-vph">
-            <img src="/hub/product-cf.webp" alt="" />
-            <span className="mh-gcap">오늘 밤은 한줄뷰티</span>
+            {!s || reducedMotion() ? <img src={s?.poster ?? '/hub/product-cf.webp'} alt="" /> : <MutedLoop key={s.id} src={`${s.url}#t=4`} className={tick ? 'mh-vin' : ''} />}
           </div>
           <div className="mh-gwave"><b>나레이션</b><i className="v">{WAVE.map((h, i) => <u key={i} style={{ height: `${h}%`, animationDelay: `${i * 60}ms` }} />)}</i></div>
           <div className="mh-gwave m"><b>음악</b><i>{WAVE.map((h, i) => <u key={i} style={{ height: `${100 - h / 2}%`, animationDelay: `${i * 90}ms` }} />)}</i></div>

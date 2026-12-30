@@ -55,6 +55,8 @@ vi.mock('../cf-sound', async (orig) => {
     mixCfSound: async (v: string | null, m: string | null, b: string) => { const mid = eng.mid; eng.mid = null; await mid?.(); f.writeFileSync(b, `${v ? f.readFileSync(v, 'utf8') : '-'}+${m ? f.readFileSync(m, 'utf8') : '-'}`); },
   };
 });
+const shape = vi.hoisted(() => ({ ok: true, seen: [] as any[] }));
+vi.mock('../video-cf-mark', async (orig) => ({ ...(await orig() as any), judgeProductShape: async (g: any) => { shape.seen.push(g.scenes); return { check: { gate: 'C-5', ok: shape.ok, notes: shape.ok ? [] : ['7.0초 상품에 붙어 있던 것이 사라짐'], at: [] }, shots: [] }; } }));
 vi.mock('../cf-overlay', async (orig) => ({ ...(await orig() as any), renderCfOverlays: async (l: any[]) => { eng.brands += l.filter((o) => o.kind === 'brand').length; return l.map(() => Buffer.from('png')); } }));
 const audio = vi.hoisted(() => ({ music: 0, bad: new Set<number>(), blocked: false }));
 vi.mock('../audio-engine', async (orig) => ({
@@ -133,6 +135,17 @@ describe('C214 상품 CF — 실 PG', () => {
     eng.wrong = true;
     expect(await runVideo(jobId)).toMatchObject({ state: 'failed', error_code: 'CF_NARRATION_FAILED' });
     expect(eng.submit).toEqual([]);
+    expect(credit.settle).toEqual([]);
+  });
+  it('상품이 사진과 다른 영상(★ C224) = 0크레딧으로 끝 · 까닭이 남음', async () => {
+    const co = await company();
+    const { jobId } = await admit(co);
+    shape.ok = false; shape.seen.length = 0;
+    const end = await runVideo(jobId);
+    shape.ok = true;
+    expect(end).toMatchObject({ state: 'failed', error_code: 'CF_CHECK_FAILED' });
+    expect(end.error_text).toContain('화면 · 7.0초 상품에 붙어 있던 것이 사라짐');
+    expect(shape.seen).toEqual([[4, 7.4, 11]]);
     expect(credit.settle).toEqual([]);
   });
   it('사진 없음 · 두 장 · 사람 CF 대본 = 접수 전에 거절', async () => {

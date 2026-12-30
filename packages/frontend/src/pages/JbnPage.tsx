@@ -165,11 +165,11 @@ export default function JbnPage() {
             <div className="phone" aria-hidden="true">
               <span className="nt" />
               <div className="scr">
-                <div className="bar0"><b>소요웨어</b>알림톡</div>
+                <div className="bar0"><b>한줄웨어</b>알림톡</div>
                 <div className="th">
                   <div className="bub">
-                    <div className="im" style={bg('n4-soyo-studioclean.jpg')} />
-                    <p>첫 추위엔 울 니트. 윈터 컬렉션이 들어왔어요. 지난 겨울에 찾아 주신 고객님께 먼저 알려 드려요.</p>
+                    <div className="im" style={bg('hj-knit-studio.jpg')} />
+                    <p>첫 추위엔 케이블 니트. 윈터 컬렉션이 들어왔어요. 지난 겨울에 찾아 주신 고객님께 먼저 알려 드려요.</p>
                   </div>
                 </div>
               </div>

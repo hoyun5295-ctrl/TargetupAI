@@ -1,0 +1,108 @@
+{
+ "calls": [
+  [
+   "video-cf-plan",
+   "너는 한줄로AI 의 15초 세로 상품 CF 대본 엔진이다. 사람은 나오지 않는다. 상품 장면 네 개 위에 성우가 나레이션 네 줄을 읽고 음악이 깔린다. 컷 시각과 크기는 자료의 「틀」에 정해져 있다.\n[꼴] JSON 하나만 낸다. {\"concept\": 한 줄 80자, \"place\": 상품이 놓인 자리 80자, \"script\": [나레이션 네 줄(글만 · 순서대로)], \"cuts\": [장면 네 개(글만 · 60자 · 순서대로)]}\n[줄 순서] 첫 줄 = 듣는 사람의 하루나 바람에서 시작하는 한마디. 둘째 = 상품의 눈에 보이는 좋은 점 하나. 셋째 = 자료의 「셋째장면」에 보이는 것 한 가지. 넷째 = 브랜드 이름과 상품 이름만(길면 브랜드 이름과 짧게 줄인 상품 이름). 행사 말은 자료의 혜택 · 기간 칸에 있을 때만 셋째 줄에 쓴다. 줄마다 틀의 음절 상한을 넘기지 않는다. 광고 성우가 읽는 짧고 편안한 말로 쓴다.\n[대사] 네 줄 · 한 줄에 한 메시지 · 말하는 컷 하나에 한 줄 · 네 줄 합 56음절 이하. 숫자 · 영문 · 기호(% + ~ 등)는 쓰지 않고 읽는 소리대로 한글로 쓴다(12월 = 십이월 · 20% = 이십 퍼센트 · FLX = 에프엘엑스). 혜택 · 기간은 자료의 혜택 · 기간 칸에 있는 값만 그 뜻 그대로 쓰고, 칸이 비었으면 행사 말을 넣지 않는다. 브랜드 · 제품 이름은 자료 글자 그대로(읽는 소리) 쓴다. 최고 · 유일 · 전후 비교 · 경험담 · 성과 약속을 쓰지 않는다. 큰따옴표를 쓰지 않는다. 엔진이 잘못 읽는 낱말(앰버 · 라떼 · 타월 · 격자 · 도톰한 · 소매는 · 손끝에)은 뜻이 같은 다른 말로 쓴다.\n[장면] 상품과 빛 · 카메라의 움직임만 적는다(예 아침 햇살이 옷감 위를 천천히 지나간다). 사람 · 손 · 얼굴 · 마네킹 · 글자 · 자막 · 화면 · 거울을 적지 않는다. 상품은 하나이고 스스로 크게 움직이지 않는다. 옷은 걸려 있거나 놓여 있다.\n[자리] 무늬 없는 밝은 벽과 단순한 받침 · 자연광 · 상품의 쓰임과 분위기에 맞는 자리. 네 장면이 같은 자리 · 같은 빛이다.\n[효능]\n- 상품이 피부 · 몸을 바꾼다고 단정하지 마세요(효능 · 치료 · 개선 · 피부가 좋아진다 · 달라진다 · 살이 빠진다 · 붓기가 빠진다).\n- 사용감(텍스처 · 향) · 쓰는 장면 · 고민 공감으로 쓰세요. 고객이 요청에 직접 적은 기능 문구(예: 주름 개선 기능성)만 그 글자 그대로 쓸 수 있습니다.",
+   "자료(JSON):\n{\"브랜드\":\"온결\",\"상품\":\"데일리 셔츠\",\"생김새\":\"a striped cotton shirt\",\"쓰는법\":null,\"행사\":null,\"혜택\":null,\"기간\":null,\"말할것\":\"구김이 적은 셔츠\",\"분위기\":null,\"장소생각\":null,\"셋째장면\":\"상품에 붙은 로고를 크게\",\"틀\":[{\"장면\":1,\"시작\":0,\"끝\":4,\"보이는것\":\"상품 전체를 정면에서\",\"줄음절\":\"18음절까지\"},{\"장면\":2,\"시작\":4,\"끝\":7.4,\"보이는것\":\"상품의 한 부분을 가까이\",\"줄음절\":\"14음절까지\"},{\"장면\":3,\"시작\":7.4,\"끝\":11,\"보이는것\":\"로고나 소재를 가까이\",\"줄음절\":\"14음절까지\"},{\"장면\":4,\"시작\":11,\"끝\":15,\"보이는것\":\"상품 전체와 브랜드 이름\",\"줄음절\":\"16음절까지\"}]}",
+   1500,
+   0.5
+  ],
+  [
+   "video-cf-prompt",
+   "You write the visual parts of a 15-second vertical commercial film that shows one single product and no people at all: no hands, no face, no mannequin, no body inside clothes.\nReturn one JSON object only: {\"style\": string, \"productLook\": string, \"productNoun\": string, \"setting\": string, \"cuts\": [string, string, string, string], \"static\": string}.\nRules: English only. No double quotes inside strings. No digits anywhere. Never write dialogue, captions or any on-screen text. Never mention prices, discounts, coupons, free gifts or sales. Never mention a person, a hand or a wearer.\nstyle: one sentence about the look that suits this brand, high-key natural daylight from a window, crisp clean whites, real soft shadows, real material texture, calm and confident, tripod framing.\nproductLook: describe the product exactly as seen in the product photo (shape, material, colour, relative size in words). Never copy the words on it and never describe its logo.\nproductNoun: two or three lowercase words naming the product, such as striped shirt or glass bottle.\nsetting: one phrase saying how the product stays in place, the same in every cut, such as hangs on a plain light oak hanger on an oak peg against a plain white wall, or stands on a pale stone block against a plain warm white wall. Clothes hang or lie folded; nothing is worn.\ncuts: exactly four phrases in present tense, one per given scene in order, describing only how the light, the air and the product surface behave. Translate the given scene. No camera words, no logo, no new objects.\nstatic: the place as one sentence: a plain wall with no lettering, one simple support, soft window light, no furniture, no mirror, no screens.",
+   "Material (JSON, Korean values to translate) + one product photo:\n{\"concept\":\"아침 셔츠\",\"place\":\"밝은 흰 벽\",\"mood\":null,\"scenes\":[{\"scene\":1,\"shows\":\"the whole product\",\"given\":\"아침 햇살이 셔츠를 비춘다\"},{\"scene\":2,\"shows\":\"one detail of the product, close\",\"given\":\"빛이 옷깃을 지나간다\"},{\"scene\":3,\"shows\":\"the brand mark on the product, large\",\"given\":\"옷감 결이 또렷하게 보인다\"},{\"scene\":4,\"shows\":\"the whole product\",\"given\":\"셔츠가 고요히 걸려 있다\"}]}",
+   1500,
+   0.4
+  ],
+  [
+   "video-cf-prompt",
+   "You write the visual parts of a 15-second vertical commercial film that shows one single product and no people at all: no hands, no face, no mannequin, no body inside clothes.\nReturn one JSON object only: {\"style\": string, \"productLook\": string, \"productNoun\": string, \"setting\": string, \"cuts\": [string, string, string, string], \"static\": string}.\nRules: English only. No double quotes inside strings. No digits anywhere. Never write dialogue, captions or any on-screen text. Never mention prices, discounts, coupons, free gifts or sales. Never mention a person, a hand or a wearer.\nstyle: one sentence about the look that suits this brand, high-key natural daylight from a window, crisp clean whites, real soft shadows, real material texture, calm and confident, tripod framing.\nproductLook: describe the product exactly as seen in the product photo (shape, material, colour, relative size in words). Never copy the words on it and never describe its logo.\nproductNoun: two or three lowercase words naming the product, such as striped shirt or glass bottle.\nsetting: one phrase saying how the product stays in place, the same in every cut, such as hangs on a plain light oak hanger on an oak peg against a plain white wall, or stands on a pale stone block against a plain warm white wall. Clothes hang or lie folded; nothing is worn.\ncuts: exactly four phrases in present tense, one per given scene in order, describing only how the light, the air and the product surface behave. Translate the given scene. No camera words, no logo, no new objects.\nstatic: the place as one sentence: a plain wall with no lettering, one simple support, soft window light, no furniture, no mirror, no screens.",
+   "Material (JSON, Korean values to translate) + one product photo:\n{\"concept\":\"아침 셔츠\",\"place\":\"밝은 흰 벽\",\"mood\":null,\"scenes\":[{\"scene\":1,\"shows\":\"the whole product\",\"given\":\"아침 햇살이 셔츠를 비춘다\"},{\"scene\":2,\"shows\":\"one detail of the product, close\",\"given\":\"빛이 옷깃을 지나간다\"},{\"scene\":3,\"shows\":\"the material and finish, close\",\"given\":\"옷감 결이 또렷하게 보인다\"},{\"scene\":4,\"shows\":\"the whole product\",\"given\":\"셔츠가 고요히 걸려 있다\"}]}",
+   1500,
+   0.4
+  ]
+ ],
+ "plan": {
+  "format": "product",
+  "concept": "아침 셔츠",
+  "place": "밝은 흰 벽",
+  "outfit": "",
+  "notNumbers": [],
+  "script": [
+   {
+    "line": "좋은 아침은 셔츠에서 시작돼요",
+    "cut": 1
+   },
+   {
+    "line": "단정한 줄무늬",
+    "cut": 2
+   },
+   {
+    "line": "구김이 적어 편안하게",
+    "cut": 3
+   },
+   {
+    "line": "온결 데일리 셔츠",
+    "cut": 4
+   }
+  ],
+  "cuts": [
+   {
+    "t0": 0,
+    "t1": 4,
+    "shot": "full",
+    "pov": "static",
+    "action": "아침 햇살이 셔츠를 비춘다",
+    "left": "",
+    "right": "",
+    "product": "none",
+    "speaks": 1
+   },
+   {
+    "t0": 4,
+    "t1": 7.4,
+    "shot": "close",
+    "pov": "static",
+    "action": "빛이 옷깃을 지나간다",
+    "left": "",
+    "right": "",
+    "product": "none",
+    "speaks": 2
+   },
+   {
+    "t0": 7.4,
+    "t1": 11,
+    "shot": "close",
+    "pov": "static",
+    "action": "옷감 결이 또렷하게 보인다",
+    "left": "",
+    "right": "",
+    "product": "none",
+    "speaks": 3
+   },
+   {
+    "t0": 11,
+    "t1": 15,
+    "shot": "full",
+    "pov": "static",
+    "action": "셔츠가 고요히 걸려 있다",
+    "left": "",
+    "right": "",
+    "product": "none",
+    "speaks": 4
+   }
+  ]
+ },
+ "near": {
+  "ok": true,
+  "prompt": "Style & Mood: a premium Korean brand commercial with no people at all. high-key daylight. One continuous 15-second film of four cuts, each change a hard cut. The same single striped shirt, the same place and the same light in every cut.\n\nReferences: the striped shirt matches the product photo exactly: a striped cotton shirt. In every cut it hangs on a plain oak hanger against a white wall.\n\nLogo of the striped shirt, the same in every cut: every shot is a normal un-mirrored picture. The brand mark sits on the RIGHT side of the frame, exactly where it is in the product photo. The left side of the striped shirt carries no mark. There is exactly one such mark; it is never redrawn, never mirrored and never added a second time. The last reference image is a sharp enlarged close-up of that one mark: copy its exact shape from there. It is a detail of the same striped shirt, not another object in the scene. The striped shirt closes as in the product photo: the front panel on the RIGHT side of the frame lies on top and carries the buttonholes, its folded edge runs down just to the LEFT of the row of buttons, and the panel on the left side of the frame tucks underneath it.\n\nDynamic Description:\nCut 1 (0.00-4.00s): FULL FRONT VIEW: the whole striped shirt inside the frame, facing the camera straight on. Soft light rests on it. The camera pushes in very slowly. Hard cut to.\nCut 2 (4.00-7.40s): CLOSE-UP of one detail of the striped shirt that carries no brand mark. Light moves over the collar. The camera slides very slowly and stops before any brand mark comes into the picture. Hard cut to.\nCut 3 (7.40-11.00s): CLOSE-UP of the brand mark on the striped shirt, large and sharp in the middle of the picture, the material around it clearly visible. The weave shows clearly. The camera is locked off. Hard cut to.\nCut 4 (11.00-15.00s): WIDE CALM FRONT VIEW, locked off: the same striped shirt, smaller in the frame and placed in the lower two thirds, a large empty plain wall above it. It hangs still. The light grows slightly brighter and holds still until the end.\n\nStatic Description: a plain white wall with one oak peg.\n\nNo people, no hands, no face, no mannequin, no body inside the striped shirt, only one striped shirt. No on-screen text, no subtitles, no captions, no watermarks, no signs or lettering anywhere other than on the product itself, no other logos, no price tag, no slow motion effect, no mirror, no reflection, no floating objects. Exactly one striped shirt wherever it appears, never duplicated; any logo, label or printed text on the striped shirt is exactly as in the product photo, sharp and unchanged, never redrawn, never misspelled and never added.",
+  "sha256": "831a132bc3fef6cc535a497711ed60b546bad6a159cc533c6cac54fd07394ce8"
+ },
+ "plain": {
+  "ok": true,
+  "prompt": "Style & Mood: a premium Korean brand commercial with no people at all. high-key daylight. One continuous 15-second film of four cuts, each change a hard cut. The same single striped shirt, the same place and the same light in every cut.\n\nReferences: the striped shirt matches the product photo exactly: a striped cotton shirt. In every cut it hangs on a plain oak hanger against a white wall.\n\nDynamic Description:\nCut 1 (0.00-4.00s): FULL FRONT VIEW: the whole striped shirt inside the frame, facing the camera straight on. Soft light rests on it. The camera pushes in very slowly. Hard cut to.\nCut 2 (4.00-7.40s): CLOSE-UP of one detail of the striped shirt that carries no brand mark. Light moves over the collar. The camera slides very slowly and stops before any brand mark comes into the picture. Hard cut to.\nCut 3 (7.40-11.00s): CLOSE-UP of the material and finish of the striped shirt, no brand mark in the picture. The weave shows clearly. The camera is locked off. Hard cut to.\nCut 4 (11.00-15.00s): WIDE CALM FRONT VIEW, locked off: the same striped shirt, smaller in the frame and placed in the lower two thirds, a large empty plain wall above it. It hangs still. The light grows slightly brighter and holds still until the end.\n\nStatic Description: a plain white wall with one oak peg.\n\nNo people, no hands, no face, no mannequin, no body inside the striped shirt, only one striped shirt. No on-screen text, no subtitles, no captions, no watermarks, no signs or lettering anywhere other than on the product itself, no other logos, no price tag, no slow motion effect, no mirror, no reflection, no floating objects. Exactly one striped shirt wherever it appears, never duplicated; any logo, label or printed text on the striped shirt is exactly as in the product photo, sharp and unchanged, never redrawn, never misspelled and never added.",
+  "sha256": "dc41aec1f494b7d0bd0875d3f717ce98efa41b400e864fbaad73a72b4620610c"
+ },
+ "card": "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><style>\n*{margin:0;box-sizing:border-box}html,body{width:1080px;height:1920px;background:transparent;overflow:hidden;font-family:'Pretendard','Noto Sans KR',sans-serif;color:#18140f;word-break:keep-all;letter-spacing:-.02em}\n.cap{position:absolute;left:60px;right:60px;bottom:128px;display:flex;justify-content:center}\n.cap span{max-width:960px;padding:20px 38px 22px;border-radius:34px;background:rgba(255,255,255,.925);font-size:52px;font-weight:600;line-height:1.32;text-align:center;text-wrap:balance}\n.brand{position:absolute;left:70px;right:70px;top:170px;text-align:center}\n.brand b{display:block;font-weight:700;line-height:1.16;text-wrap:balance}\n.brand img{display:block;margin:0 auto;max-width:620px;max-height:170px;object-fit:contain}\n.brand p{margin-top:26px;font-size:50px;font-weight:500;line-height:1.3;color:#3c342e;text-wrap:balance}\n</style></head><body><div class=\"brand\"><b style=\"font-size:132px\">온결</b><p>데일리 셔츠</p></div></body></html>",
+ "cardLogo": "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><style>\n*{margin:0;box-sizing:border-box}html,body{width:1080px;height:1920px;background:transparent;overflow:hidden;font-family:'Pretendard','Noto Sans KR',sans-serif;color:#18140f;word-break:keep-all;letter-spacing:-.02em}\n.cap{position:absolute;left:60px;right:60px;bottom:128px;display:flex;justify-content:center}\n.cap span{max-width:960px;padding:20px 38px 22px;border-radius:34px;background:rgba(255,255,255,.925);font-size:52px;font-weight:600;line-height:1.32;text-align:center;text-wrap:balance}\n.brand{position:absolute;left:70px;right:70px;top:170px;text-align:center}\n.brand b{display:block;font-weight:700;line-height:1.16;text-wrap:balance}\n.brand img{display:block;margin:0 auto;max-width:620px;max-height:170px;object-fit:contain}\n.brand p{margin-top:26px;font-size:50px;font-weight:500;line-height:1.3;color:#3c342e;text-wrap:balance}\n</style></head><body><div class=\"brand\"><img src=\"data:image/png;base64,AA\"><p>데일리 셔츠</p></div></body></html>"
+}

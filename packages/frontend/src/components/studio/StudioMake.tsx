@@ -509,7 +509,7 @@ export function StudioTextSection({ texts, setTexts, position = null, track, bus
         )}
         <div>
           <label className={LABEL}>{discount ? '제품명 (포스터 맨 위)' : event ? '행사명' : '헤드라인'}</label>
-          <input value={texts.title} onChange={(e) => setTexts({ ...texts, title: e.target.value })} disabled={busy} placeholder={discount ? '결온 앰버 세럼' : event ? '멤버십 데이' : '제품명, 시즌 한정'} className={`${FIELD} font-semibold`} />
+          <input value={texts.title} onChange={(e) => setTexts({ ...texts, title: e.target.value })} disabled={busy} placeholder={discount ? '한줄뷰티 앰버 세럼' : event ? '멤버십 데이' : '제품명, 시즌 한정'} className={`${FIELD} font-semibold`} />
         </div>
         {!discount && (
           <div>

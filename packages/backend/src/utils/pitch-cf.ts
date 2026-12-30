@@ -36,19 +36,18 @@ let table: Record<PitchTemplateKey, readonly PitchCfChoice[]> | null = null;
 /** 틀 → 후보(첫 줄 = 기본) · 처음 부를 때 한 번 만든다(부팅 때 던지지 않게) */
 function choices(): Record<PitchTemplateKey, readonly PitchCfChoice[]> {
   if (!table) {
-    const kyeolon = fromRecipe('beauty-kyeolon', '결온 세럼 · Ms.한줄');
     table = {
       beauty: [
-        kyeolon,
-        { id: 'kyeolon-sera', label: '결온 세럼 · 세라', brand: kyeolon.brand, kind: kyeolon.kind, file: path.join(OWN_DIR, 'kyeolon-sera.mp4'), sha256: 'bf8b7b1cf9f56e5351a06cc05af9854a8d4477fadeb3a7af2fae77f1bb66c780' },
+        fromRecipe('beauty-kyeolon', '앰버 세럼 · 지안'),
+        { id: 'kyeolon-sera', label: '결온 세럼 · 세라', brand: '결온', kind: '신상 세럼 소개', file: path.join(OWN_DIR, 'kyeolon-sera.mp4'), sha256: 'bf8b7b1cf9f56e5351a06cc05af9854a8d4477fadeb3a7af2fae77f1bb66c780' },
       ],
       fashion: [
-        fromRecipe('fashion-soyo', '울 케이블 니트 · Ms.한줄'),
+        fromRecipe('fashion-soyo', '케이블 니트 · Ms.한줄'),
         { id: 'bikini-sera', label: '블랙 비키니 · 세라', brand: '썸머라인', kind: '여름 수영복 소개', file: path.join(OWN_DIR, 'bikini-sera.mp4'), sha256: 'cff0630080f3440e2ac51037b7f056aeba11c9eb544ebf53967c8a8f9467806a' },
       ],
-      food: [fromRecipe('food-ohudam', '메이플 크림 · Ms.한줄')],
-      commerce: [fromRecipe('commerce-haru', '호텔 수건 · Ms.한줄')],
-      derma: [fromRecipe('clinic-thermage', '써마지 FLX · Ms.한줄')],
+      food: [fromRecipe('food-ohudam', '딸기 라떼 · 도윤')],
+      commerce: [fromRecipe('commerce-haru', '새해 선물 세트 · Ms.한줄')],
+      derma: [fromRecipe('clinic-thermage', '피부 상담 · Ms.한줄')],
     };
   }
   return table;

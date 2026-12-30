@@ -18,7 +18,7 @@ import fsp from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import { callAIWithFallback } from '../services/ai';
-import { CF_FRAME_OWN_LINE, CF_FRAME_SYSTEM, CF_FRAME_WORN_LINE, parseSceneTimes, parseSilences, type CfProbe, type CfWord } from './video-cf';
+import { CF_FRAME_OWN_LINE, CF_FRAME_SYSTEM, CF_FRAME_WORN_LINE, CF_SCENE, parseSceneScores, parseSilences, pickSceneCuts, type CfProbe, type CfWord } from './video-cf';
 // ★ C195 자산 폴더 · 해시 검사 = 모델 표 CT(video-cf-models.ts) 한 곳 · 여기서는 다시 내보냄(지금 import 하는 곳 그대로)
 import { CF_ASSET_DIR, CF_DEFAULT_MODEL, cfAssetOk, type CfAsset } from './video-cf-models';
 import { cfFrameCastSystem } from './video-cf-cast';
@@ -119,11 +119,11 @@ export async function probeCf(abs: string): Promise<CfProbe> {
   };
 }
 
-/** 장면 바뀜 시각(C-4 · scene 0.25) */
-export async function cfSceneTimes(abs: string): Promise<number[]> {
-  const r = await runTool(cfFfmpeg(), ['-hide_banner', '-i', abs, '-vf', "select='gt(scene,0.25)',showinfo", '-an', '-f', 'null', '-'], 180_000);
+/** 컷 시각(C-4 · planned = 대본이 컷을 둔 시각 · 고르기 = pickSceneCuts 한 곳) */
+export async function cfSceneTimes(abs: string, planned: number[]): Promise<number[]> {
+  const r = await runTool(cfFfmpeg(), ['-hide_banner', '-i', abs, '-vf', `select='gt(scene,${CF_SCENE.weak})',metadata=print`, '-an', '-f', 'null', '-'], 180_000);
   if (r.code !== 0) throw new CfToolError('CF_SCENE_FAILED', r.stderr.slice(-300));
-  return parseSceneTimes(r.stderr);
+  return pickSceneCuts(parseSceneScores(r.stderr), planned);
 }
 
 /** 무음 구간(C-3 · −40dB · 0.12초) */

@@ -46,24 +46,24 @@ const cta = (label: string, url: string = EXAMPLE_LINK_PLACEHOLDER) => ({ label,
 /** 예시 표 — 순서 = 갤러리 순서. id = 파일 이름(영문 소문자 · 숫자 · -). */
 export const INAPP_EXAMPLES: readonly InAppExample[] = [
   {
-    id: 'kyeolon-baked-sheet', industry: 'beauty', brand: '결온', title: '신제품 포스터 한 장',
+    id: 'hj-beauty-sheet', industry: 'beauty', brand: '한줄뷰티', title: '신제품 포스터 한 장',
     seed: {
       template: 'full_image', design: { poster_text: 'baked', dismiss_mode: 'snooze_day' },
-      poster_slides: [{ eyebrow: 'KYEOLON', title: '촉촉함이 오래가는 세럼', body: '결온 앰버 세럼', cta: cta('자세히 보기') }],
+      poster_slides: [{ eyebrow: 'HANJUL BEAUTY', title: '촉촉함이 오래가는 세럼', body: '한줄뷰티 앰버 세럼', cta: cta('자세히 보기') }],
     },
-    slides: [{ studioTemplateId: 'beauty-autumn-amber', texts: { label: 'KYEOLON', title: '촉촉함이 오래가는 세럼', subtitle: '결온 앰버 세럼' }, product: 'cut-kyeolon.png' }],
+    slides: [{ studioTemplateId: 'beauty-autumn-amber', texts: { label: 'HANJUL BEAUTY', title: '촉촉함이 오래가는 세럼', subtitle: '한줄뷰티 앰버 세럼' }, product: 'cut-hj-serum.png' }],
   },
   {
-    id: 'kyeolon-baked-card-coupon', industry: 'beauty', brand: '결온', title: '멤버 코드 카드',
+    id: 'hj-beauty-card-coupon', industry: 'beauty', brand: '한줄뷰티', title: '멤버 코드 카드',
     seed: {
       template: 'full_image', accent_color: '#7c2d12',
-      design: { poster_text: 'baked', poster_frame: 'card', dismiss_mode: 'snooze_day', poster_strip: { type: 'coupon', code: EXAMPLE_COUPON_PLACEHOLDER, label: '결온 멤버 코드' } },
-      poster_slides: [{ eyebrow: 'MEMBERS ONLY', title: '결온 멤버를 위한 코드', body: BENEFIT_PLACEHOLDER, cta: cta('지금 쓰러 가기') }],
+      design: { poster_text: 'baked', poster_frame: 'card', dismiss_mode: 'snooze_day', poster_strip: { type: 'coupon', code: EXAMPLE_COUPON_PLACEHOLDER, label: '한줄뷰티 멤버 코드' } },
+      poster_slides: [{ eyebrow: 'MEMBERS ONLY', title: '한줄뷰티 멤버를 위한 코드', body: BENEFIT_PLACEHOLDER, cta: cta('지금 쓰러 가기') }],
     },
-    slides: [{ studioTemplateId: 'event-mem-velvet', texts: { label: 'MEMBERS ONLY', title: '결온 멤버를 위한 코드', subtitle: '가입해 주신 분께 드려요' } }],
+    slides: [{ studioTemplateId: 'event-mem-velvet', texts: { label: 'MEMBERS ONLY', title: '한줄뷰티 멤버를 위한 코드', subtitle: '가입해 주신 분께 드려요' } }],
   },
   {
-    id: 'kyeolon-live-sheet', industry: 'beauty', brand: '결온', title: '하루 세 단계 넘겨 보기',
+    id: 'kyeolon-live-sheet', industry: 'beauty', brand: '한줄뷰티', title: '하루 세 단계 넘겨 보기',
     seed: {
       template: 'full_image', design: { dismiss_mode: 'snooze_day' },
       poster_slides: [
@@ -79,30 +79,30 @@ export const INAPP_EXAMPLES: readonly InAppExample[] = [
     ],
   },
   {
-    id: 'soyo-baked-card', industry: 'fashion', brand: '소요웨어', title: '컬렉션 두 장 카드',
+    id: 'hj-wear-card', industry: 'fashion', brand: '한줄웨어', title: '컬렉션 두 장 카드',
     seed: {
       template: 'full_image', design: { poster_text: 'baked', poster_frame: 'card', dismiss_mode: 'snooze_day' },
       poster_slides: [
-        { eyebrow: 'SOYO WEAR', title: '포근한 울 니트', body: '소요웨어 새 컬렉션', cta: cta('니트 보러 가기') },
-        { eyebrow: 'SOYO WEAR', title: '가볍게 걸치는 코트', body: '매일 입기 좋은 핏', cta: cta('코트 보러 가기') },
+        { eyebrow: 'HANJUL WEAR', title: '포근한 케이블 니트', body: '한줄웨어 새 컬렉션', cta: cta('니트 보러 가기') },
+        { eyebrow: 'HANJUL WEAR', title: '가볍게 걸치는 코트', body: '매일 입기 좋은 핏', cta: cta('코트 보러 가기') },
       ],
     },
     slides: [
-      { studioTemplateId: 'fashion-knit-texture', texts: { label: 'SOYO WEAR', title: '포근한 울 니트', subtitle: '소요웨어 새 컬렉션' }, product: 'cut-soyo.png' },
-      { studioTemplateId: 'fashion-coat-wall-hook', texts: { label: 'SOYO WEAR', title: '가볍게 걸치는 코트', subtitle: '매일 입기 좋은 핏' } },
+      { studioTemplateId: 'fashion-knit-texture', texts: { label: 'HANJUL WEAR', title: '포근한 케이블 니트', subtitle: '한줄웨어 새 컬렉션' }, product: 'cut-hj-knit.png' },
+      { studioTemplateId: 'fashion-coat-wall-hook', texts: { label: 'HANJUL WEAR', title: '가볍게 걸치는 코트', subtitle: '매일 입기 좋은 핏' } },
     ],
   },
   {
-    id: 'soyo-baked-sheet-countdown', industry: 'fashion', brand: '소요웨어', title: '마감까지 남은 시간',
+    id: 'hj-wear-sheet-countdown', industry: 'fashion', brand: '한줄웨어', title: '마감까지 남은 시간',
     seed: {
       template: 'full_image', accent_color: '#111827',
       design: { poster_text: 'baked', dismiss_mode: 'snooze_day', poster_strip: { type: 'countdown', label: '위크 마감까지' } },
-      poster_slides: [{ eyebrow: 'BRAND WEEK', title: '소요웨어 브랜드 위크', body: BENEFIT_PLACEHOLDER, cta: cta('위크 상품 보기') }],
+      poster_slides: [{ eyebrow: 'BRAND WEEK', title: '한줄웨어 브랜드 위크', body: BENEFIT_PLACEHOLDER, cta: cta('위크 상품 보기') }],
     },
-    slides: [{ studioTemplateId: 'sale-brand-week', texts: { label: 'BRAND WEEK', title: '소요웨어 브랜드 위크', subtitle: '새로 들어온 옷을 먼저 만나요' } }],
+    slides: [{ studioTemplateId: 'sale-brand-week', texts: { label: 'BRAND WEEK', title: '한줄웨어 브랜드 위크', subtitle: '새로 들어온 옷을 먼저 만나요' } }],
   },
   {
-    id: 'soyo-event-card', industry: 'fashion', brand: '소요웨어', title: '이벤트 카드 넘겨 보기',
+    id: 'soyo-event-card', industry: 'fashion', brand: '한줄웨어', title: '이벤트 카드 넘겨 보기',
     seed: {
       template: 'full_image', design: { poster_layout: 'event_card', dismiss_mode: 'snooze_day' },
       poster_slides: [
@@ -116,24 +116,24 @@ export const INAPP_EXAMPLES: readonly InAppExample[] = [
     ],
   },
   {
-    id: 'ohudam-baked-card', industry: 'cafe', brand: '오후담', title: '시즌 메뉴 카드',
+    id: 'hj-cafe-card', industry: 'cafe', brand: '한줄카페', title: '시즌 메뉴 카드',
     seed: {
       template: 'full_image', design: { poster_text: 'baked', poster_frame: 'card', dismiss_mode: 'snooze_day' },
-      poster_slides: [{ eyebrow: 'OHUDAM', title: '부드러운 크림 라떼', body: '오후담 시즌 메뉴', cta: cta('메뉴 보기') }],
+      poster_slides: [{ eyebrow: 'HANJUL CAFE', title: '부드러운 메이플 라떼', body: '한줄카페 시즌 메뉴', cta: cta('메뉴 보기') }],
     },
-    slides: [{ studioTemplateId: 'cafe-cream-latte', texts: { label: 'OHUDAM', title: '부드러운 크림 라떼', subtitle: '오후담 시즌 메뉴' }, product: 'cut-ohudam.png' }],
+    slides: [{ studioTemplateId: 'cafe-cream-latte', texts: { label: 'HANJUL CAFE', title: '부드러운 메이플 라떼', subtitle: '한줄카페 시즌 메뉴' }, product: 'cut-hj-maple.png' }],
   },
   {
-    id: 'ohudam-baked-sheet-countdown', industry: 'cafe', brand: '오후담', title: '생일 달 남은 시간',
+    id: 'hj-cafe-sheet-countdown', industry: 'cafe', brand: '한줄카페', title: '생일 달 남은 시간',
     seed: {
       template: 'full_image', accent_color: '#9a3412',
       design: { poster_text: 'baked', dismiss_mode: 'snooze_day', poster_strip: { type: 'countdown', label: '이번 달 마감까지' } },
       poster_slides: [{ eyebrow: 'HAPPY BIRTHDAY', title: '생일 축하해요', body: BENEFIT_PLACEHOLDER, cta: cta('매장 찾기') }],
     },
-    slides: [{ studioTemplateId: 'event-mem-birthday', texts: { label: 'HAPPY BIRTHDAY', title: '생일 축하해요', subtitle: '오후담이 함께 축하해요' } }],
+    slides: [{ studioTemplateId: 'event-mem-birthday', texts: { label: 'HAPPY BIRTHDAY', title: '생일 축하해요', subtitle: '한줄카페가 함께 축하해요' } }],
   },
   {
-    id: 'ohudam-live-sheet', industry: 'cafe', brand: '오후담', title: '오늘의 디저트 넘겨 보기',
+    id: 'ohudam-live-sheet', industry: 'cafe', brand: '한줄카페', title: '오늘의 디저트 넘겨 보기',
     seed: {
       template: 'full_image', design: { dismiss_mode: 'snooze_day' },
       poster_slides: [

@@ -343,7 +343,7 @@ describe('상품 CF 의뢰 · 대본', () => {
   });
   it('화면이 보내는 본문 그대로 짜기 → 다시 판정이 이어짐', async () => {
     const seen: any[] = [];
-    const out = await planCf(brief(), { hasProduct: true, companyId: CO, seen: { look: 'a striped cotton shirt', near: true } }, (async (p: any) => { seen.push(p); return JSON.stringify({ concept: '아침 셔츠', place: '밝은 흰 벽', script: LINES, cuts: ACTS }); }) as any);
+    const out = await planCf(brief(), { hasProduct: true, companyId: CO, seen: { kind: 'top', look: 'a striped cotton shirt', near: true } }, (async (p: any) => { seen.push(p); return JSON.stringify({ concept: '아침 셔츠', place: '밝은 흰 벽', script: LINES, cuts: ACTS }); }) as any);
     if (!out.ok) throw new Error(out.message);
     expect(seen).toHaveLength(1);
     expect(seen[0].userMessage).toContain('상품에 붙은 로고를 크게');
@@ -380,11 +380,9 @@ describe('상품 CF 엔진 글 · 관문', () => {
     expect(checkCfFile(p, { silent: true }).ok).toBe(true);
     expect(checkCfFile({ ...p, audioStreams: 2 }, { silent: true }).ok).toBe(false);
   });
-  it('화면 판정 = 상품 깨짐은 이어진 두 장일 때만 · 사람 · 손은 한 장이라도', () => {
-    const j = (frames: any[]) => judgeCfFrames(JSON.stringify({ frames }), 10, 0.5, CF_PRODUCT_FRAME_HITS, ['product_broken']).ok;
+  it('화면 판정 = 사람 · 손은 한 장이라도(상품 모양 = 따로 견줌 · C224 judgeProductShape)', () => {
+    const j = (frames: any[]) => judgeCfFrames(JSON.stringify({ frames }), 10, 0.5, CF_PRODUCT_FRAME_HITS).ok;
     expect(j([])).toBe(true);
-    expect(j([{ i: 3, hits: ['product_broken'] }])).toBe(true);
-    expect(j([{ i: 3, hits: ['product_broken'] }, { i: 4, hits: ['product_broken'] }])).toBe(false);
     expect(j([{ i: 5, hits: ['hand'] }])).toBe(false);
     expect(j([{ i: 5, hits: ['phone'] }])).toBe(false);   // 표 밖 = 모르는 답 = 탈락
   });

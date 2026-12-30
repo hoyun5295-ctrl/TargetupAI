@@ -37,6 +37,7 @@ import {
 import { givenLogo, prepareCfPhoto, readCfPlace } from '../utils/video-cf-mark';
 import { cfProductForm, readCfMusic } from '../utils/video-cf-product';
 import { studioLogoState } from '../utils/studio-logo';
+import { CF_SHOWS } from '../utils/video-cf-shows';
 import { audioFormOf } from '../utils/audio-studio';
 
 const videoCfRouter = Router();
@@ -89,9 +90,11 @@ videoCfRouter.get('/quote', async (req: any, res: Response) => {
       // C182 예시 = 레시피 CT 그대로(카드 글 · 영상 주소 · 칸 · 사진 필수) · pins 는 서버에만
       recipes: CF_RECIPES.map((r) => ({
         id: r.id, industry: r.industry, labels: r.labels, needsPhoto: r.needsPhoto, ...(r.cast ? { cast: r.cast } : {}),   // ★ C197 여러 명 예시만 cast 칸
-        sample: { url: `/hub/video/${r.sample.file}`, lines: r.sample.lines },
+        sample: { url: `/hub/video/${r.sample.file}`, lines: r.sample.lines, ...(r.sample.model ? { model: r.sample.model } : {}) },   // ★ C224 model = 예시에 나온 모델(없음 = 기본)
         cuts: r.frame.cuts.map(({ t0, t1, shot, speaks }) => ({ t0, t1, shot, speaks })),
       })),
+      // ★ C224 보기만 하는 예시(만드는 틀 아님 · 상품만 나오는 CF 여섯 · 여럿이 나오는 CF 하나)
+      shows: CF_SHOWS.map(({ file, poster, sha256: _s, ...s }) => ({ ...s, url: `/hub/video/${file}`, poster: `/hub/video/${poster}` })),
     });
   } catch (err) {
     sendError(res, err);
@@ -116,7 +119,7 @@ videoCfRouter.post('/plan', videoCfHandlers.plan = async (req: any, res: Respons
       const [gate, place, logo] = await Promise.all([cfPhotoGate(companyId, ids, b.value), readCfPlace(companyId, ids[0]), logoTempId ? givenLogo(companyId, logoTempId, ids[0]) : null]);
       if (!gate.ok) return bad(res, gate.code, gate.message, gate.status);
       if (logo && !logo.ok) return bad(res, logo.code, logo.message);
-      const made = await planCf(b.value, { hasProduct: true, companyId, userId, seen: { look: gate.reads[0].look, near: !!place?.mark && (place.mark.sharp || !!logo) } });
+      const made = await planCf(b.value, { hasProduct: true, companyId, userId, seen: { kind: gate.reads[0].kind, look: gate.reads[0].look, near: !!place?.mark && (place.mark.sharp || !!logo) } });
       return made.ok ? res.json({ success: true, plan: made.plan, flags: made.flags, syllables: cfLineSyllables(made.plan) }) : bad(res, made.code, made.message);
     }
     const out = await planCf(c.brief, { hasProduct: req.body?.hasProduct === true, companyId, userId, recipe: recipeOf(b.value.recipeId) ?? undefined, dress: c.dress });

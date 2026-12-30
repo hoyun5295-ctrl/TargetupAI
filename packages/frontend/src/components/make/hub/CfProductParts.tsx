@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check, ImagePlus, Loader2, Music, Pause, Play, VolumeX } from 'lucide-react';
 import { studioBlob } from '../../../lib/studio-api';
 import { audioClock, audioTakeUrl, listAudio, useAudioPlayer, type AudioJob } from '../../../lib/audio-studio';
-import type { CfJob, CfMusic, CfQuote } from '../../../lib/video-cf';
+import type { CfJob, CfMusic, CfQuote, CfShow } from '../../../lib/video-cf';
 import { useToast } from '../../ToastProvider';
 import { bgUrl } from './HubCards';
 import '../../../styles/make-hub.css';
@@ -24,6 +24,43 @@ export function CfProductBoard({ preview, cuts, lines, making }: { preview?: str
       <ol>
         {cuts.map((c, i) => <li key={c.t0}><i>{audioClock(c.t0)}</i><span>{lines?.[i] || c.ko}</span></li>)}
       </ol>
+    </div>
+  );
+}
+
+/** ★ C224 사진을 넣기 전 왼쪽 판 = 상품 CF 예시(큰 영상 하나 + 멈춘 그림 여섯 · 처음 = 소리 없이 · 누르면 소리와 함께) */
+export function CfShowBoard({ shows, still }: { shows: CfShow[]; still: boolean }) {
+  const [at, setAt] = useState(0);
+  const [heard, setHeard] = useState(false);
+  const s = shows[at] ?? shows[0];
+  return (
+    <div className="mh-shows">
+      <div className="mh-vpv">
+        <video key={`${s.id}-${heard}`} src={s.url} poster={s.poster} controls playsInline preload="metadata" muted={!heard} autoPlay={heard || !still} aria-label={`${s.labels.item} 예시 · ${s.lines.map((l) => l.text).join(' ')}`} />
+      </div>
+      <div className="mh-swin" role="radiogroup" aria-label="상품 CF 예시">
+        {shows.map((x, i) => (
+          <button key={x.id} type="button" role="radio" aria-checked={i === at} aria-label={`${x.labels.item} 예시`} className={i === at ? 'on' : ''} onClick={() => { setAt(i); setHeard(true); }}>
+            <img src={x.poster} alt="" loading="lazy" />
+          </button>
+        ))}
+      </div>
+      <p className="mh-note2">가상 브랜드 {s.labels.brand}로 만든 예시 · 누르면 소리와 함께 나와요</p>
+    </div>
+  );
+}
+
+/** ★ C224 연출(move = 재료가 움직이는 CF · calm = 차분한 CF) */
+export type CfLook = 'move' | 'calm';
+const LOOKS: Array<[CfLook, string, string]> = [['move', '재료가 움직이는 CF', '상품과 이어지는 재료 하나가 화면을 가로질러요'], ['calm', '차분한 CF', '상품은 가만히 있고 빛과 카메라만 움직여요']];
+export function CfLookPick({ value, onChange, disabled }: { value: CfLook; onChange: (v: CfLook) => void; disabled?: boolean }) {
+  return (
+    <div className="mh-vfl" role="radiogroup" aria-label="연출">
+      <b className="mh-vlab">연출</b>
+      <div className="mh-picks">
+        {LOOKS.map(([id, ko]) => <button key={id} type="button" role="radio" aria-checked={value === id} className={value === id ? 'on' : ''} disabled={disabled} onClick={() => onChange(id)}>{ko}</button>)}
+      </div>
+      <span className="mh-hint">{LOOKS.find(([id]) => id === value)?.[2]}</span>
     </div>
   );
 }

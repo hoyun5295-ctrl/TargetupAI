@@ -321,16 +321,16 @@ export const PROPOSAL_PAGE_CSS = `.ppg{--ink:#0B0B0C;--sub:#5F6368;--mute:#6B6B7
 .ppg .dmc h3{font-size:21px}
 .ppg .wait .box{flex-direction:column;align-items:flex-start}
 }
-.ppg .i-n1{background-image:url(gated:poster-serum.jpg)}
-.ppg .i-n2{background-image:url(gated:poster-serum-niche.jpg)}
-.ppg .i-n3{background-image:url(gated:poster-latte.jpg)}
-.ppg .i-n4{background-image:url(gated:poster-knit.jpg)}
+.ppg .i-n1{background-image:url(gated:hj-poster-serum.jpg)}
+.ppg .i-n2{background-image:url(gated:hj-poster-serum-niche.jpg)}
+.ppg .i-n3{background-image:url(gated:hj-poster-latte.jpg)}
+.ppg .i-n4{background-image:url(gated:hj-poster-knit.jpg)}
 .ppg .i-n5{background-image:url(gated:poster-open.jpg)}
-.ppg .i-p1{background-image:url(gated:poster-serum-autumn.jpg)}
-.ppg .i-sk{background-image:url(gated:photo-serum.jpg)}
-.ppg .i-so{background-image:url(gated:photo-latte.jpg)}
-.ppg .i-ss{background-image:url(gated:photo-knit.jpg)}
-.ppg .i-co{background-image:url(gated:cut-latte.webp)}
+.ppg .i-p1{background-image:url(gated:hj-poster-serum-autumn.jpg)}
+.ppg .i-sk{background-image:url(gated:hj-photo-serum.jpg)}
+.ppg .i-so{background-image:url(gated:hj-photo-latte.jpg)}
+.ppg .i-ss{background-image:url(gated:hj-photo-knit.jpg)}
+.ppg .i-co{background-image:url(gated:hj-cut-latte.webp)}
 `;
 
 /** 신청 전 화면의 소개(머리 · 받으시는 것 · 진행 순서 · 한줄로 V3 기능 넷 · 그대로인 것) */
@@ -353,8 +353,8 @@ export const PROPOSAL_INTRO_HTML = `<svg width="0" height="0" style="position:ab
       <div class="im ps i-n1"></div>
       <div class="src"><div class="im i-sk"></div><div>올려 주신 사진으로<small>포스터, 문안, 모바일 DM</small></div></div>
       <div class="phone ph"><div class="nt"></div><div class="scr">
-        <div class="bar0"><b>결온</b>문자 메시지</div>
-        <div class="th"><div class="bub"><div class="im i-n1"></div><p>(광고)[결온]<br>밤사이 채우는 윤기, 앰버 세럼<br>하루의 끝, 세안 뒤 한 방울이면<br>아침 피부가 달라집니다.<br>무료수신거부 080-000-0000</p></div></div>
+        <div class="bar0"><b>한줄뷰티</b>문자 메시지</div>
+        <div class="th"><div class="bub"><div class="im i-n1"></div><p>(광고)[한줄뷰티]<br>밤사이 채우는 윤기, 앰버 세럼<br>하루의 끝, 세안 뒤 한 방울이면<br>아침 피부가 달라집니다.<br>무료수신거부 080-000-0000</p></div></div>
       </div></div>
     </div>
   </div>
@@ -408,9 +408,9 @@ export const PROPOSAL_INTRO_HTML = `<svg width="0" height="0" style="position:ab
     <ul><li><svg class="ic"><use xlink:href="#ppg-ck"/></svg>대상 명단을 따로 뽑지 않습니다</li><li><svg class="ic"><use xlink:href="#ppg-ck"/></svg>매장이든 자사몰이든 이미 산 고객은 빠집니다</li><li><svg class="ic"><use xlink:href="#ppg-ck"/></svg>화면에서 센 숫자 그대로 발송 명단이 됩니다</li></ul>
     <p class="nt">자사몰을 연결한 회사에서 쓸 수 있습니다.</p></div>
   <div class="pn rv"><div class="ui"><div class="uh">많이 본 상품<small>예시 화면</small></div>
-    <div class="r"><div class="im i-sk"></div><div><b>결온 앰버 세럼</b><span>조회 412명, 구매 31명</span></div><em>381명</em></div>
-    <div class="r"><div class="im i-ss"></div><div><b>케이블 울 니트</b><span>조회 268명, 구매 22명</span></div><em>246명</em></div>
-    <div class="r"><div class="im i-so"></div><div><b>메이플 라떼 키트</b><span>조회 190명, 구매 40명</span></div><em>150명</em></div>
+    <div class="r"><div class="im i-sk"></div><div><b>한줄뷰티 앰버 세럼</b><span>조회 412명, 구매 31명</span></div><em>381명</em></div>
+    <div class="r"><div class="im i-ss"></div><div><b>케이블 니트</b><span>조회 268명, 구매 22명</span></div><em>246명</em></div>
+    <div class="r"><div class="im i-so"></div><div><b>딸기 라떼 키트</b><span>조회 190명, 구매 40명</span></div><em>150명</em></div>
     <div class="ubtn">보고 안 산 381명에게 보내기 <svg class="ic"><use xlink:href="#ppg-ar"/></svg></div></div></div>
 </div></section>
 

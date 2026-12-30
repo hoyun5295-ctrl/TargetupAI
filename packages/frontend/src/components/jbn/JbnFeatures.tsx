@@ -117,14 +117,14 @@ const Spin = () => <span className="x-spin" />;
 
 const LINE_INPUT = '지난겨울 니트 산 고객에게 윈터 컬렉션 입고 소식이랑 10% 쿠폰 보내줘';
 const LINE_DRAFTS: [string, string][] = [
-  ['감성형', `(광고)[소요웨어]
+  ['감성형', `(광고)[한줄웨어]
 서연님, 아침 공기가 제법 차가워졌어요.
 지난겨울 골라 주신 울 니트, 올해도 잘 꺼내 입고 계신가요?
 
-오늘 소요웨어 윈터 컬렉션이 들어왔어요. 더 부드러워진 메리노 울 니트와 가볍게 걸치기 좋은 하프 코트까지 한 벌씩 직접 입어 보고 골랐어요.
+오늘 한줄웨어 윈터 컬렉션이 들어왔어요. 더 부드러워진 메리노 울 니트와 가볍게 걸치기 좋은 하프 코트까지 한 벌씩 직접 입어 보고 골랐어요.
 
 함께해 주신 고마움을 담아 서연님께 10% 쿠폰을 먼저 드려요. 11월 30일까지 쓰실 수 있어요.`],
-  ['혜택강조형', `(광고)[소요웨어] 윈터 컬렉션 입고, 서연님께 10% 쿠폰
+  ['혜택강조형', `(광고)[한줄웨어] 윈터 컬렉션 입고, 서연님께 10% 쿠폰
 
 서연님, 기다리시던 겨울 니트가 들어왔어요.
 지난겨울 니트를 구매해 주신 고객님께만 드리는 10% 쿠폰을 쿠폰함에 넣어 두었어요.
@@ -133,7 +133,7 @@ const LINE_DRAFTS: [string, string][] = [
 
 쿠폰 사용 기한 11월 30일까지
 지금 쿠폰함에서 바로 확인해 보세요.`],
-  ['MZ 감성형', `(광고)[소요웨어]
+  ['MZ 감성형', `(광고)[한줄웨어]
 서연님, 니트 꺼낼 날씨 됐어요
 
 작년 겨울 그 니트, 올해 짝꿍 찾으러 오세요
@@ -149,7 +149,7 @@ function LineDemo() {
   const draft = p === 5 ? 1 : p === 6 ? 2 : 0;
   return (
     <div className="x-app" ref={ref}>
-      <div className="x-hd"><b>AI 한줄로</b><span>소요웨어</span></div>
+      <div className="x-hd"><b>AI 한줄로</b><span>한줄웨어</span></div>
       <div className="x-in"><SparkIcon /><span><Typed text={LINE_INPUT} run={live && p === 0} /></span></div>
       <div className={st(p, 1, 'x-ai')}><i>AI</i><p>쿠폰은 언제까지 쓸 수 있나요? 문안에 꼭 들어가야 하는데 한 줄에 없어서 여쭤요.</p></div>
       <div className={st(p, 2, 'x-me')}><span>11월 30일까지</span></div>
@@ -177,20 +177,20 @@ function SparkIcon() {
 
 type Mk = string | [string];
 const VOICE_SAMPLES: Mk[][] = [
-  [['안녕하세요, 오후담이에요 ☕'], '\n\n이번 주는 바닐라 빈 라떼가 새로 나왔어요.\n달지 않고 고소해서 오후에 딱 좋아요.\n\n', ['오늘도 따뜻한 오후 보내세요\n오후담 드림']],
-  [['안녕하세요, 오후담이에요 ☕'], '\n\n어제부터 날이 꽤 쌀쌀해졌죠.\n매장 창가 자리에 담요를 새로 놓아 두었어요.\n\n', ['지나가시는 길에 편하게 쉬었다 가세요\n오후담 드림']],
+  [['안녕하세요, 한줄카페예요 ☕'], '\n\n이번 주는 바닐라 빈 라떼가 새로 나왔어요.\n달지 않고 고소해서 오후에 딱 좋아요.\n\n', ['오늘도 따뜻한 오후 보내세요\n한줄카페 드림']],
+  [['안녕하세요, 한줄카페예요 ☕'], '\n\n어제부터 날이 꽤 쌀쌀해졌죠.\n매장 창가 자리에 담요를 새로 놓아 두었어요.\n\n', ['지나가시는 길에 편하게 쉬었다 가세요\n한줄카페 드림']],
 ];
 const VOICE_LEARNED: [string, string][] = [
-  ['인사', '안녕하세요, 오후담이에요 ☕'],
-  ['맺음말', '오후담 드림'],
+  ['인사', '안녕하세요, 한줄카페예요 ☕'],
+  ['맺음말', '한줄카페 드림'],
   ['말투', '부드러운 해요체'],
   ['줄 바꿈', '두 문장마다 한 줄 띄움'],
   ['자주 쓰는 말', '따뜻한, 편하게'],
   ['길이', '짧은 문단 서너 개'],
 ];
-const VOICE_PLAIN = '(광고)[오후담] 신메뉴 출시 안내! 군고구마 라떼가 출시되었습니다. 출시 기념 사이즈 업 이벤트를 진행하오니 많은 관심 부탁드립니다.';
-const VOICE_OURS = `(광고)[오후담]
-안녕하세요, 오후담이에요 ☕
+const VOICE_PLAIN = '(광고)[한줄카페] 신메뉴 출시 안내! 군고구마 라떼가 출시되었습니다. 출시 기념 사이즈 업 이벤트를 진행하오니 많은 관심 부탁드립니다.';
+const VOICE_OURS = `(광고)[한줄카페]
+안녕하세요, 한줄카페예요 ☕
 
 다음 주 월요일부터 군고구마 라떼가 나와요.
 직접 구운 고구마를 갈아 넣어서 진하고 고소해요.
@@ -198,13 +198,13 @@ const VOICE_OURS = `(광고)[오후담]
 첫 주에는 모든 사이즈를 한 단계 올려 드릴게요.
 퇴근길에 따뜻하게 한 잔 챙겨 가세요
 
-오후담 드림`;
+한줄카페 드림`;
 
 function VoiceDemo() {
   const { ref, p, live } = useScene(6, 3000);
   return (
     <div className="x-app" ref={ref}>
-      <div className="x-hd"><b>AI 메모리 우리 회사 목소리</b><span>오후담</span></div>
+      <div className="x-hd"><b>AI 메모리 우리 회사 목소리</b><span>한줄카페</span></div>
       <p className="x-cap">평소 보내던 문자</p>
       <div className="x-samples">
         {VOICE_SAMPLES.map((segs, i) => (
@@ -227,11 +227,11 @@ function VoiceDemo() {
 // 2. AI 오퍼레이터(자동 마케팅)
 
 const OP_GOAL = '한 달 넘게 방문이 없는 VIP 단골에게 재방문 안내';
-const OP_MSG = `(광고)[오후담]
-민지님, 요즘 오후담에 발길이 뜸하셔서 안부 여쭤요.
+const OP_MSG = `(광고)[한줄카페]
+민지님, 요즘 한줄카페에 발길이 뜸하셔서 안부 여쭤요.
 늘 앉으시던 창가 자리에 겨울 햇살이 참 좋게 들어요.
 
-이번 겨울 시즌 메뉴로 메이플 크림 라떼와 군고구마 라떼가 새로 나왔어요. 오래 기다려 주신 VIP 단골 고객님께는 이번 주 방문하실 때 음료 사이즈 업을 해 드려요.
+이번 겨울 시즌 메뉴로 딸기 라떼와 군고구마 라떼가 새로 나왔어요. 오래 기다려 주신 VIP 단골 고객님께는 이번 주 방문하실 때 음료 사이즈 업을 해 드려요.
 
 따뜻한 한 잔 하러 편하게 들러 주세요.`;
 const OP_WEEK: [string, string, number][] = [
@@ -243,7 +243,7 @@ function OperatorDemo() {
   const total = OP_WEEK.reduce((s, d) => s + d[2], 0);
   return (
     <div className="x-app" ref={ref}>
-      <div className="x-hd"><b>AI 오퍼레이터 자동 마케팅</b><span>오후담</span></div>
+      <div className="x-hd"><b>AI 오퍼레이터 자동 마케팅</b><span>한줄카페</span></div>
       <div className="x-in"><SparkIcon /><span><Typed text={OP_GOAL} run={live && p === 0} /></span></div>
       <div className={st(p, 1)}>
         <p className="x-cap">AI 제안서</p>
@@ -279,10 +279,10 @@ function OperatorDemo() {
 const CARRIERS = ['SKT', 'KT', 'LG U+'];
 type Seg = string | [string, string];
 const SPAM_MSG: Seg[] = [
-  '(광고)[결온]\n지은님, ',
+  '(광고)[한줄뷰티]\n지은님, ',
   ['★★초특급 파격 세일★★', '블랙프라이데이를 맞아'],
-  ' 결온 수분 크림과 진정 토너를 30% 할인해 드려요.\n건조해지는 겨울, 매일 쓰는 기초부터 든든하게 채워 두세요.\n',
-  ['지금 당장 클릭!! 놓치면 끝!!', '할인은 11월 30일까지, 결온 홈페이지에서 만나 보세요.'],
+  ' 한줄뷰티 수분 크림과 진정 토너를 30% 할인해 드려요.\n건조해지는 겨울, 매일 쓰는 기초부터 든든하게 채워 두세요.\n',
+  ['지금 당장 클릭!! 놓치면 끝!!', '할인은 11월 30일까지, 한줄뷰티 홈페이지에서 만나 보세요.'],
 ];
 
 function SpamDemo() {
@@ -317,16 +317,16 @@ function SpamDemo() {
 
 const JOURNEY: { t: string; s: string; tag: string; note: string; ch?: string; msg?: string; img?: string }[] = [
   { t: '신규 가입', s: '시작 사건', tag: '시작', note: '회원 가입이 확인되면 그 고객의 여정이 시작됩니다.' },
-  { t: '환영 인사', s: '가입하면 바로', tag: 'LMS', ch: 'LMS', note: '가입한 고객에게 바로 환영 문자를 보냅니다.', msg: `[결온]
-지은님, 결온 회원이 되신 걸 진심으로 환영해요.
+  { t: '환영 인사', s: '가입하면 바로', tag: 'LMS', ch: 'LMS', note: '가입한 고객에게 바로 환영 문자를 보냅니다.', msg: `[한줄뷰티]
+지은님, 한줄뷰티 회원이 되신 걸 진심으로 환영해요.
 
-결온은 예민한 피부도 매일 편하게 쓸 수 있는 순한 화장품을 만들어요. 처음 오신 분들께 가장 많이 사랑받은 제품은 수분 크림과 진정 토너예요.
+한줄뷰티는 예민한 피부도 매일 편하게 쓸 수 있는 순한 화장품을 만들어요. 처음 오신 분들께 가장 많이 사랑받은 제품은 수분 크림과 진정 토너예요.
 
-피부 타입별 추천은 결온 홈페이지 첫 화면에서 바로 보실 수 있어요.` },
+피부 타입별 추천은 한줄뷰티 홈페이지 첫 화면에서 바로 보실 수 있어요.` },
   { t: '3일 기다림', s: '그사이 구매하면 여기서 마침', tag: '기다림', note: '3일 동안 기다린 뒤 아직 구매하지 않은 고객만 다음 단계로 넘어갑니다.' },
   { t: '첫 구매 했나요?', s: '조건', tag: '조건', note: '이미 구매한 고객은 목표를 이뤘으니 여기서 여정을 마칩니다.' },
-  { t: '첫 구매 쿠폰', s: '아직 사지 않은 고객만', tag: 'MMS', ch: 'MMS', note: '아직 사지 않은 고객에게만 첫 구매 쿠폰을 보냅니다.', img: 'n2-kyeolon-niche.jpg', msg: `(광고)[결온]
-지은님, 결온과 첫인사를 나눈 지 사흘이 지났어요.
+  { t: '첫 구매 쿠폰', s: '아직 사지 않은 고객만', tag: 'MMS', ch: 'MMS', note: '아직 사지 않은 고객에게만 첫 구매 쿠폰을 보냅니다.', img: 'hj-serum-niche.jpg', msg: `(광고)[한줄뷰티]
+지은님, 한줄뷰티와 첫인사를 나눈 지 사흘이 지났어요.
 아직 고민 중이시라면 첫 구매에만 쓸 수 있는 15% 쿠폰을 받아 보세요.
 
 쿠폰은 오늘부터 7일 동안 쓸 수 있고, 첫 주문에는 수분 크림 미니 사이즈를 함께 보내 드려요.
@@ -376,7 +376,7 @@ function PlannerDemo() {
   const cells = [null, null, ...Array.from({ length: 31 }, (_, i) => i + 1), null, null];   // 2026년 12월 1일 = 화요일
   return (
     <div className="x-app" ref={ref}>
-      <div className="x-hd"><b>12월 마케팅 플래너</b><span>오후담</span></div>
+      <div className="x-hd"><b>12월 마케팅 플래너</b><span>한줄카페</span></div>
       <div className="x-cal">
         {['일', '월', '화', '수', '목', '금', '토'].map((w) => <small key={w}>{w}</small>)}
         {cells.map((d, i) => {
@@ -393,7 +393,7 @@ function PlannerDemo() {
         <div className={p < 4 ? 'on' : ''}><div className="x-note">행사를 담으면 AI가 채널마다 완성본을 만듭니다</div></div>
         <div className={p === 4 ? 'on' : ''}>
           <div className="x-made">
-            <div><small>문자</small><b>스팸 점검 통과</b><span>(광고)[오후담] 올해도 홀리데이 케이크 사전 예약을 시작해요. 딸기 생크림과 초콜릿 두 가지, 12월 10일까지 예약하시면 원하시는 날 매장에서 바로 찾아가실 수 있어요.</span></div>
+            <div><small>문자</small><b>스팸 점검 통과</b><span>(광고)[한줄카페] 올해도 홀리데이 케이크 사전 예약을 시작해요. 딸기 생크림과 초콜릿 두 가지, 12월 10일까지 예약하시면 원하시는 날 매장에서 바로 찾아가실 수 있어요.</span></div>
             <div><small>모바일 DM</small><span className="im" style={bg('n5-event-gallery.jpg')} /></div>
             <div><small>이메일</small><b>제목</b><span>올해의 홀리데이 케이크, 먼저 보여 드려요</span></div>
           </div>
@@ -420,10 +420,10 @@ function DmDemo() {
         <span className="nt" />
         <div className="scr">
           <div className={`x-page s${p}`}>
-            <div className="im x-hero" style={bg('n3-ohudam-windowbar.jpg')} />
+            <div className="im x-hero" style={bg('hj-latte-window.jpg')} />
             <div className="x-pg">
-              <b>오후담 겨울 시즌 메뉴</b>
-              <p>메이플 크림 라떼와 군고구마 라떼가 새로 나왔어요. 창가 자리에서 겨울 햇살과 함께 천천히 즐겨 보세요.</p>
+              <b>한줄카페 겨울 시즌 메뉴</b>
+              <p>딸기 라떼와 군고구마 라떼가 새로 나왔어요. 창가 자리에서 겨울 햇살과 함께 천천히 즐겨 보세요.</p>
               <span className={`x-btn${p === 2 ? ' tap' : ''}`}>사이즈 업 쿠폰 받기</span>
               <div className="x-evt"><small>참여 이벤트</small>새 메뉴 이름 맞히고 케이크 한 조각 받기</div>
               <span className="x-btn ln">매장 위치 보기</span>
@@ -447,7 +447,7 @@ function DmDemo() {
         </div>
         <div className={st(p, 3, 'x-app x-mini')}>
           <div className="x-hd"><b>이메일</b><span>회사 메일로 발송</span></div>
-          <p className="x-subj">올겨울 오후담 시즌 메뉴, 단골손님께 먼저 보여 드려요</p>
+          <p className="x-subj">올겨울 한줄카페 시즌 메뉴, 단골손님께 먼저 보여 드려요</p>
           <div className="x-nums two">
             <div><small>열어 본 비율</small><b>38%</b></div>
             <div><small>많이 누른 링크</small><b>시즌 메뉴 보기</b></div>
@@ -461,9 +461,9 @@ function DmDemo() {
 // 7. 이미지 스튜디오
 
 const POSTERS: [string, string][] = [
-  ['n3-ohudam-windowbar.jpg', '카페 시즌 메뉴 포스터'],
-  ['n2-kyeolon-niche.jpg', '화장품 한정 상품 포스터'],
-  ['n1-kyeolon-monoshadow.jpg', '화장품 신상품 포스터'],
+  ['hj-latte-window.jpg', '카페 시즌 메뉴 포스터'],
+  ['hj-serum-niche.jpg', '화장품 한정 상품 포스터'],
+  ['hj-serum-mono.jpg', '화장품 신상품 포스터'],
   ['n5-event-gallery.jpg', '매장 오픈 행사 포스터'],
 ];
 

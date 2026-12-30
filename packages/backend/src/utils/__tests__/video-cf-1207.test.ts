@@ -13,7 +13,7 @@ vi.mock('../brand-voice-prompt', () => ({ composeVoicePrompt: async (i: any) => 
 import {
   readSinoInt, cfReading, cfSpoken, cfQuantities, readCfBrief, readCfPlan, checkCfScript, checkCfCuts, cfLocked, cfFlagsOf, cfLineSyllables, judgeCfDraft,
   buildCfPrompt, cfLineCheck, checkCfPromptParts, planCf, writeCfPrompt, judgeCfSpeech, judgeCfFrames, judgeCfCuts, checkCfFile,
-  parseSceneTimes, parseSilences, cfFailMessage, CF_VOICE, CF_AUDIO_RULE, CF_AUDIO_TAIL,
+  parseSceneScores, pickSceneCuts, parseSilences, cfFailMessage, CF_VOICE, CF_AUDIO_RULE, CF_AUDIO_TAIL,
   type CfBrief, type CfPlan, type CfPromptParts, type CfWord,
 } from '../video-cf';
 
@@ -306,8 +306,8 @@ describe('파일 · 컷 · 화면 관문', () => {
     expect(checkCfFile({ ...ok, audioStreams: 0 }).ok).toBe(false);
   });
   it('ffmpeg 로그 읽기 · 컷(C-4) = 바뀜 수만 판정 · 마지막 컷 길이는 기록', () => {
-    const log = '[Parsed_showinfo_1] n:0 pts:81920 pts_time:3.333 pos:\n[Parsed_showinfo_1] n:1 pts_time:8.25\n[Parsed_showinfo_1] n:2 pts_time:14.33';
-    const times = parseSceneTimes(log);
+    const log = '[Parsed_metadata_1 @ 0x1] frame:0    pts:81920   pts_time:3.333\n[Parsed_metadata_1 @ 0x1] lavfi.scene_score=0.41\n[Parsed_metadata_1 @ 0x1] frame:1    pts:2 pts_time:8.25\n[Parsed_metadata_1 @ 0x1] lavfi.scene_score=0.3\n[Parsed_metadata_1 @ 0x1] frame:2 pts:3 pts_time:14.33\n[Parsed_metadata_1 @ 0x1] lavfi.scene_score=0.6';
+    const times = pickSceneCuts(parseSceneScores(log), [3.3, 8.2, 14.3]);
     expect(times).toEqual([3.333, 8.25, 14.33]);
     const c = judgeCfCuts(times, 4, 15.0);
     expect(c.ok).toBe(true);

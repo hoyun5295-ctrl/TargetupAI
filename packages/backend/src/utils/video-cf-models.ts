@@ -98,7 +98,7 @@ export const CF_MODELS: readonly CfModel[] = [
     hidden: true,   // ★ 1219 C196 맞춤 제안 영상(결온 · 비키니)에서만 · 단정한 20대 여성 = 지안
   },
   {
-    id: 'doyun', name: '도윤', tag: '부드러운 20대 후반 남성', band: 'young', minor: false, noun: 'man', ko: '그', fits: ['beauty', 'fashion', 'commerce', 'clinic'],
+    id: 'doyun', name: '도윤', tag: '부드러운 20대 후반 남성', band: 'young', minor: false, noun: 'man', ko: '그', fits: ['beauty', 'fashion', 'food', 'commerce', 'clinic'],
     note: '순한 눈매 · 동안 · 178cm 슬림 · 남성 화장품 · 패션 · 생활 커머스',
     planPerson: '도윤(20대 후반 한국 남성 · 부드럽고 순한 인상)', promptPerson: 'one soft-featured Korean man in his late twenties',
     sheetSentence: sheetOf('man', 'the same neat short black hair with soft bangs over the forehead and the same slim build'),

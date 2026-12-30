@@ -448,9 +448,9 @@ describe('⑧ 화면', () => {
       expect(r.labels.kind, r.id).not.toContain(r.labels.brand);
     }
     const page = read(path.join(FRONT, 'pages', 'VideoStudioPage.tsx'));
-    expect(page).toContain('<div className="mh-in"><b>{r.labels.kind}</b><span>가상 브랜드 {r.labels.brand} · {r.labels.item}</span></div>');
+    expect(page).toContain('<div className="mh-in"><b>{labels.kind}</b><span>가상 브랜드 {labels.brand} · {labels.item}</span></div>');
     expect(page).toContain("t: '업종별 예시 CF'");
-    expect(page).toContain('가상 브랜드 {recipe.labels.brand}로 만든 예시');
+    expect(page).toContain('가상 브랜드 {ex.labels.brand}로 만든 예시');
     expect(page).not.toMatch(/「\$?\{(recipe\.labels|L)\.brand\}」/);   // 브랜드를 예시 이름처럼 부르지 않는다
     expect(read(path.join(FRONT, 'components', 'make', 'hub', 'HubCards.tsx'))).toContain('<div className="mh-cn"><i />{s.kind}</div>');
     // 입구 카드 세 칸 = 긴 이름이 옆 칸과 겹치지 않게 칸 안 줄바꿈(1209 실브라우저 폭 320 ~ 1440 확인)

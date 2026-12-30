@@ -494,10 +494,10 @@ describe('소스 계약 — 화면', () => {
       expect(one).toContain('무료수신거부 080-');
     }
     const sms2 = scenesHtml.slice(scenesHtml.indexOf('<div class="card sms">'), scenesHtml.indexOf('</div>', scenesHtml.indexOf('<div class="card sms">')));
-    expect(sms2).toContain('(광고)[결온]');
+    expect(sms2).toContain('(광고)[한줄뷰티]');
     expect(sms2).toContain('무료수신거부 080-000-0000');
     const talk = scenesHtml.slice(scenesHtml.indexOf('<div class="at-bd">'), scenesHtml.indexOf('<div class="at-btn">'));
-    expect(talk).toContain('결온의 가족이 되어 주셔서');
+    expect(talk).toContain('한줄뷰티의 가족이 되어 주셔서');
     expect(talk).not.toContain('(광고)');
     expect(talk).not.toContain('수신거부');
     // 화면 속 숫자는 예시라고 적는다(장면 2 · 3 · 4)

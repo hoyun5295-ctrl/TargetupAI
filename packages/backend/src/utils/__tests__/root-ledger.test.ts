@@ -804,6 +804,7 @@ const R13_AI_NOT_COPY: Record<string, string> = {
   'utils/video-cf-tools.ts#judgeProductFramesAI': '상품 CF 화면 판정(장마다 걸린 꼴 목록 · 글을 쓰지 않는다 · C214 §5)',
   'utils/video-cf-mark.ts#readMark': '상품 로고 · 여밈 읽기(네모 · 왼 · 오른 답뿐 · 글을 쓰지 않는다 · C214 §2-1)',
   'utils/video-cf-mark.ts#judgeMarks': '완성 원본의 로고 대조(같음 · 다름 · 뒤집힘 답뿐 · 글을 쓰지 않는다 · C214 §2-4)',
+  'utils/video-cf-mark.ts#judgeProductShape': '상품 CF 컷마다 고객 사진과 견주기(예 · 아니오 네 칸 · 적은 모습 글은 판정 뒤 버림 · 고객 글 아님 · C224 §4-8)',
   'utils/video-cf-mark.ts#prepareCfPhoto': '올린 사진에서 상품만 남기기(같은 상품인가 예 · 아니오뿐 · 글을 쓰지 않는다 · C214 §3)',
   'utils/event-page/ep-ai.ts#readEpLine': '행사 페이지 템플릿 고르기(답 = 원장 템플릿 id 셋 · 목록 밖 id 버림 · 글을 쓰지 않는다 · 할인 · 기간 = 사람 칸 · C199 §6-1)',
   'utils/video-cf-photo.ts#readCfPhotoOnce': '상품 사진 읽기(닫힌 칸 답 · 표 밖 값 = 버림 · 이름 · 생김새의 한글 · 숫자 · 혜택 말 = 그 마디만 뺌 · 생김새 영어 = 엔진 글에만 · 고객 글 아님 · C197 §3-3)',

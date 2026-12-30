@@ -82,7 +82,7 @@ const partsOf = (plan: CfPlan, m: CfModel): CfPromptParts => {
 };
 const KYEOLON = recipeOf('beauty-kyeolon')!;
 const THERMAGE = recipeOf('clinic-thermage')!;
-const OHUDAM = recipeOf('food-ohudam')!;
+const CLINIC = recipeOf('clinic-thermage')!;
 const MINOR = CF_MODELS.find((m) => m.minor)!;
 const ADULT_MAN = findCfModel('doyun')!;
 
@@ -135,9 +135,9 @@ describe('② 기본 모델 = 지금 글', () => {
     expect(buildCfPrompt(parts, plan.value, { hasProduct: true, industry: 'beauty' })).toBe(buildCfPrompt(parts, plan.value, { hasProduct: true, industry: 'beauty', model: CF_DEFAULT_MODEL }));
     for (const r of CF_RECIPES) {
       expect(cfRecipeOutfit(r)).toBe(r.frame.outfit);
-      expect(cfRecipePins(r)).toEqual({ ...r.pins, static: r.pins.static.replace('{obj}', 'her') });
+      expect(cfRecipePins(r)).toEqual({ ...r.pins, static: r.pins.static.replace(/\{obj\}/g, 'her') });
     }
-    expect(cfRecipePins(OHUDAM).static).toContain('quiet and empty around her;');
+    expect(cfRecipePins(CLINIC).static).toContain('far behind her.');   // ★ 1230 C224 = 대명사 자리가 새 예시 문장으로 옮겨감
   });
 });
 
@@ -203,8 +203,8 @@ describe('⑥ 레시피 × 사람 갈래 옷', () => {
       expect(cfRecipeOutfit(r, { noun: 'woman' })).toBe(r.frame.outfit);
     });
   }
-  it('food-ohudam static = 남자 모델 = around him', () => {
-    expect(cfRecipePins(OHUDAM, ADULT_MAN).static).toContain('quiet and empty around him;');
+  it('clinic-thermage static = 남자 모델 = behind him', () => {
+    expect(cfRecipePins(CLINIC, ADULT_MAN).static).toContain('far behind him.');
   });
 });
 

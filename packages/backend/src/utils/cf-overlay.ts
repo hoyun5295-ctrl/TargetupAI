@@ -7,7 +7,7 @@ import { startChrome, viralFontDataUrl, viralPdfAllowedUrl, withPdfSlot } from '
 
 const esc = (s: string) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-export type CfOverlay = { kind: 'caption'; text: string } | { kind: 'brand'; brand: string; product: string; logo: string | null };
+export type CfOverlay = { kind: 'caption'; text: string } | { kind: 'brand'; brand: string; product: string; logo: string | null; /** ★ C224 어두운 벽 = 흰 글씨 */ light?: boolean };
 
 /** 한 장의 HTML(순수) — 긴 글 = 줄을 고르게 나눔 · 긴 이름 = 글자를 줄임 */
 export function cfOverlayHtml(o: CfOverlay, font: string | null): string {
@@ -15,7 +15,7 @@ export function cfOverlayHtml(o: CfOverlay, font: string | null): string {
   const n = o.kind === 'brand' ? Array.from(o.brand).length : 0;
   const body = o.kind === 'caption'
     ? `<div class="cap"><span>${esc(o.text)}</span></div>`
-    : `<div class="brand">${o.logo ? `<img src="${esc(o.logo)}">` : `<b style="font-size:${n <= 6 ? 132 : n <= 10 ? 96 : 72}px">${esc(o.brand)}</b>`}<p>${esc(o.product)}</p></div>`;
+    : `<div class="brand"${o.light ? ' style="color:#ffffff"' : ''}>${o.logo ? `<img src="${esc(o.logo)}">` : `<b style="font-size:${n <= 6 ? 132 : n <= 10 ? 96 : 72}px">${esc(o.brand)}</b>`}<p${o.light ? ' style="color:#ffe9d2"' : ''}>${esc(o.product)}</p></div>`;
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>${face}
 *{margin:0;box-sizing:border-box}html,body{width:1080px;height:1920px;background:transparent;overflow:hidden;font-family:'Pretendard','Noto Sans KR',sans-serif;color:#18140f;word-break:keep-all;letter-spacing:-.02em}
 .cap{position:absolute;left:60px;right:60px;bottom:128px;display:flex;justify-content:center}

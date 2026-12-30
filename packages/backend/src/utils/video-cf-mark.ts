@@ -5,6 +5,7 @@
  *   - 읽기 readCfPlace = 상품 자리(1228 시험 통과 물음 그대로) → 상품만 자른 그림에서 로고 · 여밈(바로 본 그림과 좌우를 뒤집은 그림에 따로 물어 두 답이 맞을 때만 씀)
  *   - 엔진 글 markSentences(자리 · 여밈 · 선명한 로고 그림) · 자리는 네모로 코드가 계산(좌우를 AI 에게 묻지 않음)
  *   - 관문 C-6 judgeMarks = 완성 원본의 로고를 찾아 잘라 고객 로고와 대조 · 틀린 장은 그 장만 따로 다시 읽어 확정
+ *   - 상품이 사진 그대로인가 judgeProductShape(C-5 · ★ C224) = 컷마다 고객 사진과 견줌
  *   - 받은 로고 사진의 문 givenLogo · 사진 다듬기 prepareCfPhoto
  * AI 원천 = video-cf-place(읽기) · video-cf-mark(관문) · 단가표 미등록 = 0크레딧.
  */
@@ -368,6 +369,64 @@ export async function judgeMarks(g: MarkGateInput, call: Call = callAIWithFallba
   }
   await fsp.rm(work, { recursive: true, force: true }).catch(() => undefined);
   return { check: { gate: 'C-6', ok: !notes.length, notes, at }, marks };
+}
+
+// ── 상품이 사진 그대로인가(C-5 · 상품 CF 두 연출 · C224 §4-8) ─────────────────
+
+/**
+ * ★ 1230 C224 서버 실측 — 서른 장을 한꺼번에 보이고 「걸린 장만 적어라」로 물었더니 흠 있는 두 편(뚜껑 열림 + 띠 사라짐 · 상자 모양)에 빈 답이 왔다.
+ *   못 본 것과 이상 없음이 같은 답이 되지 않게 = 장마다 모습을 먼저 적고 네 물음에 저마다 답한다 · 빠진 칸 = 다시 묻기 → 또 빠지면 던짐.
+ */
+const SHAPE_SYSTEM = `첫 그림은 고객이 파는 상품의 사진이다. 그 뒤 그림은 그 상품의 광고 영상에서 뽑은 장이다(1번부터). 장마다 그 상품이 사진과 같은 상품 · 같은 상태인지 견준다. 광고가 예쁜지는 보지 않는다.
+JSON 하나만 낸다: {"photo": "사진 속 상품의 모양과 붙어 있는 것을 빠짐없이 한 줄(뚜껑 · 줄 · 띠 · 끈 · 라벨 · 단추)", "shots": [{"i": 번호, "look": "이 장의 상품이 보이는 그대로 한 줄", "part": "all" 또는 "some" 또는 "none", "open": true 또는 false, "lost": true 또는 false, "added": true 또는 false, "shape": true 또는 false}]}
+- 모든 장을 순서대로 하나씩 적는다 · look 을 먼저 적고 photo 와 견주어 나머지를 답한다
+- part: 상품 전체가 보이면 all · 한 부분만 보이면 some · 상품이 없고 배경이나 재료(방울 · 실 · 천 · 리본 · 알갱이 · 빛)만 보이면 none(나머지는 모두 false)
+- open: 사진에서 닫힌 뚜껑이나 묶인 포장이 열려 있거나 풀려 있으면 true
+- lost: 사진에서 상품에 붙어 있는 것이, 그 자리가 이 장에 보이는데도 없으면 true · 화면 밖이거나 각도 때문에 안 보이는 것은 false
+- added: 사진에 없는 줄 · 띠 · 표식 · 부품이 상품에 붙어 있으면 true · 상품 위를 지나는 빛 · 곁에 있거나 얹힌 재료 · 그림자 · 물방울은 false
+- shape: 상품이 사진과 분명히 다른 물건이면 true(비율이나 윤곽이 다름 · 녹거나 끊기거나 겹침) · 보는 각도 · 거리 · 빛 · 색감 · 옷 주름이 다른 것, 여러 개인 상품의 하나만 보이는 것은 false
+- 또렷하지 않아 가릴 수 없으면 false`;
+const SHAPE_WHY = { open: '상품이 사진과 다르게 열리거나 풀림', lost: '상품에 붙어 있던 것이 사라짐', added: '상품에 없던 것이 생김', shape: '상품 모양이 사진과 다름' } as const;
+export type ShapeShot = { look: string; part: 'all' | 'some' | 'none' } & Record<keyof typeof SHAPE_WHY, boolean>;
+const SHAPE_KEYS = Object.keys(SHAPE_WHY) as Array<keyof typeof SHAPE_WHY>;
+
+/** 볼 시각 = 컷마다 움직임이 끝난 뒤 두 장(끝 1.2초 · 0.4초 앞) — 재료가 제자리로 오는 도중은 흠이 아니다 */
+export function shapeTimes(scenes: number[], durationSec: number): number[] {
+  const edges = [0, ...scenes, durationSec];
+  return edges.slice(1).flatMap((end, i) => [1.2, 0.4].map((back) => Math.round(Math.max(edges[i] + 0.2, end - back) * 100) / 100));
+}
+/** 답 읽기(순수) — 장이 하나라도 빠지거나 칸이 꼴 밖 = undefined(다시 묻기) */
+export function readShapeShots(a: any, count: number): ShapeShot[] | undefined {
+  const rows = Array.from({ length: count }, (_, i) => (Array.isArray(a?.shots) ? a.shots.find((s: any) => s?.i === i + 1) : null));
+  return rows.every((r: any) => r && typeof r.look === 'string' && ['all', 'some', 'none'].includes(r.part) && SHAPE_KEYS.every((k) => typeof r[k] === 'boolean')) ? rows : undefined;
+}
+/** 판정(순수) = 한 컷의 두 장이 모두 걸릴 때만 탈락(한 장만 = 판독의 흔들림) · 상품이 안 보이는 장 = 볼 것 없음 */
+export function shapeVerdict(shots: ShapeShot[], times: number[]): CfCheck {
+  const bad = (s?: ShapeShot) => (s && s.part !== 'none' ? SHAPE_KEYS.filter((k) => s[k]) : []);
+  const notes: string[] = [];
+  const at: number[] = [];
+  for (let i = 0; i < shots.length; i += 2) {
+    const [a, b] = [bad(shots[i]), bad(shots[i + 1])];
+    if (!a.length || !b.length) continue;
+    at.push(times[i + 1]);
+    notes.push(`${times[i + 1].toFixed(1)}초 ${b.map((k) => SHAPE_WHY[k]).join(' · ')}`);
+  }
+  return { gate: 'C-5', ok: !notes.length, notes, at };
+}
+/** 상품 CF 한 편 → 컷마다 고객 사진과 견줌(photo = 엔진에 보낸 상품 사진) */
+export async function judgeProductShape(g: { file: string; dir: string; scenes: number[]; durationSec: number; companyId: string; photo: Buffer }, call: Call = callAIWithFallback): Promise<{ check: CfCheck; shots: ShapeShot[] }> {
+  const work = path.join(g.dir, 'shape');
+  await fsp.mkdir(work, { recursive: true });
+  const times = shapeTimes(g.scenes, g.durationSec);
+  const fit = (b: Buffer, px: number) => sharp(b).rotate().flatten({ background: '#ffffff' }).resize({ width: px, height: px, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+  const images = [img(await fit(g.photo, 1000))];
+  for (const [i, t] of times.entries()) images.push(img(await fit(await cfFrameAt(g.file, t, path.join(work, `${i}.png`)), 1000)));
+  await fsp.rm(work, { recursive: true, force: true }).catch(() => undefined);
+  const shots = await ask(call, {
+    companyId: g.companyId, source: 'video-cf-frames', code: 'CF_SHAPE_READ', system: SHAPE_SYSTEM, maxTokens: 3000,
+    text: `상품 사진 1장 + 장 ${times.length}장. 모든 장을 JSON 으로.`, images,
+  }, (a) => readShapeShots(a, times.length));
+  return { check: shapeVerdict(shots, times), shots };
 }
 
 // ── 사진 다듬기(§3 · 쇼핑몰 캡처 → 상품만) ─────────────────────────────────

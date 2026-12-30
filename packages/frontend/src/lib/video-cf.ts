@@ -16,6 +16,8 @@ export type CfSound = { voice: string | null; music: CfMusic; now?: CfTrackView 
 export type CfBrief = {
   /** ★ C214 product = 상품만 나오는 CF(사람 없음 · 모델 · 출연 · 예시 · 업종 칸 없음 · sound 필수) */
   format?: 'product'; sound?: CfSound;
+  /** ★ C224 상품 CF 연출 · move = 재료가 움직이는 CF · 없음 = 차분한 CF */
+  look?: 'move';
   /** 서버가 적는 칸(사진마다 읽은 로고 · 다시 만들기에서 로고 사진 칸을 열지 정함 · 요청에 실려도 서버가 버림) */
   marks?: Array<CfLogoRead | null>;
   brand: string; industry?: string; product: { name: string; use: string }; event: { what: string; benefit: string; period: string };
@@ -48,11 +50,13 @@ export type CfRecipe = {
   id: string; industry: string; needsPhoto: boolean;
   labels: { brand: string; kind: string; item: string; product: string; say: string; benefit: string; period: string };
   /** lines = 그 예시가 말하는 줄(한 사람 = 세 줄 · ★ C197 여러 명 예시 = 네 줄) */
-  sample: { url: string; lines: string[] };
+  sample: { url: string; lines: string[]; /** ★ C224 그 예시에 나온 모델(없음 = 기본 모델) */ model?: string };
   cuts: Array<{ t0: number; t1: number; shot: string; speaks: number | null }>;
   /** ★ C197 여러 명 예시(있으면 사람 min 명 이상 · 없으면 한 사람 예시) */
   cast?: { min: number };
 };
+/** ★ C224 보기만 하는 예시(서버 utils/video-cf-shows.ts) · product = 상품만 나오는 CF · cast = 여럿이 나오는 CF(people = 왼쪽부터 · 부르는 말) */
+export type CfShow = { id: string; kind: 'product' | 'cast'; industry: string; labels: { brand: string; kind: string; item: string }; url: string; poster: string; lines: Array<{ at: number; text: string }>; people?: CfCast['people'] };
 /** ★ C195 모델 카드(서버 utils/video-cf-models.ts cfModelCards · 공개 칸만) */
 export type CfModelCard = { id: string; name: string; tag: string; band: string; minor: boolean; fits: string[]; note: string; isDefault: boolean; v: string };
 /** ★ C197 출연 표(서버 video-cf-cast.ts cfCastForm · 한도 · 부르는 말 · 모델마다 기본 차례 · 사진 종류 이름 · 컷 제품 자리 이름) */
@@ -74,8 +78,10 @@ export type CfQuote = {
     cast?: CfCastForm;
   };
   recipes: CfRecipe[];
+  /** ★ C224(없음 = 옛 서버 = 예시 줄 숨김) */
+  shows?: CfShow[];
   /** ★ C214 상품 CF(없음 = 옛 서버 = 입구 숨김) */
-  product?: { ready: boolean; cuts: Array<{ t0: number; t1: number; max: number; ko: string }>; voices: Array<{ id: string; ko: string }> };
+  product?: { ready: boolean; cuts: Array<{ t0: number; t1: number; max: number; ko: string }>; /** ★ C224 움직이는 연출의 장면 글(없음 = 옛 서버 = 연출 칸 숨김) */ move?: string[]; voices: Array<{ id: string; ko: string }> };
 };
 
 /** 초안 걸리는 시간 말 = 우리 회사 초안이 실제로 걸린 시간 · 기록 없음 = 1228 서버 실측(5분 · 11분) */
@@ -151,11 +157,12 @@ export const cfModelImg = (m: Pick<CfModelCard, 'id' | 'v'>, kind: 'card' | 'vie
 export const cfModelCardOf = (models: CfModelCard[] | undefined, id: string | undefined): CfModelCard | null =>
   (id ? models?.find((m) => m.id === id) : models?.find((m) => m.isDefault)) ?? null;
 export const CF_MODEL_GONE = '고른 모델을 지금 쓸 수 없어요.';
-/** 모델 이름 + 조사(받침에 맞춤 · 로 = ㄹ 받침도 「로」 · 한글이 아닌 끝 = 받침 없음) — 「세라로 만들기」 · 「지안이 말해요」 */
-export function cfNameJosa(name: string, josa: '로' | '가'): string {
+/** 모델 이름 + 조사(받침에 맞춤 · 로 = ㄹ 받침도 「로」 · 한글이 아닌 끝 = 받침 없음) — 「세라로 만들기」 · 「지안이 말해요」 · 「도윤이에요」 */
+export function cfNameJosa(name: string, josa: '로' | '가' | '예요'): string {
   const c = name.charCodeAt(name.length - 1) - 0xac00;
   const jong = c >= 0 && c <= 11171 ? c % 28 : 0;
   if (josa === '로') return `${name}${jong === 0 || jong === 8 ? '로' : '으로'}`;
+  if (josa === '예요') return `${name}${jong === 0 ? '예요' : '이에요'}`;
   return `${name}${jong === 0 ? '가' : '이'}`;
 }
 /** 미성년 × 피부과 장면(서버 readCfBrief 판정을 화면이 미리 알림 · 서버가 진실) */

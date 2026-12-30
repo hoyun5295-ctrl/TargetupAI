@@ -12,7 +12,7 @@
  */
 
 export const V3_POPUP_CSS = `.v3p{--ink:#0B0B0C;--sub:#5F6368;--mute:#6B6B70;--line:#E8E8E6;--soft:#F4F3EF;--acc:#CF4510;--acc-d:#B53C0D;--acc-t:#B53C0D;--out:cubic-bezier(.16,1,.3,1);--io:cubic-bezier(.65,0,.35,1);position:fixed;inset:0;z-index:70;display:grid;place-items:center;container:stage/inline-size;overflow-y:auto;overscroll-behavior:contain;color:var(--ink);line-height:normal;letter-spacing:normal;text-align:left;font-size:16px;-webkit-font-smoothing:antialiased;word-break:keep-all}
-.v3p .i-n1{background-image:url(gated:poster-serum.jpg)}.v3p .i-n3{background-image:url(gated:poster-latte.jpg)}.v3p .i-n4{background-image:url(gated:poster-knit.jpg)}.v3p .i-sk{background-image:url(gated:photo-serum.jpg)}.v3p .i-so{background-image:url(gated:photo-latte.jpg)}.v3p .i-ss{background-image:url(gated:photo-knit.jpg)}.v3p .i-ck{background-image:url(gated:cut-serum.webp)}.v3p .i-co{background-image:url(gated:cut-latte.webp)}.v3p .i-cs{background-image:url(gated:cut-knit.webp)}
+.v3p .i-n1{background-image:url(gated:hj-poster-serum.jpg)}.v3p .i-n3{background-image:url(gated:hj-poster-latte.jpg)}.v3p .i-n4{background-image:url(gated:hj-poster-knit.jpg)}.v3p .i-sk{background-image:url(gated:hj-photo-serum.jpg)}.v3p .i-so{background-image:url(gated:hj-photo-latte.jpg)}.v3p .i-ss{background-image:url(gated:hj-photo-knit.jpg)}.v3p .i-ck{background-image:url(gated:hj-cut-serum.webp)}.v3p .i-co{background-image:url(gated:hj-cut-latte.webp)}.v3p .i-cs{background-image:url(gated:hj-cut-knit.webp)}
 .v3p *{box-sizing:border-box;margin:0;padding:0}
 .v3p button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 .v3p .ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
@@ -353,19 +353,19 @@ export const V3_SCENES_HTML = `<svg width="0" height="0" style="position:absolut
 <div class="card cart gh g2"></div><div class="card cart gh g1"></div>
 <div class="card cart main">
 <div class="ch">장바구니<small>결제 전</small></div>
-<div class="ci"><div class="im i-sk"></div><div><b>결온 앰버 세럼</b><span>30ml, 1개</span></div></div>
+<div class="ci"><div class="im i-sk"></div><div><b>한줄뷰티 앰버 세럼</b><span>30ml, 1개</span></div></div>
 <div class="cf"><span>담은 지 <b>3일</b></span><span>아직 주문하지 않음</span></div>
 </div>
 <div class="cnt"><small>담아 두고 안 산 고객</small><b><span data-count="128" data-delay="1250">0</span>명</b></div>
 <div class="ubtn send">128명에게 보내기 <svg class="ic"><use xlink:href="#v3p-ar"/></svg><svg class="cur" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6.2 1.6L10 19z" fill="#0B0B0C" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
-<div class="card sms">(광고)[결온]
+<div class="card sms">(광고)[한줄뷰티]
 김한줄 님, 담아 두신 앰버 세럼이
 아직 장바구니에서 기다리고 있어요.
 
 하루의 끝에 바르는 한 방울,
 망설이셨다면 오늘 다시 만나 보세요.
 
-장바구니 보기 hanjul.ai/s/kyeolon
+장바구니 보기 hanjul.ai/s/hjbeauty
 무료수신거부 080-000-0000</div>
 <div class="toast"><svg class="ic"><use xlink:href="#v3p-ck"/></svg>128명에게 보냈습니다</div>
 </div>
@@ -373,22 +373,22 @@ export const V3_SCENES_HTML = `<svg width="0" height="0" style="position:absolut
 <div class="sl s3" data-ms="6000">
 <span class="eg">예시 화면</span>
 <div class="card join">
-<div class="uh">결온 회원가입</div>
+<div class="uh">한줄뷰티 회원가입</div>
 <div class="jf"><span>이름</span><b>김한줄</b></div>
 <div class="jf"><span>휴대폰</span><b>010-0000-0000</b></div>
 <div class="jb"><span>가입하기</span><span><svg class="ic"><use xlink:href="#v3p-ck"/></svg>가입 완료</span><svg class="cur" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6.2 1.6L10 19z" fill="#0B0B0C" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
 </div>
 <div class="phone kk"><div class="nt"></div><div class="scr">
-<div class="bar0"><svg class="ic"><use xlink:href="#v3p-lf"/></svg><b>결온</b></div>
-<div class="th"><div class="at-row"><div class="at-av">결</div><div><div class="at-nm">결온</div>
+<div class="bar0"><svg class="ic"><use xlink:href="#v3p-lf"/></svg><b>한줄뷰티</b></div>
+<div class="th"><div class="at-row"><div class="at-av">한</div><div><div class="at-nm">한줄뷰티</div>
 <div class="at-wrap"><div class="at">
 <div class="at-top">알림톡 도착</div>
 <div class="at-em"><small>회원가입 완료</small><b>김한줄 님, 환영합니다</b></div>
-<div class="at-bd">결온의 가족이 되어 주셔서
+<div class="at-bd">한줄뷰티의 가족이 되어 주셔서
 감사합니다.
 
 바쁜 하루 끝, 피부가 쉬어 가는
-시간에 결온이 곁에 있겠습니다.
+시간에 한줄뷰티가 곁에 있겠습니다.
 
 ▪ 가입일 2026.11.15
 ▪ 아이디 hanjul**
@@ -449,7 +449,7 @@ export const V3_TRIAL_HTML = `<svg width="0" height="0" style="position:absolute
 <div class="im mo-post i-n1" role="img" aria-label="이미지 스튜디오로 만든 포스터"></div>
 <div class="mo-dim"></div>
 <div class="phone mo-phone"><div class="nt"></div><div class="scr">
-<div class="bar0"><b data-ph-name>결온</b>문자 메시지</div>
+<div class="bar0"><b data-ph-name>한줄뷰티</b>문자 메시지</div>
 <div class="th"><div class="tm">오늘 오전 11:02</div><div class="bub"><div class="im i-n1" data-ph-img></div><p data-ph-text></p></div></div>
 </div></div>
 <div class="chip c-st" data-status><i></i><span>원본 사진</span></div>
@@ -476,10 +476,10 @@ export const V3_TRIAL_HTML = `<svg width="0" height="0" style="position:absolute
  */
 export interface V3MorphSet { src: string; cut: string; post: string; c: [number, number, number]; p: [number, number, number]; name: string; text: string }
 export const V3_MORPH_SETS: readonly V3MorphSet[] = [
-  { src: 'i-sk', cut: 'i-ck', post: 'i-n1', c: [0.498, 0.504, 0.215], p: [0.681, 0.613, 0.1146], name: '결온',
-    text: '(광고)[결온]\n밤사이 채우는 윤기, 앰버 세럼\n\n하루의 끝, 세안 뒤 한 방울이면\n아침 피부가 달라집니다.\n이번 주 일요일까지\n회원 감사 주간이 이어집니다.\n\nhanjul.ai/s/kyeolon\n무료수신거부 080-000-0000' },
-  { src: 'i-so', cut: 'i-co', post: 'i-n3', c: [0.496, 0.566, 0.641], p: [0.496, 0.549, 0.343], name: '오후담',
-    text: '(광고)[오후담]\n겨울 시즌 메뉴, 메이플 크림 라떼\n\n찬 바람 부는 오후,\n따뜻한 한 잔이 생각날 때\n창가 자리를 비워 두겠습니다.\n\nhanjul.ai/s/ohudam\n무료수신거부 080-000-0000' },
-  { src: 'i-ss', cut: 'i-cs', post: 'i-n4', c: [0.486, 0.49, 0.668], p: [0.54, 0.655, 0.62], name: '소요웨어',
-    text: '(광고)[소요웨어]\n첫 추위엔 울 니트\n\n올겨울 처음 꺼내 입는 니트,\n포근한 케이블 짜임으로 준비했습니다.\n윈터 컬렉션이 지금 열렸습니다.\n\nhanjul.ai/s/soyo\n무료수신거부 080-000-0000' },
+  { src: 'i-sk', cut: 'i-ck', post: 'i-n1', c: [0.5, 0.512, 0.217], p: [0.498, 0.564, 0.267], name: '한줄뷰티',
+    text: '(광고)[한줄뷰티]\n밤사이 채우는 윤기, 앰버 세럼\n\n하루의 끝, 세안 뒤 한 방울이면\n아침 피부가 달라집니다.\n이번 주 일요일까지\n회원 감사 주간이 이어집니다.\n\nhanjul.ai/s/hjbeauty\n무료수신거부 080-000-0000' },
+  { src: 'i-so', cut: 'i-co', post: 'i-n3', c: [0.5, 0.528, 0.397], p: [0.49, 0.577, 0.411], name: '한줄카페',
+    text: '(광고)[한줄카페]\n겨울 시즌 메뉴, 딸기 라떼\n\n찬 바람 부는 오후,\n달콤한 한 잔이 생각날 때\n창가 자리를 비워 두겠습니다.\n\nhanjul.ai/s/hjcafe\n무료수신거부 080-000-0000' },
+  { src: 'i-ss', cut: 'i-cs', post: 'i-n4', c: [0.485, 0.492, 0.693], p: [0.489, 0.553, 0.643], name: '한줄웨어',
+    text: '(광고)[한줄웨어]\n첫 추위엔 케이블 니트\n\n올겨울 처음 꺼내 입는 니트,\n포근한 케이블 짜임으로 준비했습니다.\n윈터 컬렉션이 지금 열렸습니다.\n\nhanjul.ai/s/hjwear\n무료수신거부 080-000-0000' },
 ];
