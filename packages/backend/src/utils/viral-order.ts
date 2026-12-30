@@ -525,7 +525,7 @@ export const viralPdfAllowedUrl = (url: string): boolean => url.startsWith('data
 const VIRAL_CHROME_ARGS = ['--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio', '--lang=ko-KR'];
 const WIN = process.platform === 'win32';
 const groupAlive = (pid: number): boolean => { try { process.kill(-pid, 0); return true; } catch (e: any) { return e?.code === 'EPERM'; } };
-async function startChrome(): Promise<{ browser: (ms: number) => Promise<any>; close: () => Promise<void> }> {
+export async function startChrome(): Promise<{ browser: (ms: number) => Promise<any>; close: () => Promise<void> }> {
   const puppeteer = (await import('puppeteer')).default as any;
   const exe = resolveChrome() ?? (await puppeteer.executablePath({ browser: 'chrome', headless: true }));
   const args: string[] = await puppeteer.defaultArgs({ browser: 'chrome', headless: true, args: VIRAL_CHROME_ARGS });

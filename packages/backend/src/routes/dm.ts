@@ -118,7 +118,7 @@ import {
 import { parseWinnerRows } from '../utils/dm/dm-interaction-core';
 import { templateOf } from '../utils/dm/dm-template-registry';   // ★ 1206 §26-4
 import { templateMaterialsOf, templateQuoteOf, buildTemplateDm, readTemplateCapture, templatePreviewHtml, templateGalleryOf } from '../utils/dm/dm-template-build';
-import { renderTplBlock, TPL_BLOCK_FIELDS } from '../utils/dm/dm-template-blocks';
+import { tplRenderOf } from '../utils/dm/dm-template-blocks';
 import { dmRecipientLink } from '../utils/dm/dm-recipient-link';   // ★ 1206 §26-5 C-3
 import { brandFrameOf, saveBrandFrame, FRAME_FIELDS } from '../utils/dm/dm-brand-frame';
 import * as XLSX from 'xlsx';
@@ -2875,8 +2875,7 @@ const templateFail = (res: any, err: any, what: string) => {
 
 // POST /api/dm/tpl-render — 템플릿 블록 서버 렌더(편집 캔버스 · 갤러리 미리보기) + 그 블록 칸 표
 dmRouter.post('/tpl-render', dmHandlers.tplRender = async (req: any, res: any) => {
-  const p = req.body && typeof req.body === 'object' ? req.body : {};
-  return res.json({ success: true, html: renderTplBlock(p), fields: TPL_BLOCK_FIELDS[String(p.block)] || [] });
+  return res.json({ success: true, ...tplRenderOf(req.body) });
 });
 
 // GET /api/dm/templates — 등록부 + 회사 업종 + 진행 중 이벤트(이벤트 섹션이 있는 발행 DM)

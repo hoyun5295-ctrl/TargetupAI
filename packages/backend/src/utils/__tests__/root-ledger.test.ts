@@ -111,7 +111,7 @@ const MONEY_ROUTE_EXEMPT: Record<string, string> = {
 };
 
 /** 서버 요금제 문(공용 CT 하나 · 문 도우미는 안에서 같은 함수를 부른다 — 아래 시험이 그 사실을 확인한다) · 도우미를 { plan: false } 로 부르면 문이 아니다 */
-const AI_ZONE_GATE = /\baiZonePlanBlocked(?:For)?\(|\b(?:journeyGate|operatorGate|ensureEmailAccess|ensureEmailAdmin|lineGate|videoCfGate)\((?![^)]*plan:\s*false)/;
+const AI_ZONE_GATE = /\baiZonePlanBlocked(?:For)?\(|\b(?:journeyGate|operatorGate|ensureEmailAccess|ensureEmailAdmin|lineGate|videoCfGate|audioStudioGate)\((?![^)]*plan:\s*false)/;
 /**
  * ★ 2026-10-25 R2 전 라우터 — 서버 요금제 문의 꼴 전부: AI 존 문 · 기능 칸 문(requirePlanFeature 미들웨어 · canUseFeature) · 유료 판정(isActivePaidPlan) ·
  *   대행 계약 판정(requireAgencySend · 캠페인 대행 자격) · AI 체험 판정(requireAiOperatorTrialActive). 전부 plan-guard 의 판정 함수를 부른다.
@@ -130,6 +130,7 @@ const GATE_HELPERS: Record<string, string> = {
   ensureEmailAccess: 'routes/email.ts', ensureEmailAdmin: 'routes/email.ts',
   lineGate: 'routes/ai-line.ts',
   videoCfGate: 'utils/video-cf-jobs.ts',   // ★ 2026-12-07 §26-8 숏츠 CF(회사 id 꼴 · Team 다리 videoDoor 도 같은 문)
+  audioStudioGate: 'utils/audio-studio.ts',   // ★ 2026-12-28 C214 음원 스튜디오(AI 존 요금제 문 → 엔진 준비)
 };
 /**
  * ★ 2026-10-25 원장 R2 · #55 — 대상 = 전 라우터(공개 링크 포함 · 화면 PlanGate 손 표는 지웠다 · 옛: 표에 오른 라우터만 봐서 플래너 공개 링크가 밖이었다).
@@ -798,6 +799,12 @@ const R13_AI_NOT_COPY: Record<string, string> = {
   // ★ C197 출연(여러 명) 짝 = 위 둘과 같은 까닭 · 사진 읽기 = 닫힌 칸(얼굴 · 종류 · 누구 것 · 길이 · 영어 낱말 · 생김새) · 생김새 = 엔진 글에만 들어감
   'utils/video-cf.ts#writeCfCastPrompt': '출연 영상 엔진에 넘기는 숨은 영어 프롬프트(대사 = 판정 통과한 대본 글자 그대로 · cfCastLineCheck 가 한 글자 · 말하는 사람이라도 다르면 던짐 · 고객 글 아님 · C197 §3-7)',
   'utils/video-cf-tools.ts#judgeCastFramesAI': '출연 영상 화면 판정(장마다 사람 번호 · 상품 번호 · 걸린 꼴 목록 · 글을 쓰지 않는다 · C197 §3-8)',
+  // ★1228 C214 상품 CF · 로고 = 숨은 영어 프롬프트 · 네모 · 맞음 · 다름 답뿐(고객 글 0)
+  'utils/video-cf.ts#writeCfProductPrompt': '상품 CF 엔진에 넘기는 숨은 영어 프롬프트(소리 · 대사 0 · 혜택 말 = 공통 판정 partIssue 가 버림 · 고객 글 아님 · C214 §5)',
+  'utils/video-cf-tools.ts#judgeProductFramesAI': '상품 CF 화면 판정(장마다 걸린 꼴 목록 · 글을 쓰지 않는다 · C214 §5)',
+  'utils/video-cf-mark.ts#readMark': '상품 로고 · 여밈 읽기(네모 · 왼 · 오른 답뿐 · 글을 쓰지 않는다 · C214 §2-1)',
+  'utils/video-cf-mark.ts#judgeMarks': '완성 원본의 로고 대조(같음 · 다름 · 뒤집힘 답뿐 · 글을 쓰지 않는다 · C214 §2-4)',
+  'utils/video-cf-mark.ts#prepareCfPhoto': '올린 사진에서 상품만 남기기(같은 상품인가 예 · 아니오뿐 · 글을 쓰지 않는다 · C214 §3)',
   'utils/event-page/ep-ai.ts#readEpLine': '행사 페이지 템플릿 고르기(답 = 원장 템플릿 id 셋 · 목록 밖 id 버림 · 글을 쓰지 않는다 · 할인 · 기간 = 사람 칸 · C199 §6-1)',
   'utils/video-cf-photo.ts#readCfPhotoOnce': '상품 사진 읽기(닫힌 칸 답 · 표 밖 값 = 버림 · 이름 · 생김새의 한글 · 숫자 · 혜택 말 = 그 마디만 뺌 · 생김새 영어 = 엔진 글에만 · 고객 글 아님 · C197 §3-3)',
   'utils/video-cf-photo.ts#readCfPhoto': '위 읽기를 같은 사진마다 하나로 묶는 입구(동시에 물으면 같은 답 · 스스로 AI 를 부르거나 글을 쓰지 않는다)',
@@ -1454,6 +1461,7 @@ const ONE_LINE_ROUTERS = new Set([
   'video-cf.ts',   // ★ 2026-12-07 §26-8 이미지 스튜디오 옆 숏츠 CF — 같은 시험을 받는다
   'viral.ts',   // ★ 2026-12-07 §26-9 이미지 스튜디오 옆 바이럴 작업지시서(+ 슈퍼관리자 업체 원장) — 같은 시험을 받는다
   'event-pages.ts',   // ★ 2026-12-21 C199 행사 페이지 스튜디오(이미지 · 영상 스튜디오 옆 제작 도구) — 같은 시험을 받는다
+  'audio-studio.ts',   // ★ 2026-12-28 C214 음원 스튜디오(영상 스튜디오 옆 제작 도구) — 같은 시험을 받는다
   'spam-fix.ts',   // ★ 2026-12-22 C202 스팸 문안 고치기(AI 오퍼레이터 자동화 카드 · 검사 창) — 같은 시험을 받는다
 ]);
 const OUT_OF_AXIS = (reason: string, files: string[]) => Object.fromEntries(files.map((f) => [f, reason]));
@@ -1881,6 +1889,12 @@ const PLAIN_ERROR_OK: Record<string, string> = {
   "utils/video-cf-jobs.ts|엔진 거절 … …": "외부 엔진 거절 원문(일은 먼저 failed + 고객 문장 VIDEO_MSG · 원문은 운영 경보만 · 고객 응답 길 0)",
   "utils/video-cf-jobs.ts|제출 10분 넘게 답 없음 …": "엔진 무응답 운영 경보(같은 키로 다시 묻고 30분 더 계속이면 차감 없이 끝 · C213 · 고객 응답 길 0)",
   "utils/video-cf-jobs.ts|엔진이 40분 넘게 안 끝나 차감 없이 끝냄": "엔진 무응답 운영 경보(일은 먼저 failed + 고객 문장 VIDEO_MSG · 까닭은 운영 경보만 · 고객 응답 길 0)",
+  // ★1228 C214 음원 일꾼 · 글자 그림 — 부르는 쪽 = 일꾼 걸음(catch = 운영 경보 · 1분 뒤 다시 · 고객 문장은 일 줄 error_text = AUDIO_MSG · VIDEO_MSG)
+  "utils/audio-studio.ts|소리 길이 …초": "받은 소리 꼴 밖(곡 하나 다시 만듦 · 까닭은 운영 경보만 · 고객 응답 길 0)",
+  "utils/audio-studio.ts|15초 판 길이 …": "15초 판 꼴 밖(곡 하나 다시 만듦 · 까닭은 운영 경보만 · 고객 응답 길 0)",
+  "utils/audio-studio.ts|접수 30분이 지나 차감 없이 끝냄": "엔진 무응답 운영 경보(일은 먼저 failed + 고객 문장 AUDIO_MSG · 고객 응답 길 0)",
+  "utils/audio-studio.ts|곡 …/… · …": "세 곡 가운데 덜 나옴(1분 뒤 빠진 곡만 다시 · 까닭은 운영 경보만 · 고객 응답 길 0)",
+  "utils/cf-overlay.ts|글자 그림 자리 없음": "서버 크롬 자리 둘이 참(영상 일꾼이 1분 뒤 다시 · 고객 응답 길 0)",
   "utils/video-cf-jobs.ts|정규화 꼴 밖 …": "내부 처리 실패(일은 먼저 failed + 고객 문장 VIDEO_MSG · 꼴 원문은 운영 경보만 · 고객 응답 길 0)",
   // ★1205 C178 카페24 주문 조회 — 부르는 쪽 = 웹훅 처리(사람 화면 0 · 던짐 = 그 전달 실패 · 재처리 워커 · 소진 경보)
   "utils/cafe24-order-fetch.ts|카페24 일괄 주문 조회에서 …건 중 …건을": "외부 연동 · 조회 실패 원문(웹훅 전달 실패 기록 · 재처리 · 고객 응답 길 0)",

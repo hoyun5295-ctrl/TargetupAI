@@ -392,23 +392,26 @@ export const PLAN_FEATURE_INTROS: PlanFeatureIntro[] = [
   // ★ 2026-12-08 C182 영상 스튜디오(설계서 docs/2026-12-08-c182-video-studio-design.md · 허브 카드 /video-studio) · 영상 = 업종 예시 다섯 편 앞 3초씩 무음
   {
     id: 'video-studio', path: '/video-studio', title: '영상 스튜디오', icon: 'Clapperboard', gradient: 'from-orange-400 to-red-500',
-    summary: '업종 예시 CF를 소리와 함께 보고 고르면, 상품 이름과 할 말만 채워 말하는 모델이 소개하는 15초 세로 CF를 만듭니다.',
+    summary: '모델이 말하는 CF도, 상품만 나오는 CF도 상품 사진과 할 말만 넣으면 15초 세로 영상으로 만듭니다.',
     video: { src: '/videos/plan-feature/video-studio.mp4', poster: '/videos/plan-feature/video-studio.jpg' },
     steps: [
-      { icon: 'Eye', title: '예시 고르기', text: '뷰티, 피부과, 의류, 요식업, 커머스 예시를 소리와 함께 보고 마음에 드는 것을 고릅니다.' },
-      { icon: 'PenLine', title: '빈칸 채우기', text: '상품 사진, 상품 이름, 꼭 할 말 한 줄을 적습니다. 대본 세 줄과 컷은 예시를 따라 AI가 씁니다.' },
+      { icon: 'Eye', title: '만들 CF 고르기', text: '사람이 나오면 업종 예시나 모델 얼굴을 보고 고릅니다. 사람 없이 만들면 상품 사진부터 넣습니다.' },
+      { icon: 'PenLine', title: '빈칸 채우기', text: '상품 사진, 상품 이름, 꼭 할 말 한 줄을 적습니다. 대본과 장면은 AI가 씁니다.' },
       { icon: 'ListChecks', title: '대본 보고 초안 듣기', text: '쓴 대본을 먼저 보여 드리고, 초안을 만들어 소리로 들어 봅니다.' },
       { icon: 'Share2', title: '완성하고 쓰기', text: '마음에 들면 1080p로 완성해 내려받거나 SNS 게시로 이어 갑니다.' },
     ],
     options: [
-      { title: '예시 업종', text: '뷰티, 피부과, 의류, 요식업, 커머스' },
-      { title: '상품 사진', text: '연동 몰 상품을 고르거나 직접 올립니다. 입는 상품(의류 예시)은 사진이 꼭 필요합니다.' },
+      { title: '모델이 말하는 CF', text: '업종 예시를 따라 만들거나, 모델을 네 명까지 골라 함께 나오게 합니다.' },
+      { title: '상품만 나오는 CF', text: '사람 없이 상품 장면에 나레이션, 음악, 자막을 얹습니다. 목소리와 음악을 직접 고릅니다.' },
+      { title: '상품 사진', text: '연동 몰 상품을 고르거나 직접 올립니다. 쇼핑몰 화면을 캡처해 올려도 상품만 남깁니다.' },
+      { title: '음악 바꾸기', text: '초안을 듣고 음악만 바꿀 수 있습니다. 음원 스튜디오에서 만든 곡도 넣습니다.' },
       { title: '혜택과 기간', text: '있을 때만 적습니다. 적은 그대로만 말합니다.' },
-      { title: '대본 고치기', text: '초안을 만들기 전에 대본 세 줄을 직접 고칠 수 있습니다.' },
+      { title: '대본 고치기', text: '초안을 만들기 전에 대본을 직접 고칠 수 있습니다.' },
       { title: '직접 쓰기', text: '대본과 컷을 처음부터 직접 쓰는 화면도 함께 있습니다.', wide: true },
     ],
     safeguards: [
       { title: '없는 혜택 0', text: '적지 않은 혜택, 숫자, 효능 표현이 대본에 있으면 초안을 만들지 않습니다.' },
+      { title: '로고 대조', text: '올린 사진의 로고와 영상 속 로고를 견주어 다르면 저장하지 않고, 화면에 나란히 보여 드립니다.' },
       { title: '귀로 확인', text: '브랜드 이름까지 또렷하게 들렸다고 확인해야 완성할 수 있습니다.' },
       { title: '성공해야 차감', text: '검사를 통과해 저장된 초안과 완성본에만 크레딧이 나갑니다.' },
     ],
@@ -417,6 +420,35 @@ export const PLAN_FEATURE_INTROS: PlanFeatureIntro[] = [
       { label: '완성하기(1080p)', source: 'video-cf-final' },
     ],
     costNote: '대본 쓰기와 다시 쓰기는 크레딧이 들지 않습니다',
+  },
+  // ★ 2026-12-28 C214 음원 스튜디오(설계서 docs/2026-12-28-c214-video-studio-2-audio-studio-design.md · 허브 카드 /audio-studio) · 영상 = 실제 화면 녹화 무음
+  {
+    id: 'audio-studio', path: '/audio-studio', title: '음원 스튜디오', icon: 'AudioLines', gradient: 'from-rose-400 to-orange-400',
+    summary: '예시를 듣고 고르면 브랜드 이름이 들어간 노래, CF 배경음악, 성우 나레이션이 나옵니다. 만든 음악은 영상 스튜디오의 CF에 바로 넣습니다.',
+    video: { src: '/videos/plan-feature/audio-studio.mp4', poster: '/videos/plan-feature/audio-studio.jpg' },
+    steps: [
+      { icon: 'ListChecks', title: '예시 듣고 고르기', text: '신상품, 매장 안내, 할인 행사처럼 쓰임새마다 예시를 들어 보고 마음에 드는 것을 고릅니다.' },
+      { icon: 'PenLine', title: '무엇을 알리는지 적기', text: '상품이나 행사 이름만 적으면 노래 가사와 나레이션 글을 AI가 먼저 써서 보여 드립니다. 배경음악은 적을 것 없이 바로 만듭니다.' },
+      { icon: 'Eye', title: '듣고 고르기', text: '음악과 노래는 서로 다른 세 곡이 나옵니다. 파형을 눌러 듣고 싶은 곳부터 듣습니다.' },
+      { icon: 'Clapperboard', title: '영상에 쓰기', text: '영상에 쓰기를 누르면 그 음악을 고른 채로 상품 CF 만들기가 열립니다. 파일로도 받습니다.' },
+    ],
+    options: [
+      { title: '느낌', text: '잔잔한, 밝고 경쾌한, 세련된, 따뜻한, 귀여운, 힘 있는' },
+      { title: '가사와 읽을 글', text: 'AI가 쓴 글을 그대로 쓰거나 직접 고칩니다. 고친 그대로 부르고 읽습니다.' },
+      { title: '직접 쓰기', text: '예시 없이 가사나 읽을 글을 처음부터 직접 넣을 수도 있습니다.' },
+      { title: '목소리', text: '여성 둘, 남성 둘 가운데 고릅니다.' },
+      { title: '15초 판', text: '영상 길이에 맞게 자른 15초 판과 전체 곡을 따로 받습니다.' },
+    ],
+    safeguards: [
+      { title: '없는 혜택 0', text: '적지 않은 할인, 숫자, 효능 표현이 AI가 쓴 가사나 글에 있으면 다시 씁니다.' },
+      { title: '다 나와야 차감', text: '세 곡이 모두 저장됐을 때만 크레딧이 나갑니다. 덜 나오면 나온 곡은 그대로 드립니다.' },
+      { title: '비슷한 곡 막기', text: '특정 가수나 이미 있는 곡과 비슷하게 만들라는 요청은 만들지 않습니다.' },
+    ],
+    costs: [
+      { label: '배경음악 · 브랜드 노래(세 곡)', source: 'audio-studio-tracks' },
+      { label: '나레이션', source: 'audio-studio-voice' },
+    ],
+    costNote: '예시 듣기, 가사와 읽을 글 쓰기, 영상에 넣기는 크레딧이 들지 않습니다',
   },
   // ★ 2026-12-22 C202 스팸 문안 고치기(설계서 docs/2026-12-22-c202-spam-fix-engine-design.md · 허브 카드 /spam-fix)
   {

@@ -99,7 +99,7 @@ describe('공용 크레딧 확인 창 = 맨 위 dialog', () => {
   });
   it('영상 스튜디오 큰 창 닫기 = 확인 창 덧댄 막기 없음(확인 창이 맨 위 판정으로 키를 받음)', () => {
     const v = front('pages/VideoStudioPage.tsx');
-    expect(v).toContain('const closeEx = () => setExOpen(false);');
+    expect(v).toContain('const closeEx = () => { drop(); setExOpen(false); };');   // 조건 없이 닫음(drop = 기다리던 답 버리기 · C214)
     expect(v).not.toContain('if (confirm) return');
   });
 });

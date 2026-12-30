@@ -5,25 +5,39 @@
  *   useCfCast   = 부르는 말 · 짝(서버 /photos/read · 사진이 놓인 칸 = fixed) → 출연 값(cast) · 막는 까닭
  *   ★ C210 CfCastBoard = 사람 카드마다 상품 사진 칸 하나(입고 · 들고 = 사진이 정함 · 다를 때만 바꾸기) + 「다 함께 놓을 상품」 ·
  *          놓은 사진은 그 칸을 떠나지 않음(옮기기 = 그 사진만) · CfLineup = 마지막 장면에 서는 순서
+ *   ★ C214 올린 사진 = 바로 「상품만 남기기」(cfPreparePhoto · 원래 사진으로 되돌림 CfTidyNote) · 로고가 작게 찍혔으면 로고 사진 칸(CfLogoSlot · 상품 하나인 영상만)
  *   판정 진실 = 서버(readCfCast · 사진 문) · 화면은 서버 답을 그리기만.
  */
 import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Loader2, Plus, ShoppingBag, Sparkles, Users } from 'lucide-react';
 import { studioFetch, studioPost } from '../../../lib/studio-api';
 import {
-  cfCallOptions, cfIsCast, cfModelImg, cfReadPhotos, cfResolveCalls, cfReuseJob, cfTempPreview,
-  type CfCast, type CfCastForm, type CfModelCard, type CfPairKind, type CfPairOut, type CfPhotoAnswer, type CfPhotoFlag,
+  cfCallOptions, cfIsCast, cfModelImg, cfPreparePhoto, cfReadPhotos, cfResolveCalls, cfReuseJob, cfTempPreview,
+  type CfCast, type CfCastForm, type CfLogoRead, type CfModelCard, type CfPairKind, type CfPairOut, type CfPhotoAnswer, type CfPhotoFlag,
 } from '../../../lib/video-cf';
 import type { PickedMallProduct } from '../../dm/MallProductPickerModal';
 import { bgUrl } from './HubCards';
 import '../../../styles/make-hub.css';
 
 /** ★ C210 slot = 놓인 칸(모델 id · null = 다 함께 · 없음 = 아직 = 서버가 빈 칸에 놓음) · kind = 「바꾸기」를 누른 사진만(없음 = 사진 종류가 정함) */
-export type CfPhoto = { tempId: string; preview: string; blob: boolean; slot?: string | null; kind?: CfPairKind };
+type Pic = { tempId: string; preview: string; blob: boolean };
+export type CfPhoto = Pic & {
+  slot?: string | null; kind?: CfPairKind;
+  /** ★ C214 raw = 상품만 남기기 전 사진(되돌리기) · logo = 사진에서 읽은 로고(sharp 거짓 = 작게 찍힘 · null = 없음 · 못 읽음) · given = 따로 준 로고 사진 */
+  raw?: Pic; logo?: CfLogoRead | null; given?: Pic;
+};
 /** 넣는 자리 = swapId 그 사진을 바꿔 끼움(한 명 사진 칸 「바꾸기」) · slot 그 칸에 */
 type AddAt = { swapId?: string; slot?: string | null };
 type Notify = { error: (m: string) => void; info: (m: string) => void };
-const revoke = (p: CfPhoto) => { if (p.blob && p.preview) URL.revokeObjectURL(p.preview); };
+const revokePic = (p?: Pic) => { if (p?.blob && p.preview) URL.revokeObjectURL(p.preview); };
+const revoke = (p: CfPhoto) => [p, p.raw, p.given].forEach(revokePic);
+/** ★ C214 넣은 사진 → 영상에 쓸 사진(상품만 남았으면 바꿔 끼우고 원래 사진을 들고 있음 · 실패 = 그대로) */
+async function prepared(p: Pic): Promise<CfPhoto> {
+  const out = await cfPreparePhoto(p.tempId);
+  if (!out) return { ...p, logo: null };
+  const preview = out.changed ? await cfTempPreview(out.tempId) : '';
+  return preview ? { tempId: out.tempId, preview, blob: true, raw: p, logo: out.logo } : { ...p, logo: out.changed ? null : out.logo };
+}
 
 /** 상품 사진 목록(max = 지금 넣을 수 있는 장 수 · 한 장까지면 새 사진이 바꿔 끼움) */
 export function useCfPhotos(max: number, notify: Notify) {
@@ -31,6 +45,8 @@ export function useCfPhotos(max: number, notify: Notify) {
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
   const live = useRef<CfPhoto[]>([]);
+  const cap = useRef(max);   // 넣는 때의 장 수(올리기 · 되살리기를 기다리는 사이 한 사람 · 상품 CF 로 옮겨 가면 그 화면의 장 수)
+  cap.current = max;
   useEffect(() => () => live.current.forEach(revoke), []);
   const commitSame = (next: CfPhoto[]) => { live.current = next; setPhotos(next); };   // 같은 사진 · 칸만 바뀜(미리보기 주소를 풀지 않음)
   const commit = (next: CfPhoto[]) => { live.current.filter((p) => !next.some((n) => n.tempId === p.tempId)).forEach(revoke); commitSame(next); };
@@ -39,7 +55,7 @@ export function useCfPhotos(max: number, notify: Notify) {
     // ★ R9 한 명 사진 칸 「바꾸기」 = 그 자리에 바꿔 끼움(상한이 2 여도 덧붙이지 않음)
     if (swapId && list.length === 1 && live.current.some((p) => p.tempId === swapId)) { commit(live.current.map((p) => (p.tempId === swapId ? list[0] : p))); return; }
     const all = [...live.current, ...list];
-    commit(max <= 1 ? all.slice(-1) : all.slice(0, max));
+    commit(cap.current <= 1 ? all.slice(-1) : all.slice(0, cap.current));
   };
   // 빼기 · 비우기 = 순번을 올려 그 전에 시작한 올리기 응답을 버린다
   const run = async <T,>(job: () => Promise<T>): Promise<T | null> => {
@@ -55,24 +71,59 @@ export function useCfPhotos(max: number, notify: Notify) {
   const upload = async (file: File, at?: AddAt) => {
     const fd = new FormData();
     fd.append('image', file);
-    const r = await run(() => studioFetch('/api/image-studio/upload-product', { method: 'POST', body: fd }));
+    const r = await run(async () => {
+      const up = await studioFetch('/api/image-studio/upload-product', { method: 'POST', body: fd });
+      return up.ok && up.data?.source?.tempId ? { photo: await prepared({ tempId: String(up.data.source.tempId), preview: URL.createObjectURL(file), blob: true }) } : { error: String(up.data?.error || '사진을 올리지 못했어요.') };
+    });
     if (!r) return;
-    if (!r.ok || !r.data?.source?.tempId) { notify.error(r.data?.error || '사진을 올리지 못했어요.'); return; }
-    addAll([{ tempId: String(r.data.source.tempId), preview: URL.createObjectURL(file), blob: true }], at);
+    if ('error' in r) { notify.error(r.error ?? ''); return; }
+    addAll([r.photo], at);
   };
   /** 자사몰 상품 = /ingest-product · 넣은 첫 상품 이름을 돌려준다(상품 이름 칸 채우기) */
   const mall = async (picked: PickedMallProduct[], at?: AddAt): Promise<string | null> => {
     const ok = picked.filter((p) => p.imageUrl);
     if (ok.length < picked.length) notify.error(picked.length === 1 ? '이 상품은 사진이 없어요. 다른 상품을 고르거나 사진을 올려 주세요.' : '사진이 없는 상품은 빼고 넣었어요.');
     if (!ok.length) return null;
-    const rs = await run(() => Promise.all(ok.map((p) => studioPost('/api/image-studio/ingest-product', { url: p.imageUrl }))));
+    const rs = await run(() => Promise.all(ok.map(async (p) => {
+      const r = await studioPost('/api/image-studio/ingest-product', { url: p.imageUrl });
+      return r.ok && r.data?.source?.tempId ? { name: p.name, photo: await prepared({ tempId: String(r.data.source.tempId), preview: p.imageUrl!, blob: false }) } : { error: String(r.data?.error || '상품 사진을 가져오지 못했어요.') };
+    })));
     if (!rs) return null;
-    const got = rs.flatMap((r, i) => (r.ok && r.data?.source?.tempId ? [{ tempId: String(r.data.source.tempId), preview: ok[i].imageUrl!, blob: false, name: ok[i].name }] : []));
-    if (got.length < rs.length) notify.error(rs.find((r) => !r.ok)?.data?.error || '상품 사진을 가져오지 못했어요.');
-    addAll(got.map(({ tempId, preview, blob }) => ({ tempId, preview, blob })), at);
+    const got = rs.flatMap((r) => ('photo' in r && r.photo ? [r] : []));
+    const lost = rs.find((r) => 'error' in r);
+    if (lost && 'error' in lost) notify.error(lost.error ?? '');
+    addAll(got.map((g) => g.photo!), at);
     return got[0]?.name ?? null;
   };
   const remove = (tempId: string) => { stop(); commit(live.current.filter((p) => p.tempId !== tempId)); };
+  /** ★ C214 상품만 남긴 사진 → 원래 사진(칸 · 종류 · 로고 사진은 그대로) */
+  const toRaw = (tempId: string) => {
+    const p = live.current.find((x) => x.tempId === tempId);
+    if (!p?.raw || busy) return;
+    revokePic(p);
+    commitSame(live.current.map((x) => (x === p ? { ...p, ...p.raw!, raw: undefined } : x)));
+  };
+  /** ★ C214 로고 사진 넣기(file 없음 = 저장된 회사 로고) · 넣는 자리에서 접수와 같은 문을 지남(다른 로고 · 흐린 로고 = 까닭) */
+  const giveLogo = async (tempId: string, file: File | null) => {
+    const r = await run(async () => {
+      let logoTempId: string | undefined;
+      if (file) {
+        const fd = new FormData();
+        fd.append('image', file);
+        const up = await studioFetch('/api/image-studio/upload-product', { method: 'POST', body: fd });
+        if (!up.ok || !up.data?.source?.tempId) return { error: String(up.data?.error || '사진을 올리지 못했어요.') };
+        logoTempId = String(up.data.source.tempId);
+      }
+      const g = await studioPost('/api/video-cf/photos/logo', { productTempId: tempId, ...(logoTempId ? { logoTempId } : {}) });
+      if (!g.ok || !g.data?.logoTempId) return { error: String(g.data?.error || '로고 사진을 확인하지 못했어요.') };
+      const id = String(g.data.logoTempId);
+      return { pic: file ? { tempId: id, preview: URL.createObjectURL(file), blob: true } : { tempId: id, preview: await cfTempPreview(id), blob: true } };
+    });
+    if (!r) return;
+    if ('error' in r) { notify.error(r.error ?? ''); return; }
+    setLogo(tempId, r.pic);
+  };
+  const setLogo = (tempId: string, given?: Pic) => commitSame(live.current.map((x) => { if (x.tempId !== tempId) return x; revokePic(x.given); return { ...x, given }; }));
   /** 한 장만 남김(여러 명 → 한 사람 예시 · 그 모델 칸의 사진 먼저 · 새 사진을 다시 넣지 않게) */
   const keepOne = (model: string) => { stop(); const one = live.current.find((p) => p.slot === model) ?? live.current[0]; commit(one ? [one] : []); };
   /** ★ C210 놓인 칸 · 종류 고침(그 사진만 · 다른 사진은 움직이지 않음) */
@@ -90,19 +141,55 @@ export function useCfPhotos(max: number, notify: Notify) {
     if (!r.ok) { setBusy(false); notify.error(r.message); return false; }
     const list = await Promise.all(r.photos.map(async (p, k): Promise<CfPhoto> => {
       const q = c?.products[k];   // 저장된 짝(주인 번호 → 모델 id · 사진 순서 = 상품 순서)
-      return { tempId: p.tempId, preview: await cfTempPreview(p.tempId), blob: true, ...(q ? { slot: q.owner ? c!.people[q.owner - 1]?.model ?? null : null, kind: q.kind } : {}) };
+      return { tempId: p.tempId, preview: await cfTempPreview(p.tempId), blob: true, logo: r.brief?.marks?.[k] ?? null, ...(q ? { slot: q.owner ? c!.people[q.owner - 1]?.model ?? null : null, kind: q.kind } : {}) };
     }));
+    // ★ C214 로고 사진(상품 하나인 영상) = 그대로 되살림
+    if (r.logo && list.length === 1) list[0].given = { tempId: r.logo, preview: await cfTempPreview(r.logo), blob: true };
     if (n !== seq.current) { list.forEach(revoke); return false; }
+    const over = cap.current <= 1 ? list.splice(1) : [];
+    over.forEach(revoke);
     commit(list);
     setBusy(false);
     if (r.note) notify.info(r.note);
     return true;
   };
   /** 사진 식별(순서 포함) = 시안 시도 키를 새로 만드는 기준(★ Codex 구현 1R #6 · 사진만 바꿔 다시 맡겨도 앞 사진의 일이 돌아오지 않게) */
-  const key = photos.map((p) => p.tempId).join(',');
-  return { photos, busy, key, upload, mall, remove, keepOne, patch, restore };
+  const key = photos.map((p) => (p.given ? `${p.tempId}+${p.given.tempId}` : p.tempId)).join(',');
+  return { photos, busy, key, upload, mall, remove, keepOne, patch, restore, toRaw, giveLogo, dropLogo: (tempId: string) => setLogo(tempId) };
 }
 export type CfPhotos = ReturnType<typeof useCfPhotos>;
+
+/** ★ C214 「상품만 남겼어요 · 원래 사진으로」(캡처에서 상품만 남긴 사진에만 보임) */
+export function CfTidyNote({ photo, photos, disabled }: { photo: CfPhoto; photos: CfPhotos; disabled?: boolean }) {
+  if (!photo.raw) return null;
+  return <p className="mh-tidy"><Sparkles className="w-3 h-3" />상품만 남겼어요<button type="button" disabled={disabled || photos.busy} onClick={() => photos.toRaw(photo.tempId)}>원래 사진으로</button></p>;
+}
+/** ★ C214 로고 사진 칸 = 사진 속 로고가 작게 찍혔을 때만(선택) · 이미 넣었으면 그 그림 */
+export function CfLogoSlot({ photo, photos, disabled }: { photo: CfPhoto; photos: CfPhotos; disabled?: boolean }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  if (!photo.given && (!photo.logo || photo.logo.sharp)) return null;
+  const lock = disabled || photos.busy;
+  return (
+    <div className="mh-vphoto mh-vlogo">
+      <span className="mh-th" style={photo.given?.preview ? { backgroundImage: bgUrl(photo.given.preview) } : undefined}>{!photo.given && (photos.busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImagePlus className="w-5 h-5" />)}</span>
+      <div className="mh-ptx">
+        <b>{photo.given ? '로고 사진을 넣었어요' : '로고가 작게 찍혔어요'}</b>
+        <span>{photo.given ? '이 로고를 보고 또렷하게 그려요' : '로고가 크게 나온 사진을 더 넣으면 또렷해져요 · 안 넣어도 만들 수 있어요'}</span>
+      </div>
+      <div className="mh-pbt">
+        {photo.given
+          ? <button type="button" disabled={lock} onClick={() => photos.dropLogo(photo.tempId)}>빼기</button>
+          : (
+            <>
+              <button type="button" disabled={lock} onClick={() => fileRef.current?.click()}><ImagePlus className="w-4 h-4" />로고 사진 올리기</button>
+              <button type="button" disabled={lock} onClick={() => void photos.giveLogo(photo.tempId, null)}>저장된 회사 로고</button>
+            </>
+          )}
+      </div>
+      <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void photos.giveLogo(photo.tempId, f); }} />
+    </div>
+  );
+}
 
 /**
  * ★ 1227 한 명 영상의 사진 한 장 = 올리면 바로 서버에 읽혀 쓸 수 있는지 알림(옛: 대본까지 쓰고 초안을 누를 때 처음 읽어 그때 막힘 · 출연 = useCfCast 가 같은 일).
@@ -267,6 +354,7 @@ export function CfCastBoard({ form, models, people, photos, cast, maxPhotos, dis
           <b>{a ? name : '사진 읽는 중'}{pair?.auto && <em><Sparkles className="w-3 h-3" />AI가 놓음</em>}</b>
           {!a?.block && slot !== undefined && a && <span>{slot === null ? '마지막 장면에 함께 놓여요' : `${kind === 'wear' ? wearKo : '들고'} 나와요`}</span>}
           {why && <p className="mh-flag">{why}</p>}
+          <CfTidyNote photo={p} photos={photos} disabled={disabled} />
           <div className="mh-cact">
             {slot && a && !a.block && !HOLD_ONLY.includes(a.kind ?? '') && (
               <button type="button" disabled={lock} onClick={() => change(p.tempId, { slot, kind: kind === 'wear' ? 'hold' : 'wear' })}>{kind === 'wear' ? '들고 나오게' : `${wearKo} 나오게`}</button>

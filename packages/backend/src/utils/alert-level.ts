@@ -81,6 +81,8 @@ export const ALERT_LEVEL: Readonly<Record<string, Entry>> = {
   'journey-step-campaign-reopened': D('journey', false), 'journey-watcher-budget': D('journey', true),
   'pass:journey-pretest-bundle-error': D('journey', true), 'pass:predictive-daily': D('journey', true),
   'pass:trial-downgrade': D('journey', true), 'pass:dm-draw': D('journey', true), 'pass:video-cf': D('journey', true),
+  'pass:video-cf-place': D('journey', true),   // ★ C214 영상 상품 로고 읽기 실패(로고 처방 없이 지금 길로 만듦)
+  'pass:audio-studio': D('journey', true),   // ★ C214 음원 스튜디오 일꾼(1분 뒤 다시 · 30분이면 0크레딧으로 끝)
   'pass:video-cf-photo': D('journey', true),   // ★ C197 영상 상품 사진 읽기 실패(사진 칸에서 「다시 올려 주세요」 · 이어지면 판정 AI 점검)
   // ── 묶음: 템플릿 · 게이트웨이 매핑 ──
   'pass:bito-template-sync': D('template', true), 'gtm-auth-error': D('template', true), 'gtm-drift': D('template', false), 'pass:gtm-push': D('template', true),

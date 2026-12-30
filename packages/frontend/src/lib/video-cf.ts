@@ -9,15 +9,23 @@ import { attachToSnsDraft, snsDraftKey } from '../utils/sns-draft';
 /** ★ C197 출연(사람 2명 이상 또는 상품 2개 이상일 때만) · people 순서 = 주황 번호 = 단체 컷 왼쪽부터 · products 순서 = 사진 순서 · owner null = 다 함께 컷에 놓임 */
 export type CfPairKind = 'wear' | 'hold';
 export type CfCast = { people: Array<{ model: string; call: string }>; products: Array<{ owner: number | null; kind: CfPairKind }> };
+/** ★ C214 상품 CF 소리 = 나레이션 목소리(null = 없음) · 음악(auto = AI 가 어울리게 · 내 음원 한 곡) · now · first = 서버가 적음(지금 깔린 음악 · 처음 음악) */
+export type CfMusic = 'auto' | 'none' | { audioJobId: string; take: number };
+export type CfTrackView = { title: string; song: boolean };
+export type CfSound = { voice: string | null; music: CfMusic; now?: CfTrackView | null; first?: CfTrackView | null };
 export type CfBrief = {
-  brand: string; industry: string; product: { name: string; use: string }; event: { what: string; benefit: string; period: string };
+  /** ★ C214 product = 상품만 나오는 CF(사람 없음 · 모델 · 출연 · 예시 · 업종 칸 없음 · sound 필수) */
+  format?: 'product'; sound?: CfSound;
+  /** 서버가 적는 칸(사진마다 읽은 로고 · 다시 만들기에서 로고 사진 칸을 열지 정함 · 요청에 실려도 서버가 버림) */
+  marks?: Array<CfLogoRead | null>;
+  brand: string; industry?: string; product: { name: string; use: string }; event: { what: string; benefit: string; period: string };
   message: string; tone: string; place: string; recipeId?: string;
   /** ★ C195 진행자 모델 id(없음 = 기본 Ms.한줄) · 출연이면 칸 없음 */
   model?: string;
   cast?: CfCast;
 };
 export type CfCut = { t0: number; t1: number; shot: string; pov: string; action: string; left: string; right: string; product: string; speaks: number | null; who?: number[] };
-export type CfPlan = { concept: string; script: Array<{ line: string; cut: number; by?: number }>; cuts: CfCut[]; outfit: string; place: string; notNumbers: Array<{ line: number; word: string }>; castKey?: string;
+export type CfPlan = { format?: 'product'; concept: string; script: Array<{ line: string; cut: number; by?: number }>; cuts: CfCut[]; outfit: string; place: string; notNumbers: Array<{ line: number; word: string }>; castKey?: string;
   /** ★ C210 사람마다 입을 옷(people 순서 · on = 그 사람이 입는 상품 종류 · 없음 = 옛 출연 대본 = 고정 의상) */
   outfits?: Array<{ on: string | null; text: string }> };
 export type CfFlag = { field: string; code: string; message: string; lock: boolean; notNumber?: { line: number; word: string } };
@@ -27,8 +35,14 @@ export type CfJob = {
   checks: { gates: CfGate[]; lastCutSec: number | null; ear: string[] } | null; credits: number; sha256: string | null;
   hasFile: boolean; rejectedFile: boolean; error: { code: string | null; message: string | null } | null; createdAt: string; draftExpiresAt: string | null;
   finalNote: string | null;   // ★ C182 §2-4 완성 확인 글(시안만 · 엔진 갈래마다 서버가 씀)
+  /** ★ C214 갈래 · 이름(완성 = 부모 초안의 상품) · 영상 속 로고 장 · 소리(can = 지금 음악을 바꿀 수 있음) */
+  format?: 'product' | null; title?: string;
+  marks?: CfMarkRow[];
+  sound?: { voice: string | null; now: CfTrackView | null; first: CfTrackView | null; can: boolean } | null;
   cast?: boolean;   // ★ C197 출연 시안(서버 isCastDraft 하나가 정함 · 귀 확인에 「누가 무슨 말 · 짝」)
 };
+/** ★ C214 영상 속 로고(상품마다 · 그림 = /jobs/:id/mark/p<상품>-<장> · ref = 올린 사진의 로고) · flicker = 다시 보니 맞음 · unclear = 읽기 어려움 */
+export type CfMarkRow = { product: number; shots: Array<{ n: number; at: number; result: 'ok' | 'wrong' | 'flicker' | 'unclear' }> };
 /** ★ C182 업종 예시 = 레시피 CT(서버 utils/video-cf-recipes.ts) 중 화면 몫 */
 export type CfRecipe = {
   id: string; industry: string; needsPhoto: boolean;
@@ -60,6 +74,8 @@ export type CfQuote = {
     cast?: CfCastForm;
   };
   recipes: CfRecipe[];
+  /** ★ C214 상품 CF(없음 = 옛 서버 = 입구 숨김) */
+  product?: { ready: boolean; cuts: Array<{ t0: number; t1: number; max: number; ko: string }>; voices: Array<{ id: string; ko: string }> };
 };
 
 /** 초안 걸리는 시간 말 = 우리 회사 초안이 실제로 걸린 시간 · 기록 없음 = 1228 서버 실측(5분 · 11분) */
@@ -113,10 +129,16 @@ export async function cfReadPhotos(tempIds: string[], people: string[], fixed: A
   return { ok: true, photos: r.data.photos ?? [], pairs: r.data.pairs ?? [], flags: r.data.flags ?? [] };
 }
 /** 다시 만들기 사진 되살리기(서버 /jobs/:id/reuse · 410 = 사진 보관 기간 지남 + brief · photosUnknown = 사진을 썼다면 다시 올림) */
-export async function cfReuseJob(jobId: string): Promise<{ ok: true; photos: Array<{ tempId: string }>; brief: CfBrief | null; note: string } | { ok: false; brief: CfBrief | null; message: string }> {
+export async function cfReuseJob(jobId: string): Promise<{ ok: true; photos: Array<{ tempId: string }>; logo: string; brief: CfBrief | null; note: string } | { ok: false; brief: CfBrief | null; message: string }> {
   const r = await studioPost(`/api/video-cf/jobs/${jobId}/reuse`, {});
   if (!r.ok) return { ok: false, brief: (r.data?.brief as CfBrief) ?? null, message: r.data?.error || '사진을 되살리지 못했어요.' };
-  return { ok: true, photos: r.data.photos ?? [], brief: (r.data.brief as CfBrief) ?? null, note: r.data.photosUnknown ? '사진을 썼다면 다시 올려 주세요' : '' };
+  return { ok: true, photos: r.data.photos ?? [], logo: r.data.logo?.tempId ?? '', brief: (r.data.brief as CfBrief) ?? null, note: r.data.photosUnknown ? '사진을 썼다면 다시 올려 주세요' : '' };
+}
+/** ★ C214 올린 사진 → 영상에 쓸 사진(쇼핑몰 캡처 = 상품만 남김 · changed) + 읽은 로고(sharp 거짓 = 작게 찍힘) · 실패 = null(올린 사진 그대로 씀) */
+export type CfLogoRead = { sharp: boolean; side: string };
+export async function cfPreparePhoto(tempId: string): Promise<{ tempId: string; changed: boolean; logo: CfLogoRead | null } | null> {
+  const r = await studioPost('/api/video-cf/photos/prepare', { productTempId: tempId });
+  return r.ok && r.data.tempId ? { tempId: String(r.data.tempId), changed: r.data.changed === true, logo: r.data.logo ?? null } : null;
 }
 /** 되살린 임시 사진 미리보기(인증 붙여 받아 화면 안 주소 · 못 받으면 빈 글) */
 export async function cfTempPreview(tempId: string): Promise<string> {
@@ -143,31 +165,38 @@ export const CF_KIDS_PROMO = '어른 모델이 없으면 혜택 · 기간을 말
 export const cfMinorClinic = (m: CfModelCard | null, industry: string | undefined, recipe: { industry: string } | null | undefined) =>
   !!m?.minor && (industry === 'clinic' || recipe?.industry === 'clinic');
 
-/** ★ C210 대본 · 판정에 함께 보내는 상품 사진(출연만 · 0장 = 빈 배열 = 사람마다 옷을 정하는 길) · 한 명 의뢰 = 칸 없음(지금 요청 그대로) */
-export const cfCastPhotos = (brief: CfBrief, tempIds: string[]) => (brief.cast ? { productTempIds: tempIds } : {});
+/** ★ C210 대본 · 판정에 함께 보내는 상품 사진(출연 · ★ C214 상품 CF · 0장 = 빈 배열 = 사람마다 옷을 정하는 길) · 한 명 의뢰 = 칸 없음(지금 요청 그대로) */
+export const cfCastPhotos = (brief: CfBrief, tempIds: string[]) => (brief.cast || brief.format === 'product' ? { productTempIds: tempIds } : {});
 
 /** 아직 끝나지 않은 일 상태(서버 VIDEO_LIVE_STATES 와 같은 값) */
 export const CF_LIVE = ['queued', 'submitting', 'submitted', 'checking', 'finishing'];
 export const isCfLive = (j: { state: string } | null | undefined) => !!j && CF_LIVE.includes(j.state);
-export const CF_GATE_LABEL: Record<string, string> = { 'C-1': '대본', 'C-2': '파일 꼴', 'C-3': '대사 소리', 'C-4': '컷 길이', 'C-5': '화면' };
+export const CF_GATE_LABEL: Record<string, string> = { 'C-1': '대본', 'C-2': '파일 꼴', 'C-3': '대사 소리', 'C-4': '컷 길이', 'C-5': '화면', 'C-6': '로고' };
 
-/** 재생 파일 = 인증 붙여 받아 화면 안 주소로(그 일의 파일이 생겼을 때만 · 일이 바뀌면 앞 주소 해제) */
-export function useCfJobVideo(job: CfJob | null): string | null {
-  const [video, setVideo] = useState<{ jobId: string; url: string } | null>(null);
-  const id = job?.id ?? null;
-  const fileReady = !!job && (job.hasFile || job.rejectedFile);
+/**
+ * ★ C214 재생 파일 + 귀 확인 한 곳(영상 스튜디오 · 직접 쓰기 화면 · 설계 §7) — 받은 파일은 그 지문(sha256)과 한 짝.
+ *   url = 인증 붙여 받은 화면 안 주소(일 · 지문이 바뀌면 앞 주소 해제 · 새로 받음)
+ *   heardSha = 확인한 파일의 지문(그 파일이 지금 화면에 있을 때만 값 · 음악을 바꿔 파일이 바뀌면 저절로 빈 값) = 완성 요청의 draftSha
+ */
+export function useCfListen(job: CfJob | null) {
+  const [file, setFile] = useState<{ key: string; url: string } | null>(null);
+  const [okKey, setOkKey] = useState('');
+  const id = job?.id ?? '';
+  const sha = job?.sha256 ?? '';
+  const key = job && (job.hasFile || job.rejectedFile) ? `${id}|${sha}` : '';
   useEffect(() => {
-    if (!id || !fileReady) return;
+    if (!key) return;
     let alive = true;
     let url = '';
     void studioBlob(`/api/video-cf/jobs/${id}/file`).then((b) => {
       if (!b || !alive) return;
       url = URL.createObjectURL(b);
-      setVideo({ jobId: id, url });
+      setFile({ key, url });
     });
-    return () => { alive = false; if (url) URL.revokeObjectURL(url); setVideo(null); };
-  }, [id, fileReady]);
-  return video && video.jobId === id ? video.url : null;
+    return () => { alive = false; if (url) URL.revokeObjectURL(url); setFile(null); };
+  }, [key]);   // key = id · sha
+  const url = key && file?.key === key ? file.url : null;
+  return { url, heardSha: url && okKey === key ? sha : '', setHeard: (on: boolean) => setOkKey(on && url ? key : '') };
 }
 
 /** 내려받기(화면 안 주소 · 파일 이름 = 앞 8자) */

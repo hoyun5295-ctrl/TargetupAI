@@ -151,9 +151,10 @@ describe('K4 무변경 잠금 · 경계', () => {
     expect(line).not.toMatch(/\b(previewLogoStage|logoSaveStage|readHomepageLogo|readLogoSaveLayers|readLayerPreviewRequest)\(/);
   });
 
-  it('로고 CT 를 import 하는 곳 = 스튜디오 라우트 하나', () => {
-    const importers = backend.filter((f) => /from '(\.\.?\/)+(utils\/)?studio-logo'/.test(f.text)).map((f) => f.rel);
-    expect(importers).toEqual(['backend/src/routes/image-studio.ts']);
+  it('로고 CT 를 import 하는 곳 = 스튜디오 라우트(저장 · 합성) + 영상 스튜디오 둘(저장된 회사 로고 읽기만 · ★ 1228 C214)', () => {
+    const importers = backend.flatMap((f) => { const m = /import \{([^}]*)\} from '(\.\.?\/)+(utils\/)?studio-logo'/.exec(f.text); return m ? [{ rel: f.rel, names: m[1].split(',').map((n) => n.trim()).filter(Boolean).sort() }] : []; });
+    expect(importers.map((f) => f.rel).sort()).toEqual(['backend/src/routes/image-studio.ts', 'backend/src/routes/video-cf.ts', 'backend/src/utils/video-cf-dress.ts']);
+    for (const f of importers) if (!f.rel.endsWith('image-studio.ts')) expect(f.names.filter((n) => !['logoLooksWhite', 'studioLogoState'].includes(n)), f.rel).toEqual([]);
   });
 });
 

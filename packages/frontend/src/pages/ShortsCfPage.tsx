@@ -17,11 +17,12 @@ import { studioFetch, studioPost, newStudioAttempt } from '../lib/studio-api';
 import { useDialogKeys } from '../lib/dialog-keys';
 // ★ C182 꼴 · 재생 파일 · 내려받기 · SNS 옮기기 = 영상 스튜디오와 같은 한 곳
 import {
-  CF_GATE_LABEL as GATE_LABEL, CF_LIVE as LIVE, CF_MINOR_CLINIC, CF_MODEL_GONE, cfCastPhotos, cfMinorClinic, cfModelCardOf, cfModelImg, cfNameJosa, cfToSnsDraft, downloadCf, useCfJobVideo,
+  CF_GATE_LABEL as GATE_LABEL, CF_LIVE as LIVE, CF_MINOR_CLINIC, CF_MODEL_GONE, cfCastPhotos, cfMinorClinic, cfModelCardOf, cfModelImg, cfNameJosa, cfToSnsDraft, downloadCf, useCfListen,
   type CfBrief as Brief, type CfCut as Cut, type CfFlag as Flag, type CfJob as Job, type CfPlan as Plan, type CfQuote as Quote,
 } from '../lib/video-cf';
 import { CfModelGrid, cfTogglePick } from '../components/make/hub/CfModelGrid';
-import { CfCastBoard, cfPairLine, useCfCast, useCfPhotos, useCfSolo } from '../components/make/hub/CfCastBoard';
+import { CfCastBoard, CfLogoSlot, CfTidyNote, cfPairLine, useCfCast, useCfPhotos, useCfSolo } from '../components/make/hub/CfCastBoard';
+import { CfMarks } from '../components/make/hub/CfProductParts';
 
 const EMPTY_BRIEF: Brief = { brand: '', industry: '', product: { name: '', use: '' }, event: { what: '', benefit: '', period: '' }, message: '', tone: '', place: '' };
 const SHOT_LABEL: Record<string, string> = { close: '가까이', chest: '가슴 위', waist: '허리 위', full: '전신' };   // ★ C182 full
@@ -76,7 +77,8 @@ export default function ShortsCfPage() {
   const [checking, setChecking] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [heard, setHeard] = useState(false);
+  // ★ C214 회사에 만드는 중인 영상이 있음(이 목록에 없는 상품 CF 까지)
+  const [live, setLive] = useState(false);
   const [confirm, setConfirm] = useState<'draft' | 'final' | null>(null);
   const [sending, setSending] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -127,17 +129,25 @@ export default function ShortsCfPage() {
     else setQuoteErr(r.data?.error || '숏츠 CF 정보를 불러오지 못했어요.');
   }, []);
   const loadJobs = useCallback(async () => {
-    const r = await studioFetch('/api/video-cf/jobs');
-    if (r.ok && Array.isArray(r.data.jobs)) setJobs(r.data.jobs);
+    // ★ C214 direct = 이 화면에서 열 수 없는 상품 CF 를 뺀 목록
+    const r = await studioFetch('/api/video-cf/jobs?direct=1');
+    if (r.ok && Array.isArray(r.data.jobs)) { setJobs(r.data.jobs); setLive(r.data.live === true); }
   }, []);
   useEffect(() => { void loadQuote(); void loadJobs(); }, [loadQuote, loadJobs]);
 
   const openJob = useCallback(async (id: string) => {
     const r = await studioFetch(`/api/video-cf/jobs/${id}`);
     if (!r.ok) { toast.error(r.data?.error || '영상을 불러오지 못했어요.'); return; }
-    setHeard(false);
+    setConfirm(null);
+    setHeard(false);   // 다시 연 영상 = 다시 듣고 확인
     setJob(r.data.job as Job);
   }, [toast]);
+  // ★ C214 만드는 중이면 끝날 때까지 15초마다 다시 읽음(다른 화면에서 맡긴 영상도 끝나면 잠금이 풀림)
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(() => void loadJobs(), 15000);
+    return () => clearInterval(t);
+  }, [live, loadJobs]);
 
   // 고친 칸 다시 판정(AI 0 · 마지막 요청만 반영) · 출연 값이 아직 없으면(짝 읽는 중 · 막힘) 판정을 미룬다(잠금 = pickWhy)
   const hasProduct = !!product;
@@ -172,7 +182,8 @@ export default function ShortsCfPage() {
   }, [job, loadJobs]);
 
   // 재생 파일 = 인증 붙여 받아 화면 안 주소로(lib/video-cf 한 곳)
-  const shown = useCfJobVideo(job);
+  const { url: shown, heardSha, setHeard } = useCfListen(job);
+  const heard = !!heardSha;
 
   const setB = (patch: Partial<Brief>) => setBrief((b) => ({ ...b, ...patch }));
   const setCut = (i: number, patch: Partial<Cut>) => setPlan((p) => (p ? { ...p, cuts: p.cuts.map((c, k) => (k === i ? { ...c, ...patch } : c)) } : p));
@@ -209,7 +220,7 @@ export default function ShortsCfPage() {
     // 한 명 = 지금 요청 그대로(사진 하나 · productTempId) · 출연 = 사진 순서 = 상품 순서(productTempIds)
     const r = await studioPost('/api/video-cf/draft', cast.on
       ? { brief: reqBrief, plan, productTempIds: photos.photos.map((p) => p.tempId), attemptKey: draftKey.current }
-      : { brief: reqBrief, plan, productTempId: product?.tempId, attemptKey: draftKey.current });
+      : { brief: reqBrief, plan, productTempId: product?.tempId, ...(product?.given ? { logoTempId: product.given.tempId } : {}), attemptKey: draftKey.current });
     setSending(false);
     if (!r.ok) { toast.error(r.data?.error || '시안을 맡기지 못했어요.'); return; }
     draftKey.current = newStudioAttempt();
@@ -219,13 +230,13 @@ export default function ShortsCfPage() {
 
   const submitFinal = async () => {
     setConfirm(null);
-    if (!job) return;
+    if (!job || !heardSha) return;
     const draftId = job.id;
     const attemptKey = (finalKeys.current[draftId] ||= newStudioAttempt());
     setSending(true);
-    const r = await studioPost('/api/video-cf/final', { draftJobId: draftId, heard: true, attemptKey });
+    const r = await studioPost('/api/video-cf/final', { draftJobId: draftId, heard: true, draftSha: heardSha, attemptKey });
     setSending(false);
-    if (!r.ok) { toast.error(r.data?.error || '마무리를 맡기지 못했어요.'); return; }
+    if (!r.ok) { toast.error(r.data?.error || '마무리를 맡기지 못했어요.'); if (r.data?.code === 'VIDEO_DRAFT_CHANGED') await openJob(draftId); return; }
     delete finalKeys.current[draftId];
     await openJob(String(r.data.jobId));
     void loadJobs();
@@ -268,7 +279,7 @@ export default function ShortsCfPage() {
   const planLimits = quote?.form.planLimits ?? {};
   const briefFilled = !!(brief.brand.trim() && brief.industry && brief.product.name.trim() && brief.message.trim());
   const locked = flags.some((f) => f.lock) || !!pickWhy;
-  const liveJob = (job && LIVE.includes(job.state)) || jobs.some((j) => LIVE.includes(j.state));
+  const liveJob = live || (job && LIVE.includes(job.state)) || jobs.some((j) => LIVE.includes(j.state));
   const stepAt = job ? (job.stage === 'final' ? 3 : 2) : plan ? 1 : 0;
   const totalSyl = syllables.reduce((n, s) => n + s, 0);
 
@@ -385,12 +396,13 @@ export default function ShortsCfPage() {
                     {job.hasFile && job.stage === 'draft' && (
                       <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 space-y-2">
                         <p className="text-[12.5px] text-amber-900 break-keep"><Ear className="inline w-4 h-4 mr-1 -mt-0.5" />브랜드 이름은 귀로 확인해 주세요{job.checks?.ear.length ? `: ${job.checks.ear.join(' · ')}` : ''}{job.cast ? ' · 누가 무슨 말을 하는지 · 짝이 맞는지도 확인해 주세요' : ''}</p>
-                        <button type="button" onClick={() => setHeard((h) => !h)} aria-pressed={heard} className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-[12.5px] font-bold border ${heard ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-amber-300 text-amber-900'}`}>
+                        <button type="button" onClick={() => setHeard(!heard)} disabled={!shown} aria-pressed={heard} className={`inline-flex items-center gap-1.5 h-9 disabled:opacity-50 px-3.5 rounded-lg text-[12.5px] font-bold border ${heard ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-amber-300 text-amber-900'}`}>
                           <Check className="w-4 h-4" /> 귀로 확인했어요
                         </button>
                         {job.draftExpiresAt && <p className="text-[11.5px] text-amber-800">마무리 기한 {new Date(job.draftExpiresAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>}
                       </div>
                     )}
+                    {job.stage === 'draft' && <div className="mh mh-video"><CfMarks job={job} /></div>}
                     <div className="flex flex-wrap gap-2">
                       {job.hasFile && job.stage === 'draft' && (
                         <button type="button" onClick={() => setConfirm('final')} disabled={!heard || sending || !ready || !!liveJob} className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[13px] font-bold disabled:opacity-40">
@@ -426,7 +438,7 @@ export default function ShortsCfPage() {
             </div>
             <div>
               <p className="mb-1.5 text-[12.5px] font-semibold text-slate-700">업종<span className="text-rose-500">*</span></p>
-              <ZoneSegmented ariaLabel="업종" value={brief.industry} onChange={(id) => setB({ industry: id })}
+              <ZoneSegmented ariaLabel="업종" value={brief.industry ?? ''} onChange={(id) => setB({ industry: id })}
                 items={Object.entries(quote?.form.industries ?? {}).map(([id, label]) => ({ id, label }))} />
             </div>
             {/* ★ C195 진행자 모델(기본 = Ms.한줄 · 기본 = 의뢰 칸 없음) · 대본이 있는데 바꾸면 서버 잠금 깃발(PLAN_MODEL · CAST_CHANGED)이 다시 짜기로 닫는다
@@ -484,6 +496,8 @@ export default function ShortsCfPage() {
                         {photos.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} 상품 하나 더
                       </button>
                     )}
+                    {/* ★ C214 상품만 남긴 사진 되돌리기 · 로고가 작게 찍혔을 때 로고 사진 */}
+                    <div className="mh mh-video w-full space-y-2"><CfTidyNote photo={product} photos={photos} disabled={planning} /><CfLogoSlot photo={product} photos={photos} disabled={planning} /></div>
                   </div>
                 ) : (
                   <button type="button" onClick={() => fileRef.current?.click()} disabled={photos.busy} className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50">
@@ -602,7 +616,7 @@ export default function ShortsCfPage() {
       </div>
 
       <CreditConfirmModal
-        open={confirm !== null}
+        open={confirm !== null && (confirm !== 'final' || heard)}
         source={confirm === 'final' ? 'video-cf-final' : 'video-cf-draft'}
         costOverride={confirm === 'final' ? quote?.prices.final : quote?.prices.draft}
         description={confirm === 'final'

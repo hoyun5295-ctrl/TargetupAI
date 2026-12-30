@@ -9,6 +9,7 @@
  */
 
 import {
+  AudioLines,
   Brain,
   BrainCircuit,
   CalendarDays,
@@ -53,7 +54,7 @@ export interface SubModuleCard {
 
 export type ZoneModuleId =
   | 'journeys' | 'auto-marketing' | 'planner' | 'spam-fix' | 'dm' | 'email' | 'inapp'
-  | 'make' | 'image-studio' | 'sns' | 'video-studio' | 'event-page' | 'cdp' | 'performance' | 'ai-memory';
+  | 'make' | 'image-studio' | 'sns' | 'video-studio' | 'audio-studio' | 'event-page' | 'cdp' | 'performance' | 'ai-memory';
 
 /**
  * 이 카드가 이 회사에 **열려 있는가**(= 누르면 화면으로 들어가는가).
@@ -101,7 +102,9 @@ export const SUB_MODULE_CARDS: SubModuleCard[] = [
   // ★ 2026-09-30 타일 유일화(AI 존 대개편 D9): 플래너와 같던 violet→fuchsia 를 orange→pink 로
   { icon: ImagePlus,    gradient: 'from-orange-400 to-pink-500',    label: '이미지 스튜디오', description: '상품→AI 배경 소재 완성',         path: '/image-studio', id: 'image-studio' },
   // ★ 2026-12-08 C182 영상 스튜디오(설계서 docs/2026-12-08-c182-video-studio-design.md §4-1) · ★1209 Harold = 만드는 도구 둘(이미지 → 영상) 다음에 내보내는 SNS
-  { icon: Clapperboard, gradient: 'from-orange-400 to-red-500',     label: '영상 스튜디오',  description: '예시 고르고 빈칸만 → 15초 CF',   path: '/video-studio', id: 'video-studio' },
+  { icon: Clapperboard, gradient: 'from-orange-400 to-red-500',     label: '영상 스튜디오',  description: '모델 CF · 상품 CF → 15초',       path: '/video-studio', id: 'video-studio' },
+  // ★ 2026-12-28 C214 음원 스튜디오(설계서 docs/2026-12-28-c214-video-studio-2-audio-studio-design.md §8 · Harold 「영상스튜디오 옆자리」) · 만든 음악을 영상 스튜디오에 바로 넣는다
+  { icon: AudioLines,   gradient: 'from-rose-400 to-orange-400',    label: '음원 스튜디오',  description: '예시 듣고 고르면 → CF 음악 · 노래',  path: '/audio-studio', badge: 'NEW', id: 'audio-studio' },
   // ★ 2026-12-21 C199 행사 페이지 스튜디오(설계서 docs/2026-12-21-c199-event-page-studio-design.md §2) · 제작 도구 = 이미지 → 영상 → 행사 페이지 → 내보내는 SNS
   { icon: LayoutTemplate, gradient: 'from-amber-400 to-orange-500', label: '행사 페이지',    description: '블록 조립 → 몰에 올릴 HTML',     path: '/event-page-studio', id: 'event-page' },
   // ★ 2026-09-20 SNS 채널 신설(설계서 docs/2026-09-17-sns-publish-design.md §3-11 · Harold 확정).
@@ -126,7 +129,7 @@ export const SUB_MODULE_CARDS: SubModuleCard[] = [
 export const HUB_CARD_ROWS: { label: string; ids: ZoneModuleId[] }[] = [
   { label: '자동화', ids: ['journeys', 'auto-marketing', 'spam-fix'] },
   { label: '발송 채널', ids: ['dm', 'email', 'inapp'] },
-  { label: '제작 도구', ids: ['image-studio', 'video-studio', 'event-page', 'sns'] },
+  { label: '제작 도구', ids: ['image-studio', 'video-studio', 'audio-studio', 'event-page', 'sns'] },
   { label: '고객 이해 · 분석', ids: ['cdp', 'performance', 'ai-memory'] },
 ];
 

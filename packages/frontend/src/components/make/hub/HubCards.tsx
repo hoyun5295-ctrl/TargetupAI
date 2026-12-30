@@ -496,36 +496,64 @@ export function HubVideoExampleCard({ samples, industries, onOpen }: { samples: 
   );
 }
 
-/** 내 영상 카드 = 최근 다섯 칸 + 새 CF 칸(고정 · 움직임 0 · 1208 C181 「라이브러리 고정」) */
-export type HubVideoTile = { id: string; title: string; stage: 'draft' | 'final'; state: string; date: string };
-const VIDEO_TILE_STATE = (t: HubVideoTile) => (t.state === 'saved' ? (t.stage === 'final' ? '완성' : '초안') : t.state === 'failed' ? '못 만듦' : '만드는 중');
-export function HubMineVideoCard({ phase, hasData, total, capped, finals, drafts, items, onOpen, onEmpty, onReload }: {
-  phase: MinePhase; hasData: boolean; total: number; capped: boolean; finals: number; drafts: number; items: HubVideoTile[];
-  onOpen: () => void; onEmpty: () => void; onReload: () => void;
-}) {
+/** ★ C214 상품만 나오는 CF 입구 = 이미지 스튜디오 결과물 위에 자막 띠 · 나레이션 · 음악이 얹히는 모습(가상 브랜드 한줄뷰티) */
+export function HubProductCfCard({ onOpen }: { onOpen: () => void }) {
   return (
-    <MineCard phase={phase} hasData={hasData} total={total} title="내 영상" desc="만든 초안 · 완성 CF가 모여요 · 내려받기 · SNS 게시" emptyDesc="첫 CF를 만들면 여기에 모여요"
-      chips={(
-        <>
-          <span className="mh-chip dark">{capped ? `최근 ${total}편` : `만든 영상 ${total.toLocaleString()}`}</span>
-          {finals > 0 && <span className="mh-chip light">완성 {finals.toLocaleString()}</span>}
-          {drafts > 0 && <span className="mh-chip light">초안 {drafts.toLocaleString()}</span>}
-        </>
-      )}
-      onOpen={onOpen} onEmpty={onEmpty} onReload={onReload}
-      empty={<MineEmpty shape="phone" title="아직 만든 영상이 없어요" sub="첫 CF를 만들면 여기에 모여요" />}>
-      <div className="mh-vgrid" aria-hidden="true">
-        {items.slice(0, 5).map((t) => (
-          <div key={t.id} className={`mh-vt ${t.state === 'saved' ? t.stage : t.state === 'failed' ? 'failed' : 'live'}`}>
-            <Clapperboard className="mh-vic w-5 h-5" />
-            <b>{VIDEO_TILE_STATE(t)}</b>
-            <span className="mh-vtt">{t.title}</span>
-            <time>{t.date}</time>
+    <button type="button" className="mh-big mh-gds" aria-haspopup="dialog" onClick={onOpen}>
+      <div className="mh-stage">
+        <div className="mh-lbl"><span className="mh-chip acc">NEW</span><span className="mh-chip light">사람 없이 · 15초</span></div>
+        <div className="mh-gshow" aria-hidden="true">
+          <div className="mh-vph">
+            <img src="/hub/product-cf.webp" alt="" />
+            <span className="mh-gcap">오늘 밤은 한줄뷰티</span>
           </div>
-        ))}
-        <div className="mh-vt add"><span className="mh-plus"><Plus className="w-[18px] h-[18px]" strokeWidth={2.4} /></span>새 CF</div>
+          <div className="mh-gwave"><b>나레이션</b><i className="v">{WAVE.map((h, i) => <u key={i} style={{ height: `${h}%`, animationDelay: `${i * 60}ms` }} />)}</i></div>
+          <div className="mh-gwave m"><b>음악</b><i>{WAVE.map((h, i) => <u key={i} style={{ height: `${100 - h / 2}%`, animationDelay: `${i * 90}ms` }} />)}</i></div>
+        </div>
       </div>
-    </MineCard>
+      <Cap title="상품 사진으로 CF 만들기" desc="사진 한 장이면 상품 장면에 나레이션 · 음악 · 자막까지 얹어 나와요" />
+    </button>
+  );
+}
+const WAVE = [34, 62, 88, 54, 72, 96, 60, 38, 70, 90, 48, 66, 82, 44, 30];
+
+/** ★ C214 내 영상 = 화면 폭 전체 띠(최근 다섯 편 · 누르면 바로 그 영상 · 만드는 중이 접히지 않음) + 전체 보기 */
+export type HubVideoTile = { id: string; title: string; stage: 'draft' | 'final'; state: string; date: string; goods: boolean };
+const VIDEO_TILE_STATE = (t: HubVideoTile) => (t.state === 'saved' ? (t.stage === 'final' ? '완성' : '초안') : t.state === 'failed' ? '못 만듦' : '만드는 중');
+export function HubVideoStrip({ phase, hasData, total, capped, finals, drafts, items, onOpen, onAll, onReload }: {
+  phase: MinePhase; hasData: boolean; total: number; capped: boolean; finals: number; drafts: number; items: HubVideoTile[];
+  onOpen: (id: string) => void; onAll: () => void; onReload: () => void;
+}) {
+  const skel = phase === 'loading' && !hasData;
+  const fail = phase === 'failed';
+  return (
+    <section className="mh-strip" aria-label="내 영상">
+      <header>
+        <h2>내 영상</h2>
+        {total > 0 && (
+          <span className="mh-stc">
+            <span className="mh-chip dark">{capped ? `최근 ${total}편` : `만든 영상 ${total.toLocaleString()}`}</span>
+            {finals > 0 && <span className="mh-chip light">완성 {finals.toLocaleString()}</span>}
+            {drafts > 0 && <span className="mh-chip light">초안 {drafts.toLocaleString()}</span>}
+          </span>
+        )}
+        {fail && <button type="button" className="mh-sbtn" onClick={onReload}><RefreshCw className="w-3.5 h-3.5" />다시 불러오기</button>}
+        {total > 0 && <button type="button" className="mh-sbtn all" onClick={onAll}>전체 보기<ArrowRight className="w-3.5 h-3.5" /></button>}
+      </header>
+      {skel ? <div className="mh-srow" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="mh-vt sk" />)}</div>
+        : total === 0 ? <p className="mh-sempty">{fail ? '목록을 불러오지 못했어요' : '첫 CF를 만들면 여기에 모여요 · 누르면 듣고 완성하고 내려받을 수 있어요'}</p>
+        : (
+          <div className="mh-srow">
+            {items.map((t) => (
+              <button key={t.id} type="button" className={`mh-vt ${t.state === 'saved' ? t.stage : t.state === 'failed' ? 'failed' : 'live'}`} onClick={() => onOpen(t.id)}>
+                <span className="mh-vtop"><Clapperboard className="mh-vic w-4 h-4" /><b>{VIDEO_TILE_STATE(t)}</b><time>{t.date}</time></span>
+                <span className="mh-vtt">{t.title}</span>
+                <small>{t.goods ? '상품만 나오는 CF' : '모델이 말하는 CF'}</small>
+              </button>
+            ))}
+          </div>
+        )}
+    </section>
   );
 }
 

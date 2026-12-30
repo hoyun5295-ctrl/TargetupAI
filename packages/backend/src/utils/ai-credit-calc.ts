@@ -215,6 +215,11 @@ export const CREDIT_COST_MAP: Record<string, number> = {
   //   ★ 2026-12-08 C182 = Harold 결정 시안 50 · 완성 150(설계서 docs/2026-12-08-c182-video-studio-design.md) · 준비 = 이 값 + ENV 둘 다.
   'video-cf-draft': 50,
   'video-cf-final': 150,
+  // ★ 2026-12-28 C214 음원 스튜디오(utils/audio-studio.ts) — 배경음악 · 브랜드 노래 = 세 곡 한 번 · 나레이션 = 하나 · 다 나와 저장된 것만(덜 나옴 · 실패 = 0).
+  //   가사 · 읽을 글 쓰기(audio-studio-lyrics · audio-studio-script) · 로고 읽기 · 대조(video-cf-place · video-cf-mark) = 미등록 0. 값 0 = 준비 중(isAudioStudioReady).
+  //   값 = Harold 1228 「나레이션 2크레딧은 받자 좀 음원도 3곡에 10크레딧」
+  'audio-studio-tracks': 10,
+  'audio-studio-voice': 2,
   // ★ 2026-12-21 C199 행사 페이지 받기(routes/event-pages.ts · 그 페이지 그 행사 기간에 한 번 · 멱등키 event-page-export:{page}:{시작~끝} · 같은 기간 다시 받기 0 · ★1222 Harold 100 → 200)
   //   한 줄 읽기(event-page-read · 템플릿 고르기만) = 미등록 0 · charge internal(설계서 §6-1 · AI 가 문구를 쓰지 않는다).
   'event-page-export': 200,

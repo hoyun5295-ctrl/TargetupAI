@@ -13,7 +13,7 @@ const EXACT_KEYS = [
   'jmap-interview-v1',                                                   // 여정 문장 만들기 인터뷰(InterviewModal)
   'aiOperatorPrefill', 'ai_operator_prefill_objective', 'continuousOperatorPrefill', 'journeyObjectivePrefill', 'segment_prefill_card',   // 화면 넘기기 문장
 ] as const;
-const PREFIX_KEYS = ['diagnosis-draft-'] as const;                     // 진단 마법사 답(판별)
+const PREFIX_KEYS = ['diagnosis-draft-', 'audio-try-'] as const;       // 진단 마법사 답(판별) · 음원 맡기기 시도 열쇠(lib/audio-studio.ts)
 
 export function clearSessionCompanyData(): void {
   try {

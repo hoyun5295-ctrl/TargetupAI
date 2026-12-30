@@ -5067,7 +5067,7 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS events jsonb;
 - 기대: OPS §2-2 순서(프론트 빌드 없음)
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · /health 200 · 파일 주소 셋에 Origin 을 붙여 200 + Access-Control-Allow-Origin: * · 시험 몰 hanjulai 에 스크립트 등록 「tag done」
 - 되돌리기: 옛 dist
-- 결과: 대기
+- 결과: 대기 · 1230 C214-H1 과 한 번에 배포(C214 세션이 맡음 · Harold 1230)
 
 ### C218-H1 · 한줄로 배포(여정 · 자동 마케팅 실행 크레딧 = 하나당 한 달 최대 100 + 켜기 창 안내 · 백엔드 + 프론트 · DDL 0 · ENV 0)
 - 카드: C218
@@ -5181,7 +5181,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ai_audio_jobs_company_live_uq ON ai_audio_jobs
 - 기대: OPS §2-2 = pull → 백엔드 build:safe → 프론트 build:safe → 적재 0 한 줄 → pm2 reload targetup-backend
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · 로그인 없이 /api/audio-studio/quote = 401 · dist grep 'tplRenderOf'(routes/dm.js · utils/dm/dm-template-blocks.js 각 1 이상) · 'C-6'(utils/video-cf-tools.js 또는 video-cf-mark.js 1 이상) · 재시작 뒤 에러 로그 새 종류 0 · 화면 = 템플릿으로 만든 DM 편집 → 템플릿 블록을 누르면 사진 · 글 · 값 칸이 나옴 · 음원 스튜디오에서 배경음악 한 번(10크레딧) → 「영상에 쓰기」 → 상품만 나오는 CF 초안 한 편(50크레딧) → 로고 나란히 · 음악 바꾸기 · 모델 CF 셔츠 초안 한 편(50크레딧)의 로고 방향
 - 되돌리기: 옛 dist(표 ai_audio_jobs 는 남겨도 옛 코드가 모름) · 음원 · 상품 CF 만 끄기 = ENV 두 줄 지우고 재시작(모델 CF 는 그대로)
-- 결과: 진행 중 · ① 소리 확인 1228 17:28(.62 · 운영 열쇠 그대로 · lyria-4 · gemini-3.8-flash-tts) = 목소리 200 6.5초 wav 9.4초 · 노래 200 22.6초 mp3 45.1초 → 노트북에서 실제 makeTake 통과(15초 판 = 31.0초부터 · 마지막 박 13.1초) · 듣기 판단 = Harold 대기 · ② 예시 소리 만들기 1228 22:21(.62) = MADE 28 · FAIL 0 · FILES 28 / 28(음악 24 · 나레이션 4 · ~/audio-examples) · 노트북 Downloads/audio-examples 로 받음(28 · 끊김 0) · 받아쓰기 대조 = 「결온」이 노래마다 「결혼」으로 들림(소리가 같음) · 고르는 화면 = 같은 폴더 「듣고 고르기.html」 · ③ 네 카드(song-open · song-sale · voice-product · voice-store) 브랜드 「소요」로 바꿔 다시 만들기 1228 23:22(Harold 승인 · 약 900원) = MADE 8 · FAIL 0 · 8 / 8(~/audio-examples-soyo) → 노트북 Downloads/audio-examples 에 바꿔 넣음(결온 판 = 「이전 결온」 폴더) · 받아쓰기 = 「소요」 여덟 모두 들림 · song-sale 1 · 3번은 가운데를 못 받아씀 · ④ 1229 12:47 넣음 = 노래 2 · 1 · 2 · 2 · 배경 1 · 1 · 3 · 2 · 나레이션 넷(받아쓰기 · 앞뒤 빈 소리로 고름 · Harold 가 들어 보고 바꿀 수 있음 = import 스크립트 다시 + 프론트 빌드) · 「예시 열둘 모두 소리가 있음」 · ⑤ 1229 Harold 「전부다 한줄카페 한줄웨어 한줄뷰티 한줄의원」 = 예시 소리 16개 다시 만들기 명령 드림(첫 실행 = 명령에 부품 위치가 빠져 멈춤 · 비용 0 · 13:33 다시 드림) · 출력 대기 · ⑥ 1229 이용 약관 확인(설계서 §15) = MP3 는 받은 그대로 내려 줌
+- 결과: 진행 중 · ① 소리 확인 1228 17:28(.62 · 운영 열쇠 그대로 · lyria-4 · gemini-3.8-flash-tts) = 목소리 200 6.5초 wav 9.4초 · 노래 200 22.6초 mp3 45.1초 → 노트북에서 실제 makeTake 통과(15초 판 = 31.0초부터 · 마지막 박 13.1초) · 듣기 판단 = Harold 대기 · ② 예시 소리 만들기 1228 22:21(.62) = MADE 28 · FAIL 0 · FILES 28 / 28(음악 24 · 나레이션 4 · ~/audio-examples) · 노트북 Downloads/audio-examples 로 받음(28 · 끊김 0) · 받아쓰기 대조 = 「결온」이 노래마다 「결혼」으로 들림(소리가 같음) · 고르는 화면 = 같은 폴더 「듣고 고르기.html」 · ③ 네 카드(song-open · song-sale · voice-product · voice-store) 브랜드 「소요」로 바꿔 다시 만들기 1228 23:22(Harold 승인 · 약 900원) = MADE 8 · FAIL 0 · 8 / 8(~/audio-examples-soyo) → 노트북 Downloads/audio-examples 에 바꿔 넣음(결온 판 = 「이전 결온」 폴더) · 받아쓰기 = 「소요」 여덟 모두 들림 · song-sale 1 · 3번은 가운데를 못 받아씀 · ④ 1229 12:47 넣음 = 노래 2 · 1 · 2 · 2 · 배경 1 · 1 · 3 · 2 · 나레이션 넷(받아쓰기 · 앞뒤 빈 소리로 고름 · Harold 가 들어 보고 바꿀 수 있음 = import 스크립트 다시 + 프론트 빌드) · 「예시 열둘 모두 소리가 있음」 · ⑤ 1229 Harold 「전부다 한줄카페 한줄웨어 한줄뷰티 한줄의원」 = 예시 소리 16개 다시 만들기 명령 드림(첫 실행 = 명령에 부품 위치가 빠져 멈춤 · 비용 0 · 13:33 다시 드림) → 16 / 16 받아 넣음(노래 2 · 1 · 2 · 1 · 나레이션 넷 · 받아쓰기 = 글대로) · ⑥ 1229 이용 약관 확인(설계서 §15) = MP3 는 받은 그대로 내려 줌 · ⑦ 1230 09:56 단위 전체 15,882건 · 10:01 실 PG 158파일 1,499건 통과(도장 171) · 모의 서버 화면 = 예시 열둘 실제 소리 12 / 12 · 폭 320 ~ 1920 아홉 단 108 · 흐름 셋 55 통과 · C222-H1 과 한 번에 올림(Harold 1230 「그거 니가 같이 커밋하고 배포한다고 전달해」)
 
 ### C213-H1 · 한줄로 배포(영상 스튜디오 원본 받기 60 → 200MB + 만드는 중에 영영 머물지 않게 · 백엔드만 · DDL 0 · ENV 0)
 - 카드: C213

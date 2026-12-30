@@ -246,6 +246,8 @@ import imageStudioRouter from './routes/image-studio';
 import videoCfRouter from './routes/video-cf';   // ★ 2026-12-07 §26-8 숏츠 CF
 import eventPagesRouter from './routes/event-pages';   // ★ 2026-12-21 C199 행사 페이지 스튜디오
 import { startVideoCfWorker } from './utils/video-cf-jobs';
+import audioStudioRouter from './routes/audio-studio';   // ★ 2026-12-28 C214 음원 스튜디오
+import { startAudioStudioWorker } from './utils/audio-studio';
 import { viralRouter, viralAdminRouter } from './routes/viral';   // ★ 2026-12-07 §26-9 바이럴 작업지시서 · 업체 원장
 import { startViralMailWorker } from './utils/viral-mail';
 
@@ -627,6 +629,7 @@ app.use('/api/assets', assetsRouter); // ★ 2026-07-18 P3 에셋 라이브러�
 app.use('/api/image-studio', imageStudioRouter); // ★ 2026-07-19 P4 AI 이미지 스튜디오
 app.use('/api/viral', viralRouter); // ★ 2026-12-07 §26-9 바이럴 작업지시서(AI 존 문 · PDF 내려받기)
 app.use('/api/video-cf', videoCfRouter); // ★ 2026-12-07 §26-8 숏츠 CF(엔진 꺼짐 = 준비 중 · 일꾼은 살아 있는 줄만)
+app.use('/api/audio-studio', audioStudioRouter); // ★ 2026-12-28 C214 음원 스튜디오(엔진 ENV 없음 = 준비 중)
 app.use('/api/spam-fix', spamFixRoutes);   // ★ 2026-12-22 C202 스팸 문안 고치기
 app.use('/api/event-pages', eventPagesRouter); // ★ 2026-12-21 C199 행사 페이지(자산 · 내 영상 서명 주소 = 인증 앞 · 그 밖 = 인증 · 요금제 mobile_dm)
 
@@ -883,6 +886,7 @@ app.listen(PORT, () => {
 
   // ★ 2026-12-07 §26-8 숏츠 CF 일꾼(15초 · 살아 있는 줄 · 보관 기한 지운다)
   startVideoCfWorker();
+  startAudioStudioWorker();   // ★ 2026-12-28 C214 음원 스튜디오 일꾼(15초 · 만드는 중인 줄만)
 
   // ★ 2026-07-19: P4 이미지 스튜디오 temp 산출물 7일 스윕 (1일 주기)
   startStudioTempSweeper();

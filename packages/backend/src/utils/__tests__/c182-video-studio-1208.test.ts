@@ -292,6 +292,7 @@ describe('⑤ 엔진 꼴 · ⑥ 검열', () => {
     fs.rmSync(BASE, { recursive: true, force: true });
     db.route = (sql) => {
       if (/SELECT engine_request_id, submit_check, checks FROM ai_video_jobs/.test(sql)) return { rows: parentRow ? [parentRow] : [] };
+      if (/^SELECT (brief|plan) FROM ai_video_jobs/.test(sql) && plan0.ok) return { rows: [{ brief: briefOf(CF_RECIPES[0]), plan: plan0.value }] };   // ★ C214 완성도 부모 의뢰 · 대본을 읽음(소리 · 글자 얹기)
       if (/RETURNING id/.test(sql) || /FOR UPDATE/.test(sql)) return { rows: [{ id: CHILD }] };
       return undefined;
     };
@@ -396,7 +397,7 @@ describe('⑤ 엔진 꼴 · ⑥ 검열', () => {
     const past = new Date(Date.now() - 3_600_000).toISOString();
     const draft = (sc: any) => ({ id: PARENT, stage: 'draft', state: 'saved', ended_at: ended, submit_check: sc });
     let current: any = draft({ expiresAt: past, engine: { model: 'fake/once', mode: 'once' } });
-    db.route = (sql) => (/SELECT id, stage, state, ended_at, submit_check FROM ai_video_jobs/.test(sql) ? { rows: [current] } : undefined);
+    db.route = (sql) => (/SELECT id, stage, state, ended_at, submit_check, file_sha256, brief FROM ai_video_jobs/.test(sql) ? { rows: [current] } : undefined);
     fs.mkdirSync(path.join(BASE, CO), { recursive: true });
     const before = fs.readdirSync(path.join(BASE, CO));
     const ok = await admitVideoJob({ companyId: CO, userId: null, stage: 'final', attemptKey: 'a1', draftJobId: PARENT, heard: true });
@@ -430,9 +431,9 @@ describe('⑦ 단가', () => {
 });
 
 describe('⑧ 화면', () => {
-  it('제작 도구 줄 = 이미지 스튜디오 · 영상 스튜디오 · 행사 페이지 · SNS(★1209 · ★1221 C199 행사 페이지 · 허브는 카드 배열 순서로 그린다) · 이미지 스튜디오 탭에 숏츠 CF 0', () => {
+  it('제작 도구 줄 = 이미지 스튜디오 · 영상 스튜디오 · 음원 스튜디오 · 행사 페이지 · SNS(★1209 · ★1221 C199 행사 페이지 · ★1228 C214 음원 = 영상 바로 옆 · 허브는 카드 배열 순서로 그린다) · 이미지 스튜디오 탭에 숏츠 CF 0', () => {
     const mod = read(path.join(FRONT, 'constants', 'ai-operator-modules.ts'));
-    expect(mod).toContain("{ label: '제작 도구', ids: ['image-studio', 'video-studio', 'event-page', 'sns'] }");
+    expect(mod).toContain("{ label: '제작 도구', ids: ['image-studio', 'video-studio', 'audio-studio', 'event-page', 'sns'] }");
     const at = (id: string) => mod.indexOf(`id: '${id}'`);
     expect(at('image-studio')).toBeLessThan(at('video-studio'));
     expect(at('video-studio')).toBeLessThan(at('sns'));

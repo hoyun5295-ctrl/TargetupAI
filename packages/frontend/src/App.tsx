@@ -96,6 +96,7 @@ const TeamProxyDonePage = lazyPage(() => import('./pages/TeamProxyPage').then((m
 const ImageStudioPage = lazyPage(() => import('./pages/ImageStudioPage')); // ★ 2026-07-19 P4 AI 이미지 스튜디오
 const ShortsCfPage = lazyPage(() => import('./pages/ShortsCfPage')); // ★ 2026-12-07 §26-8 이미지 스튜디오 옆 숏츠 CF
 const VideoStudioPage = lazyPage(() => import('./pages/VideoStudioPage')); // ★ 2026-12-08 C182 영상 스튜디오
+const AudioStudioPage = lazyPage(() => import('./pages/AudioStudioPage')); // ★ 2026-12-28 C214 음원 스튜디오
 const EventPageStudioPage = lazyPage(() => import('./pages/EventPageStudioPage')); // ★ 2026-12-21 C199 행사 페이지 스튜디오
 const SpamFixPage = lazyPage(() => import('./pages/SpamFixPage')); // ★ 2026-12-22 C202 스팸 문안 고치기
 const ViralOrderPage = lazyPage(() => import('./pages/ViralOrderPage')); // ★ 2026-12-07 §26-9 이미지 스튜디오 옆 바이럴 작업지시서
@@ -670,6 +671,15 @@ function App() {
           element={
             <PrivateRoute allowedTypes={['company_admin', 'company_user']}>
               <PlanGate featureId="video-studio"><VideoStudioPage /></PlanGate>
+            </PrivateRoute>
+          }
+        />
+        {/* ★ 2026-12-28 C214 음원 스튜디오(설계서 docs/2026-12-28-c214-video-studio-2-audio-studio-design.md §6) */}
+        <Route
+          path="/audio-studio"
+          element={
+            <PrivateRoute allowedTypes={['company_admin', 'company_user']}>
+              <PlanGate featureId="audio-studio"><AudioStudioPage /></PlanGate>
             </PrivateRoute>
           }
         />

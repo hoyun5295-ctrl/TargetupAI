@@ -26,18 +26,24 @@ import { aiZonePlanBlockedFor } from './plan-guard';
 import { UserFacingError } from './http-error';
 import type { Response } from 'express';
 import {
-  writeCfPrompt, writeCfCastPrompt, checkCfFile, judgeCfCuts, judgeCfSpeech, judgeCfFrames, judgeCfDraft, judgeCfMinorContent, judgeCfOutfits, CF_OUTFIT_JUDGE_FAILED_MSG, cfFailMessage, cfProductMode, jsonOf, sha256,
-  type CfBrief, type CfPlan, type CfCheck,
+  writeCfPrompt, writeCfCastPrompt, writeCfProductPrompt, checkCfFile, judgeCfCuts, judgeCfSpeech, judgeCfFrames, judgeCfDraft, judgeCfMinorContent, judgeCfOutfits, CF_OUTFIT_JUDGE_FAILED_MSG, cfFailMessage, cfProductMode, jsonOf, sha256,
+  type CfBrief, type CfPlan, type CfCheck, type CfMark, type CfSound, type CfTrack,
 } from './video-cf';
 import {
   CF_SHEET, CF_MARK, CF_ASSET_DIR, cfAssetOk, cfEngineConfig, cfSttModels, cfToolsOk, probeCf, cfSceneTimes, cfSilences, cfFrames, cfAudio,
-  normalizeCfMp4, transcribeCf, judgeFramesAI, judgeCastFramesAI, engineUpload, engineSubmit, engineStatus, engineDownload, cfEngineProfile, cfFinalBody, CfToolError, type CfEngineMode,
+  normalizeCfMp4, transcribeCf, judgeFramesAI, judgeCastFramesAI, judgeProductFramesAI, engineUpload, engineSubmit, engineStatus, engineDownload, cfEngineProfile, cfFinalBody, CfToolError, type CfEngineMode,
 } from './video-cf-tools';
 import { recipeOf } from './video-cf-recipes';
 import { cfModelOf } from './video-cf-models';
 // ★ C197 출연 규칙(CT) · 사진 읽기 문
 import { CF_OUTFIT_WHY, cfCastHasMinor, cfCastModels, cfOutfitFlags, judgeCfCastFrames, withCfReads, type CfCast } from './video-cf-cast';
 import { cfAiPhoto, cfPhotoGate } from './video-cf-photo';
+// ★ C214 상품 로고(읽기 · 엔진 글 · 관문) · 상품 CF · 소리와 글자 얹기 · 내 음원
+import { castMarkText, givenLogo, isWearKind, judgeMarks, markCrop, markSentences, readCfPlace, type MarkShot } from './video-cf-mark';
+import { CF_PRODUCT_CUTS, CF_PRODUCT_FRAME_HITS } from './video-cf-product';
+import { FIRST_MUSIC, NARRATION_LONG, dressCf, makeCfMusic, makeCfNarration, placeCfNarration, type CfSoundPlace } from './video-cf-dress';
+import { audioEngineConfig } from './audio-engine';
+import { audioCutFor } from './audio-studio';
 
 export type VideoStage = 'draft' | 'final';
 export type VideoState = 'queued' | 'submitting' | 'submitted' | 'checking' | 'finishing' | 'saved' | 'failed';
@@ -59,6 +65,10 @@ export const VIDEO_MSG = {
   CREDIT_SHORT: '크레딧이 모자라 영상을 저장하지 못했어요. 크레딧은 빠지지 않았어요.',
   ENGINE_FAILED: '영상을 만들지 못했어요. 크레딧은 빠지지 않았어요. 다시 만들어 주세요.',
   FILE_TOO_LARGE: '영상 파일이 너무 커 저장하지 못했어요. 크레딧은 빠지지 않았어요.',
+  /** ★ C214 음악 바꾸기 · 확인한 뒤 파일이 바뀐 완성 */
+  DRAFT_CHANGED: '음악이 바뀐 시안이에요. 다시 들어 보고 완성해 주세요.',
+  SOUND_LOCKED: '음악은 저장된 시안에서 완성하기 전까지만 바꿀 수 있어요.',
+  SOUND_BUSY: '음악을 바꾸는 중이에요. 끝나면 다시 눌러 주세요.',
   /** 엔진 검열(nsfw · C182 §2-5) */
   ENGINE_BLOCKED: '영상 엔진이 이 장면을 내보내지 않았어요. 크레딧은 빠지지 않았어요. 노출이 적은 옷이나 다른 예시로 다시 만들어 주세요.',
 } as const;
@@ -74,10 +84,16 @@ export interface VideoJobRow {
     /** 이 일의 엔진 갈래(C182 §2-4 · 시안 = 제출 때 · 완성 = queued 걸음에서 부모 값을 옮김 · 읽기 = draftEngineOf) */
     engine?: CfJobEngine;
   } | null;
-  checks: { gates: CfCheck[]; lastCutSec: number | null; ear: string[] } | null;
+  checks: {
+    gates: CfCheck[]; lastCutSec: number | null; ear: string[];
+    /** ★ C214 상품마다 영상 속 로고 장(원본과 나란히 보기) · 상품 CF 의 나레이션 · 자막 자리(초안 · 음악 바꾸기 · 완성이 같이 읽음) */
+    marks?: Array<{ product: number; shots: MarkShot[] }>; sound?: CfSoundPlace;
+  } | null;
   file_path: string | null; file_sha256: string | null; bytes: number | null; seconds: string | number | null; credits: number; swept_at?: string | null;
   error_code: string | null; error_text: string | null; holder: string | null; lease_until: string | null;
   created_at: string; updated_at: string; ended_at: string | null;
+  /** ★ C214 읽을 때만 붙임(완성 줄 = 부모 시안의 의뢰 · 표의 칸 아님) */
+  parent_brief?: CfBrief | null;
 }
 
 // ── 준비(⑪ isVideoCfReady) ───────────────────────────────────────────────
@@ -88,6 +104,12 @@ export async function isVideoCfReady(): Promise<boolean> {
   if (!(getCreditCost(CF_PRICE_KEY.draft) > 0 && getCreditCost(CF_PRICE_KEY.final) > 0)) return false;
   if (!cfAssetOk(CF_SHEET) || !cfAssetOk(CF_MARK)) return false;
   return cfToolsOk();
+}
+
+/** ★ C214 상품 CF 준비 = 영상 준비 + 원본 한 번 엔진(완성 = 엔진 0) + 음원 엔진(나레이션 · 음악) */
+export async function isCfProductReady(): Promise<boolean> {
+  const cfg = cfEngineConfig();
+  return !!cfg && cfEngineProfile(cfg.model).mode === 'once' && !!audioEngineConfig() && isVideoCfReady();
 }
 
 /**
@@ -159,6 +181,10 @@ export interface AdmitInput {
   companyId: string; userId: string | null; stage: VideoStage; attemptKey: string;
   /** productTempIds = ★ C197 출연 사진(사진 순서 · product-1 ~) · 한 명 = productTempId */
   brief?: CfBrief; plan?: CfPlan; productTempId?: string | null; productTempIds?: string[]; draftJobId?: string; heard?: boolean;
+  /** ★ C214 일 폴더에 함께 두는 파일(로고 조각 · 고른 음원 = 접수한 순간의 사본) */
+  files?: Array<{ name: string; buf: Buffer } | { name: string; from: string }>;
+  /** ★ C214 귀로 확인한 그 파일의 지문(완성 · 두 화면이 보냄 · 안 보냄 = 음악을 바꾼 적 없는 시안만) */
+  draftSha?: string | null;
 }
 type TxClient = { query: (text: string, params?: any[]) => Promise<any> };
 
@@ -192,7 +218,7 @@ export async function admitVideoJob(input: AdmitInput, inTx?: (client: TxClient,
     if (input.stage === 'final') {
       if (input.heard !== true) throw new VideoCfError(400, 'VIDEO_NOT_HEARD', VIDEO_MSG.NOT_HEARD);
       const d = await client.query(
-        `SELECT id, stage, state, ended_at, submit_check FROM ai_video_jobs WHERE id = $1 AND company_id = $2`,
+        `SELECT id, stage, state, ended_at, submit_check, file_sha256, brief FROM ai_video_jobs WHERE id = $1 AND company_id = $2`,
         [input.draftJobId, input.companyId],
       );
       const draft = d.rows[0];
@@ -201,6 +227,7 @@ export async function admitVideoJob(input: AdmitInput, inTx?: (client: TxClient,
       if (fin.rows.length) throw new VideoCfError(409, 'VIDEO_FINAL_EXISTS', VIDEO_MSG.FINAL_EXISTS);
       const deadline = draftDeadlineOf(draft);
       if (deadline === null || deadline <= Date.now()) throw new VideoCfError(409, 'VIDEO_DRAFT_EXPIRED', VIDEO_MSG.DRAFT_EXPIRED);
+      if (input.draftSha ? input.draftSha !== draft.file_sha256 : !!draft.brief?.sound?.changedAt) throw new VideoCfError(409, 'VIDEO_DRAFT_CHANGED', VIDEO_MSG.DRAFT_CHANGED);   // ★ C214 들은 그 파일만 완성
       parentId = String(draft.id);
     }
     // ★ C195 고른 모델 시트 해시가 맞아야 시안 접수(차감 0 · 화면 · Team 같은 문 · 완성 = 부모 시안이 이미 통과) · ★ C197 출연 = 사람마다
@@ -218,6 +245,12 @@ export async function admitVideoJob(input: AdmitInput, inTx?: (client: TxClient,
       await fsp.mkdir(jobDir(input.companyId, jobId), { recursive: true });
       copied = jobDir(input.companyId, jobId);
       await fsp.copyFile(src.absPath, path.join(copied, `${base}.${ext}`));
+    }
+    for (const f of input.files ?? []) {
+      copied = jobDir(input.companyId, jobId);
+      await fsp.mkdir(copied, { recursive: true });
+      const to = path.join(copied, path.basename(f.name));
+      if ('buf' in f) await fsp.writeFile(to, f.buf); else await fsp.copyFile(f.from, to);
     }
     await client.query(
       `INSERT INTO ai_video_jobs (id, company_id, user_id, stage, parent_id, attempt_key, state, brief, plan, engine_corr_key)
@@ -244,7 +277,11 @@ export async function videoJobByAttempt(attemptKey: string): Promise<{ id: strin
   return (r.rows[0] as { id: string; company_id: string }) || null;
 }
 
-export interface AdmitDraftInput { companyId: string; userId: string | null; attemptKey: string; brief: unknown; plan: unknown; productTempIds: string[] }
+export interface AdmitDraftInput {
+  companyId: string; userId: string | null; attemptKey: string; brief: unknown; plan: unknown; productTempIds: string[];
+  /** ★ C214 따로 준 로고 사진(상품 하나인 영상만) · 고른 음원을 볼 수 있는 사람(담당자 id · null = 회사 전체 · 안 보냄 = 맡긴 사람) */
+  logoTempId?: string | null; audioOwnerId?: string | null;
+}
 type TxHook = (client: TxClient, jobId: string) => Promise<void>;
 /** 처리 중인 시안 접수(회사 · 시도 키 → 그 처리) · ponytail: 프로세스 안 표 = 한 프로세스(pm2 fork 하나 · 이미지 스튜디오 생성 잠금과 같은 전제) · 여러 프로세스로 늘리면 시도 키 advisory 잠금으로 옮김 */
 const draftsInFlight = new Map<string, Promise<{ jobId: string; existing: boolean }>>();
@@ -289,12 +326,37 @@ async function admitCfDraftOnce(input: AdmitDraftInput, inTx?: TxHook): Promise<
   if (v && !v.ok) throw new VideoCfError(400, v.code, v.message);
   if (o && !o.ok) throw new VideoCfError(400, 'CAST_OUTFIT_JUDGE_FAILED', CF_OUTFIT_JUDGE_FAILED_MSG);
   if (o?.ok && o.bad.length) throw new VideoCfError(400, 'CAST_OUTFIT', `${outfitName(cast!, `outfits.${o.bad[0].n}`)}${CF_OUTFIT_WHY[o.bad[0].why]}`);
-  return admitVideoJob({ ...base, brief, plan: j.plan, ...(cast ? { productTempIds: ids } : { productTempId: ids[0] ?? null }) }, inTx);
+  // ★ C214 상품 로고 = 사진마다 읽어 의뢰에 붙임(못 읽음 · 없음 = 지금 길 그대로) · 따로 준 로고 사진 = 문을 통과한 조각만
+  const files: NonNullable<AdmitInput['files']> = [];
+  const marks: Array<CfMark | null> = (await Promise.all(ids.map((id) => readCfPlace(input.companyId, id)))).map((p, i) => (p?.mark ? { ...p.mark, ...(isWearKind(gate.reads[i]?.kind) ? { wear: true as const } : {}) } : null));
+  if (input.logoTempId) {
+    if (cast || ids.length !== 1) throw new VideoCfError(400, 'BAD_INPUT', '로고 사진은 상품이 하나인 영상에만 넣을 수 있어요.');
+    const g = await givenLogo(input.companyId, input.logoTempId, ids[0]);
+    if (!g.ok) throw new VideoCfError(g.code === 'LOGO_GONE' ? 404 : 400, g.code, g.message);
+    files.push({ name: 'logo.jpg', buf: g.buf });
+    if (marks[0]) marks[0] = { ...marks[0], given: true };
+  }
+  if (marks.some(Boolean)) brief.marks = marks;
+  if (brief.format === 'product') {
+    if (!(await isCfProductReady())) throw new VideoCfError(403, 'VIDEO_NOT_READY', VIDEO_MSG.NOT_READY);
+    const sound = brief.sound!;
+    const track = await pickTrack(input.companyId, input.audioOwnerId === undefined ? input.userId : input.audioOwnerId, sound.music, FIRST_MUSIC, files);
+    brief.sound = { voice: sound.voice, music: sound.music, now: track, first: track && { ...track, pick: sound.music } };
+  }
+  return admitVideoJob({ ...base, brief, plan: j.plan, files, ...(cast ? { productTempIds: ids } : { productTempId: ids[0] ?? null }) }, inTx);
+}
+/** ★ C214 고른 음악 → 깔 음악(내 음원 = 15초 판 사본을 files 에 더함 · auto = 일꾼이 만듦 · none = 없음) · 없는 음원 · 남의 음원 = 404 */
+async function pickTrack(companyId: string, ownerId: string | null, music: CfSound['music'], name: string, files: NonNullable<AdmitInput['files']>): Promise<CfTrack | null> {
+  if (music === 'none') return null;
+  if (music === 'auto') return { file: FIRST_MUSIC, song: false, title: '어울리게 만든 음악' };
+  const a = await audioCutFor(companyId, ownerId, music);
+  files.push({ name, from: a.abs });
+  return { file: name, song: a.song, title: a.title };
 }
 
 // ── ★ C197 다시 만들기 사진 되살리기(§3-9 · R10) ───────────────────────────────
 
-export type ReuseOut = { photos: Array<{ tempId: string }>; brief: CfBrief | null; photosUnknown?: true };
+export type ReuseOut = { photos: Array<{ tempId: string }>; brief: CfBrief | null; photosUnknown?: true; /** ★ C214 따로 준 로고 사진 */ logo?: { tempId: string } };
 /**
  * 그 일(완성 = 부모 시안)의 사진을 회사 임시 폴더로 다시 복사 — 사진 수 근거 = 기록만(photoCount → 일 폴더 파일 → 시안 본문 image_urls − 시트 수 → 모름) ·
  * 0 = 사진 없음 · 있어야 하는데 파일 없음 = 410 PRODUCT_EXPIRED(+ brief) · 모름 = photosUnknown · 읽기 답은 옮기지 않음(화면이 다시 읽음).
@@ -316,8 +378,10 @@ export async function reuseVideoJob(companyId: string, jobId: string): Promise<R
   if (files.length < count) throw new VideoCfError(410, 'PRODUCT_EXPIRED', '사진 보관 기간이 지났어요. 다시 올려 주세요.', { brief });
   if (isStudioTempFull(companyId)) { const e = new StudioError('TEMP_FULL', 409); throw new VideoCfError(409, e.code, e.userMessage); }
   const photos: Array<{ tempId: string }> = [];
-  for (const f of files.slice(0, count)) photos.push({ tempId: writeTempBuffer(companyId, await fsp.readFile(f.abs), { kind: 'source', ext: f.ext, mime: f.mime, width: null, height: null }) });
-  return { photos, brief };
+  const temp = async (f: ProductFile) => ({ tempId: writeTempBuffer(companyId, await fsp.readFile(f.abs), { kind: 'source', ext: f.ext, mime: f.mime, width: null, height: null }) });
+  for (const f of files.slice(0, count)) photos.push(await temp(f));
+  const logo = productFileOf(companyId, src.id, 'logo');
+  return { photos, brief, ...(logo ? { logo: await temp(logo) } : {}) };
 }
 
 // ── 읽기 · 답 ────────────────────────────────────────────────────────────
@@ -325,7 +389,9 @@ export async function reuseVideoJob(companyId: string, jobId: string): Promise<R
 export async function readVideoJob(companyId: string, jobId: string): Promise<VideoJobRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(String(jobId || ''))) return null;
   const r = await query(`SELECT * FROM ai_video_jobs WHERE id = $1 AND company_id = $2`, [jobId, companyId]);
-  return (r.rows[0] as VideoJobRow) || null;
+  const job = (r.rows[0] as VideoJobRow) || null;
+  if (job?.stage === 'final' && !job.brief) job.parent_brief = await briefOf(job);   // ★ C214 완성 줄은 의뢰가 비어 있음(부모 시안이 가짐) → 이름 · 갈래를 화면이 알게 붙임
+  return job;
 }
 
 /** 진행 글(F ② · 상태 줄에서) */
@@ -362,9 +428,18 @@ export function videoAnswerOf(job: VideoJobRow | null): Record<string, unknown> 
   };
 }
 
+const trackView = (t: CfTrack | null | undefined) => (t ? { title: t.title, song: t.song } : null);
+/** ★ C214 음악을 바꿀 수 있는 시안인가(화면 단추 · 바꾸기 접수 · 바꿔 끼우는 순간이 같은 판정) — 저장된 원본 한 번(once) 시안 · 완성 기한 안 · 쓸리지 않음 · 완성 일이 있는가는 부르는 쪽 SQL */
+export function soundTarget(job: Pick<VideoJobRow, 'stage' | 'state' | 'ended_at' | 'submit_check' | 'swept_at'>, now = Date.now()): boolean {
+  return job.stage === 'draft' && job.state === 'saved' && !job.swept_at && draftEngineOf(job).mode === 'once' && (draftDeadlineOf(job) ?? 0) > now;
+}
 /** 화면 줄(한줄로AI 숏츠 CF) */
 export function videoJobView(job: VideoJobRow) {
+  const asked = job.brief ?? job.parent_brief ?? null;
   return {
+    /** ★ C214 갈래(상품 CF = product) · 이름(완성 = 부모 시안의 상품) · 영상 속 로고 장 · 소리(지금 깔린 음악 · 처음 음악 · 바꿀 수 있음) */
+    format: asked?.format ?? null, title: asked?.product?.name || asked?.brand || '', marks: job.checks?.marks ?? [],
+    sound: job.stage === 'draft' && job.state === 'saved' ? { voice: job.brief?.sound?.voice ?? null, now: trackView(job.brief?.sound?.now), first: trackView(job.brief?.sound?.first), can: soundTarget(job) } : null,
     id: job.id, stage: job.stage, parentId: job.parent_id, state: job.state, step: VIDEO_STEP_TEXT[job.state],
     brief: job.brief, plan: job.plan, checks: videoChecksView(job), credits: Number(job.credits) || 0, cast: isCastDraft(job),
     bytes: job.bytes ? Number(job.bytes) : null, seconds: job.seconds ? Number(job.seconds) : null, sha256: job.file_sha256,
@@ -380,9 +455,23 @@ export function videoJobView(job: VideoJobRow) {
 }
 
 /** 목록 — ownerId = 담당자 범위(resolveOwnerScope · null = 회사 전체) */
-export async function listVideoJobs(companyId: string, ownerId: string | null, limit = 20): Promise<VideoJobRow[]> {
-  const r = await query(`SELECT * FROM ai_video_jobs WHERE company_id = $1 AND ($2::uuid IS NULL OR user_id = $2::uuid) ORDER BY created_at DESC LIMIT $3`, [companyId, ownerId, limit]);
+export async function listVideoJobs(companyId: string, ownerId: string | null, limit = 20, direct = false): Promise<VideoJobRow[]> {
+  // ★ C214 direct = 직접 쓰기 화면(상품 CF 를 열 수 없음) → 상한을 세기 전에 뺌
+  const r = await query(
+    `SELECT j.*, p.brief AS parent_brief FROM ai_video_jobs j LEFT JOIN ai_video_jobs p ON p.id = j.parent_id
+      WHERE j.company_id = $1 AND ($2::uuid IS NULL OR j.user_id = $2::uuid) AND ($4::boolean IS NOT TRUE OR COALESCE(COALESCE(j.brief, p.brief)->>'format', '') <> 'product')
+      ORDER BY j.created_at DESC LIMIT $3`, [companyId, ownerId, limit, direct]);
   return r.rows as VideoJobRow[];
+}
+/** ★ C214 회사에 만드는 중인 영상이 있는가(목록에서 뺀 상품 CF · 다른 담당자의 영상까지 = 접수 409 와 같은 범위) */
+export async function hasLiveVideo(companyId: string): Promise<boolean> {
+  return (await query(`SELECT 1 FROM ai_video_jobs WHERE company_id = $1 AND state = ANY($2::text[]) LIMIT 1`, [companyId, VIDEO_LIVE_STATES])).rows.length > 0;
+}
+/** ★ C214 영상 속 로고 장(이름 = p1-ref · p1-1 꼴만 · 완성 = 부모 시안 폴더) · 없음 = null */
+export function videoMarkFile(job: VideoJobRow, name: string): string | null {
+  if (!/^p[1-4]-(ref|[1-4])$/.test(name)) return null;
+  const abs = path.join(jobDir(job.company_id, job.stage === 'final' && job.parent_id ? job.parent_id : job.id), `mark-${name}.jpg`);
+  return fs.existsSync(abs) ? abs : null;
 }
 
 /**
@@ -418,7 +507,8 @@ export async function cfDraftMinutes(companyId: string): Promise<number | null> 
     `SELECT ceil(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM ended_at - created_at)) / 60)::int AS m
        FROM (SELECT created_at, ended_at FROM ai_video_jobs
               WHERE company_id = $1 AND stage = 'draft' AND ended_at IS NOT NULL AND (state = 'saved' OR error_code = 'CF_CHECK_FAILED')
-              ORDER BY created_at DESC LIMIT 20) t`, [companyId]);
+                AND ended_at - created_at <= $2::int * interval '1 millisecond'
+              ORDER BY created_at DESC LIMIT 20) t`, [companyId, CF_ENGINE_GIVE_UP_MS]);   // ★ C214 멈춰 있던 일(엔진 기한 40분 넘음)은 재는 데서 뺌
   return r.rows[0]?.m ?? null;
 }
 
@@ -496,11 +586,33 @@ export async function stepVideoJob(job: VideoJobRow, holder = HOLDER, now = new 
         engine = { model: cfg.model, mode: cfEngineProfile(cfg.model).mode };
         const plan = job.plan as CfPlan;
         const brief = job.brief as CfBrief;
-        if (brief.cast) {
+        const logos = await logosOf(job.company_id, job.id, brief, plan);   // ★ C214 로고가 읽힌 상품만(없음 = 아래 글 · 그림이 지금 그대로)
+        if (brief.format === 'product') {
+          // ★ C214 상품 CF = 나레이션 · 음악(싼 것 · 여기서 막히면 영상 엔진을 부르지 않음) → 엔진 글 → 소리 없는 영상 · 참조 = 상품 → 선명한 로고
+          const product = productFileOf(job.company_id, job.id);
+          if (!product) { await fail(job, holder, 'PRODUCT_GONE', '제품 사진을 찾지 못했어요. 다시 만들어 주세요.'); return; }
+          if (brief.sound?.voice) {
+            const n = await makeCfNarration(dir, plan.script.map((x) => x.line), brief.sound.voice, [brief.brand, brief.product.name]);
+            if (!n.ok) { await fail(job, holder, n.code, n.message); return; }
+          }
+          if (brief.sound?.music === 'auto') await makeCfMusic(dir, plan.concept);
+          const productBuf = await fsp.readFile(product.abs);
+          const seen = await cfAiPhoto(productBuf, product.mime);
+          const logo = logos[0] ?? null;
+          const p = await writeCfProductPrompt({
+            plan, brief, companyId: job.company_id, productImage: { media_type: seen.mime, data: seen.buf.toString('base64') },
+            logo: logo && { text: (noun) => markSentences(logo.mark, noun, { worn: false, closeup: logo.strict }), near: logo.strict },
+          });
+          if (!p.ok) { await fail(job, holder, p.code, p.message); return; }
+          const urls = [await engineUpload(cfg, productBuf, product.mime)];
+          if (logo?.strict) urls.push(await engineUpload(cfg, logo.ref, 'image/jpeg'));
+          body = cfEngineProfile(engine.model).draftBody(p.prompt, urls, { silent: true });
+          promptSha = p.sha256;
+        } else if (brief.cast) {
           // ★ C197 출연 = 글 AI 한 번(저장 brief 의 사진 읽기 답) · 참조 = 시트 N(사람 순서) → 상품 사진 P(사진 순서)
           const files = productFilesOf(job.company_id, job.id);
           if (files.length !== brief.cast.products.length) { await fail(job, holder, 'PRODUCT_GONE', '제품 사진을 찾지 못했어요. 다시 만들어 주세요.'); return; }
-          const p = await writeCfCastPrompt({ plan, brief, companyId: job.company_id, recipe: recipeOf(brief.recipeId) });
+          const p = await writeCfCastPrompt({ plan, brief, companyId: job.company_id, recipe: recipeOf(brief.recipeId), logoText: castMarkText(logos.map((l) => ({ mark: l.mark, noun: brief.cast!.products[l.n - 1]?.read?.noun ?? 'product' }))) });
           if (!p.ok) { await fail(job, holder, p.code, p.message); return; }
           const urls: string[] = [];
           for (const m of cfCastModels(brief.cast)) urls.push(await engineUpload(cfg, await fsp.readFile(path.join(CF_ASSET_DIR, m.sheet.file)), m.sheet.mime));
@@ -512,10 +624,15 @@ export async function stepVideoJob(job: VideoJobRow, holder = HOLDER, now = new 
           const productBuf = product ? await fsp.readFile(product.abs) : null;
           const m = cfModelOf(brief.model);   // ★ C195 고른 모델(없음 = 기본 = 지금 시트 · 글)
           const seen = product && productBuf ? await cfAiPhoto(productBuf, product.mime) : null;   // 글 AI 가 보는 사진(엔진에는 원본)
-          const p = await writeCfPrompt({ plan, industry: brief.industry, productImage: seen ? { media_type: seen.mime, data: seen.buf.toString('base64') } : null, companyId: job.company_id, recipe: recipeOf(brief.recipeId), model: m });
+          const logo = logos[0] ?? null;
+          const p = await writeCfPrompt({
+            logo: logo && { text: (noun) => markSentences(logo.mark, noun, { worn: logo.wear, closeup: logo.strict }), near: logo.wear && logo.strict },
+            plan, industry: brief.industry, productImage: seen ? { media_type: seen.mime, data: seen.buf.toString('base64') } : null, companyId: job.company_id, recipe: recipeOf(brief.recipeId), model: m,
+          });
           if (!p.ok) { await fail(job, holder, p.code, p.message); return; }
           const urls = [await engineUpload(cfg, await fsp.readFile(path.join(CF_ASSET_DIR, m.sheet.file)), m.sheet.mime)];
           if (product && productBuf) urls.push(await engineUpload(cfg, productBuf, product.mime));
+          if (logo?.strict) urls.push(await engineUpload(cfg, logo.ref, 'image/jpeg'));   // ★ C214 선명한 로고 = 맨 뒤 한 장(글의 「last reference image」)
           body = cfEngineProfile(engine.model).draftBody(p.prompt, urls);
           promptSha = p.sha256;
         }
@@ -600,19 +717,61 @@ async function planOf(job: VideoJobRow): Promise<CfPlan> {
 async function briefOf(job: VideoJobRow): Promise<CfBrief> {
   if (job.brief) return job.brief;
   const r = await query(`SELECT brief FROM ai_video_jobs WHERE id = $1`, [job.parent_id]);
-  return r.rows[0].brief as CfBrief;
+  return r.rows[0]?.brief as CfBrief;
 }
 
-/** C-2 · C-3 · C-4 · C-5 — 시안 · 마무리 모두 받은 생성본에 다시(D-2 ①) */
+/** ★ C214 로고 재료 하나 = 상품 번호 · 사진 · 견줄 로고 조각(따로 준 것 먼저) · strict = 그 조각이 선명함(엔진에 보냄 · 모양으로 떨어뜨림) · wear = 입는 상품(자리로 떨어뜨림) */
+interface LogoStuff { n: number; photo: Buffer; ref: Buffer; mark: CfMark; strict: boolean; wear: boolean }
+/** 의뢰에 붙은 로고 + 일 폴더의 사진 → 로고 재료(로고가 읽힌 상품만 · 없음 = 빈 배열 = 엔진 글 · 관문이 지금 그대로) */
+async function logosOf(companyId: string, srcId: string, brief: CfBrief, plan: CfPlan): Promise<LogoStuff[]> {
+  if (!brief.marks?.some(Boolean)) return [];
+  const files = productFilesOf(companyId, srcId);
+  const out: LogoStuff[] = [];
+  for (const [i, mark] of brief.marks.entries()) {
+    if (!mark || !files[i]) continue;
+    const photo = await fsp.readFile(files[i].abs);
+    const given = mark.given ? productFileOf(companyId, srcId, 'logo') : null;
+    const wear = brief.cast ? brief.cast.products[i]?.kind === 'wear' : brief.format === 'product' ? !!mark.wear : cfProductMode(plan) === 'worn';
+    out.push({ n: i + 1, photo, ref: given ? await fsp.readFile(given.abs) : await markCrop(photo, mark), mark, strict: !!given || mark.sharp, wear });
+  }
+  return out;
+}
+
+/** C-2 · C-3 · C-4 · C-5 · ★ C214 C-6(로고) — 시안 · 마무리 모두 받은 생성본에 다시(D-2 ①) */
 export async function runCfGates(job: VideoJobRow, file: string, dir: string, plan: CfPlan, brief: CfBrief, opts: { once?: boolean } = {}): Promise<{ pass: boolean; checks: NonNullable<VideoJobRow['checks']> }> {
   const probe = await probeCf(file);
   // once 시안 원본 = 정규화 전 1080×1920 이상(C182 §2-4 · 이 원본이 그대로 완성본이 됨)
-  const fileCheck = checkCfFile(probe, opts.once ? { minWidth: 1080, minHeight: 1920 } : {});
+  const product = brief.format === 'product';
+  const fileCheck = checkCfFile(probe, opts.once ? { minWidth: 1080, minHeight: 1920, silent: product } : {});
   const lineCheck: CfCheck = { gate: 'C-1', ok: true, notes: [] };   // 대본 대조 = 제출 전 cfLineCheck(writeCfPrompt) · 엔진이 프롬프트를 돌려주지 않음
   // C-2 탈락(소리 줄 없음 · 꼴 밖 · 안 풀림) = 바로 끝(뒤 검사의 소리 뽑기 · 받아쓰기가 던져 checking 에 머물며 자리를 쥐지 않게)
   if (!fileCheck.ok) return { pass: false, checks: { gates: [lineCheck, fileCheck], lastCutSec: null, ear: [] } };
   const scenes = await cfSceneTimes(file);
   const cuts = judgeCfCuts(scenes, plan.cuts.length, probe.durationSec);
+  const srcId = job.stage === 'final' && job.parent_id ? job.parent_id : job.id;   // 사진 · 로고 = 완성도 부모 시안 폴더
+  const productFiles = productFilesOf(job.company_id, srcId);
+  /** 앞 관문을 다 통과한 때만 로고를 봄(어차피 버릴 영상에 그림 AI 를 쓰지 않음) */
+  const withLogo = async (gates: CfCheck[], ear: string[], sound?: CfSoundPlace) => {
+    const checks: NonNullable<VideoJobRow['checks']> = { gates, lastCutSec: cuts.lastCutSec, ear, ...(sound ? { sound } : {}) };
+    const logos = gates.every((g) => g.ok) ? await logosOf(job.company_id, srcId, brief, plan) : [];
+    if (logos.length) {
+      const m = await judgeMarks({ file, dir, scenes, durationSec: probe.durationSec, companyId: job.company_id, products: logos });
+      gates.push(m.check);
+      checks.marks = m.marks;
+    }
+    return { pass: gates.every((g) => g.ok), checks };
+  };
+  if (product) {
+    // ★ C214 상품 CF = 엔진 소리 없음 → C-3 = 확인한 나레이션이 실제 컷에 들어가는가(대본 대조 = 만들 때 끝남) · C-5 = 사람 · 손이 없어야 함
+    if (!productFiles[0]) throw new CfToolError('CF_PRODUCT_FILES');
+    const place = cuts.ok ? await placeCfNarration(dir, [0, ...scenes], !!brief.sound?.voice) : null;
+    const voice: CfCheck = { gate: 'C-3', ok: !cuts.ok || !!place, notes: cuts.ok && !place ? [NARRATION_LONG.split('.')[0]] : [] };
+    const frames = await cfFrames(file, dir);
+    const seen = await cfAiPhoto(await fsp.readFile(productFiles[0].abs), productFiles[0].mime);
+    const look = judgeCfFrames(await judgeProductFramesAI(frames, job.company_id, seen), frames.length, 0.5, CF_PRODUCT_FRAME_HITS, ['product_broken']);
+    const ear = brief.sound?.voice ? judgeCfSpeech({ script: plan.script.map((x) => x.line), transcripts: [[], []], silences: [], lastCutStart: null, names: [brief.brand, brief.product.name] }).ear : [];
+    return withLogo([lineCheck, fileCheck, voice, { gate: 'C-4', ok: cuts.ok, notes: cuts.notes, at: cuts.at }, look], ear, place ?? undefined);
+  }
   const silences = await cfSilences(file, probe.durationSec);
   const wav = path.join(dir, 'speech.wav');
   await cfAudio(file, wav);
@@ -621,7 +780,6 @@ export async function runCfGates(job: VideoJobRow, file: string, dir: string, pl
   const transcripts = await transcribeCf(wav, models);
   const speech = judgeCfSpeech({ script: plan.script.map((s) => s.line), transcripts, silences, lastCutStart: cuts.lastCutStart, names: [brief.brand, brief.product.name] });
   let frameCheck: CfCheck;
-  const productFiles = productFilesOf(job.company_id, job.stage === 'final' && job.parent_id ? job.parent_id : job.id);   // 완성 = 부모 시안 폴더
   if (brief.cast) {
     // ★ C197 출연 = 장 폭 540 · 시트 N + 상품 사진 P(완성 = 부모 시안 폴더) · 컷에 기대는 판정 = 실제 장면 바뀜 시각(C-4 의 scenes)
     const frames = await cfFrames(file, dir, 540);
@@ -631,38 +789,54 @@ export async function runCfGates(job: VideoJobRow, file: string, dir: string, pl
     frameCheck = judgeCfCastFrames(jsonOf(ai), { frameCount: frames.length, plan, cast: brief.cast, sceneTimes: scenes, durationSec: probe.durationSec });
   } else {
     const frames = await cfFrames(file, dir);
-    const product = productFiles[0] ? await cfAiPhoto(await fsp.readFile(productFiles[0].abs), productFiles[0].mime) : null;
+    const seen = productFiles[0] ? await cfAiPhoto(await fsp.readFile(productFiles[0].abs), productFiles[0].mime) : null;
     // ★ C195 얼굴 대조 = 그 일 의뢰의 모델 시트(완성 = 부모 brief · briefOf)
-    frameCheck = judgeCfFrames(await judgeFramesAI(frames, job.company_id, { worn: cfProductMode(plan) === 'worn', sheet: cfModelOf(brief.model).sheet, product }), frames.length);
+    frameCheck = judgeCfFrames(await judgeFramesAI(frames, job.company_id, { worn: cfProductMode(plan) === 'worn', sheet: cfModelOf(brief.model).sheet, product: seen }), frames.length);
   }
   const gates: CfCheck[] = [lineCheck, fileCheck, { gate: 'C-3', ok: speech.ok, notes: speech.notes, at: speech.at }, { gate: 'C-4', ok: cuts.ok, notes: cuts.notes, at: cuts.at }, frameCheck];
-  return { pass: gates.every((g) => g.ok), checks: { gates, lastCutSec: cuts.lastCutSec, ear: speech.ear } };
+  return withLogo(gates, speech.ear);
 }
 
-/** 정규화 + 표시 → 꼴 확인 → 저장 + 차감(한 트랜잭션 · 키 = 일 id) → saved */
+/**
+ * 원본 → 저장할 파일 하나 = (★ C214 소리 · 자막 · 브랜드 화면 얹기) + 정규화 + AI 표시 → 꼴 확인 — 시안 저장 · 완성 저장 · 음악 바꾸기가 같이 부른다.
+ * 던짐 = 자기 파일을 지우고(꼴 밖 = CF_FILE_SHAPE) · 파일 이름은 부를 때마다 다름(임대를 잃은 일꾼이 저장 · 차감된 파일을 덮지 않게).
+ */
+async function renderCf(i: { companyId: string; stage: VideoStage; engineFile: string; dir: string; once: boolean; checks: VideoJobRow['checks']; brief: CfBrief; plan: CfPlan }): Promise<{ outAbs: string; buf: Buffer; seconds: number }> {
+  const probe = await probeCf(i.engineFile);
+  const outAbs = path.join(i.dir, `${i.stage === 'final' ? 'cf-1080p' : 'cf-draft'}-${crypto.randomUUID().slice(0, 8)}.mp4`);
+  const dress = await dressCf({ companyId: i.companyId, srcDir: path.dirname(i.engineFile), workDir: i.dir, engineFile: i.engineFile, brief: i.brief, plan: i.plan, place: i.checks?.sound ?? null });
+  try {
+    const { drop: _drop, ...over } = dress;
+    await normalizeCfMp4({ inAbs: i.engineFile, outAbs, stage: i.stage, width: probe.width, height: probe.height, markFrom: (i.checks?.gates.find((g) => g.gate === 'C-4')?.at ?? []).slice(-1)[0] ?? null, once: i.once, ...over });
+    const shape = await probeSnsVideoFile(outAbs);
+    const fine = shape.container === 'mp4' && shape.fastStart && /^avc/.test(String(shape.videoCodec)) && /^mp4a/.test(String(shape.audioCodec))
+      && (i.stage === 'draft' || (shape.width === 1080 && shape.height === 1920 && (shape.durationSec ?? 0) >= 14.5 && (shape.durationSec ?? 0) <= 15.5));
+    if (!fine || !(await probeCf(outAbs)).decodedOk) throw new CfToolError('CF_FILE_SHAPE', JSON.stringify(shape));
+    return { outAbs, buf: await fsp.readFile(outAbs), seconds: Math.round((shape.durationSec ?? probe.durationSec) * 100) / 100 };
+  } catch (e) {
+    await fsp.rm(outAbs, { force: true }).catch(() => undefined);
+    throw e;
+  } finally { await dress.drop(); }
+}
+
+/** 저장할 파일 만들기(renderCf) → 저장 + 차감(한 트랜잭션 · 키 = 일 id) → saved */
 async function finishCf(job: VideoJobRow, holder: string, engineFile: string, dir: string, once = false): Promise<void> {
-  const probe = await probeCf(engineFile);
-  // 시도마다 따로 쓴다(임대를 잃은 일꾼이 저장 · 차감된 파일을 덮지 않게) · 저장 트랜잭션이 이 시도의 경로를 기록 · 진 시도는 자기 파일만 지움
-  const outName = `${job.stage === 'final' ? 'cf-1080p' : 'cf-draft'}-${crypto.randomUUID().slice(0, 8)}.mp4`;
-  const outAbs = path.join(dir, outName);
+  let made: Awaited<ReturnType<typeof renderCf>>;
+  try {
+    made = await renderCf({ companyId: job.company_id, stage: job.stage, engineFile, dir, once, checks: job.checks, brief: await briefOf(job), plan: await planOf(job) });
+  } catch (e) {
+    if (!(e instanceof CfToolError) || !['CF_FILE_TOO_LARGE', 'CF_ASPECT', 'CF_FILE_SHAPE'].includes(e.code)) throw e;
+    await fail(job, holder, e.code, e.code === 'CF_FILE_TOO_LARGE' ? VIDEO_MSG.FILE_TOO_LARGE : VIDEO_MSG.ENGINE_FAILED);
+    if (e.code === 'CF_FILE_SHAPE') throw new Error(`정규화 꼴 밖 ${e.message}`);
+    return;
+  }
+  const { outAbs, buf } = made;
+  // 저장 트랜잭션이 이 시도의 경로를 기록 · 진 시도는 자기 파일만 지움
   const dropMine = () => fsp.rm(outAbs, { force: true }).catch(() => undefined);
   // COMMIT 을 보낸 뒤 던짐 = 결과 모름 → 파일을 남긴다(새 연결 조회는 커밋보다 먼저 볼 수 있음) · 그 전 오류 = 이 시도 파일 지움
   // ponytail: 결과 모름인데 실제로 롤백된 드문 경우 = 일 폴더에 파일 하나 남음(시안 · 실패 일은 sweepVideoCf 가 폴더째 지움)
   let commitSent = false;
   try {
-    try {
-      await normalizeCfMp4({ inAbs: engineFile, outAbs, stage: job.stage, width: probe.width, height: probe.height, markFrom: (job.checks?.gates.find((g) => g.gate === 'C-4')?.at ?? []).slice(-1)[0] ?? null, once });
-    } catch (e) {
-      await dropMine();
-      if (e instanceof CfToolError && (e.code === 'CF_FILE_TOO_LARGE' || e.code === 'CF_ASPECT')) { await fail(job, holder, e.code, e.code === 'CF_FILE_TOO_LARGE' ? VIDEO_MSG.FILE_TOO_LARGE : VIDEO_MSG.ENGINE_FAILED); return; }
-      throw e;
-    }
-    const shape = await probeSnsVideoFile(outAbs);
-    const fine = shape.container === 'mp4' && shape.fastStart && /^avc/.test(String(shape.videoCodec)) && /^mp4a/.test(String(shape.audioCodec))
-      && (job.stage === 'draft' || (shape.width === 1080 && shape.height === 1920 && (shape.durationSec ?? 0) >= 14.5 && (shape.durationSec ?? 0) <= 15.5));
-    const decoded = (await probeCf(outAbs)).decodedOk;
-    if (!fine || !decoded) { await fail(job, holder, 'CF_FILE_SHAPE', VIDEO_MSG.ENGINE_FAILED); throw new Error(`정규화 꼴 밖 ${JSON.stringify(shape)}`); }
-    const buf = await fsp.readFile(outAbs);
     const price = getCreditCost(CF_PRICE_KEY[job.stage]);
     const client = await pool.connect();
     try {
@@ -683,7 +857,7 @@ async function finishCf(job: VideoJobRow, holder: string, engineFile: string, di
       await client.query(
         `UPDATE ai_video_jobs SET state = 'saved', file_path = $2, file_sha256 = $3, bytes = $4, seconds = $5, credits = $6, charge_key = $7, ended_at = now(), lease_until = NULL, updated_at = now()
           WHERE id = $1`,
-        [job.id, path.relative(JOB_BASE, outAbs), sha256(buf), buf.length, Math.round((shape.durationSec ?? probe.durationSec) * 100) / 100, charged, `video-cf:${job.id}`],
+        [job.id, path.relative(JOB_BASE, outAbs), sha256(buf), buf.length, made.seconds, charged, `video-cf:${job.id}`],
       );
       commitSent = true;
       await client.query('COMMIT');
@@ -698,6 +872,58 @@ async function finishCf(job: VideoJobRow, holder: string, engineFile: string, di
     throw e;
   }
   await fsp.rm(path.join(dir, 'frames'), { recursive: true, force: true }).catch(() => undefined);
+}
+
+// ── ★ C214 음악 바꾸기(§7 · 엔진 0 · 크레딧 0) ─────────────────────────────────
+
+const swapping = new Set<string>();
+/**
+ * 저장된 시안의 음악 바꾸기 — music = first(처음 음악 · 사람 CF = 원래 소리) · none · 내 음원 한 곡.
+ * 새 파일을 다 만들고 확인한 뒤 회사 잠금 안에서 「여전히 바꿀 수 있는 시안 + 파일이 내가 읽은 그 파일 + 완성 일 없음」일 때만 바꿔 끼움(아니면 409 · 만든 파일 지움).
+ */
+export async function swapCfSound(companyId: string, jobId: string, audioOwnerId: string | null, music: 'first' | 'none' | { audioJobId: string; take: number }): Promise<VideoJobRow> {
+  const locked = () => new VideoCfError(409, 'VIDEO_SOUND_LOCKED', VIDEO_MSG.SOUND_LOCKED);
+  const finalAlive = `SELECT 1 FROM ai_video_jobs WHERE parent_id = $1 AND stage = 'final' AND state <> 'failed' LIMIT 1`;
+  const job = await readVideoJob(companyId, jobId);
+  if (!job) throw new VideoCfError(404, 'NOT_FOUND', '영상을 찾지 못했어요.');
+  const engine = draftEngineOf(job);
+  const engineFile = engineFileOf(job, engine);
+  if (!soundTarget(job) || !fs.existsSync(engineFile) || (await query(finalAlive, [job.id])).rows.length) throw locked();
+  if (swapping.has(job.id)) throw new VideoCfError(409, 'VIDEO_SOUND_BUSY', VIDEO_MSG.SOUND_BUSY);
+  swapping.add(job.id);
+  const dir = jobDir(companyId, job.id);
+  const old = job.brief?.sound;
+  const mine: string[] = [];
+  let done = false;
+  try {
+    const files: Array<{ name: string; from: string }> = [];
+    const now = music === 'first' ? old?.first ?? null : await pickTrack(companyId, audioOwnerId, music, `music-${crypto.randomUUID().slice(0, 8)}.m4a`, files as NonNullable<AdmitInput['files']>);
+    for (const f of files) { mine.push(path.join(dir, f.name)); await fsp.copyFile(f.from, path.join(dir, f.name)); }
+    const brief: CfBrief = { ...(job.brief as CfBrief), sound: { voice: old?.voice ?? null, music: music === 'first' ? old?.first?.pick ?? 'none' : music, now, first: old?.first ?? null, changedAt: new Date().toISOString() } };
+    const made = await renderCf({ companyId, stage: 'draft', engineFile, dir, once: true, checks: job.checks, brief, plan: job.plan as CfPlan });
+    mine.push(made.outAbs);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext('video-cf:' || $1))`, [companyId]);
+      const cur = (await client.query(`SELECT * FROM ai_video_jobs WHERE id = $1 AND company_id = $2 FOR UPDATE`, [job.id, companyId])).rows[0] as VideoJobRow | undefined;
+      if (!cur || !soundTarget(cur) || cur.file_sha256 !== job.file_sha256 || (await client.query(finalAlive, [job.id])).rows.length) throw locked();
+      await client.query(`UPDATE ai_video_jobs SET brief = $2::jsonb, file_path = $3, file_sha256 = $4, bytes = $5, seconds = $6, updated_at = now() WHERE id = $1`,
+        [job.id, JSON.stringify(brief), path.relative(JOB_BASE, made.outAbs), sha256(made.buf), made.buf.length, made.seconds]);
+      done = true;   // COMMIT 뒤 던짐 = 결과 모름 → 새 파일을 남김(finishCf 와 같은 규칙)
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw e;
+    } finally { client.release(); }
+    // 바꿔 끼운 뒤 = 옛 파일 · 옛 음악(처음 음악은 되돌리기에 남김)
+    const drop = [job.file_path ? path.join(JOB_BASE, job.file_path) : null, old?.now && old.now.file !== old.first?.file && old.now.file !== now?.file ? path.join(dir, path.basename(old.now.file)) : null];
+    for (const f of drop) if (f) await fsp.rm(f, { force: true }).catch(() => undefined);
+    return (await readVideoJob(companyId, job.id)) as VideoJobRow;
+  } finally {
+    swapping.delete(job.id);
+    if (!done) for (const f of mine) await fsp.rm(f, { force: true }).catch(() => undefined);
+  }
 }
 
 /** 쓸기(B-5) — 시안 파일 = 기한 + 1일 뒤 · 실패 일 = 2일 뒤 · 마무리 파일 = 쓸지 않음

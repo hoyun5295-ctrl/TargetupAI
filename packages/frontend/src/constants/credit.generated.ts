@@ -14,6 +14,8 @@ export const CREDIT_COSTS: Readonly<Record<string, number>> = {
   'ai-segment-generator': 1,
   'ai-usage-search': 1,
   'alimtalk-matcher': 1,
+  'audio-studio-tracks': 10,
+  'audio-studio-voice': 2,
   'brand-voice-extract': 1,
   'catalog-dm-build': 10,
   'cdp-fusion-explainer': 5,

@@ -25,6 +25,11 @@ import {
   type CfCast, type CfCastProduct, type CfMinorVerdict, type CfOutfitVerdict, type CfPhotoKind,
 } from './video-cf-cast';
 import { getSeasonContext } from './season-context';   // ★ C210 옷 = 계절 CT
+// ★ C214 상품 CF(사람 없음) 규칙 = CT 하나(video-cf-product.ts · 순수 · 이 파일은 타입만 가져감)
+import {
+  CF_PRODUCT_CUTS, CF_PRODUCT_PROMPT_SYSTEM, buildCfProductPrompt, cfProductPartsIssue, cfProductPlan, cfProductPlanSystem, checkCfProductPlan, readCfSound, type CfProductPromptParts,
+} from './video-cf-product';
+import type { AudioVoice } from './audio-engine';
 
 // ── 꼴 상수 ─────────────────────────────────────────────────────────────
 
@@ -49,6 +54,15 @@ export type CfShot = keyof typeof CF_SHOTS;
 export type CfPov = keyof typeof CF_POVS;
 export type CfProductSpot = (typeof CF_PRODUCT_SPOTS)[number];
 
+/** ★ C214 그림 속 네모(0 ~ 1 · 왼 · 위 · 오른 · 아래) */
+export type CfMarkBox = [number, number, number, number];
+/** ★ C214 상품에 붙은 로고(읽기 = video-cf-mark.ts) — on = 사진 속 상품 · box = 상품만 자른 그림 속 로고 · side = 화면 기준 · front = 위에 덮인 자락 · sharp = 사진에 또렷하게 찍힘 · given = 고객이 로고 사진을 따로 줌 · wear = 입는 상품 */
+export interface CfMark { on: CfMarkBox; box: CfMarkBox; side: 'left' | 'right' | 'center'; front: 'left' | 'right' | null; sharp: boolean; given?: true; wear?: true; /** 겉면에 표시가 둘 이상(가슴 + 소매 · 신발 한 켤레) = 개수 · 자리를 못 박지 않음 */ many?: true }
+/** ★ C214 깔린 음악 하나(file = 일 폴더 안 이름 · song = 노래(자막 없음)) */
+export interface CfTrack { file: string; song: boolean; title: string; /** 처음 음악의 고른 값(되돌리면 의뢰의 음악 칸도 함께 돌아감) */ pick?: CfSound['music'] }
+/** ★ C214 영상 소리(voice · music = 고른 것 · now · first · changedAt = 서버만 · now = 지금 깔린 음악 · first = 처음 음악) */
+export interface CfSound { voice: AudioVoice | null; music: 'auto' | 'none' | { audioJobId: string; take: number }; now?: CfTrack | null; first?: CfTrack | null; changedAt?: string }
+
 export interface CfBrief {
   brand: string;
   industry: CfIndustry;
@@ -66,6 +80,12 @@ export interface CfBrief {
   cast?: CfCast;
   /** ★ C197 접수한 사진 수(서버만 · 저장 brief · 되살리기 근거 · 엔진 글 · 판정은 읽지 않음) */
   photoCount?: number;
+  /** ★ C214 product = 상품만 나오는 CF(사람 칸 없음 · sound 필수) · 없음 = 사람이 나오는 CF */
+  format?: 'product';
+  /** ★ C214 상품 CF = 고른 나레이션 · 음악 / 사람 CF = 음악을 넣은 뒤에만(서버만) */
+  sound?: CfSound;
+  /** ★ C214 상품 사진마다 읽은 로고(서버만 · 사진 순서 · 없음 = null) */
+  marks?: Array<CfMark | null>;
 }
 export interface CfCut {
   t0: number; t1: number; shot: CfShot; pov: CfPov;
@@ -77,6 +97,8 @@ export interface CfCut {
   who?: number[];
 }
 export interface CfPlan {
+  /** ★ C214 product = 상품 CF 대본(컷 틀 = CF_PRODUCT_CUTS) */
+  format?: 'product';
   concept: string;
   /** ★ C197 by = 말하는 사람 번호(출연 대본만 · 서버 틀) */
   script: Array<{ line: string; cut: number; by?: number }>;
@@ -122,9 +144,12 @@ const text = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, 
 /** CF 의뢰 꼴(A-1) — 칸마다 길이 · 업종 키 · 필수(브랜드 · 업종 · 제품 이름 · 말할 것) */
 export function readCfBrief(raw: unknown): Read<CfBrief> {
   const b = (raw && typeof raw === 'object' ? raw : {}) as any;
+  // ★ C214 상품 CF = 업종 칸을 묻지 않음(안 오면 커머스 · 이 갈래의 글 · 판정은 업종을 읽지 않음)
+  const product = b.format === 'product';
+  if (!product && b.format !== undefined && b.format !== null) return { ok: false, field: 'format', message: '만들 영상을 다시 골라 주세요.' };
   const brief: CfBrief = {
     brand: text(b.brand),
-    industry: b.industry,
+    industry: product && !b.industry ? 'commerce' : b.industry,
     product: { name: text(b.product?.name), use: text(b.product?.use) },
     event: { what: text(b.event?.what), benefit: text(b.event?.benefit), period: text(b.event?.period) },
     message: text(b.message),
@@ -147,6 +172,11 @@ export function readCfBrief(raw: unknown): Read<CfBrief> {
   for (const [field, v, max, required] of caps) {
     if (required && !v) return { ok: false, field, message: '꼭 채울 칸이에요.' };
     if (Array.from(v).length > max) return { ok: false, field, message: `${max}자까지 써 주세요.` };
+  }
+  if (product) {
+    if (b.model || b.cast || b.recipeId) return { ok: false, field: 'format', message: '상품만 나오는 영상에는 모델을 넣을 수 없어요.' };
+    const sound = readCfSound(b.sound);
+    return sound ? { ok: true, value: { ...brief, format: 'product', sound } } : { ok: false, field: 'sound', message: '나레이션과 음악을 골라 주세요.' };
   }
   if (b.recipeId !== undefined && b.recipeId !== null && b.recipeId !== '') {
     if (!recipeOf(b.recipeId)) return { ok: false, field: 'recipeId', message: '예시를 다시 골라 주세요.' };
@@ -178,9 +208,38 @@ const num2 = (v: unknown): number | null => {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 };
 
+/** 「숫자가 아니에요」 칸(사람 CF · 상품 CF 공통) */
+function notNumbersOf(v: unknown): CfPlan['notNumbers'] {
+  const out: CfPlan['notNumbers'] = [];
+  for (const n of Array.isArray(v) ? v.slice(0, 10) : []) {
+    const line = Number(n?.line);
+    const word = text(n?.word);
+    if (Number.isInteger(line) && line >= 1 && word && word.length <= 20) out.push({ line, word });
+  }
+  return out;
+}
+/** ★ C214 상품 CF 대본 꼴 — 읽는 칸 = 콘셉트 · 자리 · 네 줄 · 네 장면 · 숫자 아님 · 나머지(컷 시각 · 크기 · 손 · 의상)는 서버 틀 */
+function readProductPlan(p: any): Read<CfPlan> {
+  const concept = text(p.concept);
+  const place = text(p.place);
+  if (Array.from(concept).length > PLAN_LIMITS.concept) return { ok: false, field: 'concept', message: '한 줄로 줄여 주세요.' };
+  if (!place || Array.from(place).length > PLAN_LIMITS.place) return { ok: false, field: 'place', message: `장소는 ${PLAN_LIMITS.place}자까지 채워 주세요.` };
+  const n = CF_PRODUCT_CUTS.length;
+  if (!Array.isArray(p.script) || p.script.length !== n) return { ok: false, field: 'script', message: '나레이션 줄을 읽지 못했어요.' };
+  if (!Array.isArray(p.cuts) || p.cuts.length !== n) return { ok: false, field: 'cuts', message: '장면을 읽지 못했어요.' };
+  const lines = p.script.map((s: any) => text(s?.line));
+  const actions = p.cuts.map((c: any) => text(c?.action));
+  for (let i = 0; i < n; i++) {
+    if (!lines[i] || Array.from(lines[i]).length > PLAN_LIMITS.line) return { ok: false, field: `script.${i + 1}`, message: `나레이션은 ${PLAN_LIMITS.line}자까지예요.` };
+    if (!actions[i] || Array.from(actions[i]).length > PLAN_LIMITS.action) return { ok: false, field: `cuts.${i + 1}`, message: `장면은 ${PLAN_LIMITS.action}자까지 채워 주세요.` };
+  }
+  return { ok: true, value: cfProductPlan({ concept, place, lines, actions, notNumbers: notNumbersOf(p.notNumbers) }) };
+}
+
 /** 대본 · 컷 꼴 — 칸 이름 · 값 꼴만(규칙 판정 = checkCfScript · checkCfCuts) */
 export function readCfPlan(raw: unknown): Read<CfPlan> {
   const p = (raw && typeof raw === 'object' ? raw : {}) as any;
+  if (p.format === 'product') return readProductPlan(p);
   // ★ C197 출연 대본 = castKey(16자) · 있으면 컷 제품 자리 = cast 만 · 컷 who · 줄 by 필수 · 없으면 cast 자리 = 꼴 밖(한 명 출력 그대로)
   const castKey = typeof p.castKey === 'string' && /^[0-9a-f]{16}$/.test(p.castKey) ? p.castKey : null;
   const person = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 4;
@@ -221,12 +280,7 @@ export function readCfPlan(raw: unknown): Read<CfPlan> {
   const place = text(p.place);
   if (!outfit || Array.from(outfit).length > PLAN_LIMITS.outfit) return { ok: false, field: 'outfit', message: `의상은 ${PLAN_LIMITS.outfit}자까지 채워 주세요.` };
   if (!place || Array.from(place).length > PLAN_LIMITS.place) return { ok: false, field: 'place', message: `장소는 ${PLAN_LIMITS.place}자까지 채워 주세요.` };
-  const notNumbers: CfPlan['notNumbers'] = [];
-  for (const n of Array.isArray(p.notNumbers) ? p.notNumbers.slice(0, 10) : []) {
-    const line = Number(n?.line);
-    const word = text(n?.word);
-    if (Number.isInteger(line) && line >= 1 && word && word.length <= 20) notNumbers.push({ line, word });
-  }
+  const notNumbers = notNumbersOf(p.notNumbers);
   // ★ C210 사람마다 옷 = 출연 대본만(castKey 없음 = 버림) · 빈 글은 통과(cfOutfitFlags 가 그 칸 이름과 함께 막음)
   let outfits: CfPlan['outfits'];
   if (castKey && p.outfits !== undefined) {
@@ -358,32 +412,80 @@ const isEdge = (rest: string, unit: string): boolean => {
 
 export interface CfQuantity { value: number; unit: string; reading: string; at: number; ambiguous: boolean }
 
+/** joined = 뒤에 말이 붙어도 값으로 읽음(「오만원즉시할인」 · 「삼십프로세일」 · 음원 글만 · C214 §14-3) — 십 · 백 · 천 · 만이 든 금액과 「수 + 프로」 · 값이 아닌 말(원피스 · 프로그램)만 뺀다 */
+const NOT_PERCENT_RE = /^(젝트|그램|모션|필|세스|듀서|야구|포즈|페셔널)/;
+const isJoined = (numeral: string, unit: string, rest: string): boolean => (unit === '원' ? /[십백천만]/.test(numeral) && !rest.startsWith('피스') : unit === '프로' && !NOT_PERCENT_RE.test(rest));
 /**
  * 수량 (값, 단위) 쌍 — 낱말 시작(글 처음 · 띄어쓰기 · 문장 부호 뒤)의 한자어 수 읽기(가장 긴 것부터 줄여 가며) → 띄어쓰기 0 ~ 1 → 단위 → 단위 끝 경계.
  * 엇갈림 = 수 읽기가 한 음절 이 · 일 · 오 + 짧은 단위(지시어 「이」 · 외래어 「오일」과 같은 소리).
  */
-export function cfQuantities(reading: string): CfQuantity[] {
+export function cfQuantities(reading: string, joined = false): CfQuantity[] {
   const s = String(reading ?? '');
   const out: CfQuantity[] = [];
   for (let i = 0; i < s.length; i++) {
-    if (i > 0 && !/[\s,.!?·'"]/.test(s[i - 1])) continue;
+    if (i > 0 && !/[\s,.!?·'"]/.test(s[i - 1]) && !(joined && s[i - 1] === '/')) continue;
     let j = i;
-    while (j < s.length && NUMERAL_CHARS.has(s[j])) j++;
+    // 만 뒤는 띄어 써도 한 수(「삼만 오천 원」 · C214 §14-3)
+    while (j < s.length && (NUMERAL_CHARS.has(s[j]) || (s[j] === ' ' && s[j - 1] === '만' && NUMERAL_CHARS.has(s[j + 1])))) j++;
     for (let end = j; end > i; end--) {
       const numeral = s.slice(i, end);
-      const value = sinoValue(numeral);
+      const value = sinoValue(numeral.replace(/ /g, ''));
       if (value === null) continue;
       let k = end;
       if (s[k] === ' ') k++;
       const u = CF_UNITS.find((x) => s.startsWith(x.s, k));
       if (!u) continue;
       const rest = s.slice(k + u.s.length);
-      if (u.edge && !isEdge(rest, u.unit)) continue;
+      if (u.edge && !isEdge(rest, u.unit) && !(joined && isJoined(numeral, u.s, rest))) continue;
       out.push({ value, unit: u.unit, reading: s.slice(i, k + u.s.length), at: i, ambiguous: ['이', '일', '오'].includes(numeral) && SHORT_UNITS.has(u.unit) });
+      i = k + u.s.length - 1;   // 읽은 자리 뒤부터(「오천 원」을 또 세지 않게)
       break;
     }
   }
   return out;
+}
+
+/**
+ * 말로 쓴 수량 → 숫자로 쓴 글(cfReading 의 거꾸로 · C214 §14-3 · 음원 글만) — 「삼만 오천 원」 = 35000원 · 「삼십 퍼센트」 · 「삼십 프로」 · 「30프로」 = 30% · 「원 플러스 원」 = 1+1
+ *   혜택 판정(copy-benefit-detector)이 숫자를 읽으므로 글과 근거를 둘 다 이걸로 옮겨서 잰다. 0은 「영 원」 · 「영 퍼센트」만(붙여 쓴 「영원」은 낱말)
+ *   「N 프로」 = 언제나 % — 휴대폰 이름만 「모델」로 가림(글은 근거에 같은 이름이 있을 때만 · 근거를 옮길 때는 ground 를 비움)
+ */
+const PHONES: Record<string, string> = { iphone: '아이폰', buds: '버즈', galaxybook: '갤럭시북', xiaomi: '샤오미', redminote: '홍미노트', pixel: '픽셀' };
+const PHONE_NAME_RE = /갤럭시\s*북|홍미\s*노트|iphone|buds|galaxy\s*book|xiaomi|redmi\s*note|pixel/gi;
+/** 「프로」가 나온 세대 번호의 범위 — 이 밖의 「N프로」는 할인율(「아이폰 30프로 할인」). ponytail: 새 세대가 20을 넘으면 윗값만 올린다 */
+const PHONE_GEN: Record<string, [number, number]> = { 아이폰: [11, 19], 버즈: [2, 9], 갤럭시북: [2, 9], 샤오미: [10, 19], 홍미노트: [8, 19], 픽셀: [6, 19] };
+/** 모델과 모델을 잇는 말 · 휴대폰 이름 뒤에 이어질 수 있는 것(같은 줄) = 번호 · 구분 · 잇는 말 · 모델 말 */
+const PHONE_JOIN = '와|과|랑|하고|및|또는|혹은|그리고|나|부터|[&~+]';   // 「이랑」의 「이」는 아래 한글 수가 받음(두 갈래로 읽히면 되풀이 글에서 멈춤)
+const PHONE_LIST = `(?:[\\d \\t·/,]|${PHONE_JOIN}|프로|맥스|플러스|미니|에어|모델|pro|max|plus|mini|air|[일이삼사오육칠팔구십])*`;
+const PHONE_JOIN_RE = new RegExp(`(?:${PHONE_JOIN})\\s*$`);
+const PHONE_HEAD_RE = new RegExp(`(${Object.keys(PHONE_GEN).join('|')})(${PHONE_LIST})$`, 'i');
+const SPOKEN_PCT_RE = new RegExp(`(\\d)\\s*(?:퍼센트|프로(?!${NOT_PERCENT_RE.source.slice(1)}))`, 'g');
+export function cfWritten(src: string, ground?: string): string {
+  const s = String(src ?? '').normalize('NFKC').replace(/(원|투)\s*플러스\s*원/g, (_m, a: string) => `${a === '투' ? 2 : 1}+1`);
+  const flat = ground?.replace(/[^\S\n]+/g, '');   // 줄은 남김(상품 칸과 꼭 넣을 말 칸을 이어 읽지 않게)
+  let out = '';
+  let at = 0;
+  for (const q of cfQuantities(s, true)) {
+    if (q.ambiguous || (!q.value && q.unit !== '퍼센트' && !(q.unit === '원' && q.reading.includes(' ')))) continue;
+    out += `${s.slice(at, q.at)}${q.value}${q.reading.endsWith('프로') ? '프로' : q.unit}`;
+    at = q.at + q.reading.length;
+  }
+  return (out + s.slice(at))
+    .replace(PHONE_NAME_RE, (n) => { const k = n.replace(/\s+/g, '').toLowerCase(); return PHONES[k] ?? k; })
+    .replace(/(\d+)\s*(프로|pro(?=max|[^a-z]|$))/gi, (m, no: string, pro: string, i: number, all: string) => {
+      const head = PHONE_HEAD_RE.exec(all.slice(0, i));
+      if (!head) return m;
+      const [, name, before] = head;
+      const [from, to] = PHONE_GEN[name];
+      if (Number(no) < from || Number(no) > to) return m;
+      // 글 = 근거에서 모델로 읽힌 번호일 때만(「16/17모델」의 16 · 17) · 「10대 한정」의 10은 아님
+      if (flat !== undefined) return new RegExp(`${name}${PHONE_LIST}(?<!\\d)${no}(?!\\d)(?=${PHONE_LIST}모델)`, 'i').test(flat) ? `${no}모델` : m;
+      // 근거 = 이름 바로 뒤 · 영문 Pro · 붙여 쓴 「/」 나 잇는 말로 이음 · 앞 번호와 이어지는 세대(한 세대 앞 ~ 두 세대 뒤) = 이름. 아니면 할인율(「아이폰 17 · 15프로 할인」)
+      const last = before.match(/\d+|(?<!\d)[일이삼사오육칠팔구십]+/g)?.pop() ?? '';
+      const step = Number(no) - (/^\d/.test(last) ? Number(last) : sinoValue(last) ?? NaN);
+      return !before.trim() || pro !== '프로' || /\S\/$/.test(before) || PHONE_JOIN_RE.test(before) || (/[·,/]\s*$/.test(before) && step >= -1 && step <= 2) ? `${no}모델` : m;
+    })
+    .replace(SPOKEN_PCT_RE, '$1%');
 }
 
 const pairKey = (q: { value: number; unit: string }) => `${q.value}|${q.unit}`;
@@ -506,12 +608,19 @@ export const cfLocked = (flags: readonly CfFlag[]): boolean => flags.some((f) =>
  * 대본 · 컷 판정 하나(⑥ ⑦) — 짜기 · 다시 판정(A-3) · 접수(B-1)가 같이 부른다.
  * ★ C195 대본은 짠 모델에 묶임 = plan 모델 ≠ 의뢰 모델 = 잠금(옛 모델 옷 · 동작이 새 모델 영상으로 가지 않게 · 설계 §3-2b)
  */
-export const cfFlagsOf = (plan: CfPlan, brief: CfBrief, hasProduct: boolean): CfFlag[] => [
+export const cfFlagsOf = (plan: CfPlan, brief: CfBrief, hasProduct: boolean): CfFlag[] => (plan.format !== brief.format
+  ? [{ field: 'plan', code: 'PLAN_FORMAT', message: '만들 영상을 바꿨어요. 대본을 다시 짜 주세요.', lock: true }]   // ★ C214 상품 CF ↔ 사람 CF
+  : brief.format === 'product' ? productFlags(plan, brief, hasProduct) : [
   ...checkCfScript(plan, brief, brief.cast ? castFrame(cfCastModels(brief.cast)).lines.length : 3), ...checkCfCuts(plan, hasProduct),
   ...(cfModelOf(plan.model).id !== cfModelOf(brief.model).id ? [{ field: 'plan', code: 'PLAN_MODEL', message: '모델을 바꿨어요. 대본 · 컷을 다시 짜 주세요.', lock: true }] : []),
   // ★ C197 출연 판정(출연일 때만) · CAST_CHANGED = 양방향(출연 ↔ 한 명 · 출연 바꿈 · 한 명 대본 + 한 명 의뢰 = 서지 않음)
   ...(brief.cast ? checkCfCastScript(plan, brief, cfLineSyllables(plan)) : []),
   ...(!!brief.cast !== !!plan.castKey || (brief.cast && plan.castKey !== cfCastKey(brief.cast)) ? [{ field: 'plan', code: 'CAST_CHANGED', message: '출연 · 짝을 바꿨어요. 대본을 다시 짜 주세요.', lock: true }] : []),
+]);
+/** ★ C214 상품 CF 판정 = 대사 판정 그대로(네 줄) + 장면 · 줄마다 길이 + 상품 사진 필수(컷 틀은 readCfPlan 이 서버 값으로 채움) */
+const productFlags = (plan: CfPlan, brief: CfBrief, hasProduct: boolean): CfFlag[] => [
+  ...checkCfScript(plan, brief, CF_PRODUCT_CUTS.length), ...checkCfProductPlan(plan, cfLineSyllables(plan)),
+  ...(hasProduct ? [] : [{ field: 'photos', code: 'PRODUCT_PHOTO', message: '상품 사진을 넣어 주세요.', lock: true }]),
 ];
 
 /** 시안 입력 판정(B-1 · 서버가 진실) — 꼴 밖 = CF_PLAN_INVALID(칸 · 까닭) · 잠그는 flag = CF_PLAN_LOCKED · 화면 · Team 다리 공통 */
@@ -602,7 +711,8 @@ export function assembleRecipePlan(recipe: CfRecipe, raw: any, hasProduct: boole
 }
 
 /** 대본 · 컷 짜기(A-2) — 글 AI 한 번(원천 video-cf-plan · 단가표 미등록 = 0크레딧 · 캐시 0) → 꼴 → 판정 · 꼴 밖 = 다시 짜기 0 · 레시피 = 입력 계약(C182 §3-3) */
-export async function planCf(brief: CfBrief, opts: { hasProduct: boolean; companyId: string; userId?: string | null; recipe?: CfRecipe | null; dress?: boolean }, call: typeof callAIWithFallback = callAIWithFallback): Promise<PlanOut> {
+export async function planCf(brief: CfBrief, opts: { hasProduct: boolean; companyId: string; userId?: string | null; recipe?: CfRecipe | null; dress?: boolean; seen?: CfProductSeen }, call: typeof callAIWithFallback = callAIWithFallback): Promise<PlanOut> {
+  if (brief.format === 'product') return planCfProduct(brief, opts, call);   // ★ C214 상품 CF = 틀 · 글 · 판정이 다른 갈래
   if (brief.cast) return planCfCast(brief, opts, call);   // ★ C197 출연 = 틀 · 조립 · 판정이 다른 갈래(한 명 = 아래 그대로)
   const fail: PlanOut = { ok: false, code: 'CF_PLAN_FAILED', message: '대본을 짜지 못했어요. 다시 눌러 주세요.' };
   const recipe = opts.recipe ?? null;
@@ -631,6 +741,31 @@ export async function planCf(brief: CfBrief, opts: { hasProduct: boolean; compan
   const r = readCfPlan(shaped && typeof shaped === 'object' ? { ...(shaped as object), model: m.id === CF_DEFAULT_MODEL.id ? undefined : m.id } : shaped);
   if (!r.ok) return fail;
   return { ok: true, plan: r.value, flags: cfFlagsOf(r.value, brief, opts.hasProduct) };
+}
+
+/** ★ C214 대본이 아는 상품(사진 읽기 답의 생김새 · near = 셋째 장면이 로고를 크게 잡음) */
+export interface CfProductSeen { look: string; near: boolean }
+/** ★ C214 상품 CF 대본 짜기 — 글 AI 한 번(원천 video-cf-plan · 0크레딧) · 틀 = CF_PRODUCT_CUTS · 꼴 밖 = 다시 짜기 0(사람 CF 와 같은 규칙) */
+async function planCfProduct(brief: CfBrief, opts: { hasProduct: boolean; companyId: string; userId?: string | null; seen?: CfProductSeen }, call: typeof callAIWithFallback): Promise<PlanOut> {
+  const fail: PlanOut = { ok: false, code: 'CF_PLAN_FAILED', message: '대본을 짜지 못했어요. 다시 눌러 주세요.' };
+  const material = {
+    브랜드: brief.brand, 상품: brief.product.name, 생김새: opts.seen?.look ?? null, 쓰는법: brief.product.use || null,
+    행사: brief.event.what || null, 혜택: brief.event.benefit || null, 기간: brief.event.period || null, 말할것: brief.message, 분위기: brief.tone || null, 장소생각: brief.place || null,
+    셋째장면: opts.seen?.near ? '상품에 붙은 로고를 크게' : '소재나 마감을 가까이',
+    틀: CF_PRODUCT_CUTS.map((c, i) => ({ 장면: i + 1, 시작: c.t0, 끝: c.t1, 보이는것: c.ko, 줄음절: `${c.max}음절까지` })),
+  };
+  let out: string;
+  try {
+    const { system } = await composeVoicePrompt({ companyId: opts.companyId, brandUserId: opts.userId ?? null, producer: 'video-cf-plan', mode: 'write', scope: 'tone', kind: resolveCopyIntent({ isAd: true }).kind, basePrompt: cfProductPlanSystem(cfPlanLineRules(LINE_WORD[CF_PRODUCT_CUTS.length]), CF_PLAN_EFFICACY) });
+    out = await call({ system, userMessage: `자료(JSON):\n${JSON.stringify(material)}`, maxTokens: 1500, temperature: 0.5, companyId: opts.companyId, userId: opts.userId ?? undefined, source: 'video-cf-plan', noCache: true });
+  } catch {
+    return fail;
+  }
+  const raw = jsonOf(out);
+  if (!raw || !Array.isArray(raw.script) || !Array.isArray(raw.cuts)) return fail;
+  const line = (v: any, k: string) => (typeof v === 'string' ? v : v?.[k]);
+  const r = readCfPlan({ format: 'product', concept: raw.concept, place: raw.place, script: raw.script.map((s: any) => ({ line: line(s, 'line') })), cuts: raw.cuts.map((c: any) => ({ action: line(c, 'action') })) });
+  return r.ok ? { ok: true, plan: r.value, flags: cfFlagsOf(r.value, brief, opts.hasProduct) } : fail;
 }
 
 const KO_CALL = (cast: CfCast, by: number) => CF_CAST_CALLS[cast.people[by - 1].call].ko;
@@ -856,11 +991,13 @@ const sec = (n: number) => n.toFixed(2);
 /** 「컷 3과 컷 5」 — 숫자 읽기 받침으로 과 · 와 */
 const withGwa = (n: number) => `컷 ${n}${[0, 1, 3, 6, 7, 8].includes(n % 10) ? '과' : '와'}`;
 
+/** ★ C214 로고 문단(글 = video-cf-mark.ts markSentences · 상품 낱말은 쓴 뒤에야 앎) · near = 입은 상품 + 선명한 로고 그림 = 말하는 허리 컷을 가슴까지 당김(엔진 글만 · 저장된 컷은 그대로) */
+export interface CfLogoText { text: (noun: string) => string; near: boolean }
 /**
  * 조립(B-3 · 결온 v3 video.txt 골격) — Style → References → Outfit → Narrative → Hands and product → Dynamic Description → Static Description → 오디오 → 금지 줄.
  * 오디오 절의 대사 = plan 글자 그대로(AI 를 지나지 않음) · ★ C195 참조 문장 · 말투 · 목소리 · 대명사 = opts.model(없음 = 기본 · 지금 글자 그대로).
  */
-export function buildCfPrompt(parts: CfPromptParts, plan: CfPlan, opts: { hasProduct: boolean; industry: CfIndustry; ambience?: string; model?: CfModel }): string {
+export function buildCfPrompt(parts: CfPromptParts, plan: CfPlan, opts: { hasProduct: boolean; industry: CfIndustry; ambience?: string; model?: CfModel; logo?: CfLogoText | null }): string {
   const m = opts.model ?? CF_DEFAULT_MODEL;
   const p = cfPronouns(m);
   const povs = new Set(plan.cuts.map((c) => c.pov));
@@ -869,7 +1006,7 @@ export function buildCfPrompt(parts: CfPromptParts, plan: CfPlan, opts: { hasPro
     : povs.has('selfie') ? 'SELFIE POV: handheld front-camera selfie cuts with a light natural micro-shake.' : 'STATIC POV: locked-off static camera cuts.';
   const n = plan.cuts.length;
   const cutLines = plan.cuts.map((c, i) => {
-    const head = `Cut ${i + 1} (${sec(c.t0)}-${sec(c.t1)}s): ${CF_SHOTS[c.shot]}, ${CF_POVS[c.pov]}: `;
+    const head = `Cut ${i + 1} (${sec(c.t0)}-${sec(c.t1)}s): ${CF_SHOTS[opts.logo?.near && c.shot === 'waist' && c.speaks !== null ? 'chest' : c.shot]}, ${CF_POVS[c.pov]}: `;
     const action = parts.cuts[i].action.trim().replace(/[.;]?$/, '.');
     if (i === n - 1) return `${head}This last cut lasts the final ${(c.t1 - c.t0).toFixed(1)} seconds. ${action} Nobody speaks and ${p.pos} lips stay closed; the clip ends on ${p.pos} smile, mid-motion.`;
     const say = c.speaks !== null ? `${p.Sub} says the ${ORDINAL[c.speaks - 1]} line.` : `Nobody speaks and ${p.pos} lips stay closed.`;
@@ -891,6 +1028,7 @@ export function buildCfPrompt(parts: CfPromptParts, plan: CfPlan, opts: { hasPro
   return [
     `Style & Mood: ${parts.style.trim()} ${povLine}`,
     refs,
+    opts.logo ? opts.logo.text(noun) : '',
     `Outfit in this clip: ${parts.outfit.trim()}`,
     `Narrative Summary: ${parts.narrative.trim().replace(/[.\s]+$/, '')}, in one continuous ${CF_SECONDS}-second clip of ${COUNT_WORD[n] ?? n} cuts. ${m.tone}`,
     !opts.hasProduct ? '' : cfProductMode(plan) === 'worn' ? cfWornRule(noun, p) : cfHandsRule(noun, parts.surface.trim(), p),
@@ -991,7 +1129,7 @@ const CAST_FULL_OUTFIT: readonly string[] = ['bottom', 'dress', 'sleep', 'swim',
  * 대사 = plan 글자 그대로 · 짝 · 생김새 · 목소리 = 서버(출연 · 사진 읽기 답 · 모델 표) · AI 몫 = parts.
  * ★ C210 상품을 누가 갖는지 말하는 문장(짝 목록 · 상품 사진 · 고정 옷 · each with their own · 쉬는 손 · Hands)은 모두 owns · wears · shared 한 번 센 값에서 만듦(설계서 §2-6 나 표).
  */
-export function buildCfCastPrompt(parts: CfCastPromptParts, plan: CfPlan, cast: CfCast, opts: { industry: CfIndustry; ambience?: string }): string {
+export function buildCfCastPrompt(parts: CfCastPromptParts, plan: CfPlan, cast: CfCast, opts: { industry: CfIndustry; ambience?: string; logoText?: string }): string {
   const models = cfCastModels(cast);
   const N = models.length;
   const reads = cast.products.map((p) => p.read!);
@@ -1061,6 +1199,7 @@ export function buildCfCastPrompt(parts: CfCastPromptParts, plan: CfPlan, cast: 
   return [
     `Style & Mood: ${parts.style.trim()} STATIC POV: locked-off static camera cuts.`,
     refs,
+    opts.logoText ?? '',   // ★ C214 상품마다 로고 자리(그림은 보내지 않음 · 참조 차례 그대로)
     pairing,
     `Narrative Summary: ${parts.narrative.trim().replace(/[.\s]+$/, '')}, in one continuous ${CF_SECONDS}-second clip of ${COUNT_WORD[n] ?? n} cuts. Warm, cheerful and natural, genuine and human, never shouting, never exaggerated.`,
     hands,
@@ -1084,7 +1223,7 @@ export const sha256 = (s: string | Buffer): string => crypto.createHash('sha256'
 export type PromptOut = { ok: true; prompt: string; sha256: string } | { ok: false; code: 'CF_PROMPT_FAILED'; message: string };
 
 /** 프롬프트 쓰기(B-2) → 판정 → 조립(B-3) → 대본 대조 — 그림 AI 한 번(원천 video-cf-prompt · 시안 단가에 포함 = 따로 걷지 않음) · ★ C195 model 없음 = 기본 모델 */
-export async function writeCfPrompt(input: { plan: CfPlan; industry: CfIndustry; productImage: { media_type: string; data: string } | null; companyId: string; recipe?: CfRecipe | null; model?: CfModel }, call: typeof callAIWithFallback = callAIWithFallback): Promise<PromptOut> {
+export async function writeCfPrompt(input: { plan: CfPlan; industry: CfIndustry; productImage: { media_type: string; data: string } | null; companyId: string; recipe?: CfRecipe | null; model?: CfModel; logo?: CfLogoText | null }, call: typeof callAIWithFallback = callAIWithFallback): Promise<PromptOut> {
   const fail: PromptOut = { ok: false, code: 'CF_PROMPT_FAILED', message: '영상 지시문을 쓰지 못했어요. 다시 만들어 주세요.' };
   const hasProduct = !!input.productImage;
   const m = input.model ?? CF_DEFAULT_MODEL;
@@ -1114,7 +1253,7 @@ export async function writeCfPrompt(input: { plan: CfPlan; industry: CfIndustry;
     cuts: j.cuts.map((c: any) => ({ t0: Number(c?.t0), t1: Number(c?.t1), action: String(c?.action ?? '') })), static: pins ? pins.static : String(j.static ?? ''),
   };
   if (checkCfPromptParts(parts, input.plan, hasProduct)) return fail;
-  const prompt = buildCfPrompt(parts, input.plan, { hasProduct, industry: input.industry, model: m, ...(pins ? { ambience: pins.ambience } : {}) });
+  const prompt = buildCfPrompt(parts, input.plan, { hasProduct, industry: input.industry, model: m, ...(pins ? { ambience: pins.ambience } : {}), ...(input.logo ? { logo: input.logo } : {}) });
   try { cfLineCheck(prompt, input.plan); } catch { return fail; }
   return { ok: true, prompt, sha256: sha256(prompt) };
 }
@@ -1123,7 +1262,7 @@ export async function writeCfPrompt(input: { plan: CfPlan; industry: CfIndustry;
  * ★ C197 출연 엔진 글 쓰기(§3-7) — 글 AI 한 번(그림 0 · 상품 생김새 · 낱말 = 저장 brief 의 사진 읽기 답 · 원천 video-cf-prompt) → 판정 → 조립 → 대본 대조.
  * 사진 읽기 답이 빠진 상품이 있으면 실패(접수 입구가 붙였어야 함 · 모르는 것을 통과로 접지 않음).
  */
-export async function writeCfCastPrompt(input: { plan: CfPlan; brief: CfBrief; companyId: string; recipe?: CfRecipe | null }, call: typeof callAIWithFallback = callAIWithFallback): Promise<PromptOut> {
+export async function writeCfCastPrompt(input: { plan: CfPlan; brief: CfBrief; companyId: string; recipe?: CfRecipe | null; logoText?: string }, call: typeof callAIWithFallback = callAIWithFallback): Promise<PromptOut> {
   const fail: PromptOut = { ok: false, code: 'CF_PROMPT_FAILED', message: '영상 지시문을 쓰지 못했어요. 다시 만들어 주세요.' };
   const cast = input.brief.cast;
   if (!cast || cast.products.some((p) => !p.read)) return fail;
@@ -1153,18 +1292,38 @@ export async function writeCfCastPrompt(input: { plan: CfPlan; brief: CfBrief; c
     ...(outfits ? { outfits: Array.isArray(j.outfits) ? j.outfits.map((o: unknown) => String(o ?? '')) : [] } : {}),
   };
   if (checkCfCastPromptParts(parts, input.plan, cast)) return fail;
-  const prompt = buildCfCastPrompt(parts, input.plan, cast, { industry: input.brief.industry, ...(pins ? { ambience: pins.ambience } : {}) });
+  const prompt = buildCfCastPrompt(parts, input.plan, cast, { industry: input.brief.industry, ...(pins ? { ambience: pins.ambience } : {}), ...(input.logoText ? { logoText: input.logoText } : {}) });
   try { cfCastLineCheck(prompt, input.plan, cast); } catch { return fail; }
   return { ok: true, prompt, sha256: sha256(prompt) };
 }
 
+/** ★ C214 상품 CF 엔진 글 쓰기 — 그림 AI 한 번(원천 video-cf-prompt) → 공통 판정(partIssue) + 상품 CF 판정 → 조립 · 대사가 없어 따옴표 0(소리는 우리가 얹음) */
+export async function writeCfProductPrompt(input: { plan: CfPlan; brief: CfBrief; productImage: { media_type: string; data: string }; companyId: string; logo: { text: (noun: string) => string; near: boolean } | null }, call: typeof callAIWithFallback = callAIWithFallback): Promise<PromptOut> {
+  const fail: PromptOut = { ok: false, code: 'CF_PROMPT_FAILED', message: '영상 지시문을 쓰지 못했어요. 다시 만들어 주세요.' };
+  const material = {
+    concept: input.plan.concept, place: input.plan.place, mood: input.brief.tone || null,
+    scenes: input.plan.cuts.map((c, i) => ({ scene: i + 1, shows: i === 2 ? (input.logo?.near ? 'the brand mark on the product, large' : 'the material and finish, close') : i === 1 ? 'one detail of the product, close' : 'the whole product', given: c.action })),
+  };
+  const out = await call({
+    system: CF_PRODUCT_PROMPT_SYSTEM, userMessage: `Material (JSON, Korean values to translate) + one product photo:\n${JSON.stringify(material)}`, maxTokens: 1500, temperature: 0.4,
+    companyId: input.companyId, source: 'video-cf-prompt', noCache: true, images: [input.productImage],
+  }).catch(() => '');
+  const j = jsonOf(out);
+  if (!j || !Array.isArray(j.cuts)) return fail;
+  const parts: CfProductPromptParts = { style: String(j.style ?? ''), productLook: String(j.productLook ?? ''), productNoun: String(j.productNoun ?? ''), setting: String(j.setting ?? ''), static: String(j.static ?? ''), cuts: j.cuts.map((c: unknown) => String(c ?? '')) };
+  const { cuts, ...rest } = parts;
+  if ([...Object.entries(rest), ...cuts.map((c, i): [string, string] => [`cut${i + 1}`, c])].some(([k, v]) => partIssue(k, v, true)) || cfProductPartsIssue(parts)) return fail;
+  const prompt = buildCfProductPrompt(parts, { markText: input.logo ? input.logo.text(parts.productNoun.trim()) : '', closeup: !!input.logo?.near, forbidProduct: cfForbidProduct(parts.productNoun.trim()) });
+  return prompt.includes('"') ? fail : { ok: true, prompt, sha256: sha256(prompt) };
+}
+
 // ── 출고 관문 판정(C · 순수) ──────────────────────────────────────────────
 
-export interface CfCheck { gate: 'C-1' | 'C-2' | 'C-3' | 'C-4' | 'C-5'; ok: boolean; notes: string[]; at?: number[] }
+export interface CfCheck { gate: 'C-1' | 'C-2' | 'C-3' | 'C-4' | 'C-5' | 'C-6'; ok: boolean; notes: string[]; at?: number[] }
 
 /** 파일 꼴(C-2 · 마무리 꼴 검사도 같은 함수) — 길이 14.5 ~ 15.5 · 9:16(1% 안) · 영상 줄 1 · 소리 줄 1 · 끝까지 풀림 */
 export interface CfProbe { durationSec: number; width: number; height: number; videoStreams: number; audioStreams: number; decodedOk: boolean; videoCodec?: string; audioCodec?: string; fps?: number }
-export function checkCfFile(p: CfProbe, opts: { minWidth?: number; minHeight?: number } = {}): CfCheck {
+export function checkCfFile(p: CfProbe, opts: { minWidth?: number; minHeight?: number; silent?: boolean } = {}): CfCheck {
   const notes: string[] = [];
   if (!(p.durationSec >= 14.5 && p.durationSec <= 15.5)) notes.push(`길이 ${p.durationSec.toFixed(2)}초`);
   const ratio = p.width && p.height ? (p.width / p.height) / (9 / 16) : 0;
@@ -1172,7 +1331,7 @@ export function checkCfFile(p: CfProbe, opts: { minWidth?: number; minHeight?: n
   // once 원본 = 정규화 전 해상도(C182 §2-4 · 작게 온 원본을 1080p 로 늘려 저장하지 않게)
   if ((opts.minWidth && p.width < opts.minWidth) || (opts.minHeight && p.height < opts.minHeight)) notes.push(`해상도 ${p.width}×${p.height}`);
   if (p.videoStreams !== 1) notes.push(`영상 줄 ${p.videoStreams}`);
-  if (p.audioStreams !== 1) notes.push(`소리 줄 ${p.audioStreams}`);
+  if (opts.silent ? p.audioStreams > 1 : p.audioStreams !== 1) notes.push(`소리 줄 ${p.audioStreams}`);   // ★ C214 silent = 소리 없이 만든 원본(상품 CF · 소리는 우리가 얹음)
   if (!p.decodedOk) notes.push('끝까지 풀리지 않음');
   return { gate: 'C-2', ok: notes.length === 0, notes };
 }
@@ -1295,20 +1454,21 @@ export const CF_FRAME_WORN_LINE = '제품이 진행자가 입은 옷이면 떠 �
 /** ★ 1228 C212 상품이 있는 일에만 붙이는 판정 한 줄 — 마지막 그림 = 고객 상품 사진(장 번호가 밀리지 않게 맨 뒤) */
 export const CF_FRAME_OWN_LINE = '맨 마지막 그림은 장이 아니라 고객의 제품 사진이다(장 번호에 넣지 않는다). 그 제품에 붙은 로고 · 글자 · 라벨 · 자수는 고객 자기 것이므로 text · logo 로 적지 않는다. 제품이 아닌 곳에 있는 글자 · 로고만 적는다.';
 
-/** 화면(C-5) — 그림 AI 답(JSON) → 한 장이라도 걸리면 탈락 + 그 시각 · 답 꼴이 틀림 = 탈락(모르는 것을 통과로 접지 않음) */
-export function judgeCfFrames(aiOut: string, frameCount: number, stepSec = 0.5): CfCheck {
+/** 화면(C-5) — 그림 AI 답(JSON) → 한 장이라도 걸리면 탈락 + 그 시각 · 답 꼴이 틀림 = 탈락(모르는 것을 통과로 접지 않음) · ★ C214 table = 항목 표 · twice = 바로 옆 장에도 있을 때만 걸리는 항목 */
+export function judgeCfFrames(aiOut: string, frameCount: number, stepSec = 0.5, table: Record<string, string> = CF_FRAME_HITS, twice: readonly string[] = []): CfCheck {
   const j = jsonOf(aiOut);
   if (!j || !Array.isArray(j.frames)) return { gate: 'C-5', ok: false, notes: ['화면 판정 답을 읽지 못함'] };
   const notes: string[] = [];
   const at: number[] = [];
   let malformed = false;
+  const has = (i: number, h: string) => j.frames.some((f: any) => f?.i === i && Array.isArray(f?.hits) && f.hits.includes(h));
   for (const f of j.frames) {
     const i = f?.i;   // JSON 숫자만(글자 「12」 · true 를 숫자로 바꾸지 않음)
     // 장 번호 · hits 꼴 · 항목 이름 중 하나라도 틀림 = 판정 실패(틀린 보고를 버려 통과로 접지 않음) · 걸린 것 없는 장(hits 빈 배열)만 건너뜀
     if (typeof i !== 'number' || !Number.isInteger(i) || i < 1 || i > frameCount || !Array.isArray(f?.hits)) { malformed = true; continue; }
     const raw = f.hits as unknown[];
-    if (raw.some((h) => typeof h !== 'string' || !Object.hasOwn(CF_FRAME_HITS, h))) malformed = true;
-    const hits = raw.flatMap((h) => (typeof h === 'string' && Object.hasOwn(CF_FRAME_HITS, h) ? [CF_FRAME_HITS[h]] : []));
+    if (raw.some((h) => typeof h !== 'string' || !Object.hasOwn(table, h))) malformed = true;
+    const hits = raw.flatMap((h) => (typeof h === 'string' && Object.hasOwn(table, h) && (!twice.includes(h) || has(i - 1, h) || has(i + 1, h)) ? [table[h]] : []));
     if (!hits.length) continue;
     const t = Math.round((i - 1) * stepSec * 10) / 10;
     at.push(t);
@@ -1318,7 +1478,7 @@ export function judgeCfFrames(aiOut: string, frameCount: number, stepSec = 0.5):
   return { gate: 'C-5', ok: notes.length === 0, notes, at };
 }
 
-const GATE_NAME: Record<CfCheck['gate'], string> = { 'C-1': '대본', 'C-2': '파일', 'C-3': '대사', 'C-4': '컷', 'C-5': '화면' };
+const GATE_NAME: Record<CfCheck['gate'], string> = { 'C-1': '대본', 'C-2': '파일', 'C-3': '대사', 'C-4': '컷', 'C-5': '화면', 'C-6': '로고' };
 /** 탈락 문장 한 줄(다리 답 message · 「화면 · 5.8초 제품이 손 밖 / 대사 · 앰버」) */
 export function cfFailMessage(checks: readonly CfCheck[]): string {
   const bad = checks.filter((c) => !c.ok);

@@ -68,11 +68,11 @@ describe('AI 존 표면 불변식', () => {
     expect(code('pages/AiLinePage.tsx')).toContain('data-zone="command"');
   });
 
-  it('타일 15장 = 아이콘·그라데이션이 서로 겹치지 않는다(D9 · ★ 1208 C182 영상 스튜디오 · ★ 1221 C199 행사 페이지 · ★ 1222 C202 스팸 문안 고치기 추가)', () => {
+  it('타일 16장 = 아이콘·그라데이션이 서로 겹치지 않는다(D9 · ★ 1208 C182 영상 스튜디오 · ★ 1221 C199 행사 페이지 · ★ 1222 C202 스팸 문안 고치기 · ★ 1228 C214 음원 스튜디오 추가)', () => {
     const mod = read('constants/ai-operator-modules.ts');
     const block = mod.slice(mod.indexOf('export const SUB_MODULE_CARDS'), mod.indexOf('];', mod.indexOf('export const SUB_MODULE_CARDS')));
     const rows = [...block.matchAll(/\{\s*icon:\s*(\w+),\s*gradient:\s*'([^']+)'[\s\S]*?id:\s*'([a-z-]+)'/g)].map((m) => ({ icon: m[1], gradient: m[2], id: m[3] }));
-    expect(rows.length).toBe(15);
+    expect(rows.length).toBe(16);
     const dupIcon = rows.filter((r, i) => rows.findIndex((x) => x.icon === r.icon) !== i).map((r) => r.id);
     const dupGrad = rows.filter((r, i) => rows.findIndex((x) => x.gradient === r.gradient) !== i).map((r) => r.id);
     expect(dupIcon, '아이콘이 겹친다').toEqual([]);

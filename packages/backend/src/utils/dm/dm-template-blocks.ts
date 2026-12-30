@@ -509,3 +509,12 @@ export function renderTplBlock(props: any): string {
   const motion = senior ? '' : `<style>@keyframes dmTplRise{from{transform:translateY(10px) scale(.985)}to{transform:none}}.dm-tpl-m img{animation:dmTplRise .7s ease-out both}@media (prefers-reduced-motion:reduce){.dm-tpl-m img{animation:none}}</style>`;
   return `<div class="dm-section dm-tpl${senior ? '' : ' dm-tpl-m'}" data-tpl-block="${escapeHtml(block)}">${motion}${fn({ pal: palOf(props?.palette), senior, f: fields })}</div>`;
 }
+
+/**
+ * 그리기 문(/tpl-render)의 답 하나 — 편집 화면은 props 를 `{ props }` 로 감싸 보낸다(tpl-api.ts:renderTpl) · 감싸지 않은 꼴도 받음.
+ * ★ 1229 옛: 라우트가 감싸지 않은 꼴만 읽어 템플릿 블록의 고칠 칸이 0개 · 버전 기록과 블록 조립 화면에는 「[템플릿 블록]」 글자만(12-07 부터 · 가운데 휴대폰 미리보기는 다른 문이라 정상).
+ */
+export function tplRenderOf(body: any): { html: string; fields: TplField[] } {
+  const p = body?.props && typeof body.props === 'object' ? body.props : body;
+  return { html: renderTplBlock(p), fields: TPL_BLOCK_FIELDS[s(p?.block)] || [] };
+}

@@ -22,6 +22,7 @@ import { CF_FRAME_OWN_LINE, CF_FRAME_SYSTEM, CF_FRAME_WORN_LINE, parseSceneTimes
 // ★ C195 자산 폴더 · 해시 검사 = 모델 표 CT(video-cf-models.ts) 한 곳 · 여기서는 다시 내보냄(지금 import 하는 곳 그대로)
 import { CF_ASSET_DIR, CF_DEFAULT_MODEL, cfAssetOk, type CfAsset } from './video-cf-models';
 import { cfFrameCastSystem } from './video-cf-cast';
+import { CF_PRODUCT_FRAME_SYSTEM } from './video-cf-product';   // ★ C214
 export { CF_ASSET_DIR, cfAssetOk };
 
 /** 진행자 기준 시트 v1(④ · 얼굴 · 머리만 따른다) = 기본 모델(Ms.한줄) 시트 · 모델마다 시트 = video-cf-models.ts */
@@ -57,14 +58,14 @@ export function cfSttModels(): [string, string] | null {
   return m.length === 2 && m[0] !== m[1] && !!process.env.OPENAI_API_KEY ? [m[0], m[1]] : null;
 }
 
-const ffmpegBin = () => process.env.VIDEO_CF_FFMPEG || 'ffmpeg';
-const ffprobeBin = () => process.env.VIDEO_CF_FFPROBE || 'ffprobe';
+export const cfFfmpeg = () => process.env.VIDEO_CF_FFMPEG || 'ffmpeg';
+export const cfFfprobe = () => process.env.VIDEO_CF_FFPROBE || 'ffprobe';
 
 let toolsCache: { at: number; ok: boolean } | null = null;
 /** ffmpeg · ffprobe 가 실제로 뜨는가(10분 기억) */
 export async function cfToolsOk(): Promise<boolean> {
   if (toolsCache && Date.now() - toolsCache.at < 10 * 60_000) return toolsCache.ok;
-  const ok = (await Promise.all([runTool(ffmpegBin(), ['-version'], 10_000), runTool(ffprobeBin(), ['-version'], 10_000)])).every((r) => r.code === 0);
+  const ok = (await Promise.all([runTool(cfFfmpeg(), ['-version'], 10_000), runTool(cfFfprobe(), ['-version'], 10_000)])).every((r) => r.code === 0);
   toolsCache = { at: Date.now(), ok };
   return ok;
 }
@@ -96,7 +97,7 @@ export function runTool(bin: string, args: string[], timeoutMs = 120_000): Promi
 
 /** 파일 꼴(C-2) = ffprobe 줄 정보 + 끝까지 풀기 */
 export async function probeCf(abs: string): Promise<CfProbe> {
-  const r = await runTool(ffprobeBin(), ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', abs], 60_000);
+  const r = await runTool(cfFfprobe(), ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', abs], 60_000);
   if (r.code !== 0) throw new CfToolError('CF_PROBE_FAILED', r.stderr.slice(0, 300));
   const probeJson = r.stdout || '{}';   // ffprobe 출력(로컬 도구 · AI 응답 아님)
   const j = JSON.parse(probeJson);
@@ -104,7 +105,7 @@ export async function probeCf(abs: string): Promise<CfProbe> {
   const v = streams.filter((s) => s.codec_type === 'video');
   const a = streams.filter((s) => s.codec_type === 'audio');
   const [n, d] = String(v[0]?.r_frame_rate || '0/1').split('/').map(Number);
-  const decode = await runTool(ffmpegBin(), ['-v', 'error', '-xerror', '-i', abs, '-f', 'null', '-'], 180_000);
+  const decode = await runTool(cfFfmpeg(), ['-v', 'error', '-xerror', '-i', abs, '-f', 'null', '-'], 180_000);
   return {
     durationSec: Number(j.format?.duration) || 0,
     width: Number(v[0]?.width) || 0,
@@ -120,14 +121,14 @@ export async function probeCf(abs: string): Promise<CfProbe> {
 
 /** 장면 바뀜 시각(C-4 · scene 0.25) */
 export async function cfSceneTimes(abs: string): Promise<number[]> {
-  const r = await runTool(ffmpegBin(), ['-hide_banner', '-i', abs, '-vf', "select='gt(scene,0.25)',showinfo", '-an', '-f', 'null', '-'], 180_000);
+  const r = await runTool(cfFfmpeg(), ['-hide_banner', '-i', abs, '-vf', "select='gt(scene,0.25)',showinfo", '-an', '-f', 'null', '-'], 180_000);
   if (r.code !== 0) throw new CfToolError('CF_SCENE_FAILED', r.stderr.slice(-300));
   return parseSceneTimes(r.stderr);
 }
 
 /** 무음 구간(C-3 · −40dB · 0.12초) */
 export async function cfSilences(abs: string, durationSec: number): Promise<Array<[number, number]>> {
-  const r = await runTool(ffmpegBin(), ['-hide_banner', '-i', abs, '-af', 'silencedetect=noise=-40dB:d=0.12', '-vn', '-f', 'null', '-'], 120_000);
+  const r = await runTool(cfFfmpeg(), ['-hide_banner', '-i', abs, '-af', 'silencedetect=noise=-40dB:d=0.12', '-vn', '-f', 'null', '-'], 120_000);
   if (r.code !== 0) throw new CfToolError('CF_SILENCE_FAILED', r.stderr.slice(-300));
   return parseSilences(r.stderr, durationSec);
 }
@@ -136,15 +137,22 @@ export async function cfSilences(abs: string, durationSec: number): Promise<Arra
 export async function cfFrames(abs: string, workDir: string, width = 360): Promise<Buffer[]> {
   const dir = path.join(workDir, 'frames');
   await fsp.mkdir(dir, { recursive: true });
-  const r = await runTool(ffmpegBin(), ['-hide_banner', '-y', '-i', abs, '-vf', `fps=2,scale=${width}:-2`, '-frames:v', '30', '-q:v', '4', path.join(dir, 'f%02d.jpg')], 120_000);
+  const r = await runTool(cfFfmpeg(), ['-hide_banner', '-y', '-i', abs, '-vf', `fps=2,scale=${width}:-2`, '-frames:v', '30', '-q:v', '4', path.join(dir, 'f%02d.jpg')], 120_000);
   if (r.code !== 0) throw new CfToolError('CF_FRAMES_FAILED', r.stderr.slice(-300));
   const names = (await fsp.readdir(dir)).filter((f) => /^f\d{2}\.jpg$/.test(f)).sort();
   return Promise.all(names.map((f) => fsp.readFile(path.join(dir, f))));
 }
 
+/** ★ C214 그 시각의 원본 크기 한 장(PNG · 로고 관문) */
+export async function cfFrameAt(abs: string, at: number, outAbs: string): Promise<Buffer> {
+  const r = await runTool(cfFfmpeg(), ['-hide_banner', '-y', '-ss', at.toFixed(2), '-i', abs, '-frames:v', '1', outAbs], 60_000);
+  if (r.code !== 0) throw new CfToolError('CF_FRAMES_FAILED', r.stderr.slice(-300));
+  return fsp.readFile(outAbs);
+}
+
 /** 받아쓰기용 소리(모노 16kHz WAV) */
 export async function cfAudio(abs: string, outAbs: string): Promise<void> {
-  const r = await runTool(ffmpegBin(), ['-hide_banner', '-y', '-i', abs, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', outAbs], 60_000);
+  const r = await runTool(cfFfmpeg(), ['-hide_banner', '-y', '-i', abs, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', outAbs], 60_000);
   if (r.code !== 0) throw new CfToolError('CF_AUDIO_FAILED', r.stderr.slice(-300));
 }
 
@@ -152,11 +160,13 @@ export async function cfAudio(abs: string, outAbs: string): Promise<void> {
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
+/** ★ C214 얹는 것 — sound = 원본 소리 대신 싣는 소리 파일 · overlays = 1080×1920 투명 PNG 와 보이는 구간(초) · 둘 다 없음 = 인자 배열이 지금과 글자까지 같음 */
+export interface CfDressing { sound?: string; overlays?: Array<{ abs: string; from: number; to: number }> }
 /**
  * 정규화 인자(순수 · 시험 대상) — H.264 yuv420p · 영상 12Mbps 상한 · AAC 128k · faststart · 엔진 fps 그대로 ·
  * 마무리 = 1080×1920(화면비 1% 안만 · 밖은 던짐) · 시안 = 엔진 크기 그대로(짝수) · 표시 = 마지막 컷 시작부터 오른쪽 아래 + 파일 메타.
  */
-export function cfNormalizeArgs(input: { inAbs: string; outAbs: string; markAbs: string; stage: 'draft' | 'final'; width: number; height: number; markFrom: number | null; once?: boolean }): string[] {
+export function cfNormalizeArgs(input: { inAbs: string; outAbs: string; markAbs: string; stage: 'draft' | 'final'; width: number; height: number; markFrom: number | null; once?: boolean } & CfDressing): string[] {
   const ratio = input.width && input.height ? (input.width / input.height) / (9 / 16) : 0;
   // 고정 크기 = 마무리 1080×1920 · once 시안 480×854(C182 §2-4 · 같은 1080p 원본을 줄인 들어보기용)
   const fixed: [number, number] | null = input.stage === 'final' ? [1080, 1920] : input.once ? [480, 854] : null;
@@ -166,18 +176,22 @@ export function cfNormalizeArgs(input: { inAbs: string; outAbs: string; markAbs:
   const markW = even((CF_MARK.width * outW) / 1080);
   const pad = Math.max(4, Math.round((36 * outW) / 1080));
   const from = Math.max(0, Number(input.markFrom ?? 0)).toFixed(2);
-  const graph = `[0:v]scale=${outW}:${outH}:flags=lanczos,setsar=1,format=yuv420p[v];[1:v]scale=${markW}:-1[m];[v][m]overlay=W-w-${pad}:H-h-${pad}:enable='gte(t,${from})'[out]`;
+  const over = input.overlays ?? [];
+  const first = input.sound ? 3 : 2;   // 0 = 원본 · 1 = AI 표시 · 2 = 소리 · 그 뒤 = 글자 그림
+  const layers = over.map((o, i) => `[${first + i}:v]scale=${outW}:${outH}[g${i}];[${i ? `v${i - 1}` : 'v'}][g${i}]overlay=0:0:enable='between(t,${o.from.toFixed(2)},${o.to.toFixed(2)})'[v${i}];`).join('');
+  const graph = `[0:v]scale=${outW}:${outH}:flags=lanczos,setsar=1,format=yuv420p[v];${layers}[1:v]scale=${markW}:-1[m];[${over.length ? `v${over.length - 1}` : 'v'}][m]overlay=W-w-${pad}:H-h-${pad}:enable='gte(t,${from})'[out]`;
   return [
-    '-hide_banner', '-y', '-i', input.inAbs, '-i', input.markAbs, '-filter_complex', graph, '-map', '[out]', '-map', '0:a:0',
+    '-hide_banner', '-y', '-i', input.inAbs, '-i', input.markAbs, ...(input.sound ? ['-i', input.sound] : []), ...over.flatMap((o) => ['-i', o.abs]),
+    '-filter_complex', graph, '-map', '[out]', '-map', input.sound ? '2:a:0' : '0:a:0',
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-maxrate', '12M', '-bufsize', '24M', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
     '-c:a', 'aac', '-b:a', '128k', '-map_metadata', '-1', '-metadata', 'comment=AI 생성 영상', '-movflags', '+faststart', input.outAbs,
   ];
 }
 
 /** 정규화 실행 — 40MB 넘으면 지우고 던짐(CF_FILE_TOO_LARGE · 0크레딧) */
-export async function normalizeCfMp4(input: { inAbs: string; outAbs: string; stage: 'draft' | 'final'; width: number; height: number; markFrom: number | null; once?: boolean }): Promise<{ bytes: number }> {
+export async function normalizeCfMp4(input: { inAbs: string; outAbs: string; stage: 'draft' | 'final'; width: number; height: number; markFrom: number | null; once?: boolean } & CfDressing): Promise<{ bytes: number }> {
   const args = cfNormalizeArgs({ ...input, markAbs: path.join(CF_ASSET_DIR, CF_MARK.file) });
-  const r = await runTool(ffmpegBin(), args, 300_000);
+  const r = await runTool(cfFfmpeg(), args, 300_000);
   if (r.code !== 0) throw new CfToolError('CF_NORMALIZE_FAILED', r.stderr.slice(-300));
   const { size } = await fsp.stat(input.outAbs);
   if (size > CF_FILE_MAX_BYTES) {
@@ -241,6 +255,15 @@ export async function judgeFramesAI(frames: Buffer[], companyId: string, opts: {
   });
 }
 
+/** ★ C214 상품 CF 화면 판정(C-5) 그림 AI — 장들 + 맨 뒤 상품 사진 한 장(시트 없음 · 사람이 없어야 함) */
+export async function judgeProductFramesAI(frames: Buffer[], companyId: string, product: { mime: string; buf: Buffer }): Promise<string> {
+  return callAIWithFallback({
+    system: CF_PRODUCT_FRAME_SYSTEM, userMessage: `장 ${frames.length}장(0.5초 간격) + 상품 사진 1장. 걸린 장만 JSON 으로.`,
+    maxTokens: 1500, temperature: 0, companyId, source: 'video-cf-frames', noCache: true,
+    images: [...frames.map((f) => ({ media_type: 'image/jpeg', data: f.toString('base64') })), { media_type: product.mime, data: product.buf.toString('base64') }],
+  });
+}
+
 /** ★ C197 출연 화면 판정(C-5) 그림 AI — 시트 N장(사람 순서) + 상품 사진 P장(사진 순서) + 장들 · 글 = cfFrameCastSystem · 판정 = judgeCfCastFrames */
 export async function judgeCastFramesAI(frames: Buffer[], companyId: string, opts: { sheets: CfAsset[]; products: Array<{ mime: string; buf: Buffer }> }): Promise<string> {
   const sheets = await Promise.all(opts.sheets.map((s) => fsp.readFile(path.join(CF_ASSET_DIR, s.file))));
@@ -289,7 +312,7 @@ export const cfSubmitPath = (model: string, stage: 'draft' | 'final') => (stage 
  * once = 1080p 로 한 번 만들고 시안 = 같은 원본을 480×854 로 줄임 · 완성 = 엔진 호출 0.
  */
 export type CfEngineMode = 'finalize' | 'once';
-export interface CfEngineProfile { mode: CfEngineMode; draftBody: (prompt: string, imageUrls: string[]) => Record<string, unknown> }
+export interface CfEngineProfile { mode: CfEngineMode; draftBody: (prompt: string, imageUrls: string[], opts?: { silent?: boolean }) => Record<string, unknown> }
 /**
  * 꼴 표(모델 경로 → 꼴 · 시안 본문) · 표에 없는 모델 = finalize + cfDraftBody = 지금 동작 그대로.
  * ★ 1220 해피완(Harold 「해피완으로 바꿔」) = 공식 문서 docs.higgsfield.ai/docs/models/happy-wan/reference-to-video 의 칸 이름 그대로 ·
@@ -298,7 +321,8 @@ export interface CfEngineProfile { mode: CfEngineMode; draftBody: (prompt: strin
 export const CF_ENGINE_PROFILES: Record<string, CfEngineProfile> = {
   'alibaba/happy-wan/reference-to-video': {
     mode: 'once',
-    draftBody: (prompt, imageUrls) => ({ prompt, image_urls: imageUrls, aspect_ratio: '9:16', duration: 15, resolution: '1080p', generate_audio: true }),
+    // ★ C214 silent = 상품 CF(나레이션 · 음악은 우리가 얹음)
+    draftBody: (prompt, imageUrls, opts) => ({ prompt, image_urls: imageUrls, aspect_ratio: '9:16', duration: 15, resolution: '1080p', generate_audio: !opts?.silent }),
   },
 };
 export const cfEngineProfile = (model: string): CfEngineProfile => CF_ENGINE_PROFILES[model] ?? { mode: 'finalize', draftBody: cfDraftBody };
@@ -338,7 +362,7 @@ export async function engineStatus(c: CfEngineConfig, requestId: string): Promis
   }
 }
 
-/** 결과 받기 — https · 호스트 허용 목록 · 60MB 상한 · 임시 이름 → rename */
+/** 결과 받기 — https · 호스트 허용 목록 · 200MB 상한 · 임시 이름 → rename */
 export async function engineDownload(c: CfEngineConfig, url: string, outAbs: string): Promise<number> {
   let u: URL;
   try { u = new URL(url); } catch { throw new CfToolError('CF_DOWNLOAD_URL'); }

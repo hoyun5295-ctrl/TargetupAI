@@ -114,6 +114,7 @@ export const CREDIT_SOURCE_LABELS: Record<string, string> = {
   'event-image-extract': '이미지 판독', 'dm-copy-generate': 'DM 알림 문안 생성',
   'image-studio-generate': '이미지 생성', 'image-studio-4k': '이미지 4K 격상', 'image-studio-edit': '이미지 배경 편집',
   'video-cf-draft': '숏츠 CF 시안', 'video-cf-final': '숏츠 CF 마무리',   // ★ 2026-12-07 §26-8
+  'audio-studio-tracks': '음원 만들기', 'audio-studio-voice': '나레이션 만들기',   // ★ 2026-12-28 C214 음원 스튜디오
   'event-page-export': '행사 페이지 받기',   // ★ 2026-12-21 C199
   'spam-fix': '스팸 문안 고치기',   // ★ 2026-12-28 C202 §24(찾았을 때만)
   'email-precheck': 'Email 발송 전 진단', 'email-performance-insight': 'Email 성과 진단',
