@@ -216,7 +216,7 @@
 | 차례 | 하는 일 | 바꾸는 것 / 명령 |
 |---|---|---|
 | 1 | 상품 여섯과 둘째 소식을 정해 Harold 확인 | 공식몰 상품 이름 그대로 · 공지는 사실만 · 라벨이 읽히는 정면 사진 |
-| 2 | 상품만 남긴 그림 | `assets/<업체>/cut/*.png`(원본 라벨과 나란히 대조) |
+| 2 | 상품만 남긴 그림 | `assets/<업체>/cut/*.png`(원본 라벨과 나란히 대조) · 흰 바탕 사진이면 사진 속 그림자를 지우지 말고 「검정 + 농도(255 - 밝기)」로 바꿔 함께 남긴다(어느 바탕색에 놓아도 자연스럽다 · 1230 금강제화) |
 | 3 | 예시 만들기 | `tools/gen_paulaschoice_examples.ts` 를 복사해 `GOODS`(이름 · 주소 · 점 자리 `cap` · 칸 색) · `BRAND` · `MALL` · 고객센터 · 제목 · 둘째 DM 을 바꾼다 → `ex/*.html` 넷 + `proposal-<업체>-dm.html` |
 | 4 | 휴대폰 그림과 메일 그림 | `tools/shot_paulaschoice.js` 복사(자르는 높이만) → 나온 그림 크기를 본문 `width/height` 에 적는다(없으면 늦게 뜰 때 본 쪽 기록이 틀린다) |
 | 4-1 | 문자 그림과 포스터(유료 · 금액 승인 먼저) | `tools/poster_prompts.ts <글 json>` 으로 이미지 스튜디오 요청문을 뽑는다(틀 이름 · 글 세 줄 · 무료) → 한 장 0.75크레딧 → 원본 병과 확대해 나란히 대조. 반투명 뚜껑 안쪽을 지어내면 `tools/keep_cap.js` 로 실제 사진의 뚜껑을 얹는다(무료 · 다시 만들어도 같은 결과였다) |
@@ -228,7 +228,7 @@
 | 8 | 마지막 조립 | `node tools/finish_dedicated.js <업체> <회사 이름>` → `scratch/<업체>-pitch/final/` 에 본 페이지와 DM 한 장(곁 파일 포함) · QR 과 「바로 열기」를 채운다 · 다시 돌려도 주소는 그대로 · 보기용 초안만 묶을 때 = `node tools/bundle_shiseido.js --draft --src=proposal-<업체>.html <scratch 경로>`(⛔ 파일 이름을 `--src=` 없이 적으면 그 파일이 출력 자리가 되어 원본이 덮인다 · 1230 실제로 덮어써서 되살림) |
 | 9 | 서버에 놓기 → 사무실에서 단추를 눌러 문자 확인 → **아이폰으로 4쪽 영상 눌러 보기**(영상이 파일 안에 든 방식이라 옛 iOS 에서 안 나온 기록이 있음 · 안 나와도 첫 장면 그림은 보임) → 메일 | 아래 규칙 |
 
-고정 = 쪽 순서 · 큰 글자 · 7 · 8 · 9쪽 · 단추 · 기록 안내. 직접발송만 쓰는 회사(톤28)는 8쪽을 직접발송판으로 바꾼다.
+고정 = 쪽 순서 · 큰 글자 · 7 · 8 · 9쪽 · 단추 · 기록 안내. 직접발송만 쓰는 회사(톤28)는 8쪽을 직접발송판으로, 대행발송을 쓰는 회사는 금강제화 판의 8 · 10쪽으로 바꾼다. 겉에 작은 글자가 없는 상품(신발)은 각도 사진 셋을 image_references 로 넣어 네 컷을 한 번에 만들어도 모양이 그대로였다(1230 금강제화 · 480p 15 → 720p 30크레딧).
 
 **서버에 놓는 규칙**(재시작 0 · 명령은 Harold 실행)
 - 새 주소 = `openssl rand -hex 16` 32자. 파일 = `<32자>.html` + 곁 파일 `<32자>.meta.json`(`template` · `company` · `draftId` · `draftVersion` · `issuedBy` · `issuedAt` · `slideCount`). 곁 파일이 있어야 「맞춤 제안 주소」 목록과 상세이력에 뜨고, `slideCount` 가 본 쪽의 분모다.
@@ -247,3 +247,4 @@
 | 롯데월드 | `proposal-lotteworld.html` | 19 | `scratch/lotteworld-pitch/lotteworld-pitch.html`(699b7410655f) |
 | 폴라초이스 | `proposal-paulaschoice.html` | 11 | 아직 안 올림 · 올릴 때 `finish_dedicated.js` 로 조립 · 보기용 초안 = `scratch/paulaschoice-pitch/paulaschoice.draft.html`(게시 금지) |
 | 톤28 | `proposal-toun28.html` | 11 | 아직 안 올림(1월에 크루 레벨 기준을 공식몰과 다시 맞춘 뒤) · 음원까지 넣은 첫 판 · 8쪽 = 제작 지원 + 직접발송 · 보기용 초안 = `scratch/toun28-pitch/toun28.draft.html`(게시 금지) |
+| 금강제화 | `proposal-kumkang.html` | 11 | 아직 안 올림 · 음원까지 + 8쪽 = 제작 지원 + 대행판(담당자가 혜택 · 고칠 곳 · 보낼지) · **대행발송을 쓰는 다음 업체는 이 판을 본으로** · 보기용 초안 = `scratch/kumkang-pitch/kumkang.draft.html`(게시 금지) |

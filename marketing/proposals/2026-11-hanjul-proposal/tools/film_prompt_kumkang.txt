@@ -1,0 +1,24 @@
+금강제화 15초 영상을 만든 차례(1230)
+- 모델 happy_wan · 9:16 · 소리 끔 · 네 컷을 한 번에 · 공식몰 부츠 사진 셋(비스듬히 · 뒤에서 한 켤레 · 위에서 한 켤레)을 image_references 로 넣었다.
+- 480p 시험(15크레딧)에서 부츠 모양 · 두 짝 · 발자국 컷이 모두 맞아, 마지막 컷에 따뜻한 햇빛 한 줄만 더해 720p(30크레딧)로 만들었다.
+- 부츠 겉에는 글자가 없어 라벨을 얹는 일은 필요 없었다.
+- 자막과 나레이션: 문 앞에 놓인 한 켤레. / 끈을 고쳐 매고, / 오늘의 첫 발자국을 남깁니다. / 랜드로바 부츠.
+- 나레이션 = seed_audio_1_5 · Hana · 음악 = auto(music_bed · 45초) → tools/compose_product_cf.ts
+
+[영상]
+Style & Mood: a warm, art-directed Korean shoe brand film with no people at all. Real winter morning light, rich clean colour: a plain fresh mint green entryway wall and a honey oak floor indoors, then clean untouched snow under a clear blue sky outdoors. Real burnished leather grain, crisp detail, precise motion-control camera. One continuous 15-second film of four cuts, each change a hard cut.
+
+References: the boots match the product photos exactly: one pair of men's ankle boots in dark brown burnished leather that turns almost black at the toe, a raised moc-toe seam around the toe, four rows of thick round brown laces, a smooth dark collar, a little grey-brown fur lining just visible at the opening, a thick tan rubber midsole over a thin black outsole. The outside of the boots carries no lettering.
+
+Dynamic Description:
+Cut 1 (0.00-4.00s): LOW WIDE VIEW, locked off: the pair of boots stands side by side on the honey oak floor in the lower half of the frame, toes pointing to the lower left, in soft morning shade in front of the plain mint wall. A door outside the picture opens and one wide clean blade of bright sunlight sweeps across the floor from the right, reaches the boots and makes the leather glow. The boots stay perfectly still. Hard cut to.
+Cut 2 (4.00-7.40s): EXTREME CLOSE-UP of one boot filling the frame: the thick round brown laces and the raised stitched seam of the toe. A soft band of sunlight glides slowly over the leather. The camera glides very slowly forward. Nothing else moves. Hard cut to.
+Cut 3 (7.40-11.00s): HIGH VIEW straight down on smooth untouched white snow filling the whole frame, low blue morning light. One after another, four fresh boot prints press themselves into the snow in a natural walking line from the bottom of the frame to the top, each one crisp with a tiny puff of powder. No boots, no feet and no legs are in this picture, only the prints appearing. Hard cut to.
+Cut 4 (11.00-15.00s): HERO VIEW, locked off: the same pair of boots stands side by side on the snow in the lower half of the frame, the soles pressed slightly into the powder, toes pointing to the lower left. Warm low sunlight from the right keeps the brown leather rich and warm. A large empty plain clear blue sky fills the area above the boots. A few fine snowflakes drift down slowly. The light grows slightly brighter and holds still until the end.
+
+Static Description: a plain entryway with nothing on the wall and no furniture, an open field of clean snow with a low soft horizon, no trees, no buildings, no lettering on any set.
+
+No people, no hands, no feet, no legs, no face. No on-screen text, no subtitles, no captions, no watermarks, no signs, no logos, no price tag. Exactly two boots, one left and one right, never a third boot; their shape, leather colour, laces, tan midsole and black outsole are exactly as in the product photos, never redrawn and never changed.
+
+[음악]
+Instrumental only, no vocals, no speech. Background music for a Korean shoe brand winter commercial, about 45 seconds. Warm, bright and unhurried, like the first walk of a clear winter morning. Instruments: fingerpicked acoustic guitar, soft upright bass, light brushed snare in an easy walking tempo, small warm piano notes. Leave space for a narrator, a clear melody from the first second. It ends on one clear final chord.
