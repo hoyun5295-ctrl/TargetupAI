@@ -119,17 +119,17 @@ function toast(msg) {
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2200);
 }
 
-// 조립식 가격(만 원 · 월) — 2026-12-12 정한 표
-const BASE_FEE = { k: 'base', name: '기본', price: 50, desc: '전담마케터, 고객사 방, 이력 관리, 컨펌' };
+// 조립식 가격(만 원 · 월) — ★2026-12-31 Harold 확정(기본 50 → 20 · 원가 높은 것부터 · 전부 = 더한 값 500 · 패키지 할인 없음 · 그 전 1212 표 = 합 520 · 패키지 400)
+const BASE_FEE = { k: 'base', name: '기본', price: 20, desc: '전담마케터, 고객사 방, 이력 관리, 컨펌' };
 const MODULES = [
   { k: 'msg', name: '메시징', price: 30, desc: '문자 대행발송, 원할 때 문안까지' },
-  { k: 'dm', name: '모바일 DM', price: 50, desc: '편수 제한 없이' },
-  { k: 'mail', name: '이메일', price: 50, desc: '편수 제한 없이, 발송비 없음' },
+  { k: 'dm', name: '모바일 DM', price: 40, desc: '편수 제한 없이' },
+  { k: 'mail', name: '이메일', price: 30, desc: '편수 제한 없이, 발송비 없음' },
   { k: 'sns', name: 'SNS', price: 50, desc: '게시 계획표와 게시물 15개까지' },
   { k: 'design', name: '디자인', price: 40, desc: '디자인 20장' },
   { k: 'poster', name: '포스터', price: 50, desc: '포스터 20장 이상' },
-  { k: 'video', name: '영상', price: 50, desc: '릴스, 숏츠, 영상 CF 5편' },
-  { k: 'viral', name: '바이럴', price: 100, desc: '체험단 20명, 블로그 포스팅 월 10회' },
-  { k: 'plan', name: '마케팅 기획', price: 50, desc: '매달 마케팅 기획' },
+  { k: 'video', name: '영상', price: 70, desc: '릴스, 숏츠, 영상 CF 5편' },
+  { k: 'viral', name: '바이럴', price: 130, desc: '체험단 20명, 블로그 포스팅 월 10회' },
+  { k: 'plan', name: '마케팅 기획', price: 40, desc: '매달 마케팅 기획' },
 ];
-const FULL = 400;
+const ALL = [BASE_FEE, ...MODULES].reduce((a, m) => a + m.price, 0); // 다 맡기면 = 더한 값 그대로(500)

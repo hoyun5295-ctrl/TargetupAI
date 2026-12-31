@@ -1,7 +1,7 @@
 // Team 한줄로 제안 페이지 배포판 묶기 — B안(b.html) → 파일 하나(글꼴 · 화면 · 영상을 data 주소로 · 바깥 요청 0)
 //   node docs/mockups/team-pitch/build.js [출력 경로]   기본 = scratch/team-pitch/team-pitch.html(깃 밖)
 //   서버 응답 정책(utils/watch-alert.ts PITCH_RESPONSE_HEADERS)이 data 주소만 허락해서 전부 안에 넣는다.
-//   목업 표지 · 알림을 빼고 연락 창 · 열람 신호(final.js · final.css)를 넣는다.
+//   목업 표지를 빼고 열람 신호(final.js)를 넣는다. 연락처(전화 · 메일 · 대표 이름)는 넣지 않는다(★1216 · 아래 점검이 막는다).
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -22,7 +22,7 @@ const MEDIA = `const SHOT = ${JSON.stringify(Object.fromEntries(SHOTS.map((s) =>
 const esbuild = require('../../../packages/frontend/node_modules/esbuild');
 const tidy = (code, loader) => esbuild.transformSync(code, { loader, charset: 'utf8', legalComments: 'none' }).code;
 
-let css = (read('base.css') + read('final.css')).replace(/^\/\* 목업 표지[^\n]*\n(\.mock-tag|\.toast)[^\n]*\n(\.toast)[^\n]*\n(\.toast)[^\n]*\n/m, '');
+let css = read('base.css').replace(/^\/\* 목업 표지[^\n]*\n(\.mock-tag|\.toast)[^\n]*\n(\.toast)[^\n]*\n(\.toast)[^\n]*\n/m, '');
 css = swap(css, "url('../calendar-2027/img/PretendardVariable.woff2')", `url('${data('../calendar-2027/img/PretendardVariable.woff2', 'font/woff2')}')`);
 css = tidy(css, 'css');
 
@@ -36,20 +36,19 @@ let html = read('b.html');
 html = swap(html, '<title>Team 한줄로 · 목업 B안 체험형</title>', '<title>Team 한줄로 | 마케팅은 맡기고, 기록은 쌓으세요</title>\n<meta name="robots" content="noindex, nofollow">');
 html = swap(html, '<link rel="stylesheet" href="base.css">', () => `<style>${css}</style>`);
 html = swap(html, '<div class="mock-tag">목업 B안 체험형</div>\n', '');
-html = swap(html, "$$('[data-cta]').forEach((b) => b.addEventListener('click', () => toast('목업입니다. 실제 페이지에서는 신청 화면으로 이어집니다.')));\n", '');
 html = swap(html, 'background-image:url(shots/${shot}.webp)', 'background-image:url(${SHOT[shot]})');
 html = swap(html, '<script src="base.js"></script>', () => `<script>${MEDIA}${js}</script>`);
 html = swap(html, '</script>\n</body>', () => `</script>\n<script>${tidy(read('final.js'), 'js')}</script>\n</body>`);
 // 페이지 안 스크립트 · 스타일의 주석도 걷는다
 html = html.replace(/<(script|style)>([\s\S]*?)<\/\1>/g, (all, tag, body) => (body.includes('data:') ? all : `<${tag}>${tidy(body, tag === 'style' ? 'css' : 'js')}</${tag}>`));
 
-// 점검 — 바깥 · 상대 참조 0 · 목업 표지 0 · 모델명 0(data 주소를 뺀 글에서)
+// 점검 — 바깥 · 상대 참조 0 · 목업 표지 0 · 모델명 0 · 연락처 0(data 주소를 뺀 글에서)
 const bare = html.replace(/data:[a-z]+\/[\w.+-]+;base64,[A-Za-z0-9+/=]+/g, 'data:');
 const left = [
   ...bare.matchAll(/\b(?:src|href)\s*=\s*["'](?!data:|#|tel:|mailto:|\$\{)[^"']+["']/gi),
   ...bare.matchAll(/url\((?!['"]?data:|\$\{)[^)]*\)/gi),
 ].map((m) => m[0]);
-for (const w of ['목업', 'mock-tag', 'toast(', '.webp', '.mp4', '.woff2', 'Claude', 'Opus', 'Sonnet', 'Haiku', 'GPT', 'Gemini', 'Higgsfield', 'Anthropic']) if (bare.includes(w)) left.push(w);
+for (const w of ['목업', 'mock-tag', 'toast(', '.webp', '.mp4', '.woff2', 'Claude', 'Opus', 'Sonnet', 'Haiku', 'GPT', 'Gemini', 'Higgsfield', 'Anthropic', 'data-cta', 'tel:', 'mailto:', '010-', '5295', '8517', '@invitocorp', 'invitocorp.com', '유호윤', '대표이사']) if (bare.includes(w)) left.push(w);
 if (left.length) die(`남은 참조 · 표지: ${[...new Set(left)].join(' | ')}`);
 
 fs.mkdirSync(path.dirname(OUT), { recursive: true });

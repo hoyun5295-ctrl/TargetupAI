@@ -264,14 +264,13 @@ h2 { font-size: clamp(34px, 4.2vw, 64px); }
     <div>
       <p class="eb rv">가격</p>
       <h2 class="rv" style="--d:.06s">필요한 것만<br>조립하세요</h2>
-      <p class="lead rv" style="--d:.12s">기본에 필요한 일만 더하면 됩니다. 전부 맡기실 때는 풀 패키지가 가장 낫습니다.</p>
+      <p class="lead rv" style="--d:.12s">기본에 한 가지 이상 더하면 됩니다.</p>
       <div class="zero rv" style="--d:.2s"><b>첫 한 달 0원</b><span>써 보고 정하세요</span></div>
       <div class="cta rv" style="--d:.26s"><button class="btn btn-acc" data-cta>무료로 한 달 써 보기</button><button class="btn btn-line" data-cta>상담 요청</button></div>
     </div>
     <div class="rv" style="--d:.16s">
       <div class="plist" id="plist"></div>
-      <div class="sum"><span>모두 고르면</span><s class="num"><span id="sumAll">0</span>만 원</s></div>
-      <div class="pack"><b>풀 패키지</b><strong class="num"><span id="sumFull">0</span><small>만 원 / 월</small></strong></div>
+      <div class="pack"><b>모두 맡기면</b><strong class="num"><span id="sumAll">0</span><small>만 원 / 월</small></strong></div>
       <p class="fine">월 금액입니다. 문자와 알림톡 발송비는 쓴 만큼 따로 청구됩니다.</p>
     </div>
   </section>
@@ -373,8 +372,7 @@ phones($('#vrow'));
 
 // 8 — 가격: 줄이 들어서고 합계가 오른다
 $('#plist').innerHTML = [BASE_FEE, ...MODULES].map((m) => `<div class="r${m.k === 'base' ? ' base' : ''}"><b>${m.name}</b><span>${m.desc}</span><em>${m.price}만</em></div>`).join('');
-const all = [BASE_FEE, ...MODULES].reduce((a, m) => a + m.price, 0);
-runners.s8 = timeline([{ at: 500, run: () => countUp($('#sumAll'), all, 1400) }, { at: 1500, run: () => countUp($('#sumFull'), FULL, 1200) }]);
+runners.s8 = timeline([{ at: 500, run: () => countUp($('#sumAll'), ALL, 1400) }]);
 </script>
 </body>
 </html>
