@@ -87,7 +87,7 @@ describe('로그인 화면 사전 고지 창', () => {
     expect(login).toContain("const [cameForInquiry] = useState(() => !isSuperAdminOnly && new URLSearchParams(window.location.search).get('inquiry') === '1');");
     // ★ 2026-11-16 C136 — 로그인 화면의 안내 창은 다시 이 인증 안내 창 하나다(어제 C135 의 V3 안내 창 · 갈래 LoginNoticeSwitch 는 로그인 뒤로 옮기며 걷었다).
     //   로그인 화면에는 소개 글 · 그림을 두지 않는다(로그인 없이 꺼내 볼 수 없게 · 설계서 docs/2026-11-16-c136-proposal-kit-trial-design.md §2-2).
-    expect(login).toContain('{showPolicyNotice && <LoginPolicyNoticeModal onClose={() => setShowPolicyNotice(false)} />}');
+    expect(login).toContain('{!greeting && !closedGreeting && showPolicyNotice && <LoginPolicyNoticeModal onClose={() => setShowPolicyNotice(false)} />}');
     expect(login).not.toContain('LoginNoticeSwitch');
     expect(login).not.toMatch(/V3LoginIntro|v3-login-intro|about-v3/);
   });

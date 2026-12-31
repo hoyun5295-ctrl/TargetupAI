@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>연말 · 신년 인사 창 시안 (?v=end · ?v=new)</title>
+<!-- 버리는 시안(1231) · 확정되면 packages/frontend 로그인 화면 창으로 옮긴다.
+     생각 하나 = 한줄로의 밑줄(「한줄로_」)이 그해 글자의 한 획이 된다: 2026 午 → 2027 未. 주황 획은 두 창에서 같은 자리. -->
+<style>
+@font-face { font-family: Pretendard; src: url(../calendar-2027/img/PretendardVariable.woff2) format('woff2-variations'); font-weight: 45 920; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root { --ink: #111; --ac: #FF5A1F; --act: #B53C0D; --g5: #5B5B62; --line: #E7E7EA; }
+body { font-family: Pretendard, 'Malgun Gothic', sans-serif; min-height: 100vh; background: #dfe4e2 url(login-wide.jpg) center / cover no-repeat; color: var(--ink); word-break: keep-all; -webkit-font-smoothing: antialiased; }
+.back { position: fixed; inset: 0; background: rgba(12,14,18,.62); display: grid; place-items: center; padding: 20px; }
+.win { width: 100%; max-width: 980px; max-height: calc(100vh - 40px); display: grid; grid-template-columns: 330px 1fr; grid-template-rows: minmax(0, 1fr); background: #fff; position: relative; border-radius: 6px; overflow: hidden; box-shadow: 0 40px 90px -24px rgba(0,0,0,.6); }
+
+/* 왼쪽 = 그해의 글자 */
+.art { position: relative; padding: 30px 30px 28px; display: flex; flex-direction: column; justify-content: space-between; }
+.end .art { background: #111; color: #fff; }
+.new .art { background: #fff; color: #111; border-right: 1px solid var(--line); }
+.yr { font-size: 62px; font-weight: 800; letter-spacing: -.045em; line-height: .9; font-variant-numeric: tabular-nums; }
+.nm { margin-top: 12px; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.art > svg { display: block; width: 100%; height: auto; margin: 6px 0; overflow: visible; }
+.k { fill: none; stroke: currentColor; }
+.one { fill: none; stroke: var(--ac); }
+.mark { display: flex; align-items: flex-end; gap: 5px; }
+.mark img { height: 19px; display: block; }
+.end .mark img { filter: brightness(0) invert(1); }
+.mark i { width: 34px; height: 3px; background: var(--ac); }
+
+/* 오른쪽 = 편지 */
+.let { display: flex; flex-direction: column; min-height: 0; }
+.body { padding: 38px 44px 22px; overflow-y: auto; min-height: 0; }
+h1 { font-size: 34px; font-weight: 800; letter-spacing: -.04em; line-height: 1.24; }
+.body p { margin-top: 15px; font-size: 15.5px; line-height: 1.72; letter-spacing: -.012em; color: #2b2b30; }
+.body h2 { margin-top: 23px; padding-top: 19px; border-top: 2px solid var(--ink); font-size: 16px; font-weight: 700; letter-spacing: -.02em; }
+dl { margin-top: 5px; }
+dl div { display: grid; grid-template-columns: 196px 1fr; gap: 18px; padding: 9px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+dt { font-size: 14.5px; font-weight: 700; letter-spacing: -.02em; }
+dd { font-size: 14.5px; line-height: 1.5; letter-spacing: -.015em; color: var(--g5); }
+.sign { display: flex; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; color: var(--ink) !important; }
+.sign b { font-weight: 700; }
+.hj { white-space: nowrap; letter-spacing: 0; }
+.hj svg { display: inline-block; width: .94em; height: .94em; margin: 0; vertical-align: -.1em; fill: currentColor; order: 0; }
+.x { position: absolute; top: 14px; right: 14px; width: 38px; height: 38px; display: grid; place-items: center; color: var(--g5); border-radius: 4px; }
+.x:hover { color: var(--ink); background: #F3F3F4; }
+.x svg { width: 20px; height: 20px; margin: 0; }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 44px 16px; border-top: 1px solid var(--line); }
+button { font: inherit; cursor: pointer; border: 0; background: none; }
+.hide { font-size: 14px; font-weight: 500; color: var(--g5); padding: 11px 0; text-underline-offset: 4px; }
+.hide:hover { color: var(--ink); text-decoration: underline; }
+.ok { font-size: 15px; font-weight: 700; color: #fff; background: var(--ink); padding: 12px 30px; border-radius: 4px; transition: background .15s; }
+.ok:hover { background: var(--act); }
+button:focus-visible { outline: 3px solid var(--ac); outline-offset: 2px; }
+
+/* 움직임 = 밑줄 한 획이 먼저 그어지고, 글자가 그 줄에 얹힌다 */
+@media (prefers-reduced-motion: no-preference) {
+  .one { stroke-dasharray: 100; stroke-dashoffset: 100; animation: draw .7s .15s cubic-bezier(.7,0,.2,1) forwards; }
+  .k { stroke-dasharray: 100; stroke-dashoffset: 100; animation: draw .45s cubic-bezier(.6,0,.2,1) forwards; }
+  .k1 { animation-delay: .8s } .k2 { animation-delay: .95s } .k3 { animation-delay: 1.1s } .k4 { animation-delay: 1.25s }
+  .win { animation: up .45s cubic-bezier(.16,1,.3,1) both; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes up { from { opacity: 0; transform: translateY(14px); } }
+}
+
+@media (max-width: 860px) {
+  body { background-image: url(login-phone.jpg); background-position: top; }
+  .back { padding: 12px; }
+  .win { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); max-height: calc(100vh - 24px); }
+  .art { flex-direction: row; align-items: center; padding: 18px 22px; border-right: 0 !important; }
+  .new .art { border-bottom: 1px solid var(--line); }
+  .art > svg { width: 82px; margin: 0; order: 3; }
+  .yr { font-size: 44px; } .nm { margin-top: 8px; font-size: 14px; }
+  .mark { display: none; }
+  .x { top: 4px; right: 4px; width: 32px; height: 32px; color: inherit; opacity: .75; }
+  .x:focus-visible { opacity: 1; }
+  .x svg { width: 17px; }
+  .end .x { color: #fff; } .end .x:hover { background: rgba(255,255,255,.14); }
+  .art { padding-right: 44px !important; }
+  .body { padding: 22px 22px 16px; }
+  h1 { font-size: 25px; }
+  .body p { font-size: 15px; line-height: 1.68; margin-top: 12px; }
+  dl div { grid-template-columns: 1fr; gap: 2px; }
+  .foot { padding: 10px 22px 12px; }
+}
+</style>
+</head>
+<body>
+<div class="back" id="back"></div>
+<script>
+// 한자 = 프리텐다드에 없는 글자라 PC 마다 다르게 보인다 → Noto Sans KR(OFL) 굵기 800 의 윤곽선을 그대로 넣는다
+const G = {"丙":"M61 795L936 795L936 665L61 665ZM88 555L828 555L828 430L221 430L221 -90L88 -90ZM782 555L916 555L916 60Q916 10 903 -19Q890 -49 854 -65Q819 -79 770 -83Q720 -87 652 -87Q649 -57 636 -19Q623 18 609 44Q637 42 667 42Q697 41 722 42Q747 42 756 42Q770 42 776 47Q782 51 782 63ZM444 305L527 397Q569 370 618 336Q667 302 712 268Q757 233 785 204L694 99Q668 129 625 166Q582 202 534 239Q486 276 444 305ZM425 698L570 698L570 524Q570 471 559 412Q547 353 519 293Q491 233 440 178Q388 122 305 76Q295 92 278 111Q260 130 241 149Q221 168 204 180Q280 216 325 260Q369 303 391 350Q412 397 419 443Q425 488 425 526Z","午":"M228 857L370 823Q346 747 312 674Q278 600 239 537Q199 473 158 426Q144 438 121 454Q98 469 74 484Q50 498 32 507Q74 547 112 604Q149 660 179 725Q208 790 228 857ZM265 730L875 730L875 599L199 599ZM47 404L954 404L954 270L47 270ZM432 671L570 671L570 -92L432 -92Z","丁":"M52 781L949 781L949 642L52 642ZM451 720L610 720L610 91Q610 26 593 -8Q575 -42 531 -59Q487 -77 424 -82Q361 -87 282 -87Q278 -64 268 -35Q257 -7 244 22Q230 50 217 70Q256 68 297 67Q337 66 370 66Q402 65 416 65Q435 66 443 72Q451 78 451 94Z","未":"M52 459L953 459L953 327L52 327ZM128 706L878 706L878 574L128 574ZM429 852L570 852L570 -92L429 -92ZM407 381L522 334Q486 274 440 218Q394 162 342 113Q289 63 232 22Q174 -20 114 -52Q103 -35 87 -13Q70 8 51 29Q32 49 17 63Q75 88 132 123Q188 158 240 200Q291 241 334 288Q377 334 407 381ZM592 380Q622 332 665 287Q708 241 759 199Q810 156 866 122Q922 87 979 62Q964 49 946 29Q927 8 910 -13Q893 -35 882 -54Q824 -22 768 20Q711 62 659 112Q607 162 562 219Q517 275 481 334Z","年":"M240 856L376 822Q350 748 314 677Q277 605 235 544Q192 482 148 437Q135 449 114 466Q93 483 72 499Q50 515 34 524Q78 563 118 616Q157 668 188 730Q219 792 240 856ZM272 745L905 745L905 617L208 617ZM195 506L882 506L882 383L328 383L328 180L195 180ZM38 245L962 245L962 117L38 117ZM487 679L624 679L624 -92L487 -92Z"};
+const hj = (t) => `<span class="hj" role="img" aria-label="${t}">${[...t].map((c) => `<svg viewBox="0 -880 1000 1000" aria-hidden="true"><path transform="scale(1 -1)" d="${G[c]}"/></svg>`).join('')}</span>`;
+const V = {
+  end: {
+    yr: '2026', nm: `병오년 ${hj('丙午年')}`, aria: '2026년 병오년의 글자 午',
+    k: ['M102 62 Q 92 108 58 146', 'M84 104 H 238', 'M152 104 V 342'], w: [25, 24, 26],
+    h: `병오년(${hj('丙午年')}) 한 해,<br>고생 많으셨습니다`,
+    p: ['붉은 말의 해, 2026년이 저물어 갑니다. 쉼 없이 달려오신 한 해 동안 한줄로와 함께해 주셔서 진심으로 감사합니다. 보내 주신 믿음 덕분에 한줄로도 한 걸음씩 나아갈 수 있었습니다.'],
+    t: '올해 한줄로에 새로 생긴 기능입니다',
+    l: [
+      ['여정 자동화, 자동 마케팅', '가입과 구매에 맞춰, 또는 정한 일정대로 알아서 보냅니다'],
+      ['이미지, 영상, 음원 스튜디오', '포스터와 15초 광고 영상, 광고 음악을 바로 만듭니다'],
+      ['모바일 DM, 이메일, 행사 페이지', '모바일 페이지와 메일, 자사몰 행사 화면을 손쉽게 꾸밉니다'],
+      ['마케팅 플래너', '한 달 행사를 담고 승인하면 예정일에 맞춰 나갑니다'],
+      ['자사몰 연동, 성과리포트', '주문과 회원이 자동으로 모이고 성과가 한눈에 보입니다'],
+    ],
+    e: '하나하나 손으로 챙기시던 일은 줄고, 고객을 생각하는 시간은 늘어나기를 바라며 만들었습니다. 아직 써 보지 못한 기능이 있다면 내년에는 꼭 한번 경험해 보시길 바랍니다.',
+    s: '따뜻하고 편안한 연말 보내세요.',
+  },
+  new: {
+    yr: '2027', nm: `정미년 ${hj('丁未年')}`, aria: '2027년 정미년의 글자 未',
+    k: ['M86 104 H 218', 'M152 34 V 342', 'M144 200 Q 108 262 36 304', 'M160 200 Q 196 262 268 304'], w: [24, 26, 25, 25],
+    h: `정미년(${hj('丁未年')}) 새해,<br>복 많이 받으세요`,
+    p: ['붉은 양의 해, 2027년이 밝았습니다. 지난 한 해 한줄로에 보내 주신 믿음에 깊이 감사드립니다. 새해에는 뜻하신 일마다 좋은 결실을 맺으시고, 늘 건강하시기를 바랍니다.'],
+    t: '새해에는 한줄로가 이런 일을 덜어 드리겠습니다',
+    l: [
+      ['보낼 때를 챙기는 일', '여정 자동화와 자동 마케팅이 때와 일정에 맞춰 보냅니다'],
+      ['포스터, 영상, 음악 만드는 일', '이미지, 영상, 음원 스튜디오에서 바로 만드실 수 있습니다'],
+      ['고객이 볼 화면을 꾸미는 일', '모바일 DM, 이메일, 행사 페이지로 손쉽게 꾸미실 수 있습니다'],
+      ['한 달 행사를 준비하는 일', '마케팅 플래너에 담고 승인하면 예정일에 맞춰 나갑니다'],
+      ['고객과 성과를 살피는 일', '자사몰 연동과 성과리포트가 모아서 한눈에 보여 드립니다'],
+    ],
+    e: '마케팅은 한 줄로 맡기시고, 고객과 더 가까워지는 한 해를 만들어 보세요. 아직 써 보지 못한 기능도 새해에는 꼭 한번 경험해 보시길 바랍니다.',
+    s: '2027년에도 늘 곁에서 돕겠습니다.',
+  },
+};
+const id = new URLSearchParams(location.search).get('v') === 'new' ? 'new' : 'end', v = V[id];
+const wm = '../../../packages/frontend/public/brand/wordmark.png';
+document.getElementById('back').innerHTML = `
+<section class="win ${id}" role="dialog" aria-modal="true" aria-labelledby="t">
+  <div class="art">
+    <div><div class="yr">${v.yr}</div><div class="nm">${v.nm}</div></div>
+    <svg viewBox="0 0 304 360" role="img" aria-label="${v.aria}">
+      ${v.k.map((d, i) => `<path class="k k${i + 1}" pathLength="100" stroke-width="${v.w[i]}" d="${d}"/>`).join('')}
+      <path class="one" pathLength="100" stroke-width="24" d="M14 190 H 290"/>
+    </svg>
+    <div class="mark"><img src="${wm}" alt="한줄로"><i></i></div>
+  </div>
+  <button class="x" aria-label="닫기"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l12 12M16 4L4 16"/></svg></button>
+  <div class="let">
+    <div class="body">
+      <h1 id="t">${v.h}</h1>
+      ${v.p.map((x) => `<p>${x}</p>`).join('')}
+      <h2>${v.t}</h2>
+      <dl>${v.l.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
+      <p>${v.e}</p>
+      <p class="sign"><b>${v.s}</b><b>한줄로 임직원 드림</b></p>
+    </div>
+    <div class="foot"><button class="hide">오늘 하루 보지 않기</button><button class="ok">확인</button></div>
+  </div>
+</section>`;
+</script>
+</body>
+</html>

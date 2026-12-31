@@ -5,6 +5,8 @@ import { useAuthStore } from '../stores/authStore';
 import IdentityVerifyModal from '../components/IdentityVerifyModal';
 import LoginPolicyNoticeModal, { shouldShowLoginPolicyNotice } from '../components/LoginPolicyNoticeModal';
 import MaintenanceNoticeModal from '../components/MaintenanceNoticeModal';
+import LoginGreetingModal from '../components/LoginGreetingModal';
+import { isLoginGreetingHiddenToday, loginGreetingAt, type LoginGreeting } from '../constants/loginGreeting';
 import { isMaintenanceNoticeActive, MAINTENANCE_NOTICE_END_AT_MS } from '../constants/maintenanceNotice';
 import { DEFAULT_SESSION_TIMEOUT_MINUTES } from '../hooks/useSessionTimeout';
 import { COMPANY_NAME, CEO_NAME, BIZ_NUMBER, TRADE_NUMBER, COMPANY_ADDRESS, COMPANY_PHONE } from '../constants/company';
@@ -96,6 +98,17 @@ export default function LoginPage() {
     }, Math.max(0, MAINTENANCE_NOTICE_END_AT_MS - Date.now()));
     return () => window.clearTimeout(t);
   }, []);
+
+  // ★ 2026-12-31 연말 · 신년 인사 — 기간 동안 약관 · 인증 안내 창 자리에 뜬다(끝나면 저절로 돌아온다 · constants/loginGreeting.ts).
+  //   1초마다 시각을 다시 본다 = 열어 둔 화면도 · 잠자던 노트북도 자정에 바뀐다. 닫은 것은 그 인사뿐이라 연말 인사를 닫았어도 신년 인사는 뜬다.
+  //   인사를 닫은 화면에서는 기간이 끝나도 약관 창을 띄우지 않는다(인증번호를 치던 초점을 뺏는다 · Codex 1R) — 다음 방문부터 종전대로 뜬다.
+  const [greeting, setGreeting] = useState(() => (isSuperAdminOnly || cameForInquiry ? null : loginGreetingAt()));
+  const [closedGreeting, setClosedGreeting] = useState<LoginGreeting | null>(() => (greeting && isLoginGreetingHiddenToday(greeting) ? greeting : null));
+  useEffect(() => {
+    if (!greeting) return;
+    const t = window.setInterval(() => setGreeting(loginGreetingAt()), 1000);
+    return () => window.clearInterval(t);
+  }, [greeting]);
 
   // 문의로 들어온 주소의 표시(?inquiry=1)는 지운다(새로 고침 · 주소 복사에 남지 않게)
   useEffect(() => {
@@ -1036,7 +1049,10 @@ export default function LoginPage() {
 
       {/* 모달들 */}
       {showMaintenanceNotice && <MaintenanceNoticeModal onClose={() => setShowMaintenanceNotice(false)} />}
-      {showPolicyNotice && <LoginPolicyNoticeModal onClose={() => setShowPolicyNotice(false)} />}
+      {greeting && closedGreeting !== greeting && !showMaintenanceNotice && (
+        <LoginGreetingModal kind={greeting} takeFocus={!closedGreeting} onClose={() => setClosedGreeting(greeting)} />
+      )}
+      {!greeting && !closedGreeting && showPolicyNotice && <LoginPolicyNoticeModal onClose={() => setShowPolicyNotice(false)} />}
       {mfaModal}
       {identity && (
         <IdentityVerifyModal

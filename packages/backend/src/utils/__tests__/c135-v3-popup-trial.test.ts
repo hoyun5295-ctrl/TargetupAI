@@ -536,7 +536,7 @@ describe('소스 계약 — 화면', () => {
     expect(existsSync(join(SRC, 'utils', 'v3-login-intro.ts'))).toBe(false);
     expect(back('routes/intro-public.ts')).not.toMatch(/v3-login|v3LoginIntroOn/);
     const login = front('pages/LoginPage.tsx');
-    expect(login).toContain('{showPolicyNotice && <LoginPolicyNoticeModal onClose={() => setShowPolicyNotice(false)} />}');
+    expect(login).toContain('{!greeting && !closedGreeting && showPolicyNotice && <LoginPolicyNoticeModal onClose={() => setShowPolicyNotice(false)} />}');
   });
 
   it('무료체험 창 = 서버가 열렸다고 답한 뒤에만 「열렸습니다」 · 누름을 기록한다 · ★ C138 숨기는 단추 없음', () => {
