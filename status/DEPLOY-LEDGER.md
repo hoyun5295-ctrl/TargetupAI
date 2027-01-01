@@ -168,6 +168,7 @@
 | C224 | 3921e878 |
 | C225 | f6723e48 |
 | C226 | 91e00231 |
+| C227 | (커밋 전) |
 
 ## §1 대기
 
@@ -5091,6 +5092,16 @@ ALTER TABLE public_page_visits ADD COLUMN IF NOT EXISTS events jsonb;
 - 확인: 서버 HEAD · [verify-dist] 통과 · pm2 online · dist grep 'readLookPhotos'(utils/dm/dm-template-make.js 1 이상) · 'lookInputOf'(utils/dm/dm-template-build.js 1 이상) · 서버에 packages/backend/assets/dm-looks 그림 있음 · 로그인 없이 /api/dm/templates?set=2 = 401 · 재시작 뒤 에러 로그 새 종류 0 · 화면 = 템플릿 창 새 장면 · 「떠 있는 제품」 한 편(5크레딧) · 「누르는 메뉴판」 한 편(3크레딧) · 「예약 카드」를 내 번호로 보내 희망 시간 남기기 → DM 결과에서 답 보기 · 메일 한 통
 - 되돌리기: 옛 dist(장면으로 만든 DM 은 옛 판에서 장면이 빈 첫 화면으로 보임 → 장면만 되돌릴 때는 1차 묶음 커밋으로 빌드)
 - 결과: 배포 끝 1230 13:48:52 재시작(업무시간 · Harold 「함께 배포」 · 「아냐 하자」 · 13:26 조회 적재 0 · fixing 0 · 두 시간 안 예약 0 · 재시작 직전 다시 0) · C223 + C220 한 번에 · HEAD 89cb650a(1차 묶음 f1725dc2 → 장면 89cb650a) · push 관문 단위 15,967건 · readLookPhotos 2 · lookInputOf 2 · slotOpen 1 · dm-looks 5 · 화면 그림 50 · 로그인 없이 set=2 401 · 새 그림 둘 밖에서 받아 크기 같음 · online · unstable 0 · 재시작 뒤 38초 새 오류 0(그 뒤는 안 봄) · 남은 = 화면(템플릿 창 · 떠 있는 제품 한 편 · 메뉴판 한 편) · 예약 카드 문자 1건 → 답 보기 · 메일 한 통
+
+### C227-H1 · 한줄로 배포(Team 이 지난 발송을 읽는 길 · 백엔드만 · DDL 0 · ENV 0)
+- 카드: C227
+- 단계: 백엔드 빌드 · 재시작
+- 선행: Codex 2R approve · backend tsc 0 · 다리 단위 19 · 실 PG 17 통과 · 커밋 · push · **Team(T28) 배포 뒤 아무 때나**(Team 은 「지난 발송」을 켠 업체에서만 이 길을 부른다 · 처음 값 꺼짐) · 발송 적재 0 확인 뒤 재시작
+- 의미 바꿈: 아니오(새 읽기 길 하나 · 발송 · 과금 · 기존 길 변화 0)
+- 기대: git pull → 백엔드 build:safe → loading 0 · fixing 0 · video 0 → pm2 reload
+- 확인: 서버 HEAD · online · health 200 · `grep -c pastFor packages/backend/dist/utils/team-results.js` ≥ 1 · 그 뒤 Team 「업체」에서 지난 발송을 켜고 고객사 관리자 화면에서 한 번
+- 되돌리기: 옛 dist(Team 에서 지난 발송을 끄는 것으로 충분)
+- 결과: (배포 전)
 
 ### C226-H1 · 한줄로 배포(로그인 화면 연말 · 신년 인사 창 · 프론트만 · DDL 0 · ENV 0)
 - 카드: C226

@@ -343,3 +343,48 @@ describe('목록 · 결과 · 청구 문', () => {
     }
   }, 120_000);
 });
+
+describe('지난 발송 문 /v1/past(★ 2027-01-02 T28)', () => {
+  let P = '';
+  const ask = (body: object) => door('POST', '/v1/past', { companyId: P, before: new Date().toISOString(), ...body });
+  const texts = (r: { body: any }) => r.body.items.map((x: any) => x.text);
+
+  beforeAll(async () => {
+    P = await company();
+    const camp = (text: string, over: Record<string, unknown>) => insertMinimalRow(pool, 'campaigns', { id: randomUUID(), company_id: P, campaign_name: '지난', message_type: 'LMS', send_channel: 'sms', status: 'completed', result_final: true, sent_count: 10, success_count: 9, fail_count: 1, target_count: 12, message_content: text, ...over });
+    await camp('(광고) 설 선물 세트 30% 할인', { message_subject: '설맞이 안내', scheduled_at: '2026-02-01T01:00:00Z' });
+    await camp('가을 신상이 나왔어요', { sent_at: '2026-10-05T01:00:00Z', scheduled_at: null, message_type: 'SMS' });
+    await camp('알림톡 배송 안내', { send_channel: 'alimtalk', scheduled_at: '2026-11-05T01:00:00Z' });
+    await camp('아직 안 나간 것', { status: 'scheduled', scheduled_at: '2026-12-01T01:00:00Z' });
+    await camp('실패한 것', { status: 'completed', send_phase: 'failed', scheduled_at: '2026-12-01T01:00:00Z' });
+    const other = await company();
+    await insertMinimalRow(pool, 'campaigns', { id: randomUUID(), company_id: other, campaign_name: '남', message_type: 'SMS', send_channel: 'sms', status: 'completed', message_content: '다른 회사 설 선물', scheduled_at: '2026-02-01T01:00:00Z' });
+  }, 120_000);
+
+  it('끝난 발송만 새것부터 · 그 회사 것만 · 글 전체 · 숫자 = 결과 문과 같은 값', async () => {
+    const r = await ask({});
+    expect(texts(r)).toEqual(['알림톡 배송 안내', '가을 신상이 나왔어요', '(광고) 설 선물 세트 30% 할인']);
+    expect(r.body.next).toBeNull();
+    expect(r.body.items[2]).toMatchObject({ channel: 'lms', subject: '설맞이 안내', sentAt: '2026-02-01T01:00:00.000Z', recipients: 12, success: 9, clicked: null });
+    expect(r.body.items.map((x: any) => x.channel)).toEqual(['kakao', 'sms', 'lms']);
+  });
+  it('찾는 말(띄어쓰기 · 대소문자 무시 · 모두 든 것) · 기간 · Team 을 연 때 앞만 · 꼴 밖 400 · 꺼진 회사 403', async () => {
+    expect(texts(await ask({ words: ['선물세트', '설맞이'] }))).toEqual(['(광고) 설 선물 세트 30% 할인']);
+    expect(texts(await ask({ words: ['선물세트', '가을'] }))).toEqual([]);
+    expect(texts(await ask({ words: ['30%'] }))).toHaveLength(1);
+    expect(texts(await ask({ words: ['안내(광고)'] }))).toEqual([]); // 제목 끝과 글 앞을 이은 말은 없는 말이다
+    expect(texts(await ask({ from: '2026-10-01T00:00:00+09:00', to: '2026-11-01T00:00:00+09:00' }))).toEqual(['가을 신상이 나왔어요']);
+    expect(texts(await ask({ before: '2026-10-05T01:00:00Z' }))).toEqual(['(광고) 설 선물 세트 30% 할인']);
+    for (const bad of [{ before: '어제' }, { before: null }, { words: '설' }, { words: [1] }, { words: Array(11).fill('가') }, { cursor: 'x' }, { cursor: '2026-10-05T01:00:00.000000Z|zz' }]) expect((await ask(bad)).status).toBe(400);
+    expect((await door('POST', '/v1/past', { companyId: P, before: new Date().toISOString() }, 'wrong')).status).toBe(401);
+    expect((await door('POST', '/v1/past', { companyId: await company({}, false), before: new Date().toISOString() })).body.error).toBe('TEAM_BRIDGE_OFF');
+  });
+  it('쪽 = 50개씩 · 같은 시각의 줄이 쪽 사이에서 빠지거나 겹치지 않는다', async () => {
+    const many = await company();
+    for (let i = 0; i < 53; i++) await insertMinimalRow(pool, 'campaigns', { id: randomUUID(), company_id: many, campaign_name: 'n', message_type: 'SMS', send_channel: 'sms', status: 'completed', result_final: true, message_content: `글 ${i}`, scheduled_at: '2026-05-01T01:00:00.123456Z' });
+    const one = await ask({ companyId: many });
+    const two = await ask({ companyId: many, cursor: one.body.next });
+    expect([one.body.items.length, two.body.items.length, two.body.next]).toEqual([50, 3, null]);
+    expect(new Set([...texts(one), ...texts(two)]).size).toBe(53);
+  });
+});

@@ -102,8 +102,8 @@ describe('결과 · 목록 판정', () => {
     const s = src('utils/team-results.ts');
     const calls = s.match(/await query\(([^,)]+)/g) ?? [];
     expect(calls.length).toBeGreaterThan(0);
-    for (const c of calls) expect(c).toMatch(/TEAM_RESULTS_DIRECT_SQL\.(campaignsList|campaignItems|dmList|campaignCounts|dmPages|dmCarriers)$/);
-    expect(Object.keys(TEAM_RESULTS_DIRECT_SQL).sort()).toEqual(['campaignCounts', 'campaignItems', 'campaignsList', 'dmCarriers', 'dmList', 'dmPages']);
+    for (const c of calls) expect(c).toMatch(/TEAM_RESULTS_DIRECT_SQL\.(campaignsList|campaignItems|pastList|dmList|campaignCounts|dmPages|dmCarriers)$/);
+    expect(Object.keys(TEAM_RESULTS_DIRECT_SQL).sort()).toEqual(['campaignCounts', 'campaignItems', 'campaignsList', 'dmCarriers', 'dmList', 'dmPages', 'pastList']);
     for (const sql of Object.values(TEAM_RESULTS_DIRECT_SQL)) expect(sql).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/i);
   });
 });

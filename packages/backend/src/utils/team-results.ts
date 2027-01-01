@@ -6,6 +6,7 @@
  *   기존 CT 로 읽지 못하는 칸만 직접 SELECT(목록 = 아래 TEAM_RESULTS_DIRECT_SQL · 시험이 지킴).
  *   글 해시 = team-proxy.sendTextHash(전체 글) · 「전체 글」 = 캠페인 message_content / 이메일 제목 + 줄바꿈 + 글 본문 / DM 제목 (Team execution.compare 가 같은 규칙).
  *   채널 = Team 시안 채널 말(sms · lms · mms · kakao · email · mobile_dm) — 알림톡 · 브랜드 전용 = kakao · 그 밖 = 문자 유형(소문자).
+ *   ★ 2027-01-02 GET /v1/past(pastFor) = Team 을 쓰기 전에 보낸 문자 · 카카오 — 끝난 발송만 · 글 전체 · 찾는 말 · 쪽(누가 볼 수 있는가는 Team ct/past 가 판정 · 여기는 그 회사 것만).
  *   발송 비용 = null — 캠페인 비용 계산이 한줄로AI 결과 화면 앞단(ResultsModal 예상 비용)에만 있다(백엔드 CT 0 · 보고 항목).
  */
 import { query } from '../config/database';
@@ -20,6 +21,7 @@ export type TeamRefType = 'campaign' | 'email' | 'dm';
 export const TEAM_REF_TYPES: readonly TeamRefType[] = ['campaign', 'email', 'dm'];
 export const TEAM_RESULTS_SINCE_DAYS = 30;
 export const TEAM_RESULT_REFS_MAX = 200;
+export const TEAM_PAST_PAGE = 50;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface TeamCampaignItem {
@@ -61,6 +63,14 @@ export const TEAM_RESULTS_DIRECT_SQL = {
   /** ★1203 묶음 4 — 대리 허가가 기록한 발송 참조(team_proxy_items kind send)의 줄 · 목록과 같은 칸 · 상태 조건 없음(기록된 것은 그대로 보임) */
   campaignItems: `SELECT id, message_type, message_content, send_channel, scheduled_at, sent_at, target_count, status, created_at, ${proxyCampaignSql('campaigns')} AS proxy
      FROM campaigns WHERE company_id = $1::uuid AND id = ANY($2::uuid[])`,
+  /** ★ T28 지난 발송 한 쪽 — 끝난 발송만 · $2 앞 · [$3, $4) 기간 · $5 찾는 낱말(모두 든 것 · 띄어쓰기 무시 · 화면에 보이는 제목과 글에서만 · 둘을 잇지 않는다) · 차례 = 보낸 때 · id(같은 때의 줄이 쪽 사이에서 빠지거나 겹치지 않게) */
+  pastList: `SELECT id, message_type, message_content, message_subject, subject, send_channel, target_count, at, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at_key
+     FROM (SELECT *, COALESCE(scheduled_at, sent_at, created_at) AS at FROM campaigns
+            WHERE company_id = $1::uuid AND status IN ('sent', 'completed') AND COALESCE(send_phase, '') NOT IN ('preparing', 'failed')) c
+    WHERE at < $2::timestamptz AND ($3::timestamptz IS NULL OR at >= $3::timestamptz) AND ($4::timestamptz IS NULL OR at < $4::timestamptz)
+      AND NOT EXISTS (SELECT 1 FROM unnest($5::text[]) w WHERE position(w IN lower(regexp_replace(concat_ws(chr(1), COALESCE(NULLIF(message_subject, ''), subject), message_content), '\\s', '', 'g'))) = 0)
+      AND ($6::timestamptz IS NULL OR (at, id) < ($6::timestamptz, $7::uuid))
+    ORDER BY at DESC, id DESC LIMIT ${TEAM_PAST_PAGE + 1}`,
   dmPages: `SELECT id, view_count FROM dm_pages WHERE company_id = $1::uuid AND id = ANY($2::uuid[])`,
   dmCarriers: `SELECT DISTINCT dm_id, campaign_id FROM dm_recipient_tokens
     WHERE company_id = $1::uuid AND dm_id = ANY($2::uuid[]) AND campaign_id IS NOT NULL`,
@@ -116,6 +126,25 @@ export async function campaignItemsFor(companyId: string, ids: readonly string[]
   const rows = (await query(TEAM_RESULTS_DIRECT_SQL.campaignItems, [companyId, want])).rows;
   const byId = new Map(rows.map((r: any) => [String(r.id), campaignItemOf(r)]));
   return want.map((id) => byId.get(id)).filter((x): x is TeamCampaignItem => !!x);
+}
+
+export interface TeamPastItem { id: string; channel: string; subject: string | null; text: string; sentAt: string; recipients: number | null; success: number | null; clicked: number | null }
+export interface TeamPastQuery { before: Date; from: Date | null; to: Date | null; words: string[]; cursor: { at: string; id: string } | null }
+
+/** ★ T28 지난 발송(새것부터 한 쪽) + 그 결과(결과 문과 같은 판정) · next = 다음 쪽 자리(없으면 null) */
+export async function pastFor(companyId: string, q: TeamPastQuery): Promise<{ items: TeamPastItem[]; next: string | null }> {
+  const words = q.words.map((w) => w.toLowerCase().replace(/\s/g, '')).filter(Boolean);
+  const rows = (await query(TEAM_RESULTS_DIRECT_SQL.pastList, [companyId, q.before.toISOString(), q.from?.toISOString() ?? null, q.to?.toISOString() ?? null, words, q.cursor?.at ?? null, q.cursor?.id ?? null])).rows;
+  const page = rows.slice(0, TEAM_PAST_PAGE);
+  const res = new Map((await resultsFor(companyId, page.map((r: any) => ({ type: 'campaign' as const, id: String(r.id) })))).map((r) => [r.id, r]));
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r: any) => ({
+      id: String(r.id), channel: teamChannelOf(r.send_channel, r.message_type), subject: String(r.message_subject || r.subject || '').trim() || null, text: String(r.message_content ?? ''),
+      sentAt: iso(r.at)!, recipients: intOrNull(r.target_count), success: res.get(String(r.id))?.success ?? null, clicked: res.get(String(r.id))?.clicked ?? null,
+    })),
+    next: rows.length > page.length && last ? `${last.at_key}|${last.id}` : null,
+  };
 }
 
 /** 물은 참조의 결과 — 그 회사 것만(다른 회사 · 없는 참조 = 답에 없음 = Team 이 missing) · 같은 참조 = 한 줄 */

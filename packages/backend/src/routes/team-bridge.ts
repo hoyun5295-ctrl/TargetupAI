@@ -3,7 +3,7 @@
  *   다리 문   GET /internal/team-bridge/v1/companies  (같은 서버의 Team 서버만 · 서비스 키)
  *   ★ 2026-11-29 다리 만들기 문(§23) POST /v1/produce/quote · POST /v1/produce · GET /v1/studio/templates · POST /v1/produce/asset
  *   ★ 2026-12-03 비용 · 발신번호 문(§25-6) POST /v1/deposit-request · /v1/deposit-request/:id/explanation · GET /v1/sender/list · POST /v1/sender/managers · /register · /owner-verify/:step
- *   ★ 2026-12-03 안내 문자 · 결과 · 청구 읽기 문(§25-6) POST /v1/notice · GET /v1/campaigns · POST /v1/results · GET /v1/billing
+ *   ★ 2026-12-03 안내 문자 · 결과 · 청구 읽기 문(§25-6) POST /v1/notice · GET /v1/campaigns · POST /v1/results · GET /v1/billing · ★ 2027-01-02 POST /v1/past(지난 발송)
  *   ★ 2026-12-03 대리 접속 문(§25-6) POST /v1/proxy/open · /extend · /close · GET /v1/proxy/:grantId/state · /:grantId/assets/:itemId · POST /v1/proxy/dbfile
  *   슈퍼관리자 GET /api/admin/team-bridge/companies · PUT /api/admin/team-bridge/companies/:id  { enabled } · PUT /companies/:id/hanjul-web  { hanjulWeb }
  * 한줄로AI 화면 쪽 대리 문(입장 · 상태 · 끝내기 · 소재 올리기 · 넘어온 명단) = routes/team-proxy.ts.
@@ -45,7 +45,7 @@ import { LOGIN_RATE, type LoginOrigin } from '../utils/customer-login';
 import { verifyForTeam, mfaForTeam, resendForTeam, linkedAlive, enterTeamLogin, type TeamLoginAnswer } from '../utils/team-login';
 import { depositExplainDoor, depositRequestDoor, ownerVerifyDoor, senderListDoor, senderUploadDoor, type DoorReply } from '../utils/team-funds-sender';
 import { sendTeamNotice } from '../utils/team-notice';
-import { campaignItemsFor, campaignsFor, resultsFor, TEAM_REF_TYPES, TEAM_RESULT_REFS_MAX, TEAM_RESULTS_SINCE_DAYS } from '../utils/team-results';
+import { campaignItemsFor, campaignsFor, pastFor, resultsFor, TEAM_REF_TYPES, TEAM_RESULT_REFS_MAX, TEAM_RESULTS_SINCE_DAYS } from '../utils/team-results';
 import { billingFor, isTeamBillingMonth } from '../utils/team-billing';
 import { viralPlanFor, viralPdfFor, viralFormOf } from '../utils/viral-order';   // ★ §26-9
 import { isNuriMailReady, listViralPartners, viralInboxFor, viralUnlinked, viralInboxFile, viralLinkDoor } from '../utils/viral-mail';   // ★ §26-9
@@ -443,6 +443,24 @@ teamBridgeInternalRoutes.post('/v1/results', async (req: Request, res: Response)
     res.json({ items: await resultsFor(companyId, refs) });
   } catch (err) {
     produceError(err, res, '결과', 'campaigns');
+  }
+});
+
+// ★ 2027-01-02 T28 Team 을 쓰기 전에 보낸 것(끝난 문자 · 카카오만 · 읽기) — 찾는 말이 주소줄 · 접속 기록에 남지 않게 몸으로 받는다
+teamBridgeInternalRoutes.post('/v1/past', async (req: Request, res: Response) => {
+  if (!bridgeDoorOk(req, res)) return;
+  const b = req.body ?? {};
+  const day = (v: unknown): Date | null | undefined => (v === undefined || v === null ? null : typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v) : undefined);
+  const [before, from, to] = [day(b.before), day(b.from), day(b.to)];
+  const words = b.words ?? [];
+  const cur = b.cursor === undefined || b.cursor === null ? null : /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z)\|([0-9a-f-]{36})$/.exec(String(b.cursor));
+  if (!before || from === undefined || to === undefined || !Array.isArray(words) || words.length > 10 || !words.every((w: unknown) => typeof w === 'string' && w.length <= 50) || (b.cursor && (!cur || !UUID_RE.test(cur[2])))) return res.status(400).json(BAD_INPUT);
+  try {
+    const companyId = await readCompany(b.companyId, res);
+    if (!companyId) return;
+    res.json(await pastFor(companyId, { before, from, to, words, cursor: cur ? { at: cur[1], id: cur[2] } : null }));
+  } catch (err) {
+    produceError(err, res, '지난 발송', 'campaigns');
   }
 });
 
