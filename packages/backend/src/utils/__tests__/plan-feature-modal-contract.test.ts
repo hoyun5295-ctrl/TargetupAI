@@ -185,8 +185,9 @@ describe('남은 옛 문구', () => {
   // ★ 2026-09-27 만들기 개편 — 입구 이름이 "만들기"로 바뀌었다(설계서 docs/2026-09-27-make-redesign-design.md §4 입구 이름 소비처)
   it('도움말 카탈로그가 만들기를 옛 원클릭 캠페인 화면으로 설명하지 않는다', () => {
     const job = findJob('quick-campaign');
-    expect(job?.title).toBe('재료로 완성본 만들기');
-    expect(job?.entry.via).toContain('"만들기"');
+    expect(job?.title).toBe('사진과 글로 완성본 만들기');
+    // ★ 2027-01-02 만들기 카드 · 화면 위 「만들기」가 사라져(1208 C182) 지금 있는 입구 이름으로
+    expect(job?.entry.via).toContain('"AI 자동제작으로 만들기"');
     expect([...(job?.steps || []), job?.goal || ''].join('\n')).not.toMatch(/원클릭 캠페인|인앱/);
   });
 });

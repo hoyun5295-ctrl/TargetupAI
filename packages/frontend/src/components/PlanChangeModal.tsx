@@ -1,11 +1,13 @@
 import { useEffect } from "react";
 import { Sparkles, X, BookOpen, CheckCircle2, AlertTriangle } from "lucide-react";
+import { openHelp, useHelpEligible } from "../lib/help-open";
 
 /* ------------------------------------------------------------------ *
  *  PlanChangeModal — 요금제 변경(무료체험 활성/종료 포함) 최초 1회 알림.
  *  Dashboard가 localStorage(targetup_last_seen_plan) 비교로 1회만 렌더.
  *
- *  - 상향/활성화: 활성화된 기능 + "사용법이 어려우시면 클릭" → 헤더 매뉴얼.
+ *  - 상향/활성화: 활성화된 기능 + [사용법 보기] = 이 창을 닫고 도움말을 연다(★ 2027-01-02 · 옛: 2026-05 판 매뉴얼 파일).
+ *    도움말 대상이 아니면 버튼을 그리지 않는다(판정 = 서버 · lib/help-open).
  *  - 하향/종료: 제한되는 기능 목록.
  *  - 다크 톤 bg-slate-900 + violet, ESC/backdrop 닫기.
  * ------------------------------------------------------------------ */
@@ -56,6 +58,7 @@ export default function PlanChangeModal({
   /** 잠김 안내의 [1개월 연장하러 가기] */
   onGoPricing?: () => void;
 }) {
+  const helpEligible = useHelpEligible();
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", h);
@@ -80,7 +83,7 @@ export default function PlanChangeModal({
     ? featuresOf(toPlan)
     : featuresOf(fromPlan).filter((f) => !featuresOf(toPlan).includes(f));
 
-  const openManual = () => window.open("/manual/manual.html", "_blank", "noopener");
+  const openGuide = () => { onClose(); openHelp(); };
 
   if (lock) {
     return (
@@ -171,14 +174,16 @@ export default function PlanChangeModal({
               >
                 바로 사용하기
               </button>
-              <button
-                type="button"
-                onClick={openManual}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-6 py-2.5 text-[13px] font-medium text-white/70 transition hover:bg-white/10 hover:text-white"
-              >
-                <BookOpen className="h-4 w-4" />
-                사용법이 어려우시면 클릭하세요
-              </button>
+              {helpEligible && (
+                <button
+                  type="button"
+                  onClick={openGuide}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-6 py-2.5 text-[13px] font-medium text-white/70 transition hover:bg-white/10 hover:text-white"
+                >
+                  <BookOpen className="h-4 w-4" />
+                  사용법 보기
+                </button>
+              )}
             </div>
           ) : (
             <button
