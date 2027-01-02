@@ -17,6 +17,7 @@
 import { query } from '../config/database';
 import { netPurchaseSql } from './cdp-order-revenue';   // ★ 2026-11-02 결제된 구매 CT(CT-J3)
 import { buildCustomerFilter } from './customer-filter';
+import { customerAgeSql } from './customer-age';   // ★ 2027-01-02 C229 나이 CT
 import type { SegmentConditions } from './inapp-ai-generator';
 
 // ════════════════════════════════════════════════════════════════════
@@ -33,7 +34,7 @@ interface SqlPart {
  * customers 테이블 WHERE 절 빌드.
  * @param startIdx parameterized index 시작 (1부터)
  */
-function buildCustomerWhereClause(
+export function buildSegmentCustomerWhere(
   companyId: string,
   segmentConditions: SegmentConditions,
   startIdx: number = 1
@@ -57,12 +58,12 @@ function buildCustomerWhereClause(
     idx += 2;
   }
   if (typeof cust.age_min === 'number') {
-    parts.push(`c.age >= $${idx}::integer`);
+    parts.push(`${customerAgeSql('c')} >= $${idx}::integer`);
     params.push(cust.age_min);
     idx++;
   }
   if (typeof cust.age_max === 'number') {
-    parts.push(`c.age <= $${idx}::integer`);
+    parts.push(`${customerAgeSql('c')} <= $${idx}::integer`);
     params.push(cust.age_max);
     idx++;
   }
@@ -158,7 +159,7 @@ export async function matchCustomersBySegment(
 ): Promise<string[]> {
   if (!companyId) throw new Error('companyId는 필수입니다.');
 
-  const customerPart = buildCustomerWhereClause(companyId, segmentConditions, 1);
+  const customerPart = buildSegmentCustomerWhere(companyId, segmentConditions, 1);
   const eventPart = buildEventExistsClauses(segmentConditions, customerPart.nextIdx);
 
   const allWhere = eventPart.where
@@ -189,7 +190,7 @@ export async function countSegment(
 ): Promise<number> {
   if (!companyId) throw new Error('companyId는 필수입니다.');
 
-  const customerPart = buildCustomerWhereClause(companyId, segmentConditions, 1);
+  const customerPart = buildSegmentCustomerWhere(companyId, segmentConditions, 1);
   const eventPart = buildEventExistsClauses(segmentConditions, customerPart.nextIdx);
 
   const allWhere = eventPart.where
@@ -212,7 +213,7 @@ export async function customerMatchesSegment(
 ): Promise<boolean> {
   if (!companyId || !customerId) return false;
 
-  const customerPart = buildCustomerWhereClause(companyId, segmentConditions, 1);
+  const customerPart = buildSegmentCustomerWhere(companyId, segmentConditions, 1);
   const eventPart = buildEventExistsClauses(segmentConditions, customerPart.nextIdx);
 
   // customer ID 추가 조건 (event params 다음 위치)

@@ -10,6 +10,7 @@
  */
 
 import { normalizeGenderCode } from './journey-condition-fields';
+import { customerAgeOf } from './customer-age';
 
 export type ConditionOutcome = 'met' | 'not_met' | 'error';
 
@@ -41,6 +42,7 @@ function virtualFieldValue(field: string, customer: Record<string, any>, now: Da
     const rp = calendarDayMs(customer.recent_purchase_date);
     return rp == null ? null : Math.round((kstTodayUtcMidnight(now) - rp) / 86400000);
   }
+  if (field === 'age') return customerAgeOf(customer, now);   // ★ 2027-01-02 C229 저장된 나이는 해가 바뀌면 낡는다 · 모르는 나이 = 미충족(대상 조건 SQL 과 같다 · 옛: 0살로 읽어 「29 이하」를 지나갔다)
   return undefined;
 }
 

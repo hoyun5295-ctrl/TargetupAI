@@ -17,6 +17,7 @@
 import { buildGenderFilter, buildGradeFilter, buildRegionFilter, getRegionVariants, normalizeDate, sqlNumberParam, sqlNumericRawParam } from './normalize';
 import { isValidCustomFieldKey } from './safe-field-name';
 import { getColumnFields } from './standard-field-map';
+import { customerAgeSql } from './customer-age';   // ★ 2027-01-02 C229 나이 CT
 import { kstDateMinusDays } from './automarketing-segment';
 import { storeMembershipCond } from './store-scope';
 
@@ -330,10 +331,9 @@ export function buildCustomerFilter(filters: any, options: FilterOptions): Filte
       // 한줄로(mixed 모드)와 동일한 FIELD_MAP 동적 루프 방식으로 통일
       // 이전: NUMERIC_FIELDS/DATE_FIELDS 하드코딩 리스트 → 새 필드 추가 시 누락 위험
 
-      // ── age (직접 컬럼 + birth_date 폴백) ──
-      // ★ D79: age 컬럼이 NULL이어도 birth_date에서 나이 동적 계산
+      // ── age ── ★ 2027-01-02 C229 저장된 나이는 해가 바뀌면 낡는다 → 태어난 해로 그 자리에서 센다(CT)
       } else if (field === 'age') {
-        const ageExpr = `COALESCE(${col(alias, 'age')}, DATE_PART('year', AGE(${col(alias, 'birth_date')}))::int)`;
+        const ageExpr = customerAgeSql(alias);
         if (operator === 'eq') {
           // ★ D83: 나이 일치 연산자 추가 (직원 리포트 — eq 시 전체 리스트 반환 버그)
           sql += ` AND ${ageExpr} = $${paramIndex++}`;
@@ -501,8 +501,8 @@ export function buildCustomerFilter(filters: any, options: FilterOptions): Filte
     paramIndex = genderResult.nextIndex;
   }
 
-  // age (배열: [30, 39]) — ★ D79: age 컬럼 NULL이어도 birth_date에서 나이 동적 계산
-  const ageExprMixed = `COALESCE(${col(alias, 'age')}, DATE_PART('year', AGE(${col(alias, 'birth_date')}))::int)`;
+  // age (배열: [30, 39]) — ★ 2027-01-02 C229 structured 와 같은 나이 CT
+  const ageExprMixed = customerAgeSql(alias);
   const age = getValue(filters.age);
   // ★ 2026-11-20 R101 — 옛: 배열 [최소, 최대]만 받고 {operator: gte|lte|eq} 를 말없이 뺐다(AI 칸 안내 = 숫자 칸 gte · lte) → structured 와 같은 기준 · 그 밖 = 0건
   const ageOp = filters.age && typeof filters.age === 'object' && !Array.isArray(filters.age) ? String(filters.age.operator || '') : '';

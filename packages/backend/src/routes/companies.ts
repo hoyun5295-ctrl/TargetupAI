@@ -33,6 +33,7 @@ import { bitoBindCandidates, loadBitoAgentIds, unbindCompanyAgentId } from '../u
 import { isMissingSchemaError, migrationPendingBody } from '../utils/db-errors';
 // ★ 2026-08-20 발송ID 표기 정규화 CT — 저장(여기)·비교(집계)가 같은 규약(대문자)을 쓴다
 import { normalizeAgentSendId } from '../utils/send-usage-aggregation';
+import { customerAgeSql, customerAgeBandSql } from '../utils/customer-age';   // ★ 2027-01-02 C229 나이 CT
 // ★ 2026-07-29 회사 병합 CT — 이관 때 계정명이 달라 회사가 둘로 생긴 업체를 합친다(축 표·차단 게이트·잔존 0 검증)
 import {
   previewCompanyMerge,
@@ -1130,7 +1131,7 @@ async function aggregateDashboardCards(companyId: string, cardIds: string[], use
       COUNT(*) FILTER (WHERE recent_purchase_date IS NOT NULL)::int                               as has_recent_purchase_data,
       COUNT(*) FILTER (WHERE recent_purchase_date IS NOT NULL AND recent_purchase_date < (NOW() - INTERVAL '90 days')::date)::int as inactive_90d,
       COUNT(*) FILTER (WHERE recent_purchase_date IS NOT NULL AND recent_purchase_date < (NOW() - INTERVAL '120 days')::date)::int as inactive_90d_prev,
-      COUNT(*) FILTER (WHERE age IS NOT NULL)::int                                           as has_age_data,
+      COUNT(*) FILTER (WHERE ${customerAgeSql()} IS NOT NULL)::int                                           as has_age_data,
       COUNT(*) FILTER (WHERE grade IS NOT NULL)::int                                         as has_grade_data,
       COUNT(*) FILTER (WHERE region IS NOT NULL)::int                                        as has_region_data,
       COUNT(*) FILTER (WHERE registered_store IS NOT NULL OR recent_purchase_store IS NOT NULL)::int as has_store_data
@@ -1172,19 +1173,12 @@ async function aggregateDashboardCards(companyId: string, cardIds: string[], use
         if (parseInt(base.has_age_data) > 0) {
           setPrefetch(cardId, query(`
           SELECT
-            CASE
-              WHEN age < 20 THEN '10대 이하'
-              WHEN age < 30 THEN '20대'
-              WHEN age < 40 THEN '30대'
-              WHEN age < 50 THEN '40대'
-              WHEN age < 60 THEN '50대'
-              ELSE '60대 이상'
-            END as label,
+            ${customerAgeBandSql()} as label,
             COUNT(*)::int as count
           FROM customers
-          WHERE company_id = $1 AND age IS NOT NULL${customerStoreFilter}
+          WHERE company_id = $1 AND ${customerAgeSql()} IS NOT NULL${customerStoreFilter}
           GROUP BY 1
-          ORDER BY MIN(age)
+          ORDER BY MIN(${customerAgeSql()})
         `, [companyId]));
         }
         break;
@@ -1663,19 +1657,11 @@ router.get('/dashboard-cards/:cardId/detail', async (req: Request, res: Response
         query(`SELECT COALESCE(gender, '미상') as label, COUNT(*)::int as count FROM customers ${baseWhere} GROUP BY gender ORDER BY count DESC`, [companyId]),
         query(`
           SELECT
-            CASE
-              WHEN age IS NULL THEN '미상'
-              WHEN age < 20 THEN '10대 이하'
-              WHEN age < 30 THEN '20대'
-              WHEN age < 40 THEN '30대'
-              WHEN age < 50 THEN '40대'
-              WHEN age < 60 THEN '50대'
-              ELSE '60대 이상'
-            END as label,
+            ${customerAgeBandSql()} as label,
             COUNT(*)::int as count
           FROM customers ${baseWhere}
           GROUP BY 1
-          ORDER BY MIN(COALESCE(age, 999))
+          ORDER BY MIN(COALESCE(${customerAgeSql()}, 999))
         `, [companyId]),
         query(`SELECT COALESCE(grade, '미상') as label, COUNT(*)::int as count FROM customers ${baseWhere} GROUP BY grade ORDER BY count DESC LIMIT 8`, [companyId]),
         query(`SELECT COALESCE(region, '미상') as label, COUNT(*)::int as count FROM customers ${baseWhere} GROUP BY region ORDER BY count DESC LIMIT 6`, [companyId]),
@@ -1738,16 +1724,9 @@ router.get('/dashboard-cards/:cardId/detail', async (req: Request, res: Response
     const DISTRIBUTION_EXPAND: Record<string, string> = {
       age_distribution: `
         SELECT
-          CASE
-            WHEN age < 20 THEN '10대 이하'
-            WHEN age < 30 THEN '20대'
-            WHEN age < 40 THEN '30대'
-            WHEN age < 50 THEN '40대'
-            WHEN age < 60 THEN '50대'
-            ELSE '60대 이상'
-          END as label, COUNT(*)::int as count
-        FROM customers WHERE company_id = $1 AND is_active = true AND age IS NOT NULL${customerStoreFilter}
-        GROUP BY 1 ORDER BY MIN(age)
+          ${customerAgeBandSql()} as label, COUNT(*)::int as count
+        FROM customers WHERE company_id = $1 AND is_active = true AND ${customerAgeSql()} IS NOT NULL${customerStoreFilter}
+        GROUP BY 1 ORDER BY MIN(${customerAgeSql()})
       `,
       grade_distribution: `
         SELECT grade as label, COUNT(*)::int as count

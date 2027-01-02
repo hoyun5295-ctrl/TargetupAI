@@ -205,7 +205,6 @@ export const KST_TODAY_START_SQL = `(date_trunc('day', NOW() AT TIME ZONE 'Asia/
 /** ★ 2026-09-27 한줄로 V2 R197 — KST 이번 달 1일 0시(timestamptz). date_trunc('month', NOW())는 UTC 세션이라 KST 1일 00~09시가 전달로 셈해졌다. */
 export const KST_MONTH_START_SQL = `(date_trunc('month', NOW() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')`;
 
-/** ★ 2026-09-27 한줄로 V2 R111 — KST 현재 연도(정수). 연도를 코드에 박지 않는다(옛 2026 하드코딩은 해가 바뀌면 나이가 틀어진다). */
 /** ★ 2026-09-27 한줄로 V2 R425 — KST 오늘 날짜(date). DB 세션 TimeZone = UTC라 CURRENT_DATE는 KST 09시까지 어제다. */
 export const KST_TODAY_DATE_SQL = `((NOW() AT TIME ZONE 'Asia/Seoul')::date)`;
 /**
@@ -213,7 +212,6 @@ export const KST_TODAY_DATE_SQL = `((NOW() AT TIME ZONE 'Asia/Seoul')::date)`;
  *   NOW() 는 트랜잭션 시작 시각에 굳는다 → 잠금을 기다리다 자정을 넘긴 트랜잭션이 「아직 어제」로 본다. 트랜잭션 안에서 날짜가 바뀌었는지 볼 때만 쓴다.
  */
 export const KST_CLOCK_DATE_SQL = `((clock_timestamp() AT TIME ZONE 'Asia/Seoul')::date)`;
-export const KST_CURRENT_YEAR_SQL = `EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'Asia/Seoul'))::int`;
 
 /**
  * ★ 발송통계 날짜 기준 — 예약은 발송예정일(scheduled_at), 즉시발송은 실제 발송일(sent_at).

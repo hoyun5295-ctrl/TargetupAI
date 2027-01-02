@@ -179,10 +179,10 @@ describe('TX · TZ · YEAR', () => {
     expect(h.takeHelpQuota('co-q', new Date('2026-09-27T15:01:00Z'))).toBe(true);    // KST 00:01 = 다음 날
     h.resetHelpQuota();
   });
-  it('R111 연령 통계 = KST 현재 연도', () => {
+  it('R111 연령 통계 = KST 현재 연도(★ 2027-01-02 C229 나이 CT 로 이동 · 해 바뀜 시험 = c229)', () => {
     const c = src('..', 'routes', 'customers.ts');
     expect(c).not.toContain('(2026 - c.birth_year)');
-    expect((c.match(/\(\$\{KST_CURRENT_YEAR_SQL\} - c\.birth_year\)/g) || []).length).toBe(6);
+    expect((c.match(/FILTER \(WHERE \$\{customerAgeSql\('c'\)\} /g) || []).length).toBe(6);
   });
   it('R199 명절 창 = 그해 음력 공휴일 표 · 2027 확정분 · 표에 없는 해는 명절 문맥 없음(행동)', async () => {
     const { buildIndustryEvents, buildTemporalContext } = await import('../copy-context');

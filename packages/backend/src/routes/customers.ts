@@ -8,7 +8,7 @@ import { maskPhone } from '../utils/mfa';
 import * as XLSX from 'xlsx';
 import { query, mysqlQuery, pool, withTransaction } from '../config/database';
 // ★ 2026-09-27 한줄로 V2 R111 — KST 현재 연도 SQL CT
-import { KST_CURRENT_YEAR_SQL } from '../utils/stats-aggregation';
+import { customerAgeSql } from '../utils/customer-age';   // ★ 2027-01-02 C229 나이 CT
 import { authenticate } from '../middlewares/auth';
 import { buildGenderFilter, buildGradeFilter, buildRegionFilter, getGenderVariants } from '../utils/normalize';
 // ★ 2026-06-25: 고객 전체 삭제 시 데이터 프로필 캐시 무효화(게이트 즉시 반영)
@@ -139,11 +139,11 @@ router.get('/', async (req: Request, res: Response) => {
       paramIndex = gf.nextIndex;
     }
 if (minAge) {
-  whereClause += ` AND EXTRACT(YEAR FROM AGE(birth_date)) >= $${paramIndex++}`;
+  whereClause += ` AND ${customerAgeSql()} >= $${paramIndex++}::numeric`;
   params.push(sqlNumberParam(minAge, '최소 나이'));
 }
 if (maxAge) {
-  whereClause += ` AND EXTRACT(YEAR FROM AGE(birth_date)) <= $${paramIndex++}`;
+  whereClause += ` AND ${customerAgeSql()} <= $${paramIndex++}::numeric`;
   params.push(sqlNumberParam(maxAge, '최대 나이'));
 }
 if (grade) {
@@ -805,12 +805,12 @@ router.get('/stats', async (req: Request, res: Response) => {
         COUNT(*) FILTER (WHERE c.gender = ANY($${params.length + 2}::text[])) as female_count,
         COUNT(*) FILTER (WHERE c.grade = 'VIP') as vip_count,
         COUNT(*) FILTER (WHERE ${consent.isFalse} OR uo.phone IS NOT NULL) as unsubscribe_count,
-        COUNT(*) FILTER (WHERE c.birth_year IS NOT NULL AND (${KST_CURRENT_YEAR_SQL} - c.birth_year) < 20) as age_under20,
-        COUNT(*) FILTER (WHERE c.birth_year IS NOT NULL AND (${KST_CURRENT_YEAR_SQL} - c.birth_year) BETWEEN 20 AND 29) as age_20s,
-        COUNT(*) FILTER (WHERE c.birth_year IS NOT NULL AND (${KST_CURRENT_YEAR_SQL} - c.birth_year) BETWEEN 30 AND 39) as age_30s,
-        COUNT(*) FILTER (WHERE c.birth_year IS NOT NULL AND (${KST_CURRENT_YEAR_SQL} - c.birth_year) BETWEEN 40 AND 49) as age_40s,
-        COUNT(*) FILTER (WHERE c.birth_year IS NOT NULL AND (${KST_CURRENT_YEAR_SQL} - c.birth_year) BETWEEN 50 AND 59) as age_50s,
-        COUNT(*) FILTER (WHERE c.birth_year IS NOT NULL AND (${KST_CURRENT_YEAR_SQL} - c.birth_year) >= 60) as age_60plus
+        COUNT(*) FILTER (WHERE ${customerAgeSql('c')} < 20) as age_under20,
+        COUNT(*) FILTER (WHERE ${customerAgeSql('c')} BETWEEN 20 AND 29) as age_20s,
+        COUNT(*) FILTER (WHERE ${customerAgeSql('c')} BETWEEN 30 AND 39) as age_30s,
+        COUNT(*) FILTER (WHERE ${customerAgeSql('c')} BETWEEN 40 AND 49) as age_40s,
+        COUNT(*) FILTER (WHERE ${customerAgeSql('c')} BETWEEN 50 AND 59) as age_50s,
+        COUNT(*) FILTER (WHERE ${customerAgeSql('c')} >= 60) as age_60plus
        FROM customers_unified c
        LEFT JOIN (SELECT DISTINCT phone FROM unsubscribes WHERE user_id = $${unsubStatIdx}) uo ON uo.phone = c.phone${consent.join}
        WHERE c.company_id = $1 AND c.is_active = true${storeFilter}`,
@@ -970,8 +970,7 @@ router.post('/filter-count', async (req: Request, res: Response) => {
         paramIndex = gf.nextIndex;
       }
       if (ageRange) {
-        // ★ D79: age 컬럼 NULL이어도 birth_date에서 나이 동적 계산
-        const ageExpr = `COALESCE(age, DATE_PART('year', AGE(birth_date))::int)`;
+        const ageExpr = customerAgeSql();
         const ageVal = sqlParseIntParam(ageRange, '나이대');   // ★ C105 H4 옛 parseInt 값 그대로 · 숫자 아니면 400
         if (ageVal === 60) {
           whereClause += ` AND ${ageExpr} >= 60`;
@@ -1062,8 +1061,7 @@ router.post('/extract', async (req: Request, res: Response) => {
         paramIndex = gf.nextIndex;
       }
       if (ageRange) {
-        // ★ D79: age 컬럼 NULL이어도 birth_date에서 나이 동적 계산
-        const ageExpr = `COALESCE(age, DATE_PART('year', AGE(birth_date))::int)`;
+        const ageExpr = customerAgeSql();
         const ageVal = sqlParseIntParam(ageRange, '나이대');   // ★ C105 H4 옛 parseInt 값 그대로 · 숫자 아니면 400
         if (ageVal === 60) {
           whereClause += ` AND ${ageExpr} >= 60`;

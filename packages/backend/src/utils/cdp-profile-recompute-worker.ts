@@ -7,11 +7,14 @@
  *   반영되지 않던 결함 정정.
  *   - 5분 주기: 최근 6분 이벤트가 발생한 customer만 recomputeProfile (이벤트 기반 증분)
  *   - 매일 04시(KST): 최근 30일 이벤트가 있는 회사의 30일 카운터(recomputeEventCounters) 재계산
+ *   - 그날 첫 주기(KST 0시 뒤 · 재시작 뒤): 저장된 나이 바로잡기(★ 2027-01-02 C229)
  */
 
 import { query } from '../config/database';
 import { recomputeProfile, recomputeEventCounters } from './unified-customer-profile';
 import { decayInactiveCounters } from './customer-cdp-fusion';
+import { customerAgeSql } from './customer-age';
+import { sendSystemAlert } from './system-alert';
 
 const INTERVAL_MS = 5 * 60 * 1000;       // 5분
 const INCREMENTAL_LIMIT = 2000;           // 주기당 상한 (밀리면 다음 주기에 이어서)
@@ -84,6 +87,62 @@ async function runDailyCountersIfDue(): Promise<void> {
   }
 }
 
+const AGE_BATCH = 5000;
+const AGE_ALERT_TRIES = 3;
+let lastAgeDate = '';                     // 'YYYY-MM-DD' (KST) — 나이를 끝까지 바로잡은 날
+let ageTries = 0;
+
+/**
+ * ★ 2027-01-02 C229 · B-0102-1 — 저장된 나이(customers.age)를 올해 나이로. 틀린 고객만 번호 순서로 묶어 고친다.
+ *   잡혀 있는 행은 기다리지 않고 건너뛴다(적재 · 발송을 막지 않는다) → left 로 남아 다음 주기에 다시 한다.
+ *   left = 고친 뒤 다시 센 틀린 고객 수(0 이어야 그날 일이 끝난다).
+ */
+export async function refreshCustomerAges(run: typeof query = query, batch = AGE_BATCH): Promise<{ fixed: number; left: number }> {
+  const stale = `c.age IS DISTINCT FROM ${customerAgeSql('c')}`;
+  let fixed = 0;
+  let after = '00000000-0000-0000-0000-000000000000';
+  for (;;) {
+    const r = await run(
+      `WITH t AS (
+         SELECT c.id FROM customers c WHERE c.id > $1::uuid AND ${stale} ORDER BY c.id LIMIT $2 FOR UPDATE SKIP LOCKED
+       ), u AS (
+         UPDATE customers c SET age = ${customerAgeSql('c')} FROM t WHERE c.id = t.id RETURNING c.id
+       )
+       SELECT COUNT(*)::int AS n, (SELECT id FROM u ORDER BY id DESC LIMIT 1) AS last FROM u`,
+      [after, batch]
+    );
+    if (!r.rows[0].n) break;
+    fixed += r.rows[0].n;
+    after = r.rows[0].last;
+  }
+  const left = await run(`SELECT COUNT(*)::int AS n FROM customers c WHERE ${stale}`);
+  return { fixed, left: left.rows[0].n };
+}
+
+async function runCustomerAgesIfDue(): Promise<void> {
+  const kstDate = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  if (lastAgeDate === kstDate) return;
+  let left: number | null = null;         // null = 끝까지 돌지 못함
+  try {
+    const r = await refreshCustomerAges();
+    left = r.left;
+    if (r.fixed > 0 || r.left > 0) console.log(`[CDP Profile Worker] 나이 바로잡기 ${r.fixed}명 · 남음 ${r.left}명`);
+  } catch (err) {
+    console.error('[CDP Profile Worker] 나이 바로잡기 실패:', err);
+  }
+  if (left === 0) { lastAgeDate = kstDate; ageTries = 0; return; }
+  ageTries += 1;
+  if (ageTries < AGE_ALERT_TRIES) return;
+  await sendSystemAlert({
+    companyId: null,
+    dedupKey: 'customer-age-stale',
+    title: '고객 나이를 올해 나이로 다 바로잡지 못했습니다.',
+    details: [`남은 고객: ${left === null ? '확인하지 못함(작업 오류)' : `${left}명`}`, '발송 대상: 영향 없음(그 자리에서 계산)', '문자의 %나이%와 명단 표시: 지난 나이가 나올 수 있음'],
+    action: '서버 기록의 「나이 바로잡기」 줄을 확인해 주세요.',
+    cooldownMs: 24 * 60 * 60 * 1000,
+  });
+}
+
 async function tick(): Promise<void> {
   if (running) return;
   running = true;
@@ -92,7 +151,8 @@ async function tick(): Promise<void> {
     if (result.processed > 0) {
       console.log(`[CDP Profile Worker] 증분 재계산 ${result.processed}건 (실패 ${result.failed})`);
     }
-    await runDailyCountersIfDue();
+    await runDailyCountersIfDue();   // 04시대에만 도는 일이 먼저(나이 바로잡기가 길어져 05시를 넘기면 그날 셈이 빠진다)
+    await runCustomerAgesIfDue();
   } catch (err) {
     console.error('[CDP Profile Worker] 주기 실행 오류:', err);
   } finally {
@@ -103,5 +163,5 @@ async function tick(): Promise<void> {
 export function startCdpProfileRecomputeWorker(): void {
   setInterval(tick, INTERVAL_MS);
   setTimeout(tick, 90 * 1000);
-  console.log('[CDP Profile Worker] 워커 시작 (5분 주기 증분 + 매일 04시 30일 카운터)');
+  console.log('[CDP Profile Worker] 워커 시작 (5분 주기 증분 + 매일 나이 바로잡기 + 매일 04시 30일 카운터)');
 }

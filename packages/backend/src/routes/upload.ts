@@ -17,6 +17,7 @@ import { validateUploadMapping } from '../utils/upload-mapping-validator';
 import { createCustomerUpsertBuilder, applySmsOptInDefaults, isRowLevelDbError, assertCustomerWriteSchema } from '../utils/customer-upsert';
 import { isMissingSchemaError, migrationPendingBody } from '../utils/db-errors';   // ★ 2026-11-04 C99 db_alter_safety_net
 import { stampFirstSeenJoinedAt, insertedPhonesOf, uploadSignupQuestion } from '../utils/customer-joined-at';   // ★ 2026-11-02 가입 근거(CT-J6)
+import { ageOfBirthYear } from '../utils/customer-age';
 // ★ 2026-06-25: 고객 업로드 완료 시 회사 데이터 프로필 캐시 무효화(게이트 "고객 없음" 오표시 차단)
 import { clearCompanyDataProfileCache } from '../utils/company-data-profile';
 import { clearEnabledFieldsCache } from '../utils/enabled-fields';
@@ -532,9 +533,7 @@ async function processUploadInBackground(
         // ── 파생 필드 계산 ──
         let derivedBirthYear: number | null = null;
         let derivedBirthMonthDay: string | null = null;
-        let derivedAge: number | null = null;
         let derivedRegion: string | null = null;
-        const currentYear = new Date().getFullYear();
 
         // birth_date → birth_year, birth_month_day, age 파생
         if (record.birth_date) {
@@ -548,7 +547,6 @@ async function processUploadInBackground(
           if (/^\d{4}$/.test(bd) && parseInt(bd) >= 1900 && parseInt(bd) <= 2099) {
             // 4자리 연도만 입력 (예: 1983)
             derivedBirthYear = parseInt(bd);
-            derivedAge = currentYear - derivedBirthYear;
             record.birth_date = null; // date 타입에 연도만 넣으면 에러
           } else {
             // ★ 2026-08-14: 정규화 실패 = 값 없음. 조건부 대입이라 실패 시 원본이 그대로 남아
@@ -561,16 +559,11 @@ async function processUploadInBackground(
               if (salvaged) {
                 derivedBirthYear = salvaged.year;
                 derivedBirthMonthDay = salvaged.monthDay;
-                derivedAge = currentYear - salvaged.year;
               }
             }
             if (normalized) {
               derivedBirthYear = parseInt(normalized.substring(0, 4));
               derivedBirthMonthDay = normalized.substring(5, 10);
-              // ★ D102: 생일 지남 여부 반영 (단순 연도 뺄셈 → 올해 생일 안 지났으면 -1)
-              const now = new Date();
-              const todayMD = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-              derivedAge = currentYear - derivedBirthYear - (derivedBirthMonthDay > todayMD ? 1 : 0);
             }
           }
         }
@@ -580,13 +573,12 @@ async function processUploadInBackground(
           const by = parseInt(String(record.birth_year));
           if (!isNaN(by) && by >= 1900 && by <= 2099) {
             derivedBirthYear = by;
-            derivedAge = currentYear - by;
           }
         }
 
-        // age: 파생값 우선, 없으면 직접 매핑값
-        if (derivedAge) {
-          record.age = derivedAge;
+        // age: 태어난 해를 알면 나이 CT(★ 2027-01-02 C229 · 옛 만 나이 셈은 대시보드와 한 살 달랐다) · 모르면 직접 매핑값
+        if (derivedBirthYear != null) {
+          record.age = ageOfBirthYear(derivedBirthYear);
         }
 
         // region: 직접 매핑 우선, 없으면 address에서 파생

@@ -46,6 +46,7 @@ import { journeyOwnerConsent } from './mall-consent';
 // ★ 2026-10-23 여정 결함 0 — 대상 조건 칸 표 한 곳(추출 · 검증 · 사람 말 · AI 메뉴 공용)
 import { CUSTOMER_CONDITION_FIELDS, BIRTH_MONTH_SQL, normalizeGenderCode, conditionFieldLabelList } from './journey-condition-fields';
 import { getGenderVariants } from './normalize';
+import { customerAgeSql } from './customer-age';   // ★ 2027-01-02 C229 나이 CT
 // ★ 2026-11-02 §16 G2 — 매장번호 회신 미등록 판정 = 실행기와 같은 함수
 import { isCallbackRegistered, individualCallbackOf } from './callback-filter';   // ★ C105 H2
 import { normalizePhone } from './normalize-phone';
@@ -1470,7 +1471,7 @@ export function applyCustomerConditions(
       }
       continue;
     }
-    const col = cond.field === 'birth_month' ? BIRTH_MONTH_SQL : cond.field === 'sms_opt_in' && consent ? consent.value : `c.${cond.field}`;
+    const col = cond.field === 'birth_month' ? BIRTH_MONTH_SQL : cond.field === 'age' ? customerAgeSql('c') : cond.field === 'sms_opt_in' && consent ? consent.value : `c.${cond.field}`;
     if (cond.op === 'is_null') {
       clauses.push(`${col} IS NULL`);
       continue;

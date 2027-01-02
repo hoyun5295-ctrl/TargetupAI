@@ -29,6 +29,7 @@ import {
 import { callAiMapping, AiMappingQuotaExceeded, AiMappingUnavailable, SupportedDbType, MappingTarget } from '../utils/ai-mapping';
 import { createCustomerUpsertBuilder, applySmsOptInDefaults, isRowLevelDbError } from '../utils/customer-upsert';
 import { stampFirstSeenJoinedAt, insertedPhonesOf } from '../utils/customer-joined-at';   // ★ 2026-11-02 가입 근거(CT-J6)
+import { ageOfBirthYear } from '../utils/customer-age';
 // ★2026-09-12 시크릿 해시 비교(원문 저장 폐지 · 전환기 폴백은 42703로만 판정)
 import { hashSecret, verifySecret } from '../utils/secret-hash';
 import { resolveBuildTierFromOsInfo } from '../utils/agent-build-tiers';
@@ -594,7 +595,6 @@ router.post('/customers', async (req: SyncAuthRequest, res: Response) => {
     const columnFieldDefs = getColumnFields();    // 고정 21개 (storageType='column')
     const customFieldDefs = getCustomFields();    // 커스텀 15개 (storageType='custom_fields' — custom_1~15)
     const columnNames = columnFieldDefs.map(f => f.columnName);
-    const currentYear = new Date().getFullYear();
 
     // 1단계: JS에서 phone validation + normalize + 파생 필드 계산
     const validRows: Array<Record<string, any>> = [];
@@ -632,7 +632,6 @@ router.post('/customers', async (req: SyncAuthRequest, res: Response) => {
       // ── 파생 필드 계산 (upload.ts와 동일 로직) ──
       let derivedBirthYear: number | null = null;
       let derivedBirthMonthDay: string | null = null;
-      let derivedAge: number | null = null;
       let derivedRegion: string | null = null;
       let birthDateValue: string | null = c.birth_date || null;
 
@@ -645,7 +644,6 @@ router.post('/customers', async (req: SyncAuthRequest, res: Response) => {
         const bd = String(birthDateValue).trim();
         if (/^\d{4}$/.test(bd) && parseInt(bd) >= 1900 && parseInt(bd) <= 2099) {
           derivedBirthYear = parseInt(bd);
-          derivedAge = currentYear - derivedBirthYear;
           birthDateValue = null; // date 타입에 연도만 넣으면 에러
         } else {
           // ★ 2026-08-14: 정규화 실패 = 값 없음. 예전엔 조건부 대입이라 실패해도 위 초기값(원본)이
@@ -656,7 +654,6 @@ router.post('/customers', async (req: SyncAuthRequest, res: Response) => {
           if (normalized) {
             derivedBirthYear = parseInt(normalized.substring(0, 4));
             derivedBirthMonthDay = normalized.substring(5, 10);
-            derivedAge = currentYear - derivedBirthYear;
           } else {
             // ★ 2026-08-14: 음력 생일 구제 — 비윤년 2/29 등은 date로는 못 넣지만(이새 실측 반복 거절)
             //   생일 마케팅의 실축인 연도·월-일은 birth_year·birth_month_day로 살린다.
@@ -664,7 +661,6 @@ router.post('/customers', async (req: SyncAuthRequest, res: Response) => {
             if (salvaged) {
               derivedBirthYear = salvaged.year;
               derivedBirthMonthDay = salvaged.monthDay;
-              derivedAge = currentYear - salvaged.year;
             }
           }
         }
@@ -675,12 +671,11 @@ router.post('/customers', async (req: SyncAuthRequest, res: Response) => {
         const by = parseInt(String(c.birth_year));
         if (!isNaN(by) && by >= 1900 && by <= 2099) {
           derivedBirthYear = by;
-          derivedAge = currentYear - by;
         }
       }
 
-      // age: 파생값 우선, 없으면 Agent 전송값
-      const finalAge = derivedAge ?? (c.age ? parseInt(String(c.age)) : null);
+      // age: 태어난 해를 알면 나이 CT(★ 2027-01-02 C229) · 모르면 Agent 전송값
+      const finalAge = derivedBirthYear != null ? ageOfBirthYear(derivedBirthYear) : (c.age ? parseInt(String(c.age)) : null);
 
       // region: 직접 전송값 우선, 없으면 address에서 파생
       if (c.region) {

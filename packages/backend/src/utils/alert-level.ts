@@ -65,7 +65,7 @@ export const ALERT_LEVEL: Readonly<Record<string, Entry>> = {
 
   // ── 묶음: 싱크 · 고객 자료 ──
   'agent-down': D('sync', true), 'sync-stalled': D('sync', true), 'sync-failures-acute': D('sync', true),
-  'sync-failures-chronic': D('sync', true), 'sync-consent-mixed': D('sync', true), 'two-door-transition-stuck': D('sync', true),
+  'sync-failures-chronic': D('sync', true), 'sync-consent-mixed': D('sync', true), 'two-door-transition-stuck': D('sync', true), 'customer-age-stale': D('sync', true),
   // ── 묶음: 자사몰 연동 ──
   'mall-silence': D('mall', true), 'mall-action': D('mall', true), 'mall-unknown-status': D('mall', false),
   'cdp-webhook-backlog': D('mall', true), 'cdp-webhook-exhausted': D('mall', true), 'cdp-fact-over': D('mall', false),

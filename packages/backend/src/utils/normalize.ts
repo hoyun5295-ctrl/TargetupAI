@@ -386,35 +386,13 @@ export function normalizeStorePhone(value: any): string | null {
 
 // ============================================================
 // 나이 정규화
-// 표준값: 정수 (만 나이)
-// birth_date 또는 birth_year에서 계산 가능
+// 표준값: 정수 · 태어난 해로 세는 나이 = customer-age.ts
 // ============================================================
 export function normalizeAge(value: any): number | null {
   if (value == null || value === '') return null;
   const num = Number(value);
   if (isNaN(num) || num < 0 || num > 150) return null;
   return Math.floor(num);
-}
-
-export function ageFromBirthYear(birthYear: number): number {
-  const currentYear = new Date().getFullYear();
-  return currentYear - birthYear;
-}
-
-export function ageFromBirthDate(birthDate: string | Date): number | null {
-  try {
-    const bd = new Date(birthDate);
-    if (isNaN(bd.getTime())) return null;
-    const now = new Date();
-    let age = now.getFullYear() - bd.getFullYear();
-    const monthDiff = now.getMonth() - bd.getMonth();
-    if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < bd.getDate())) {
-      age--;
-    }
-    return age >= 0 && age <= 150 ? age : null;
-  } catch {
-    return null;
-  }
 }
 
 // ============================================================
